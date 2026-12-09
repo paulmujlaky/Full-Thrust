@@ -71,6 +71,12 @@ void main() {
     s.regolith = 0.0;
 
     vec3 v = normalize(frame.cameraPosition.xyz - p);
+
+    if (vShading.y > 0.0) {
+
+        n = LeafNormal(n, v);
+
+    }
     float shadow = SunShadow(p, n);
     vec3 radiance = ShadeSurface(s, p, n, v, shadow);
 

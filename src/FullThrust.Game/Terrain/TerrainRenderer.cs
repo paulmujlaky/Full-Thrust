@@ -266,6 +266,8 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     public IReadOnlyList<BodyTerrain> Bodies => _bodies;
 
+    public void SetCanopyShares(GpuUploader uploader, BodyTerrain body, ReadOnlySpan<float> shares) => _materials.SetCanopyShares(uploader, body.Slot, shares);
+
     // The body's index in the terrain uniforms, or -1 when it has no terrain.
     public int SlotOf(CelestialBody body) {
 
@@ -593,7 +595,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             var push = new TerrainPush {
 
                 Model = record.Model,
-                Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : 0),
+                Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -_bodies[record.BodySlot].CanopyReach),
                 Center = new float4(SpaceMath.ToFloat(c), cascade),
                 Body = tile ? new int4(record.BodySlot, record.TileLayer, record.TileLevels, BitConverter.SingleToInt32Bits(record.TileTexel)) : new int4(record.BodySlot, -1, 0, 0),
                 Morph = new float4(record.MorphStart, record.MorphEnd, tile ? record.TileOffset.X : 0, tile ? record.TileOffset.Y : 0),
@@ -723,6 +725,9 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         public TerrainData Data { get; }
 
         public int Slot { get; }
+
+        // Metres out to which ground scatter draws trees; forest cover beyond is shaded as canopy.
+        public float CanopyReach { get; set; }
 
         public ITerrain Terrain { get; }
 

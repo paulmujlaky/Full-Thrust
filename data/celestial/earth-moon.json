@@ -39,6 +39,7 @@
             { "points": [[60, -17], [1500, -17]], "radius": 9, "blend": 8 }
           ]
         } ],
+        "canopyAlbedo": [0.03, 0.042, 0.018],
         "scatter": "earth.json"
       },
       "clouds": { "baseAltitude": 1500, "thickness": 4000, "coverage": 0.45, "weatherScale": 60000, "shapeScale": 3000, "detailScale": 500, "extinction": 0.024, "windSpeed": 8, "cirrusAltitude": 9800, "weatherLongitudeDeg": 154.4 },

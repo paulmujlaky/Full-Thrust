@@ -12,6 +12,10 @@ struct TerrainBody {
     vec4 streets;
     vec4 imagery;
     vec4 site;
+    vec4 canopy;
+
+    // ScatterCatalog.CanopyShares: CanopyBands latitude bands of CoverCount covers, four to a vector.
+    vec4 canopyShares[41];
     vec4 palette[8];
     vec4 inverseMean[8];
 

@@ -169,18 +169,18 @@ public static class PlantTextures {
 
             var spread = (t + 0.5f) / (tufts * 2) - 0.5f;
             var origin = new float2(0.5f + spread * 0.55f + (random.NextSingle() - 0.5f) * 0.08f, 0.32f + MathF.Abs(spread) * 0.45f + random.NextSingle() * 0.12f);
-            var needles = 24;
+            var needles = 44;
 
             canvas.Line(new float2(0.5f, 0.8f), origin, 0.008f, color * 0.4f);
 
             for (var n = 0; n < needles; n++) {
 
                 var angle = -MathF.PI / 2 + (random.NextSingle() - 0.5f) * MathF.PI * 1.6f;
-                var length = reach * 0.45f * (0.55f + 0.45f * random.NextSingle());
+                var length = reach * 0.6f * (0.6f + 0.4f * random.NextSingle());
                 var tip = origin + new float2(MathF.Cos(angle), MathF.Sin(angle)) * length;
                 var shade = 0.7f + 0.6f * random.NextSingle();
 
-                canvas.Line(origin, tip, 0.0075f, color * shade);
+                canvas.Line(origin, tip, 0.0045f, color * shade);
 
             }
 

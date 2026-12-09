@@ -5,6 +5,7 @@ using Brutal.Numerics;
 using Brutal.StbApi;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Scatter;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 using FullThrust.Game.Rendering;
@@ -13,6 +14,13 @@ namespace FullThrust.Game.Terrain;
 
 [InlineArray(TerrainWeights.Count)]
 public struct ChannelVectors {
+
+    private float4 _element;
+
+}
+
+[InlineArray(TerrainMaterials.CanopyVectors)]
+public struct CanopyVectors {
 
     private float4 _element;
 
@@ -46,6 +54,12 @@ public struct TerrainBodyUniforms {
     // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
     public float4 Site;
 
+    // rgb: linear albedo of distant forest canopy; w: 1 when the body has one.
+    public float4 Canopy;
+
+    // ScatterCatalog.CanopyShares, four to a vector.
+    public CanopyVectors CanopyShares;
+
     // rgb: palette colour; w: 1 / mean luminance of the channel's texture.
     public ChannelVectors Palette;
 
@@ -64,6 +78,8 @@ public struct TerrainBodyArray {
 // Per-body detail texture arrays and uniforms mapping palette channels to layers.
 public sealed class TerrainMaterials : IDisposable {
 
+    public const int CanopyVectors = (ScatterCatalog.CanopyBands * TerrainCovers.Count + 3) / 4;
+
     public const int MaxBodies = 4;
 
     private readonly DeviceEx _device;
@@ -72,6 +88,7 @@ public sealed class TerrainMaterials : IDisposable {
     private readonly GpuTexture? _surface;
     private readonly GpuTexture _fallback;
     private readonly BufferEx _uniforms;
+    private TerrainBodyArray _bodyUniforms;
     private readonly VkSampler _sampler;
     private readonly VkSampler _tileSampler;
     private readonly VkSampler _coverSampler;
@@ -124,6 +141,7 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
+        _bodyUniforms = uniforms;
         _uniforms = uploader.CreateDeviceBuffer<TerrainBodyArray>("TerrainBodies", [uniforms], VkBufferUsageFlags.UniformBufferBit);
         uploader.Flush();
 
@@ -197,6 +215,27 @@ public sealed class TerrainMaterials : IDisposable {
 
     }
 
+    // Only before the first frame: every terrain draw reads these uniforms.
+    public void SetCanopyShares(GpuUploader uploader, int slot, ReadOnlySpan<float> shares) {
+
+        ref var body = ref _bodyUniforms[slot];
+        Span<float> padded = stackalloc float[CanopyVectors * 4];
+
+        shares[..Math.Min(shares.Length, padded.Length)].CopyTo(padded);
+
+        for (var v = 0; v < CanopyVectors; v++) {
+
+            body.CanopyShares[v] = new float4(padded[4 * v], padded[4 * v + 1], padded[4 * v + 2], padded[4 * v + 3]);
+
+        }
+
+        var staging = uploader.Stage<TerrainBodyArray>([_bodyUniforms]);
+
+        uploader.Commands.CopyBuffer(staging.VkBuffer, _uniforms.VkBuffer, [new VkBufferCopy { Size = ByteSize.Of<TerrainBodyArray>() }]);
+        uploader.Flush();
+
+    }
+
     public VkDescriptorSetLayout SetLayout { get; }
 
     public VkDescriptorSet Set { get; }
@@ -220,6 +259,12 @@ public sealed class TerrainMaterials : IDisposable {
             var site = terrain.Sites[0];
 
             result.Site = new float4(SpaceMath.ToFloat(site.Direction), (float)(site.Radius + 0.65 * site.Blend));
+
+        }
+
+        if (data.CanopyAlbedo.Length == 3) {
+
+            result.Canopy = new float4((float)data.CanopyAlbedo[0], (float)data.CanopyAlbedo[1], (float)data.CanopyAlbedo[2], 1);
 
         }
 

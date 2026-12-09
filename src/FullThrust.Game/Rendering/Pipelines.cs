@@ -9,6 +9,9 @@ public enum DepthMode {
     TestOnly,
     TestWrite,
 
+    // Only where an earlier pass wrote exactly this depth, so alpha-tested surfaces shade each visible pixel once.
+    Equal,
+
 }
 
 public unsafe struct PipelineDesc {
@@ -88,7 +91,7 @@ public static class Pipelines {
 
                 DepthTestEnable = desc.Depth != DepthMode.None,
                 DepthWriteEnable = desc.Depth == DepthMode.TestWrite,
-                DepthCompareOp = VkCompareOp.GreaterOrEqual,
+                DepthCompareOp = desc.Depth == DepthMode.Equal ? VkCompareOp.Equal : VkCompareOp.GreaterOrEqual,
 
             };
 

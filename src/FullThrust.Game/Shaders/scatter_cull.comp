@@ -40,6 +40,9 @@ uint Bucket(uint view, ScatterPrototype p, uint slot) {
 
 }
 
+// The layer of the block being culled, which draws need for its range.
+uint emitLayer = 0u;
+
 void Emit(uint bucket, uint index, uint chunk, uint lod, uint fade) {
 
     if (pc.mode.x == 0u) {
@@ -54,7 +57,7 @@ void Emit(uint bucket, uint index, uint chunk, uint lod, uint fade) {
 
     if (slot < views.counts.w) {
 
-        visible[slot] = uvec2(index, chunk | (lod << 16u) | (fade << 18u));
+        visible[slot] = uvec2(index, chunk | (lod << 16u) | (fade << 18u) | (emitLayer << 20u));
 
     }
 
@@ -92,6 +95,8 @@ void main() {
 
     ScatterBlock block = blocks[lo];
     uint local = thread - block.threads.x;
+
+    emitLayer = block.threads.y;
 
     if (local >= min(blockCounts[block.info.w], block.info.y)) {
 
@@ -153,7 +158,8 @@ void main() {
     ScatterPrototype p = prototypes[frame.prototype];
 
     float distanceToCamera = distance(frame.root, camera);
-    float range = p.placement.w;
+    ScatterLayer layer = layers[block.threads.y];
+    float range = layer.params.x;
     uint kind = uint(p.info.w) & 0xFFu;
 
     // Thinning: the quality setting everywhere, and grass also with distance, keeping a stable subset.
@@ -165,9 +171,14 @@ void main() {
 
     }
 
+    float thinning = TreeThinning(kind, layer, distanceToCamera);
+
+    keep *= thinning;
+    frame.scale *= inversesqrt(thinning);
+
     float chance = Unit(Pcg3d(uvec3(floatBitsToUint(instance.position.x), floatBitsToUint(instance.position.z), instance.prototype)).x);
 
-    if (distanceToCamera > range || chance >= keep) {
+    if (distanceToCamera > range || distanceToCamera < layer.params.z || chance >= keep) {
 
         visibility[index] = 0u;
 
@@ -223,7 +234,7 @@ void main() {
 
     }
 
-    if (((uint(p.info.w) >> 8u) & 1u) != 0u) {
+    if (((uint(p.info.w) >> 8u) & 1u) != 0u && layer.params.w < 0.5) {
 
         // Shadows switch levels at the middle of the camera's crossfade.
         uint shadowLod = lod;
@@ -233,6 +244,9 @@ void main() {
             shadowLod = lod + 1u;
 
         }
+
+        // Soft sun shadows hide the difference, so they draw one level coarser.
+        shadowLod = min(shadowLod + 1u, slots - 1u);
 
         for (uint v = 1u; v < views.counts.x; v++) {
 

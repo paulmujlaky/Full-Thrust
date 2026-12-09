@@ -336,7 +336,7 @@ public sealed class ScatterLibrary : IDisposable {
             layers[i] = new GpuScatterLayer {
 
                 Info = new int4(layer.FirstRule, layer.RuleCount, layer.Seed, layer.CellLevel),
-                Params = new float4((float)layer.Range, (float)layer.CellSize, 0, 0),
+                Params = new float4((float)layer.Range, (float)layer.CellSize, (float)layer.Start, layer.CastShadows ? 0 : 1),
 
             };
 
@@ -384,6 +384,7 @@ public sealed class ScatterLibrary : IDisposable {
                 BaseColor = material.BaseColor,
                 Textures = new int4(material.BaseColorTexture >= 0 ? slots[material.BaseColorTexture] : WhiteSrgb, material.NormalTexture >= 0 ? slots[material.NormalTexture] : -1, material.MetallicRoughnessTexture >= 0 ? slots[material.MetallicRoughnessTexture] : -1, (cutout ? 1 : 0) | (foliage ? 2 : 0)),
                 Params = new float4(material.Metallic, material.Roughness, material.AlphaCutoff, material.NormalScale),
+                Mean = new float4(MeanColor(material.BaseColorTexture >= 0 ? model.Textures[material.BaseColorTexture] : null) * new float3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z), 0),
 
             });
 
@@ -455,6 +456,41 @@ public sealed class ScatterLibrary : IDisposable {
         }
 
         return new LoadedModel(parts.ToArray(), shape);
+
+    }
+
+    // Linear mean of a colour texture, so ground tinting can carry a prop to the ground's brightness and keep its detail.
+    private static float3 MeanColor(TextureData? texture) {
+
+        if (texture is null || texture.Pixels.Length < 4) {
+
+            return float3.One;
+
+        }
+
+        var sum = float3.Zero;
+        var weight = 0f;
+        var pixels = texture.Pixels;
+
+        for (var i = 0; i + 3 < pixels.Length; i += 4 * 37) {
+
+            var alpha = pixels[i + 3] / 255f;
+            var color = new float3(Linear(pixels[i]), Linear(pixels[i + 1]), Linear(pixels[i + 2]));
+
+            sum += (texture.Srgb ? color : new float3(pixels[i], pixels[i + 1], pixels[i + 2]) / 255f) * alpha;
+            weight += alpha;
+
+        }
+
+        return weight > 0 ? sum / weight : float3.One;
+
+        static float Linear(byte value) {
+
+            var c = value / 255f;
+
+            return c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+
+        }
 
     }
 
@@ -545,7 +581,7 @@ public sealed class ScatterLibrary : IDisposable {
 
         if (foliage) {
 
-            // Cards are lit as part of a rounded crown rather than as flat planes, so both faces share one normal.
+            // Cards are lit as part of a rounded crown rather than as flat planes, so both faces share one normal; clump normals keep some lumpiness.
             var outward = species.Kind == ScatterKind.Grass
                 ? float3.NormalizeOrZero(new float3(position.X, 0, position.Z) * 0.6f + float3.UnitY)
                 : float3.NormalizeOrZero(inside / canopy.Extent);
@@ -554,7 +590,7 @@ public sealed class ScatterLibrary : IDisposable {
 
                 var facing = float3.Dot(normal, outward) < 0 ? -normal : normal;
 
-                normal = float3.NormalizeOrZero(float3.Lerp(facing, outward, species.Kind == ScatterKind.Grass ? 0.5f : 0.75f));
+                normal = float3.NormalizeOrZero(float3.Lerp(facing, outward, species.Kind == ScatterKind.Grass ? 0.5f : 0.55f));
 
                 if (normal == float3.Zero) {
 

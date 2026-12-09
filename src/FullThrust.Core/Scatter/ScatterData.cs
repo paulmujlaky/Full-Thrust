@@ -62,6 +62,11 @@ public sealed class ScatterLayerData {
     // Camera distance beyond which the layer neither generates nor draws.
     public double Range { get; set; } = 1000;
 
+    // Camera distance the layer starts at, fading in just beyond it; a far layer of sparse, larger trees takes over where a near one ends.
+    public double Start { get; set; }
+
+    public bool CastShadows { get; set; } = true;
+
     public int Seed { get; set; } = 1;
 
     public List<ScatterRuleData> Rules { get; set; } = [];

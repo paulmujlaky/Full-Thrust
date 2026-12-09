@@ -161,7 +161,9 @@ void main() {
 
     // Land cover, with its texel edges broken up so forest margins do not follow the data's grid.
     uint cover = 0u;
-    float shore = 1.0 - smoothstep(0.5, 2.5, height);
+    // Only bodies with seas have a shoreline at height zero.
+    bool ocean = g.center.w > 0.5;
+    float shore = ocean ? 1.0 - smoothstep(0.5, 2.5, height) : 0.0;
     vec3 ground = SrgbToLinear(surface.rgb);
 
     if (g.tile.x >= 0) {
@@ -185,7 +187,7 @@ void main() {
 
     }
 
-    if (cover == 1u || cover == 2u || height < 0.05) {
+    if (cover == 1u || cover == 2u || ocean && height < 0.05) {
 
         return;
 

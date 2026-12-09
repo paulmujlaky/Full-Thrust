@@ -46,10 +46,14 @@ void main() {
     InstanceFrame place = PlaceInstance(instance, entry.y & 0xFFFFu, camera);
     ScatterPrototype p = prototypes[place.prototype];
 
+    float distanceToCamera = distance(place.root, camera);
+    ScatterLayer layer = layers[(entry.y >> 20u) & 0xFFFu];
+    float range = layer.params.x;
+
+    place.scale *= inversesqrt(TreeThinning(uint(p.info.w) & 0xFFu, layer, distanceToCamera));
+
     float radius = p.bounds.w * place.scale;
     vec3 center = place.root + place.basis * (p.bounds.xyz * place.scale);
-    float distanceToCamera = distance(place.root, camera);
-    float range = p.placement.w;
 
     // Shadow views look down the sunlight; the camera looks at the centre.
     vec3 toViewer = pc.view.y >= 0 ? frame.sunDirection.xyz : normalize(camera - center);
@@ -99,7 +103,7 @@ void main() {
 
     // Fades in over the mesh level's crossfade and out at the range's end.
     uint crossing = (entry.y >> 18u) & 3u;
-    float rangeFade = 1.0 - smoothstep(0.88 * range, range, distanceToCamera);
+    float rangeFade = (1.0 - smoothstep(0.88 * range, range, distanceToCamera)) * LayerFadeIn(layer, distanceToCamera);
 
     vFade = vec2(0.0, rangeFade);
 

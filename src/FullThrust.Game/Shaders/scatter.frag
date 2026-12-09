@@ -19,6 +19,9 @@ layout(location = 9) flat in vec3 vUp;
 
 layout(location = 0) out vec4 outColor;
 
+// The depth prepass already settled which leaf covers each pixel, so hidden ones are rejected before shading.
+layout(early_fragment_tests) in;
+
 #include "scatter_surface.glsl"
 
 void main() {
@@ -56,7 +59,7 @@ void main() {
 
     Surface s;
 
-    s.albedo = ScatterAlbedo(base.rgb);
+    s.albedo = ScatterAlbedo(base.rgb, material);
     s.metallic = material.params.x;
     s.roughness = material.params.y;
 
@@ -71,12 +74,22 @@ void main() {
 
     s.occlusion = vOcclusion * ScreenOcclusion(gl_FragCoord.xy, s.albedo);
     s.emissive = vec3(0.0);
-    s.reflectance = 0.04;
+    // Rounded crown normals turn grazing at silhouettes; leaves there scatter light rather than mirror the sky.
+    bool leaves = (material.textures.w & 2) != 0;
+
+    s.reflectance = leaves ? 0.02 : 0.04;
+    s.roughness = leaves ? max(s.roughness, 0.85) : s.roughness;
     s.geometricNormal = geometric;
     s.relief = 0.0;
     s.regolith = 0.0;
 
     vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
+
+    if (leaves) {
+
+        n = LeafNormal(n, v);
+
+    }
 
     // Cards light from whichever side faces the sun, so the shadow test uses the lit side too.
     vec3 shadowNormal = (material.textures.w & 2) != 0 && dot(geometric, frame.sunDirection.xyz) < 0.0 ? -geometric : geometric;

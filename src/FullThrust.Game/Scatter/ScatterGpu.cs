@@ -139,6 +139,9 @@ public struct GpuScatterMaterial {
     public int4 Textures;
     public float4 Params;
 
+    // Linear mean base colour, rgb.
+    public float4 Mean;
+
 }
 
 // Mirrors Shaders/scatter_push.glsl.

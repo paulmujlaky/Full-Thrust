@@ -80,6 +80,9 @@ public sealed class TerrainData {
 
     public List<SiteData> Sites { get; set; } = [];
 
+    // Linear albedo a forest canopy averages to from afar, its shade included; empty leaves forest to the imagery.
+    public double[] CanopyAlbedo { get; set; } = [];
+
     // Ground scatter definition relative to data/scatter; empty leaves the ground bare.
     public string Scatter { get; set; } = "";
 

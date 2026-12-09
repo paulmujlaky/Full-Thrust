@@ -83,7 +83,7 @@ struct ScatterLayer {
     // First rule, rule count, seed, cell level.
     uvec4 info;
 
-    // Range, cell size in metres.
+    // Range, cell size and start in metres; w is 1 when the layer casts no shadows.
     vec4 params;
 
 };
@@ -121,7 +121,7 @@ struct ScatterGeneration {
     // Chunk offset inside the tile, albedo gain, the body radius.
     vec4 tileOffset;
 
-    // Chunk centre in the body-fixed frame.
+    // Chunk centre in the body-fixed frame; w is 1 when the body has seas.
     vec4 center;
 
     // Clearings as capsules in chunk-local metres: (a, radius), (b, blend).
@@ -138,6 +138,9 @@ struct ScatterMaterial {
 
     // Metallic, roughness, alpha cutoff, normal scale.
     vec4 params;
+
+    // Linear mean base colour.
+    vec4 mean;
 
 };
 
@@ -340,5 +343,32 @@ float FadeNoise(vec2 pixel, float seconds) {
     vec2 p = pixel + vec2(47.0, 17.0) * fract(seconds * 7.0);
 
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+
+}
+
+// A crown is a cloud of leaves, not a shell: at its silhouette the leaves still face every way, so no Fresnel mirror forms there.
+vec3 LeafNormal(vec3 n, vec3 v) {
+
+    return normalize(n + v * max(0.6 - dot(n, v), 0.0));
+
+}
+
+// A far layer fades in over the start of its band while the near layer it takes over from fades out.
+float LayerFadeIn(ScatterLayer layer, float distanceToCamera) {
+
+    return layer.params.z > 0.0 ? smoothstep(layer.params.z, layer.params.z * 1.15, distanceToCamera) : 1.0;
+
+}
+
+// Toward the end of a near layer, trees thin to a stable subset and the survivors grow to keep the canopy closed; this returns the share kept.
+float TreeThinning(uint kind, ScatterLayer layer, float distanceToCamera) {
+
+    if ((kind != KindTree && kind != KindPalm) || layer.params.z > 0.0) {
+
+        return 1.0;
+
+    }
+
+    return mix(1.0, 0.4, smoothstep(0.35 * layer.params.x, layer.params.x, distanceToCamera));
 
 }

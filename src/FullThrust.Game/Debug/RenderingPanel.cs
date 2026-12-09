@@ -1,6 +1,7 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Scatter;
 using FullThrust.Game.Terrain;
 
 namespace FullThrust.Game.Debug;
@@ -18,8 +19,9 @@ public sealed class RenderingPanel : IDebugPanel {
     private readonly AtmosphereRenderer _atmosphere;
     private readonly ExposureController _exposure;
     private readonly BloomPass _bloom;
+    private readonly ScatterRenderer? _scatter;
 
-    public RenderingPanel(TerrainRenderer terrain, MeshPass meshes, ModelLibrary models, SceneLighting lighting, ShadowMaps shadows, AmbientOcclusion occlusion, BackgroundPass background, AtmosphereRenderer atmosphere, ExposureController exposure, BloomPass bloom) {
+    public RenderingPanel(TerrainRenderer terrain, MeshPass meshes, ModelLibrary models, SceneLighting lighting, ShadowMaps shadows, AmbientOcclusion occlusion, BackgroundPass background, AtmosphereRenderer atmosphere, ExposureController exposure, BloomPass bloom, ScatterRenderer? scatter) {
 
         _terrain = terrain;
         _meshes = meshes;
@@ -31,12 +33,54 @@ public sealed class RenderingPanel : IDebugPanel {
         _atmosphere = atmosphere;
         _exposure = exposure;
         _bloom = bloom;
+        _scatter = scatter;
 
     }
 
     public string Title => "Rendering";
 
     public bool Visible { get; set; } = true;
+
+    private void DrawScatter() {
+
+        if (_scatter is null) {
+
+            return;
+
+        }
+
+        ImGui.SeparatorText("Ground scatter"u8);
+
+        var enabled = _scatter.Enabled;
+
+        if (ImGui.Checkbox("Plants and rocks"u8, ref enabled)) {
+
+            _scatter.Enabled = enabled;
+
+        }
+
+        var density = _scatter.DensityScale;
+
+        if (ImGui.SliderFloat("Density"u8, ref density, 0.1f, 1.0f, "%.2f"u8)) {
+
+            _scatter.DensityScale = density;
+
+        }
+
+        var detail = _scatter.LodScale;
+
+        if (ImGui.SliderFloat("Detail distance"u8, ref detail, 0.25f, 2.0f, "%.2fx"u8)) {
+
+            _scatter.LodScale = detail;
+
+        }
+
+        var planner = _scatter.Planner;
+
+        ImGui.Text($"Blocks {_scatter.ActiveBlocks}  generating {_scatter.Generations}  cull threads {_scatter.CullThreads}");
+        ImGui.Text($"Pool {planner.PoolCapacity - planner.PoolFree}/{planner.PoolCapacity} instances  starved {planner.Starved}  waiting {planner.Waiting}");
+
+    }
 
     private void DrawCamera() {
 
@@ -290,6 +334,8 @@ public sealed class RenderingPanel : IDebugPanel {
 
         ImGui.SeparatorText("Meshes"u8);
         ImGui.Text($"Models {_models.ModelCount}  draw calls {_meshes.DrawCount}");
+
+        DrawScatter();
 
         ImGui.SeparatorText("Terrain"u8);
         ImGui.Text($"Draws {_terrain.DrawCount}  resident {_terrain.ResidentChunks}  uploads {_terrain.Uploads}");

@@ -136,6 +136,11 @@ public static class GltfModelWriter {
 
                     Thread.Sleep(50 * (attempt + 1));
 
+                } catch (UnauthorizedAccessException) when (attempt < 5) {
+
+                    // A virus scanner briefly holds a freshly written file.
+                    Thread.Sleep(100 * (attempt + 1));
+
                 }
 
             }

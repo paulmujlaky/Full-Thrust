@@ -381,6 +381,35 @@ vec3 TileRelief(vec3 normal, vec3 coord, int levels, float metresPerUnit, vec3 d
 
 }
 
+// Must match ScatterCatalog.CanopyBands and TerrainCovers.Count.
+const int CanopyBands = 9;
+const uint CoverCount = 18u;
+
+// Share of the ground scatter trees crown, from the four nearest cover texels, between the bands either side of this latitude.
+float CanopyShare(uvec4 classes, vec4 weights, vec3 bodyUp) {
+
+    float latitude = degrees(asin(clamp(abs(bodyUp.y), 0.0, 1.0)));
+    float band = clamp(latitude / (90.0 / float(CanopyBands)) - 0.5, 0.0, float(CanopyBands - 1));
+    uint low = uint(band);
+    uint high = min(low + 1u, uint(CanopyBands - 1));
+    float share = 0.0;
+
+    for (int i = 0; i < 4; i++) {
+
+        uint c = min(classes[i], CoverCount - 1u);
+        uint a = low * CoverCount + c;
+        uint b = high * CoverCount + c;
+        float lowShare = terrain.bodies[pc.body.x].canopyShares[a >> 2u][a & 3u];
+        float highShare = terrain.bodies[pc.body.x].canopyShares[b >> 2u][b & 3u];
+
+        share += weights[i] * mix(lowShare, highShare, fract(band));
+
+    }
+
+    return share;
+
+}
+
 void main() {
 
     TerrainBody body = terrain.bodies[pc.body.x];
@@ -406,6 +435,7 @@ void main() {
     float tileHeight = 0.0;
     float seaShare = 0.0;
     float lakeShare = 0.0;
+    float forestShare = 0.0;
 
     if (tileLayer >= 0) {
 
@@ -429,6 +459,7 @@ void main() {
 
         seaShare = dot(w, vec4(equal(classes, uvec4(1u))));
         lakeShare = dot(w, vec4(equal(classes, uvec4(2u))));
+        forestShare = CanopyShare(classes, w, bodyUp);
 
         // The graded apron is dry land whatever the cover data says.
         if (body.site.w > 0.0) {
@@ -639,10 +670,29 @@ void main() {
     s.albedo *= exp2(cover * vec3(0.85, 0.72, 0.6));
     s.albedo *= mix(vec3(1.0), exp2(cover * vec3(0.6, -0.12, -0.45)), vWeights0.x);
 
-    // Wet ground just above the waterline is darker and glossier.
+    // Forest cover takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach.
+    if (body.canopy.w > 0.0 && pc.detail.w <= 0.0 && forestShare > 0.0) {
+
+        float reach = -pc.detail.w;
+        float canopy = forestShare * smoothstep(0.3 * reach, reach, length(frame.cameraPosition.xyz - vWorldPosition));
+
+        // Crown-sized lumps, lit on top and dark between, until they shrink below a pixel.
+        float lumps = ValueNoise(vDetail * 0.125, DetailPeriod * 0.125) * 0.6 + ValueNoise(vDetail * 0.25 + 7.0, DetailPeriod * 0.25) * 0.4;
+        float resolved = 1.0 - smoothstep(3.0, 12.0, metresPerPixel);
+        vec3 crowns = body.canopy.rgb * mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
+
+        s.albedo = mix(s.albedo, crowns, canopy);
+        s.roughness = mix(s.roughness, 0.9, canopy);
+
+        // Crowns shade the gaps between them, which a flat surface cannot.
+        s.occlusion *= mix(1.0, 0.5, canopy);
+
+    }
+
+    // Wet ground just above the waterline is darker and glossier, unless trees stand on it.
     if (ocean && shore >= 0.0 && shore < 1.5 && !lake) {
 
-        float wet = 1.0 - smoothstep(0.0, 1.5, shore);
+        float wet = (1.0 - smoothstep(0.0, 1.5, shore)) * (1.0 - forestShare);
 
         s.albedo *= 1.0 - 0.45 * wet;
         s.roughness = mix(s.roughness, 0.25, wet);

@@ -69,6 +69,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
     private int _blockCount;
     private int _viewCount;
     private bool _ready;
+    private bool _enabled = true;
     private double _previousSeconds;
 
     public unsafe ScatterRenderer(VulkanContext context, GpuUploader uploader, ShaderLibrary shaders, Renderer renderer, TerrainRenderer terrain, ScatterCatalog catalog, FloatingOrigin origin, Camera camera, string modelsRoot) {
@@ -195,6 +196,78 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         ], null);
 
         CreatePipelines(shaders, renderer.SceneRenderPass, renderer.DepthRenderPass, renderer.ShadowRenderPass);
+        ShadeCanopy();
+
+        foreach (var entry in catalog.Bodies) {
+
+            foreach (var body in terrain.Bodies) {
+
+                if (body.Body.Index == entry.Body) {
+
+                    terrain.SetCanopyShares(uploader, body, catalog.CanopyShares(entry));
+
+                }
+
+            }
+
+        }
+
+    }
+
+    // Hands the terrain the reach of each body's trees, so forest beyond it is shaded as canopy.
+    private void ShadeCanopy() {
+
+        foreach (var body in _terrain.Bodies) {
+
+            body.CanopyReach = 0;
+
+        }
+
+        if (!_enabled) {
+
+            return;
+
+        }
+
+        var catalog = _library.Catalog;
+
+        foreach (var entry in catalog.Bodies) {
+
+            var reach = 0.0;
+
+            for (var l = entry.FirstLayer; l < entry.FirstLayer + entry.LayerCount; l++) {
+
+                var layer = catalog.Layers[l];
+
+                if (layer.Start > 0) {
+
+                    continue;
+
+                }
+
+                for (var r = layer.FirstRule; r < layer.FirstRule + layer.RuleCount; r++) {
+
+                    if (catalog.Species[catalog.Rules[r].Species].Kind is ScatterKind.Tree or ScatterKind.Palm) {
+
+                        reach = Math.Max(reach, layer.Range);
+
+                    }
+
+                }
+
+            }
+
+            foreach (var body in _terrain.Bodies) {
+
+                if (body.Body.Index == entry.Body) {
+
+                    body.CanopyReach = (float)reach;
+
+                }
+
+            }
+
+        }
 
     }
 
@@ -221,7 +294,18 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     public RenderStage Stage => RenderStage.Opaque;
 
-    public bool Enabled { get; set; } = true;
+    public bool Enabled {
+
+        get => _enabled;
+
+        set {
+
+            _enabled = value;
+            ShadeCanopy();
+
+        }
+
+    }
 
     public bool CastsDepth => Enabled && _ready;
 
@@ -330,13 +414,14 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
             FragmentShader = "scatter.frag",
             VertexInput = VertexInput.For<ScatterVertex>(),
             Cull = VkCullModeFlags.BackBit,
-            Depth = DepthMode.TestWrite,
+            Depth = DepthMode.Equal,
 
         };
 
         _opaque[0] = Pipelines.Create(_device, shaders, desc);
         desc.Cull = VkCullModeFlags.None;
         _opaque[1] = Pipelines.Create(_device, shaders, desc);
+        desc.Depth = DepthMode.TestWrite;
         desc.VertexShader = "impostor.vert";
         desc.FragmentShader = "impostor.frag";
         _opaque[2] = Pipelines.Create(_device, shaders, desc);
@@ -531,8 +616,10 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         gpu.A = new int4(record.Slot * TerrainChunkBuilder.VertexCount, cells, generation.Layer, generation.Offset);
         gpu.B = new int4(generation.Block, record.Node.Face, record.Node.X * cells, record.Node.Y * cells);
-        gpu.TileOffset = new float4(record.TileOffset, (float)BodyAlbedoGain(record.Body), (float)radius);
-        gpu.Center = new float4(SpaceMath.ToFloat(record.Center / radius), 0);
+        var data = BodyData(record.Body);
+
+        gpu.TileOffset = new float4(record.TileOffset, (float)(data?.AlbedoGain ?? 1), (float)radius);
+        gpu.Center = new float4(SpaceMath.ToFloat(record.Center / radius), data?.Ocean == true ? 1 : 0);
 
         var count = 0;
 
@@ -582,19 +669,19 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     }
 
-    private double BodyAlbedoGain(int body) {
+    private TerrainData? BodyData(int body) {
 
         foreach (var entry in _terrain.Bodies) {
 
             if (entry.Body.Index == body) {
 
-                return entry.Data.AlbedoGain;
+                return entry.Data;
 
             }
 
         }
 
-        return 1;
+        return null;
 
     }
 
