@@ -25,6 +25,13 @@ string? Value(string name) {
 
 double Number(string name, double fallback) => Value(name) is { } text ? double.Parse(text, CultureInfo.InvariantCulture) : fallback;
 
+// A hex mask of logical processors; FFFF0000 keeps the dev box off its unstable P-cores (README, Running).
+if (Value("--affinity") is { } affinity) {
+
+    System.Diagnostics.Process.GetCurrentProcess().ProcessorAffinity = (nint)Convert.ToInt64(affinity, 16);
+
+}
+
 options.SmokeFrames = (int)Number("--frames", 0);
 
 if (Value("--window")?.Split('x') is [var width, var height]) {
@@ -79,6 +86,7 @@ if (Value("--eclipse") is { } eclipse) {
 options.DebugVolume = args.Contains("--debug-volume");
 options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
+options.CameraSpeed = Number("--camera-speed", 0);
 options.Rocket = Value("--rocket");
 
 if (Value("--scenario") is { } scenario) {

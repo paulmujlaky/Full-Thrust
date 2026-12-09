@@ -36,6 +36,8 @@ The game can be run with various command line arguments to specify the rocket, s
 sh run.sh --rocket harrier --scenario launchpad --throttle 1 --stage 1 --sas --auto-stage --time-scale 8 --frames 3600 --capture-every 450 --camera-distance 140
 ```
 
+`--camera-site <lat>,<lon>,<height>` pins the camera above a place, and `--camera-speed <m/s>` flies it along `--camera-yaw` at that height above the ground, which streams terrain hard. `--affinity <hex mask>` pins the game to chosen logical processors. On the dev machine's i9-13900K (old microcode), the P-cores corrupt memory under boost, and P-core 0 does it most often. Until the BIOS is updated, use `--affinity FFFF0000` (E-cores only). At 1440p it costs about 0.3 ms a frame.
+
 ## Terrain data
 
 Earth and the Moon use real elevation, imagery and land cover baked into tile packs under `data/terrain` (about 2.5 GB, not in the repository). The game will not start without them. Bake them once. Downloads and prepared rasters take about 31 GB in `%LOCALAPPDATA%\FullThrust\terrain-sources` and can be deleted afterwards. Finished faces are kept if a bake is interrupted.

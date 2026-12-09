@@ -80,6 +80,9 @@ public sealed class GameOptions {
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
 
+    // Metres per second the site camera travels along its yaw, holding its height above the ground.
+    public double CameraSpeed;
+
     // Replaces the shaded scene with a debug view for captures: "ao" or "cascades".
     public string? DebugView;
 
@@ -853,6 +856,19 @@ public sealed class GameApp : IDisposable {
         if (_site is { } site) {
 
             var direction = CelestialSystem.BodyFixedPoint(body, site.X * Math.PI / 180, site.Y * Math.PI / 180, 0) / body.Radius;
+            var yaw = double.IsNaN(_options.CameraYaw) ? 0 : _options.CameraYaw * Math.PI / 180;
+            var pitch = double.IsNaN(_options.CameraPitch) ? 0 : _options.CameraPitch * Math.PI / 180;
+
+            if (_options.CameraSpeed != 0) {
+
+                var siteEast = double3.Normalize(double3.Cross(double3.UnitY, direction));
+                var heading = double3.Cross(direction, siteEast) * Math.Cos(yaw) + siteEast * Math.Sin(yaw);
+                var arc = _options.CameraSpeed * (time - _options.StartTime) / body.Radius;
+
+                direction = direction * Math.Cos(arc) + heading * Math.Sin(arc);
+
+            }
+
             var ground = body.Terrain?.GroundHeight(direction) ?? 0;
 
             camera.Position = _bodies.BodyFixedToWorld(body.Index, direction * (body.Radius + ground + site.Z), time).Position;
@@ -861,8 +877,6 @@ public sealed class GameApp : IDisposable {
             var axis = body.RotationAt(time) * double3.UnitY;
             var east = double3.Normalize(double3.Cross(axis, up));
             var north = double3.Cross(up, east);
-            var yaw = double.IsNaN(_options.CameraYaw) ? 0 : _options.CameraYaw * Math.PI / 180;
-            var pitch = double.IsNaN(_options.CameraPitch) ? 0 : _options.CameraPitch * Math.PI / 180;
             var forward = (north * Math.Cos(yaw) + east * Math.Sin(yaw)) * Math.Cos(pitch) + up * Math.Sin(pitch);
 
             camera.Rotation = OrbitCameraRig.LookRotation(forward, up);
