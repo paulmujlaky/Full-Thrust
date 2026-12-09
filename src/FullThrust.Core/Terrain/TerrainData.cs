@@ -6,6 +6,23 @@ public sealed class TerrainData {
     // continental or cratered.
     public string Type { get; set; } = "continental";
 
+    // Where heights come from: procedural, or baked tiles at Path (see TerrainFactory).
+    public string Source { get; set; } = "procedural";
+
+    // Baked tile pack, relative to a data/terrain folder.
+    public string Path { get; set; } = "";
+
+    // Scales the slope-driven relief synthesised below baked data.
+    public double DetailGain { get; set; } = 1;
+
+    // Linear gain and saturation applied to baked imagery, matching it to the renderer's albedo scale.
+    public double AlbedoGain { get; set; } = 1;
+
+    public double AlbedoSaturation { get; set; } = 1;
+
+    // Detail material channel for each land cover class, by name; classes left out use TerrainPalette's defaults.
+    public Dictionary<string, string> CoverMaterials { get; set; } = [];
+
     public int Seed { get; set; } = 1;
 
     // Heights below zero are covered by water; ground contact treats the sea surface as solid.
@@ -91,6 +108,9 @@ public sealed class SiteData {
 
     // The pad never sits lower than this, keeping coastal sites dry.
     public double MinimumHeight { get; set; } = 5;
+
+    // Land cover laid over the graded ground, e.g. mown grass; a TerrainCover name.
+    public string Cover { get; set; } = "Grass";
 
     public List<GroveData> Groves { get; set; } = [];
 

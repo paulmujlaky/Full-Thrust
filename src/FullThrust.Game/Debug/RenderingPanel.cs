@@ -294,6 +294,7 @@ public sealed class RenderingPanel : IDebugPanel {
         ImGui.SeparatorText("Terrain"u8);
         ImGui.Text($"Draws {_terrain.DrawCount}  resident {_terrain.ResidentChunks}  uploads {_terrain.Uploads}");
         ImGui.Text($"Built {_terrain.ChunksBuilt}  in flight {_terrain.JobsInFlight}");
+        ImGui.Text($"Tiles resident {_terrain.ResidentTiles}  uploads {_terrain.TileUploads}");
 
         foreach (var body in _terrain.Bodies) {
 

@@ -19,18 +19,18 @@ public static class CelestialSystemLoader {
 
     };
 
-    public static CelestialSystem LoadFile(string path, IOrbitPropagator propagator) => Load(File.ReadAllText(path), propagator);
+    public static CelestialSystem LoadFile(string path, IOrbitPropagator propagator, ITerrainFactory? terrain = null) => Load(File.ReadAllText(path), propagator, terrain);
 
-    public static CelestialSystem Load(string json, IOrbitPropagator propagator) {
+    public static CelestialSystem Load(string json, IOrbitPropagator propagator, ITerrainFactory? terrain = null) {
 
         var data = JsonSerializer.Deserialize<CelestialSystemData>(json, Options)
             ?? throw new InvalidDataException("Celestial system file is empty.");
 
-        return Build(data, propagator);
+        return Build(data, propagator, terrain);
 
     }
 
-    public static CelestialSystem Build(CelestialSystemData data, IOrbitPropagator propagator) {
+    public static CelestialSystem Build(CelestialSystemData data, IOrbitPropagator propagator, ITerrainFactory? terrain = null) {
 
         var ordered = OrderParentsFirst(data.Bodies);
         var bodies = new CelestialBody[ordered.Count];
@@ -40,7 +40,7 @@ public static class CelestialSystemLoader {
             var definition = ordered[i];
             var parent = definition.Parent is null ? null : Array.Find(bodies, b => b is not null && b.Name == definition.Parent);
 
-            bodies[i] = CreateBody(i, definition, parent);
+            bodies[i] = CreateBody(i, definition, parent, terrain ?? TerrainFactory.Default);
             parent?.ChildList.Add(bodies[i]);
 
         }
@@ -49,7 +49,7 @@ public static class CelestialSystemLoader {
 
     }
 
-    private static CelestialBody CreateBody(int index, CelestialBodyData definition, CelestialBody? parent) {
+    private static CelestialBody CreateBody(int index, CelestialBodyData definition, CelestialBody? parent, ITerrainFactory terrain) {
 
         Validate(definition, parent);
 
@@ -75,7 +75,7 @@ public static class CelestialSystemLoader {
                 Atmosphere = definition.Atmosphere,
                 Clouds = definition.Clouds,
                 AtmosphereModel = CreateAtmosphere(definition, mu),
-                Terrain = CreateTerrain(definition),
+                Terrain = CreateTerrain(definition, terrain),
                 TerrainData = definition.Terrain,
                 DebugColor = color,
 
@@ -116,7 +116,7 @@ public static class CelestialSystemLoader {
             Atmosphere = definition.Atmosphere,
             Clouds = definition.Clouds,
             AtmosphereModel = CreateAtmosphere(definition, mu),
-            Terrain = CreateTerrain(definition),
+            Terrain = CreateTerrain(definition, terrain),
             TerrainData = definition.Terrain,
             DebugColor = color,
 
@@ -136,7 +136,7 @@ public static class CelestialSystemLoader {
 
     }
 
-    private static ProceduralTerrain? CreateTerrain(CelestialBodyData definition) => definition.Terrain is { } terrain ? new ProceduralTerrain(terrain, definition.Radius) : null;
+    private static ITerrain? CreateTerrain(CelestialBodyData definition, ITerrainFactory terrain) => definition.Terrain is { } data ? terrain.Create(data, definition.Radius) : null;
 
     private static void Validate(CelestialBodyData definition, CelestialBody? parent) {
 

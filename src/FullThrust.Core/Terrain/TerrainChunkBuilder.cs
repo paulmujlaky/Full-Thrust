@@ -23,6 +23,9 @@ public struct TerrainVertex {
     public float3 MorphNormal;
     public float MorphHeight;
 
+    // Position across the chunk in [0, 1], for looking up its baked tile.
+    public float2 Uv;
+
 }
 
 // One quadtree chunk: a grid plus skirts hiding cracks between levels. One builder per thread; Build does not allocate.
@@ -67,7 +70,7 @@ public sealed class TerrainChunkBuilder {
                 var i = gy * Border + gx;
                 var direction = CubeSphere.Direction(node.Face, node.U0 + (gx - 1) * step, node.V0 + (gy - 1) * step);
                 var sample = terrain.Sample(direction, resolution);
-                var height = ocean ? Math.Max(sample.Height, 0) : sample.Height;
+                var height = ocean ? TerrainExtensions.Ground(sample) : sample.Height;
 
                 _directions[i] = direction;
                 _samples[i] = sample;
@@ -105,7 +108,7 @@ public sealed class TerrainChunkBuilder {
                 var surface = palette.Surface(sample, direction, slope, out var weights);
                 var local = _positions[i] - center;
 
-                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = Pack(surface), Materials0 = weights.Pack(0), Materials1 = weights.Pack(4), Height = (float)sample.Height };
+                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = Pack(surface), Materials0 = weights.Pack(0), Materials1 = weights.Pack(4), Height = (float)Shoreline(sample, ocean), Uv = new float2((float)x / Quads, (float)y / Quads) };
 
                 extent = Math.Max(extent, local.Length());
 
@@ -144,10 +147,10 @@ public sealed class TerrainChunkBuilder {
             for (var px = 0; px < ParentBorder; px++) {
 
                 var direction = CubeSphere.Direction(node.Face, node.U0 + (px - 1) * 2 * step, node.V0 + (py - 1) * 2 * step);
-                var height = terrain.Sample(direction, resolution).Height;
+                var sample = terrain.Sample(direction, resolution);
 
-                _parentHeights[py * ParentBorder + px] = height;
-                _parentPositions[py * ParentBorder + px] = direction * (radius + (ocean ? Math.Max(height, 0) : height));
+                _parentHeights[py * ParentBorder + px] = Shoreline(sample, ocean);
+                _parentPositions[py * ParentBorder + px] = direction * (radius + (ocean ? TerrainExtensions.Ground(sample) : sample.Height));
 
             }
 
@@ -262,6 +265,19 @@ public sealed class TerrainChunkBuilder {
         }
 
         return indices.ToArray();
+
+    }
+
+    // Signed height for drawing the shore: below zero exactly where the sea covers the ground, so land below sea level stays dry.
+    private static double Shoreline(in TerrainSample sample, bool ocean) {
+
+        if (!ocean) {
+
+            return sample.Height;
+
+        }
+
+        return sample.Ocean >= 0.5f ? Math.Min(sample.Height, -0.05) : Math.Max(sample.Height, 0.05);
 
     }
 

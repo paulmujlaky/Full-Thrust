@@ -15,8 +15,6 @@ internal sealed class FlightHarness : IDisposable {
 
     public const double Step = 1.0 / 50.0;
 
-    public const double LaunchLatitude = 28.5 * Math.PI / 180;
-
     public FlightHarness() {
 
         System = TestData.EarthMoon();
@@ -72,7 +70,9 @@ internal sealed class FlightHarness : IDisposable {
 
         var preset = Rocket(rocket);
 
-        Focus.Craft = CraftPlacement.OnSurface(System, Earth, LaunchLatitude, 0, preset, Clock.UniversalTime).Spawn(World, preset);
+        var site = Earth.Terrain!.Sites[0];
+
+        Focus.Craft = CraftPlacement.OnSurface(System, Earth, site.Latitude, site.Longitude, preset, Clock.UniversalTime).Spawn(World, preset);
 
         return Focus.Craft;
 

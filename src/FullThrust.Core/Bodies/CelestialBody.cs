@@ -64,13 +64,7 @@ public sealed class CelestialBody {
     public double SurfaceHeight(double3 bodyFixed, double resolution = 1.0) => Terrain?.Height(double3.Normalize(bodyFixed), resolution) ?? 0;
 
     // What craft rest on: the terrain, or the sea surface above submerged terrain.
-    public double GroundHeight(double3 bodyFixed, double resolution = 1.0) {
-
-        var height = SurfaceHeight(bodyFixed, resolution);
-
-        return Terrain is { HasOcean: true } ? Math.Max(height, 0) : height;
-
-    }
+    public double GroundHeight(double3 bodyFixed, double resolution = 1.0) => Terrain?.GroundHeight(double3.Normalize(bodyFixed), resolution) ?? 0;
 
     public double SurfaceGravity => GravitationalParameter / (Radius * Radius);
 

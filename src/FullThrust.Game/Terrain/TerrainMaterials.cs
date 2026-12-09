@@ -5,6 +5,7 @@ using Brutal.Numerics;
 using Brutal.StbApi;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 using FullThrust.Game.Rendering;
 
@@ -39,6 +40,12 @@ public struct TerrainBodyUniforms {
     // x: body radius; y, z: street block length and street width in metres; w: farm lattice cells per unit of body direction.
     public float4 Streets;
 
+    // Baked imagery: x albedo gain, y saturation, z metres per unit of normalised tile height, w how much of the hue comes from the palette instead.
+    public float4 Imagery;
+
+    // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
+    public float4 Site;
+
     // rgb: palette colour; w: 1 / mean luminance of the channel's texture.
     public ChannelVectors Palette;
 
@@ -66,9 +73,11 @@ public sealed class TerrainMaterials : IDisposable {
     private readonly GpuTexture _fallback;
     private readonly BufferEx _uniforms;
     private readonly VkSampler _sampler;
+    private readonly VkSampler _tileSampler;
+    private readonly VkSampler _coverSampler;
     private readonly VkDescriptorPool _pool;
 
-    public TerrainMaterials(DeviceEx device, GpuUploader uploader, float anisotropy, string texturesRoot, IReadOnlyList<(TerrainData Data, TerrainPalette Palette, double Radius)> bodies) {
+    public TerrainMaterials(DeviceEx device, GpuUploader uploader, float anisotropy, string texturesRoot, TerrainTileAtlas tiles, IReadOnlyList<(TerrainData Data, TerrainPalette Palette, double Radius, ITerrain Terrain)> bodies) {
 
         _device = device;
 
@@ -80,7 +89,7 @@ public sealed class TerrainMaterials : IDisposable {
 
         var layers = new List<string>();
 
-        foreach (var (data, _, _) in bodies) {
+        foreach (var (data, _, _, _) in bodies) {
 
             foreach (var material in data.Materials) {
 
@@ -111,7 +120,7 @@ public sealed class TerrainMaterials : IDisposable {
 
         for (var b = 0; b < bodies.Count; b++) {
 
-            uniforms[b] = Describe(bodies[b].Data, bodies[b].Palette, bodies[b].Radius, layers, means);
+            uniforms[b] = Describe(bodies[b].Data, bodies[b].Palette, bodies[b].Radius, bodies[b].Terrain, layers, means);
 
         }
 
@@ -133,18 +142,47 @@ public sealed class TerrainMaterials : IDisposable {
 
         }, null);
 
+        _tileSampler = device.CreateSampler(new VkSamplerCreateInfo {
+
+            MagFilter = VkFilter.Linear,
+            MinFilter = VkFilter.Linear,
+            MipmapMode = VkSamplerMipmapMode.Linear,
+            AddressModeU = VkSamplerAddressMode.ClampToEdge,
+            AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            AnisotropyEnable = anisotropy > 1,
+            MaxAnisotropy = Math.Min(anisotropy, 4.0f),
+            MaxLod = TerrainTileFormat.AlbedoMips,
+
+        }, null);
+
+        // Cover classes are integers, which cannot be filtered.
+        _coverSampler = device.CreateSampler(new VkSamplerCreateInfo {
+
+            MagFilter = VkFilter.Nearest,
+            MinFilter = VkFilter.Nearest,
+            MipmapMode = VkSamplerMipmapMode.Nearest,
+            AddressModeU = VkSamplerAddressMode.ClampToEdge,
+            AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+
+        }, null);
+
         SetLayout = Descriptors.CreateLayout(device, [
 
             Descriptors.Binding(0, VkDescriptorType.UniformBuffer, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, 1, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 1 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 },
 
         ]);
 
@@ -153,6 +191,9 @@ public sealed class TerrainMaterials : IDisposable {
         Descriptors.WriteUniformBuffer(device, Set, 0, _uniforms.VkBuffer, ByteSize.Of<TerrainBodyArray>());
         Descriptors.WriteImage(device, Set, 1, (_albedo ?? _fallback).View, _sampler);
         Descriptors.WriteImage(device, Set, 2, (_surface ?? _fallback).View, _sampler);
+        Descriptors.WriteImage(device, Set, 3, tiles.AlbedoView, _tileSampler);
+        Descriptors.WriteImage(device, Set, 4, tiles.HeightView, _tileSampler);
+        Descriptors.WriteImage(device, Set, 5, tiles.CoverView, _coverSampler);
 
     }
 
@@ -160,7 +201,7 @@ public sealed class TerrainMaterials : IDisposable {
 
     public VkDescriptorSet Set { get; }
 
-    private static TerrainBodyUniforms Describe(TerrainData data, TerrainPalette palette, double radius, List<string> layers, float4[] means) {
+    private static TerrainBodyUniforms Describe(TerrainData data, TerrainPalette palette, double radius, ITerrain terrain, List<string> layers, float4[] means) {
 
         var result = new TerrainBodyUniforms {
 
@@ -170,7 +211,17 @@ public sealed class TerrainMaterials : IDisposable {
             Settlements = new float4((float)(radius / data.TownSpacing), (float)(radius / data.CitySpacing), (float)data.Settled, data.Seed & 0xFFFF),
             Streets = new float4((float)radius, (float)data.BlockLength, (float)data.StreetWidth, (float)(radius / data.FarmSpacing)),
 
+            Imagery = new float4((float)data.AlbedoGain, (float)data.AlbedoSaturation, (float)((terrain as ITerrainTileSource)?.HeightScale * short.MaxValue ?? 0), data.AlbedoSaturation <= 0 ? 1 : 0),
+
         };
+
+        if (terrain.Sites.Count > 0) {
+
+            var site = terrain.Sites[0];
+
+            result.Site = new float4(SpaceMath.ToFloat(site.Direction), (float)(site.Radius + 0.65 * site.Blend));
+
+        }
 
         Span<int> layerOf = stackalloc int[TerrainWeights.Count];
         Span<float> scaleOf = stackalloc float[TerrainWeights.Count];
@@ -310,6 +361,8 @@ public sealed class TerrainMaterials : IDisposable {
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(SetLayout, null);
         _device.DestroySampler(_sampler, null);
+        _device.DestroySampler(_tileSampler, null);
+        _device.DestroySampler(_coverSampler, null);
 
         _uniforms.Dispose();
         _albedo?.Dispose();

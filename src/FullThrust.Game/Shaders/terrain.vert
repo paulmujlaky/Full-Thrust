@@ -12,6 +12,7 @@ layout(location = 5) in float inHeight;
 layout(location = 6) in vec3 inMorphPosition;
 layout(location = 7) in vec3 inMorphNormal;
 layout(location = 8) in float inMorphHeight;
+layout(location = 9) in vec2 inUv;
 
 layout(location = 0) out vec3 vWorldPosition;
 layout(location = 1) out vec3 vNormal;
@@ -22,6 +23,7 @@ layout(location = 5) out vec3 vUp;
 layout(location = 6) out vec3 vBodyNormal;
 layout(location = 7) out vec4 vWeights0;
 layout(location = 8) out vec4 vWeights1;
+layout(location = 9) out vec2 vTileUv;
 layout(location = 10) out vec4 vClip;
 layout(location = 11) out vec4 vPreviousClip;
 
@@ -46,6 +48,9 @@ void main() {
     vBodyNormal = normal;
     vWeights0 = unpackUnorm4x8(inMaterials0);
     vWeights1 = unpackUnorm4x8(inMaterials1);
+
+    // Must match TerrainTileFormat: the node fills the tile's interior inside a four texel border.
+    vTileUv = (4.0 + (pc.morph.zw + inUv * exp2(-float(pc.body.z))) * 128.0) / 136.0;
 
     // Radial direction from the body centre: water is flat however the ground under it slopes.
     vUp = mat3(pc.model) * normalize(pc.center.xyz + position);

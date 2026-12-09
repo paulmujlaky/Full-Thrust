@@ -20,6 +20,8 @@ public sealed class TerrainPalette {
     private readonly float3 _mare;
     private readonly float3 _ejecta;
 
+    private readonly TerrainChannel[] _coverChannels = new TerrainChannel[TerrainCovers.Count];
+
     public TerrainPalette(TerrainData data) {
 
         _cratered = string.Equals(data.Type, "cratered", StringComparison.OrdinalIgnoreCase);
@@ -36,7 +38,28 @@ public sealed class TerrainPalette {
         _mare = Color(data, "mare", new float3(0.1f));
         _ejecta = Color(data, "ejecta", new float3(0.48f, 0.47f, 0.45f));
 
+        for (var i = 0; i < TerrainCovers.Count; i++) {
+
+            _coverChannels[i] = DefaultChannel((TerrainCover)i);
+
+        }
+
+        foreach (var (cover, channel) in data.CoverMaterials) {
+
+            if (!Enum.TryParse<TerrainChannel>(channel, true, out var parsed)) {
+
+                throw new InvalidDataException($"Unknown terrain channel '{channel}' for cover '{cover}'.");
+
+            }
+
+            _coverChannels[(int)TerrainCovers.Parse(cover)] = parsed;
+
+        }
+
     }
+
+    // Detail channel each land cover class is drawn with.
+    public TerrainChannel CoverChannel(TerrainCover cover) => _coverChannels[(int)cover];
 
     public float3 ChannelColor(TerrainChannel channel) => channel switch {
 
@@ -55,6 +78,12 @@ public sealed class TerrainPalette {
 
     // Ground albedo and roughness plus each channel's share of it; slope is 1 - cos(tilt).
     public float4 Surface(in TerrainSample sample, double3 direction, float slope, out TerrainWeights weights) {
+
+        if (sample.Cover != TerrainCover.None) {
+
+            return Covered(sample, direction, slope, out weights);
+
+        }
 
         if (_cratered) {
 
@@ -107,6 +136,62 @@ public sealed class TerrainPalette {
         return new float4(land, 0.92f - 0.4f * snow);
 
     }
+
+    // Baked land cover picks the channel; slope, shore and snowline rules refine it below the cover data's resolution.
+    private float4 Covered(in TerrainSample sample, double3 direction, float slope, out TerrainWeights weights) {
+
+        var channel = _coverChannels[(int)sample.Cover];
+        var height = (float)sample.Height;
+        var latitude = MathF.Abs((float)Math.Asin(Math.Clamp(direction.Y, -1, 1))) * (180 / MathF.PI);
+        var steep = Math.Clamp(Step(0.16f, 0.38f, slope) + sample.Feature * 0.35f, 0, 1);
+        var shore = sample.Ocean is > 0.02f and < 0.5f ? Step(6, 1, height) : 0;
+        var snowline = 5600 - 5200 * Step(28, 78, latitude);
+        var snow = Step(snowline - 250, snowline + 350, height) * (1 - Step(0.5f, 0.75f, slope));
+
+        weights = TerrainWeights.Only(channel);
+
+        var albedo = ChannelColor(channel);
+
+        if (_cratered) {
+
+            var mare = sample.Moisture;
+            var ejecta = sample.Feature * 0.55f;
+
+            weights = TerrainWeights.Only(TerrainChannel.Highland);
+            weights.Lerp(TerrainChannel.Mare, mare);
+            weights.Lerp(TerrainChannel.Ejecta, ejecta);
+
+            albedo = float3.Lerp(float3.Lerp(_highland, _mare, mare), _ejecta, ejecta);
+            steep *= 0.5f;
+            shore = 0;
+            snow = 0;
+
+        }
+
+        weights.Lerp(TerrainChannel.Beach, shore);
+        weights.Lerp(TerrainChannel.Rock, steep);
+        weights.Lerp(TerrainChannel.Snow, snow);
+
+        albedo = float3.Lerp(albedo, _beach, shore);
+        albedo = float3.Lerp(albedo, _rock, steep);
+        albedo = float3.Lerp(albedo, _snow, snow);
+
+        var wet = TerrainCovers.IsWater(sample.Cover) ? 0.5f : 0;
+
+        return new float4(albedo, (_cratered ? 0.95f : 0.92f) - 0.4f * snow - wet);
+
+    }
+
+    private static TerrainChannel DefaultChannel(TerrainCover cover) => cover switch {
+
+        TerrainCover.Ocean or TerrainCover.Water => TerrainChannel.Beach,
+        TerrainCover.Snow => TerrainChannel.Snow,
+        TerrainCover.Bare or TerrainCover.Sparse => TerrainChannel.Dry,
+        TerrainCover.Urban or TerrainCover.Tundra or TerrainCover.Highland => TerrainChannel.Highland,
+        TerrainCover.Mare => TerrainChannel.Mare,
+        _ => TerrainChannel.Lowland,
+
+    };
 
     private static float Step(float edge0, float edge1, float x) {
 

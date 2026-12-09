@@ -14,6 +14,7 @@ layout(location = 5) in vec3 vUp;
 layout(location = 6) in vec3 vBodyNormal;
 layout(location = 7) in vec4 vWeights0;
 layout(location = 8) in vec4 vWeights1;
+layout(location = 9) in vec2 vTileUv;
 
 layout(location = 0) out vec4 outColor;
 
@@ -343,6 +344,43 @@ vec3 CityLights(vec3 direction, vec3 detail, float height, float metresPerPixel,
 
 const int Picks = 3;
 
+// Tile height in metres along the tile's u and v over a central difference of the given half width in texels.
+vec2 TileSlope(vec3 coord, float halfWidth, float metresPerUnit) {
+
+    float e = halfWidth / TileSize;
+    float du = textureLod(heightTiles, coord + vec3(e, 0.0, 0.0), 0.0).r - textureLod(heightTiles, coord - vec3(e, 0.0, 0.0), 0.0).r;
+    float dv = textureLod(heightTiles, coord + vec3(0.0, e, 0.0), 0.0).r - textureLod(heightTiles, coord - vec3(0.0, e, 0.0), 0.0).r;
+
+    return vec2(du, dv) * (metresPerUnit / (2.0 * e));
+
+}
+
+// Relief the mesh is too coarse to carry: the tile's slope at its own texel minus its slope across one mesh quad, applied as a surface gradient (Mikkelsen 2020).
+vec3 TileRelief(vec3 normal, vec3 coord, int levels, float metresPerUnit, vec3 dpdx, vec3 dpdy) {
+
+    // A chunk spans the tile's 128 texels with 32 quads at the tile's own level, and half as many texels per quad for each level deeper.
+    float quad = exp2(2.0 - float(levels));
+    vec2 slope = TileSlope(coord, 0.5, metresPerUnit) - TileSlope(coord, 0.5 * quad, metresPerUnit);
+
+    vec2 uvdx = dFdx(coord.xy);
+    vec2 uvdy = dFdy(coord.xy);
+    vec3 r1 = cross(dpdy, normal);
+    vec3 r2 = cross(normal, dpdx);
+    float det = dot(dpdx, r1);
+
+    if (abs(det) < 1e-12) {
+
+        return normal;
+
+    }
+
+    vec3 gradU = (r1 * uvdx.x + r2 * uvdy.x) / det;
+    vec3 gradV = (r1 * uvdx.y + r2 * uvdy.y) / det;
+
+    return normalize(normal - slope.x * gradU - slope.y * gradV);
+
+}
+
 void main() {
 
     TerrainBody body = terrain.bodies[pc.body.x];
@@ -357,6 +395,64 @@ void main() {
     float metresPerPixel = length(abs(detailDx) + abs(detailDy));
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
     float radiansPerPixel = length(fwidth(bodyUp));
+    bool ocean = body.deepWater.w > 0.5;
+
+    // Baked imagery, relief and land cover, where the body has tiles; the push constants are uniform, so this branch is too.
+    int tileLayer = pc.body.y;
+    int tileLevels = pc.body.z;
+    float tileTexel = intBitsToFloat(pc.body.w);
+    vec3 tileCoord = vec3(vTileUv, float(max(tileLayer, 0)));
+    float imagery = 0.0;
+    float tileHeight = 0.0;
+    float seaShare = 0.0;
+    float lakeShare = 0.0;
+
+    if (tileLayer >= 0) {
+
+        imagery = 1.0;
+
+        vec3 image = texture(albedoTiles, tileCoord).rgb * body.imagery.x;
+        float luma = dot(image, vec3(0.2126, 0.7152, 0.0722));
+
+        image = max(mix(vec3(luma), image, body.imagery.y), 0.0);
+
+        // Greyscale imagery, such as the Moon's, keeps the palette's hue at the imagery's brightness.
+        vec3 hued = macro * (luma / max(dot(macro, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+
+        macro = mix(image, hued, body.imagery.w);
+        tileHeight = texture(heightTiles, tileCoord).r * body.imagery.z;
+
+        // Bilinear shares of sea and lake over the four nearest cover texels give a smooth shoreline at texel resolution.
+        uvec4 classes = textureGather(coverTiles, tileCoord, 0);
+        vec2 f = fract(vTileUv * TileSize - 0.5);
+        vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+
+        seaShare = dot(w, vec4(equal(classes, uvec4(1u))));
+        lakeShare = dot(w, vec4(equal(classes, uvec4(2u))));
+
+        // The graded apron is dry land whatever the cover data says.
+        if (body.site.w > 0.0) {
+
+            float apron = smoothstep(0.8 * body.site.w, body.site.w, length(bodyUp - body.site.xyz) * body.streets.x);
+
+            seaShare *= apron;
+            lakeShare *= apron;
+
+        }
+
+    }
+
+    // Signed metres above the water used for shorelines: per pixel from the tile while its texels are no coarser than the mesh, else from the vertices.
+    float shore = vHeight;
+
+    if (ocean && tileLayer >= 0 && tileLevels <= 2) {
+
+        shore = seaShare >= 0.5 ? -max(max(-tileHeight, 1.0) * min((seaShare - 0.5) * 4.0, 1.0), 0.01) : max(vHeight, 0.05);
+
+    }
+
+    bool lake = lakeShare >= 0.5 && shore >= 0.0;
+    float lakeDepth = 0.5 + 4.0 * min((lakeShare - 0.5) * 4.0, 1.0);
 
     float weights[8] = float[](vWeights0.x, vWeights0.y, vWeights0.z, vWeights0.w, vWeights1.x, vWeights1.y, vWeights1.z, vWeights1.w);
     int layers[8] = int[](body.layers0.x, body.layers0.y, body.layers0.z, body.layers0.w, body.layers1.x, body.layers1.y, body.layers1.z, body.layers1.w);
@@ -392,6 +488,17 @@ void main() {
     }
 
     vec3 bodyNormal = normalize(vBodyNormal);
+
+    // Tile relief fades as the chunk outgrows the tile and once a texel shrinks below a pixel, where it would only sparkle.
+    float relief = tileLayer >= 0 && tileLevels <= 1 ? (tileLevels == 0 ? 1.0 : 0.7) * (1.0 - smoothstep(0.75, 2.0, metresPerPixel / tileTexel)) : 0.0;
+
+    if (relief > 0.0) {
+
+        bodyNormal = normalize(mix(bodyNormal, TileRelief(bodyNormal, tileCoord, tileLevels, body.imagery.z, detailDx, detailDy), relief));
+        n = normalize(mat3(pc.model) * bodyNormal);
+
+    }
+
     vec3 blend = pow(abs(bodyNormal), vec3(4.0));
 
     blend /= blend.x + blend.y + blend.z;
@@ -517,7 +624,6 @@ void main() {
     s.albedo *= 1.0 + 0.6 * d;
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
 
-    bool ocean = body.deepWater.w > 0.5;
     float time = frame.exposure.w;
 
     // Body-fixed kilometres bridge the gap between the vertex biomes and metre-scale detail.
@@ -527,23 +633,26 @@ void main() {
     float localTone = ValueNoise(regional * 4.7 + distortion * 2.3, DetailPeriod) - 0.5;
     localTone *= 1.0 - smoothstep(1400.0, 6000.0, metresPerPixel);
     float cover = geology + 0.52 * localTone;
+
+    // Real imagery already carries the regional variation this invents.
+    cover *= 1.0 - imagery;
     s.albedo *= exp2(cover * vec3(0.85, 0.72, 0.6));
     s.albedo *= mix(vec3(1.0), exp2(cover * vec3(0.6, -0.12, -0.45)), vWeights0.x);
 
     // Wet ground just above the waterline is darker and glossier.
-    if (ocean && vHeight >= 0.0 && vHeight < 1.5) {
+    if (ocean && shore >= 0.0 && shore < 1.5 && !lake) {
 
-        float wet = 1.0 - smoothstep(0.0, 1.5, vHeight);
+        float wet = 1.0 - smoothstep(0.0, 1.5, shore);
 
         s.albedo *= 1.0 - 0.45 * wet;
         s.roughness = mix(s.roughness, 0.25, wet);
 
     }
 
-    // The shoreline follows the interpolated signed height, so coasts are smooth between vertices.
-    if (ocean && vHeight < 0.0) {
+    // The shoreline follows the signed height, so coasts are smooth between vertices and texels; lakes take the same water at a nominal depth.
+    if ((ocean && shore < 0.0) || lake) {
 
-        float depth = -vHeight;
+        float depth = lake ? lakeDepth : -shore;
         mat3 toWorld = mat3(pc.model);
         vec3 up = normalize(vUp);
 
@@ -553,7 +662,7 @@ void main() {
 
         OceanSurface water = Ocean(vDetail, transpose(toWorld) * up, time, metresPerPixel);
         // From afar the metre-wide surf band smears across whole triangles into a pale coastline.
-        float foam = ShoreFoam(vDetail, depth, time) * (1.0 - smoothstep(1.0, 6.0, metresPerPixel));
+        float foam = lake ? 0.0 : ShoreFoam(vDetail, depth, time) * (1.0 - smoothstep(1.0, 6.0, metresPerPixel));
 
         // Whitecaps need open water under them; in the shallows the shore break takes over.
         foam = max(foam, water.foam * smoothstep(1.0, 12.0, depth));
@@ -574,14 +683,14 @@ void main() {
     }
 
     // Lights come on as the sun sinks through civil twilight at this spot.
-    if (body.shallowWater.w > 0.0 && vHeight > 0.0) {
+    if (body.shallowWater.w > 0.0 && shore > 0.0 && !lake) {
 
         vec3 up = normalize(vUp);
         float night = 1.0 - smoothstep(-0.1, 0.03, dot(up, frame.sunDirection.xyz));
 
         if (night > 0.0) {
 
-            s.emissive += CityLights(bodyUp, vDetail, vHeight, metresPerPixel, radiansPerPixel, body.settlements, body.streets, body.shallowWater.w) * night;
+            s.emissive += CityLights(bodyUp, vDetail, shore, metresPerPixel, radiansPerPixel, body.settlements, body.streets, body.shallowWater.w) * night;
 
         }
 

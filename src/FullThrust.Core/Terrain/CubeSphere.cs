@@ -39,6 +39,71 @@ public static class CubeSphere {
 
     }
 
+    // Inverse of Direction: the face whose axis is nearest, and face coordinates in [-1, 1].
+    public static int Face(double3 direction, out double u, out double v) {
+
+        var ax = Math.Abs(direction.X);
+        var ay = Math.Abs(direction.Y);
+        var az = Math.Abs(direction.Z);
+
+        var face = ax >= ay && ax >= az ? (direction.X >= 0 ? 0 : 1) : ay >= az ? (direction.Y >= 0 ? 2 : 3) : (direction.Z >= 0 ? 4 : 5);
+        var depth = double3.Dot(direction, Normals[face]);
+
+        u = Math.Atan(double3.Dot(direction, UAxes[face]) / depth) * (4 / Math.PI);
+        v = Math.Atan(double3.Dot(direction, VAxes[face]) / depth) * (4 / Math.PI);
+
+        return face;
+
+    }
+
+    // Face coordinates of a direction on a given face, extended past [-1, 1] for directions beside it; false behind the face.
+    public static bool Project(int face, double3 direction, out double u, out double v) {
+
+        var depth = double3.Dot(direction, Normals[face]);
+
+        u = Math.Atan(double3.Dot(direction, UAxes[face]) / depth) * (4 / Math.PI);
+        v = Math.Atan(double3.Dot(direction, VAxes[face]) / depth) * (4 / Math.PI);
+
+        return depth > 0;
+
+    }
+
+    // The face across an edge: 0 at u = 1, 1 at u = -1, 2 at v = 1, 3 at v = -1.
+    public static int Neighbour(int face, int edge) {
+
+        var axis = edge < 2 ? UAxes[face] : VAxes[face];
+        var sign = (edge & 1) == 0 ? 1 : -1;
+
+        for (var i = 0; i < Normals.Length; i++) {
+
+            if (double3.Dot(Normals[i], axis) * sign > 0.5) {
+
+                return i;
+
+            }
+
+        }
+
+        throw new ArgumentOutOfRangeException(nameof(edge));
+
+    }
+
+    // Change of the unit direction per unit of face coordinate u and v.
+    public static void Tangents(int face, double u, double v, out double3 du, out double3 dv) {
+
+        var a = Math.Tan(u * Math.PI / 4);
+        var b = Math.Tan(v * Math.PI / 4);
+        var cube = Normals[face] + UAxes[face] * a + VAxes[face] * b;
+        var length = cube.Length();
+        var d = cube / length;
+        var cu = UAxes[face] * (Math.PI / 4 * (1 + a * a));
+        var cv = VAxes[face] * (Math.PI / 4 * (1 + b * b));
+
+        du = (cu - d * double3.Dot(d, cu)) / length;
+        dv = (cv - d * double3.Dot(d, cv)) / length;
+
+    }
+
     public static double3 Center(in TerrainNode node) => Direction(node.Face, node.U0 + node.Size / 2, node.V0 + node.Size / 2);
 
     // Arc length of a node edge on a sphere of the given radius (equal-angle mapping keeps this nearly uniform).

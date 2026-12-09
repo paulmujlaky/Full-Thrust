@@ -13,7 +13,8 @@ public sealed class ProceduralTerrain : ITerrain {
     private readonly double _radius;
     private readonly GradientNoise _noise;
     private readonly bool _cratered;
-    private readonly TerrainSite[] _sites;
+    private readonly CraterField _craters;
+    private readonly TerrainSites _sites;
 
     public ProceduralTerrain(TerrainData data, double radius) {
 
@@ -21,6 +22,7 @@ public sealed class ProceduralTerrain : ITerrain {
         _radius = radius;
         _noise = new GradientNoise(data.Seed);
         _cratered = string.Equals(data.Type, "cratered", StringComparison.OrdinalIgnoreCase);
+        _craters = new CraterField(radius, data.LargestCrater, data.SmallestCrater, data.CraterDensity, data.Seed);
 
         if (!_cratered && !string.Equals(data.Type, "continental", StringComparison.OrdinalIgnoreCase)) {
 
@@ -32,8 +34,8 @@ public sealed class ProceduralTerrain : ITerrain {
 
         if (_cratered) {
 
-            MinHeight = -(data.MareDepth + 0.12 * data.LargestCrater + 3 * data.DetailAmplitude);
-            MaxHeight = 0.06 * data.LargestCrater + 3 * data.DetailAmplitude;
+            MinHeight = -(data.MareDepth + _craters.MaxDepth + 3 * data.DetailAmplitude);
+            MaxHeight = _craters.MaxRim + 3 * data.DetailAmplitude;
 
         } else {
 
@@ -42,25 +44,7 @@ public sealed class ProceduralTerrain : ITerrain {
 
         }
 
-        _sites = new TerrainSite[data.Sites.Count];
-
-        for (var i = 0; i < _sites.Length; i++) {
-
-            var site = data.Sites[i];
-            var latitude = site.LatitudeDeg * Math.PI / 180;
-            var longitude = site.LongitudeDeg * Math.PI / 180;
-            var direction = Direction(latitude, longitude);
-            var height = Raw(direction, 0.5).Height;
-
-            if (HasOcean) {
-
-                height = Math.Max(height, site.MinimumHeight);
-
-            }
-
-            _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height, site.Radius, site.Blend);
-
-        }
+        _sites = new TerrainSites(data.Sites, radius, HasOcean, direction => Raw(direction, 0.5).Height);
 
     }
 
@@ -72,16 +56,9 @@ public sealed class ProceduralTerrain : ITerrain {
 
     public double Radius => _radius;
 
-    public IReadOnlyList<TerrainSite> Sites => _sites;
+    public IReadOnlyList<TerrainSite> Sites => _sites.Sites;
 
-    // Matches CelestialSystem.BodyFixedPoint.
-    public static double3 Direction(double latitude, double longitude) {
-
-        var cosLatitude = Math.Cos(latitude);
-
-        return new double3(cosLatitude * Math.Cos(longitude), Math.Sin(latitude), -cosLatitude * Math.Sin(longitude));
-
-    }
+    public static double3 Direction(double latitude, double longitude) => TerrainSites.Direction(latitude, longitude);
 
     public double Height(double3 direction, double resolution = 1.0) => Sample(direction, resolution).Height;
 
@@ -89,24 +66,8 @@ public sealed class ProceduralTerrain : ITerrain {
 
         var sample = Raw(direction, resolution);
 
-        for (var i = 0; i < _sites.Length; i++) {
-
-            ref readonly var site = ref _sites[i];
-
-            var distance = (direction - site.Direction).Length() * _radius;
-
-            if (distance >= site.Radius + site.Blend) {
-
-                continue;
-
-            }
-
-            var t = 1 - SmoothStep(site.Radius, site.Radius + site.Blend, distance);
-
-            sample.Height += (site.Height - sample.Height) * t;
-            sample.Feature *= (float)(1 - t);
-
-        }
+        sample.Ocean = HasOcean && sample.Height < 0 ? 1 : 0;
+        _sites.Apply(direction, ref sample);
 
         return sample;
 
@@ -167,7 +128,7 @@ public sealed class ProceduralTerrain : ITerrain {
         var height = -_data.MareDepth * mare + Detail(d, resolution, 1.0 - 0.65 * mare);
         var feature = 0.0;
 
-        Craters(d, resolution, mare, ref height, ref feature);
+        _craters.Apply(d, resolution, mare, ref height, ref feature);
 
         var regolith = 0.08 * _noise.Fbm(p.X * 37 + 17, p.Y * 37 + 31, p.Z * 37 + 53, 3);
         var tone = Math.Clamp(mare + regolith, 0, 1);
@@ -198,120 +159,6 @@ public sealed class ProceduralTerrain : ITerrain {
         }
 
         return sum;
-
-    }
-
-    // Bowl-shaped craters from cellular placement at halving radii; the eight nearest cells cover every overlap.
-    private void Craters(double3 d, double resolution, double mare, ref double height, ref double feature) {
-
-        var radius = _data.LargestCrater;
-        var scale = 0;
-        var point = d * _radius;
-
-        while (radius >= _data.SmallestCrater && radius >= resolution * 1.5) {
-
-            var cell = radius * 4;
-            var q = point / cell;
-            var bx = Math.Floor(q.X - 0.5);
-            var by = Math.Floor(q.Y - 0.5);
-            var bz = Math.Floor(q.Z - 0.5);
-            // Doubled because only about half the candidate centres lie near enough the surface to be kept.
-            var density = 2 * _data.CraterDensity * (1 - 0.6 * mare);
-
-            for (var corner = 0; corner < 8; corner++) {
-
-                var cx = bx + (corner & 1);
-                var cy = by + ((corner >> 1) & 1);
-                var cz = bz + ((corner >> 2) & 1);
-
-                var h0 = Hash(cx, cy, cz, scale, 0);
-
-                // Density follows the mare under each point, so a crater on a shore fades out across it rather than ending in a cliff.
-                var presence = SmoothStep(0, 0.08, density - h0);
-
-                if (presence <= 0) {
-
-                    continue;
-
-                }
-
-                var centre = new double3(cx + 0.25 + 0.5 * Hash(cx, cy, cz, scale, 1), cy + 0.25 + 0.5 * Hash(cx, cy, cz, scale, 2), cz + 0.25 + 0.5 * Hash(cx, cy, cz, scale, 3)) * cell;
-
-                // Projecting a centre onto the sphere moves it; past a quarter cell the eight-cell search could miss it and cut the crater off.
-                if (Math.Abs(centre.Length() - _radius) > 0.25 * cell) {
-
-                    continue;
-
-                }
-
-                var surface = double3.Normalize(centre) * _radius;
-                var r = radius * (0.5 + 0.5 * Hash(cx, cy, cz, scale, 4));
-                var distance = (point - surface).Length() / r;
-
-                if (distance >= 2) {
-
-                    continue;
-
-                }
-
-                var fresh = Hash(cx, cy, cz, scale, 5);
-                var depth = r * (0.2 + (0.06 - 0.2) * SmoothStep(1500, 25000, r)) * (0.4 + 0.6 * fresh);
-                depth *= presence;
-
-                var rim = 0.25 * depth;
-
-                if (distance < 1) {
-
-                    height += Math.Max(depth * (distance * distance - 1), -0.85 * depth) + rim * Math.Pow(distance, 4);
-
-                } else {
-
-                    var falloff = 1 - SmoothStep(1, 2, distance);
-
-                    height += rim * falloff * falloff;
-
-                }
-
-                var normal = surface / _radius;
-                var tangent = double3.Normalize(double3.Cross(Math.Abs(normal.Y) < 0.9 ? double3.UnitY : double3.UnitX, normal));
-                var delta = point - surface;
-                var angle = Math.Atan2(double3.Dot(delta, double3.Cross(normal, tangent)), double3.Dot(delta, tangent));
-                // Only the youngest craters keep bright walls and rays; older ones have weathered into the regolith around them.
-                var young = SmoothStep(0.72, 0.97, fresh);
-                var spokes = 5 + Math.Floor(13 * Hash(cx, cy, cz, scale, 6));
-                var sharpness = 3 + 9 * Hash(cx, cy, cz, scale, 7);
-                var reach = 1.3 + 0.7 * Hash(cx, cy, cz, scale, 8);
-                var rays = Math.Pow(0.5 + 0.5 * Math.Cos(angle * spokes + 2.4 * Math.Sin(angle * 3 + fresh * 17)), sharpness);
-                var walls = SmoothStep(0.45, 0.98, distance) * (1 - SmoothStep(1.0, 1.35, distance));
-                var blanket = (0.25 + 0.75 * rays) * SmoothStep(0.82, 1.05, distance) * (1 - SmoothStep(1.0, reach, distance)) * young;
-
-                feature = Math.Max(feature, presence * fresh * (0.2 * (1 - SmoothStep(0.5, 1.0, distance)) + 0.72 * walls * (0.25 + 0.75 * young) + blanket));
-
-            }
-
-            radius *= 0.5;
-            scale++;
-
-        }
-
-    }
-
-    private double Hash(double x, double y, double z, int scale, int channel) {
-
-        unchecked {
-
-            var h = (ulong)(long)x * 0x9E3779B97F4A7C15UL ^ (ulong)(long)y * 0xC2B2AE3D27D4EB4FUL ^ (ulong)(long)z * 0x165667B19E3779F9UL;
-
-            h ^= (ulong)(scale * 0x27D4EB2F + channel * 0x61C88647 + _data.Seed * 0x3C6EF372);
-            h ^= h >> 33;
-            h *= 0xFF51AFD7ED558CCDUL;
-            h ^= h >> 33;
-            h *= 0xC4CEB9FE1A85EC53UL;
-            h ^= h >> 33;
-
-            return (h >> 11) * (1.0 / (1UL << 53));
-
-        }
 
     }
 

@@ -11,7 +11,7 @@ public struct GroundPatch {
 
     public int Body;
 
-    // Grid centre on the reference sphere and its orientation in the body-fixed frame, so the patch turns with the planet.
+    // Anchored on the ground, not the reference sphere, so contacts stay near the grid's origin on high ground.
     public double3 Anchor;
     public doubleQuat Orientation;
 
@@ -175,7 +175,7 @@ public sealed class GroundContactSystem : ISystem {
         var up = double3.Normalize(_system.WorldToBodyFixed(body, position, universalTime));
 
         patch.Body = body;
-        patch.Anchor = up * celestial.Radius;
+        patch.Anchor = up * (celestial.Radius + celestial.GroundHeight(up, Spacing));
         patch.Orientation = SpaceMath.FromTo(double3.UnitY, up);
 
     }

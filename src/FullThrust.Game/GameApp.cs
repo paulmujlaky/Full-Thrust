@@ -14,6 +14,7 @@ using FullThrust.Core.Physics;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
+using FullThrust.Core.Terrain;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Platform;
@@ -824,7 +825,7 @@ public sealed class GameApp : IDisposable {
         if (_site is { } site) {
 
             var direction = CelestialSystem.BodyFixedPoint(body, site.X * Math.PI / 180, site.Y * Math.PI / 180, 0) / body.Radius;
-            var ground = body.Terrain is { } terrain ? Math.Max(terrain.Height(direction), terrain.HasOcean ? 0 : double.MinValue) : 0;
+            var ground = body.Terrain?.GroundHeight(direction) ?? 0;
 
             camera.Position = _bodies.BodyFixedToWorld(body.Index, direction * (body.Radius + ground + site.Z), time).Position;
 

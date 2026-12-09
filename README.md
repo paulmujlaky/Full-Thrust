@@ -36,6 +36,16 @@ The game can be run with various command line arguments to specify the rocket, s
 sh run.sh --rocket harrier --scenario launchpad --throttle 1 --stage 1 --sas --auto-stage --time-scale 8 --frames 3600 --capture-every 450 --camera-distance 140
 ```
 
+## Terrain data
+
+Earth and the Moon use real elevation, imagery and land cover baked into tile packs under `data/terrain` (about 2.5 GB, not in the repository). The game will not start without them. Bake them once. Downloads and prepared rasters take about 31 GB in `%LOCALAPPDATA%\FullThrust\terrain-sources` and can be deleted afterwards. Finished faces are kept if a bake is interrupted.
+
+```sh
+dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
+```
+
+`fetch`, `prepare`, `earth` and `moon` run the steps one at a time. `stats <pack>` summarises a pack, and `map <pack> relief|cover|albedo <prefix> [lat lon span]` renders previews. `--sources` and `--output` move the cache and the packs, `--threads` limits the workers, and `--affinity <hex mask>` pins the bake to chosen cores. Set `FULLTHRUST_TERRAIN` to load packs from another folder. Tests bake small stand-in packs of their own. Data sources and licences are listed in `tools/FullThrust.TerrainBake/NOTICE.md`.
+
 ## Tools
 
 On Windows, `./tools/Capture-Visuals.ps1` builds Release once and captures the launchpad, liftoff, and capsule views. Select other views and resolution with `./tools/Capture-Visuals.ps1 -View staging,earth,moon,reentry -Window 2560x1440`. Each view writes one PNG under `captures/visual-review`. Use `-Output` to keep a separate comparison run.

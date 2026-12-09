@@ -109,9 +109,9 @@ public sealed class VulkanContext : IDisposable {
         };
 
         var supported = PhysicalDevice.GetFeatures();
-        if (!supported.DepthClamp || !supported.ShaderStorageImageExtendedFormats) {
+        if (!supported.DepthClamp || !supported.ShaderStorageImageExtendedFormats || !supported.TextureCompressionBC) {
 
-            throw new InvalidOperationException("The GPU lacks depth clamping or extended storage image formats, which shadows and compute effects need.");
+            throw new InvalidOperationException("The GPU lacks depth clamping, extended storage image formats or BC texture compression, which shadows, compute effects and terrain imagery need.");
 
         }
 
@@ -120,6 +120,7 @@ public sealed class VulkanContext : IDisposable {
             SamplerAnisotropy = supported.SamplerAnisotropy,
             DepthClamp = true,
             ShaderStorageImageExtendedFormats = true,
+            TextureCompressionBC = true,
 
         };
 

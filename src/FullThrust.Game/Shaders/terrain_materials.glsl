@@ -10,6 +10,8 @@ struct TerrainBody {
     vec4 tileScale1;
     vec4 settlements;
     vec4 streets;
+    vec4 imagery;
+    vec4 site;
     vec4 palette[8];
     vec4 inverseMean[8];
 
@@ -26,6 +28,16 @@ layout(set = 1, binding = 1) uniform sampler2DArray albedoMaps;
 
 // rg normal xy, b roughness, a occlusion.
 layout(set = 1, binding = 2) uniform sampler2DArray surfaceMaps;
+
+// Baked tiles, one layer per tile with a border around the node: albedo (sRGB), height normalised to [-1, 1], and TerrainCover classes.
+layout(set = 1, binding = 3) uniform sampler2DArray albedoTiles;
+layout(set = 1, binding = 4) uniform sampler2DArray heightTiles;
+layout(set = 1, binding = 5) uniform usampler2DArray coverTiles;
+
+// Must match TerrainTileFormat.
+const float TileInterior = 128.0;
+const float TileBorder = 4.0;
+const float TileSize = TileInterior + 2.0 * TileBorder;
 
 struct DetailSample {
 

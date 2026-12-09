@@ -27,9 +27,9 @@ public sealed class DemoScene {
     public const double EntrySpeed = 7_600.0;
     public const double EntryAngleDeg = -1.5;
 
-    // A Cape Canaveral-like latitude; longitude is arbitrary on a featureless planet.
-    public const double LaunchLatitudeDeg = 28.5;
-    public const double LaunchLongitudeDeg = 0.0;
+    // LC-39A at Cape Canaveral, for bodies without a site of their own.
+    public const double LaunchLatitudeDeg = 28.6083;
+    public const double LaunchLongitudeDeg = -80.6041;
 
     public const string LaunchPadModel = "scene/launchpad.glb";
 
@@ -161,7 +161,8 @@ public sealed class DemoScene {
             var offset = siteRotation * new double3(localX, 0, localZ);
             var direction = double3.Normalize(site.Direction * body.Radius + offset);
             var center = direction * body.Radius;
-            var height = terrain.Height(direction);
+            var sample = terrain.Sample(direction, 1.0);
+            var height = sample.Height;
             var rotation = SpaceMath.FromTo(double3.UnitY, direction) * doubleQuat.CreateFromAxisAngle(double3.UnitY, random.NextDouble() * Math.Tau);
             var x = rotation * double3.UnitX;
             var z = rotation * double3.UnitZ;
@@ -175,7 +176,7 @@ public sealed class DemoScene {
             var lowest = Math.Min(height, Math.Min(Math.Min(east, west), Math.Min(north, south)));
             var curvature = Math.Max(Math.Abs((east + west) * 0.5 - height), Math.Abs((north + south) * 0.5 - height));
 
-            if ((terrain.HasOcean && lowest < 0.7) || curvature > 0.6) {
+            if ((terrain.HasOcean && lowest < 0.7) || curvature > 0.6 || TerrainCovers.IsWater(sample.Cover)) {
 
                 continue;
 

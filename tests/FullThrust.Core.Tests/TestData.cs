@@ -13,7 +13,8 @@ internal static class TestData {
 
     public static string RocketsPath => Path.Combine(AppContext.BaseDirectory, "data", "rockets", "rockets.json");
 
-    public static CelestialSystem EarthMoon() => CelestialSystemLoader.LoadFile(EarthMoonPath, new KeplerPropagator());
+    // Terrain comes from small packs baked for the tests, since the real ones are machine-local.
+    public static CelestialSystem EarthMoon() => CelestialSystemLoader.LoadFile(EarthMoonPath, new KeplerPropagator(), TerrainFixture.Factory);
 
     public static PartCatalog Parts() => PartCatalogLoader.LoadFile(PartsPath);
 

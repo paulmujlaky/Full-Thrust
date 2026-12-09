@@ -13,6 +13,12 @@ public struct TerrainSample {
     // 0..1 local feature strength: mountain cores, crater rims and ejecta.
     public float Feature;
 
+    // 0..1 share of open sea here: where it passes one half the sea surface is the ground, even over land below sea level.
+    public float Ocean;
+
+    // Land cover from baked data, None where the provider has none and the palette's own rules apply.
+    public TerrainCover Cover;
+
 }
 
 // Height field over a body's surface, sampled by body-fixed unit direction.
@@ -30,6 +36,27 @@ public interface ITerrain {
     TerrainSample Sample(double3 direction, double resolution);
 
     double Height(double3 direction, double resolution = 1.0);
+
+}
+
+public static class TerrainExtensions {
+
+    // What craft rest on and what the mesh shows: the sea surface over open sea, the terrain everywhere else.
+    public static double GroundHeight(this ITerrain terrain, double3 direction, double resolution = 1.0) {
+
+        if (!terrain.HasOcean) {
+
+            return terrain.Height(direction, resolution);
+
+        }
+
+        var sample = terrain.Sample(direction, resolution);
+
+        return Ground(sample);
+
+    }
+
+    public static double Ground(in TerrainSample sample) => sample.Ocean >= 0.5f ? Math.Max(sample.Height, 0) : sample.Height;
 
 }
 
