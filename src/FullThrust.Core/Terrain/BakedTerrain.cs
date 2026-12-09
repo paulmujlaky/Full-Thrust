@@ -136,29 +136,51 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         var level = LevelFor(resolution);
         var sample = Data(face, u, v, level, direction, out context);
 
-        // Neighbouring faces sample on different texel lattices, so within two texels of an edge both are blended, equally at the edge itself.
+        // Neighbouring faces sample on different texel lattices, so within two texels of an edge they are blended: equally at an edge, a third each at a cube corner.
         var band = 4.0 / ((1 << level) * TerrainTileFormat.Interior);
-        var eu = 1 - Math.Abs(u);
-        var ev = 1 - Math.Abs(v);
-        var edge = Math.Min(eu, ev);
+        var wu = 1 - SmoothStep(0, band, 1 - Math.Abs(u));
+        var wv = 1 - SmoothStep(0, band, 1 - Math.Abs(v));
 
-        if (edge >= band) {
+        if (wu <= 0 && wv <= 0) {
 
             return sample;
 
         }
 
-        var other = CubeSphere.Neighbour(face, eu < ev ? (u > 0 ? 0 : 1) : (v > 0 ? 2 : 3));
+        var total = 1.0;
+        var height = sample.Height;
+        double ocean = sample.Ocean;
+        double moisture = sample.Moisture;
+        var gradient = context.Gradient;
+        var floor = context.Floor;
 
-        CubeSphere.Project(other, direction, out var ou, out var ov);
+        foreach (var (edge, weight) in (ReadOnlySpan<(int, double)>)[(u > 0 ? 0 : 1, wu), (v > 0 ? 2 : 3, wv)]) {
 
-        var across = Data(other, ou, ov, level, direction, out var acrossContext);
-        var w = 0.5 * (1 - SmoothStep(0, band, edge));
+            if (weight <= 0) {
 
-        sample.Height += (across.Height - sample.Height) * w;
-        sample.Ocean += (across.Ocean - sample.Ocean) * (float)w;
-        sample.Moisture += (across.Moisture - sample.Moisture) * (float)w;
-        context = new TerrainDetailContext(context.Texel, context.Gradient + (acrossContext.Gradient - context.Gradient) * w, 1, double.Lerp(context.Floor, acrossContext.Floor, w));
+                continue;
+
+            }
+
+            var other = CubeSphere.Neighbour(face, edge);
+
+            CubeSphere.Project(other, direction, out var ou, out var ov);
+
+            var across = Data(other, ou, ov, level, direction, out var acrossContext);
+
+            total += weight;
+            height += across.Height * weight;
+            ocean += across.Ocean * weight;
+            moisture += across.Moisture * weight;
+            gradient += acrossContext.Gradient * weight;
+            floor += acrossContext.Floor * weight;
+
+        }
+
+        sample.Height = height / total;
+        sample.Ocean = (float)(ocean / total);
+        sample.Moisture = (float)(moisture / total);
+        context = new TerrainDetailContext(context.Texel, gradient / total, 1, floor / total);
 
         return sample;
 

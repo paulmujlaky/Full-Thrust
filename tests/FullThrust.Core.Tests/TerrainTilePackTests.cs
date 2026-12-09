@@ -160,6 +160,33 @@ public class TerrainTilePackTests {
     }
 
     [Fact]
+    public void BakedHeightsAreContinuousAtCubeCorners() {
+
+        foreach (var body in new[] { Earth, Moon }) {
+
+            var terrain = body.Terrain!;
+            var random = new Random(9);
+            var step = 0.05 / body.Radius;
+
+            for (var i = 0; i < 200; i++) {
+
+                // Either side of a face's diagonal near a corner, where both edge neighbours are in reach; 5 cm apart, so only a seam can jump.
+                var face = random.Next(6);
+                var su = random.Next(2) * 2 - 1;
+                var sv = random.Next(2) * 2 - 1;
+                var inset = random.NextDouble() * 0.004;
+                var a = terrain.Height(CubeSphere.Direction(face, su * (1 - inset), sv * (1 - inset - step)), 30);
+                var b = terrain.Height(CubeSphere.Direction(face, su * (1 - inset - step), sv * (1 - inset)), 30);
+
+                Assert.True(Math.Abs(a - b) < 0.1, $"{body.Name}: jump of {Math.Abs(a - b):F3} m across the corner diagonal of face {face}");
+
+            }
+
+        }
+
+    }
+
+    [Fact]
     public void TileSourceFindsTheDeepestCoveringTile() {
 
         var tiles = (ITerrainTileSource)Earth.Terrain!;

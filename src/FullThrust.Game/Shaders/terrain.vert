@@ -27,6 +27,9 @@ layout(location = 9) out vec2 vTileUv;
 layout(location = 10) out vec4 vClip;
 layout(location = 11) out vec4 vPreviousClip;
 
+// Body-fixed metres modulo NearDetailPeriod, precise enough for millimetre detail textures.
+layout(location = 12) out vec3 vNear;
+
 // The depth prepass runs this shader too, and the opaque pass must reproduce its depth exactly.
 invariant gl_Position;
 
@@ -43,7 +46,8 @@ void main() {
     vWorldPosition = world.xyz;
     vNormal = mat3(pc.model) * normal;
     vSurface = unpackUnorm4x8(inColor);
-    vDetail = pc.detail.xyz + position;
+    vDetail = TerrainDetailOrigin() + position;
+    vNear = pc.detail.xyz + position;
     vHeight = inHeight + inMorphHeight * morph;
     vBodyNormal = normal;
     vWeights0 = unpackUnorm4x8(inMaterials0);
@@ -56,6 +60,6 @@ void main() {
     vUp = mat3(pc.model) * normalize(pc.center.xyz + position);
 
     vClip = frame.unjitteredViewProjection * world;
-    vPreviousClip = frame.previousViewProjection * vec4(PreviousTerrainPosition(pc.body.x, world.xyz), 1.0);
+    vPreviousClip = frame.previousViewProjection * vec4(PreviousTerrainPosition(TerrainSlot(), world.xyz), 1.0);
 
 }

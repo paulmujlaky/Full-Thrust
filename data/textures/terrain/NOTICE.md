@@ -1,8 +1,10 @@
 # Terrain textures
 
 Every texture set in this folder comes from [Poly Haven](https://polyhaven.com) and is licensed CC0 (public domain).
-Each folder is named after its Poly Haven asset id and holds the 1k JPG maps: `diff` (albedo), `nor_gl` (OpenGL normal),
-`arm` (ambient occlusion, roughness, metalness) and `disp` (height).
+Each folder is named after its Poly Haven asset id and holds JPG maps at 2k (ground sets) or 1k (aerial sets): `diff` (albedo),
+`nor_gl` (OpenGL normal), `arm` (ambient occlusion, roughness, metalness) and `disp` (height).
 
-- aerial_grass_rock, dry_ground_01, aerial_beach_01, rocky_terrain_02, snow_field_aerial (Earth)
-- moon_01, moon_dusted_02 (Moon)
+- Earth ground: grass_ground, sandy_gravel_02, rock_ground_02, dense_sand, rock_face_03, snow_02
+- Earth aerial: aerial_grass_rock, dirt_aerial_02, dirt_aerial_03, aerial_beach_01, aerial_rocks_02, snow_field_aerial
+- Moon ground: moon_01, moon_02, moon_04, rock_boulder_dry
+- Moon broad: moon_meteor_01, moon_meteor_02

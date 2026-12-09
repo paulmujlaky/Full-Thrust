@@ -110,10 +110,15 @@ public sealed class ContinentalDetail : ITerrainDetail {
 
             if (steep > 0 && wavelength > 8) {
 
-                // V-shaped valleys along stripes that follow the slope; a ridged blend keeps divides sharp between them.
-                var gully = Gullies(point, wavelength, across, octave);
+                // The data's slope is one direction across a whole face, so the gullies swing off it with noise or they would run in parallel ruled lines.
+                var swing = 0.6 * _noise.Noise(q.X * 0.5 - offset, q.Y * 0.5 + offset, q.Z * 0.5 + 3.1);
+                var bent = across * Math.Cos(swing) + downhill * Math.Sin(swing);
+                var gully = Gullies(point, wavelength, bent, octave);
 
-                n = double.Lerp(n, 0.55 - Math.Abs(gully) * 1.1 + 0.25 * n, steep * 0.8);
+                // V-shaped valleys between ridged divides, as erosion leaves them.
+                var ridge = 1 - 2 * Math.Abs(n);
+
+                n = double.Lerp(n, 0.45 - Math.Abs(gully) * 0.9 + 0.35 * ridge, steep * 0.65);
 
             }
 

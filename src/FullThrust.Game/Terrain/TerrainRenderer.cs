@@ -16,13 +16,13 @@ public struct TerrainPush {
     // Rotation and translation only, so its upper 3x3 also transforms normals.
     public float4x4 Model;
 
-    // xyz: chunk centre modulo the detail period, so procedural detail is continuous across chunks.
+    // xyz: chunk centre modulo the near detail period, so procedural detail is continuous across chunks.
     public float4 Detail;
 
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     public float4 Center;
 
-    // x: the body's slot in TerrainMaterials; y: baked tile layer, -1 for none; z: levels between the tile and the chunk; w: the tile's texel size in metres, as float bits.
+    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; y: baked tile layer, -1 for none; z: levels between the tile and the chunk; w: the tile's texel size in metres, as float bits.
     public int4 Body;
 
     // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z, w: the chunk's offset within its tile, in tile widths.
@@ -72,6 +72,9 @@ public struct TerrainChunkRecord {
 public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster, IFrameUniformsWriter {
 
     public const double DetailPeriod = 65536;
+
+    // Detail textures read coordinates wrapped this much tighter, where a float still resolves fractions of a millimetre.
+    public const double NearDetailPeriod = 4096;
 
     public const int SlotCount = 2048;
     private const int JobCount = 96;
@@ -589,7 +592,8 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             }
 
             var c = record.Center;
-            var detail = new double3(Wrap(c.X), Wrap(c.Y), Wrap(c.Z));
+            var detail = new double3(Wrap(c.X, NearDetailPeriod), Wrap(c.Y, NearDetailPeriod), Wrap(c.Z, NearDetailPeriod));
+            var slot = record.BodySlot | Page(c.X) << 8 | Page(c.Y) << 12 | Page(c.Z) << 16;
             var tile = tiles && record.TileLayer >= 0;
 
             var push = new TerrainPush {
@@ -597,7 +601,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
                 Model = record.Model,
                 Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -_bodies[record.BodySlot].CanopyReach),
                 Center = new float4(SpaceMath.ToFloat(c), cascade),
-                Body = tile ? new int4(record.BodySlot, record.TileLayer, record.TileLevels, BitConverter.SingleToInt32Bits(record.TileTexel)) : new int4(record.BodySlot, -1, 0, 0),
+                Body = tile ? new int4(slot, record.TileLayer, record.TileLevels, BitConverter.SingleToInt32Bits(record.TileTexel)) : new int4(slot, -1, 0, 0),
                 Morph = new float4(record.MorphStart, record.MorphEnd, tile ? record.TileOffset.X : 0, tile ? record.TileOffset.Y : 0),
 
             };
@@ -673,7 +677,9 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
-    private static double Wrap(double value) => value - DetailPeriod * Math.Floor(value / DetailPeriod);
+    private static double Wrap(double value, double period) => value - period * Math.Floor(value / period);
+
+    private static int Page(double value) => Math.Min((int)(Wrap(value, DetailPeriod) / NearDetailPeriod), 15);
 
     private static ulong Combine(int body, ulong key) => key | ((ulong)body << 61);
 

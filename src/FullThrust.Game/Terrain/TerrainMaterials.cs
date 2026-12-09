@@ -2,9 +2,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal;
 using Brutal.Numerics;
-using Brutal.StbApi;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Rendering;
 using FullThrust.Core.Scatter;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
@@ -42,6 +42,12 @@ public struct TerrainBodyUniforms {
     public float4 TileScale0;
     public float4 TileScale1;
 
+    // Texture array layer and repeats per metre of each channel's broader macro set; layer -1 for none.
+    public int4 MacroLayers0;
+    public int4 MacroLayers1;
+    public float4 MacroScale0;
+    public float4 MacroScale1;
+
     // x, y: town and city lattice cells per unit of body direction; z: settled share; w: seed.
     public float4 Settlements;
 
@@ -60,11 +66,14 @@ public struct TerrainBodyUniforms {
     // ScatterCatalog.CanopyShares, four to a vector.
     public CanopyVectors CanopyShares;
 
-    // rgb: palette colour; w: 1 / mean luminance of the channel's texture.
+    // rgb: palette colour; w: relief depth of the channel's texture in metres, for parallax.
     public ChannelVectors Palette;
 
     // rgb: 1 / mean colour of the channel's texture, so detail averages back to the palette at a distance; w: mean height.
     public ChannelVectors InverseMean;
+
+    // The same for the macro sets.
+    public ChannelVectors MacroInverseMean;
 
 }
 
@@ -105,14 +114,27 @@ public sealed class TerrainMaterials : IDisposable {
         }
 
         var layers = new List<string>();
+        var flatten = new HashSet<string>();
+        var macros = new HashSet<string>();
 
         foreach (var (data, _, _, _) in bodies) {
 
             foreach (var material in data.Materials) {
 
-                if (!layers.Contains(material.Texture)) {
+                foreach (var id in (ReadOnlySpan<string>)[material.Texture, material.Macro]) {
 
-                    layers.Add(material.Texture);
+                    if (id.Length > 0 && !layers.Contains(id)) {
+
+                        layers.Add(id);
+
+                    }
+
+                }
+
+                if (material.Macro.Length > 0) {
+
+                    flatten.Add(material.Texture);
+                    macros.Add(material.Macro);
 
                 }
 
@@ -120,14 +142,17 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
+        // A set that is some channel's macro keeps its broad variation, since that is what it is for.
+        flatten.ExceptWith(macros);
+
         var means = new float4[layers.Count];
 
         if (layers.Count > 0) {
 
-            var (albedo, surface, size) = LoadLayers(texturesRoot, layers, means);
+            var sets = TerrainTextureSets.Load(texturesRoot, layers, flatten, means);
 
-            _albedo = new GpuTexture(uploader, "TerrainAlbedo", albedo, size, size, srgb: true, layers: layers.Count);
-            _surface = new GpuTexture(uploader, "TerrainSurface", surface, size, size, srgb: false, layers: layers.Count);
+            _albedo = new GpuTexture(uploader, "TerrainAlbedo", VkFormat.Bc3SRGBBlock, BlockCompression.Bc3BlockBytes, sets.Albedo, sets.Size, sets.Size, sets.MipLevels, layers.Count);
+            _surface = new GpuTexture(uploader, "TerrainSurface", VkFormat.Bc3UNormBlock, BlockCompression.Bc3BlockBytes, sets.Surface, sets.Size, sets.Size, sets.MipLevels, layers.Count);
 
         }
 
@@ -270,9 +295,13 @@ public sealed class TerrainMaterials : IDisposable {
 
         Span<int> layerOf = stackalloc int[TerrainWeights.Count];
         Span<float> scaleOf = stackalloc float[TerrainWeights.Count];
+        Span<int> macroLayerOf = stackalloc int[TerrainWeights.Count];
+        Span<float> macroScaleOf = stackalloc float[TerrainWeights.Count];
 
         layerOf.Fill(-1);
         scaleOf.Fill(1);
+        macroLayerOf.Fill(-1);
+        macroScaleOf.Fill(1);
 
         foreach (var material in data.Materials) {
 
@@ -291,10 +320,18 @@ public sealed class TerrainMaterials : IDisposable {
             layerOf[c] = layer;
             scaleOf[c] = scale;
 
-            var luminance = 0.2126f * mean.X + 0.7152f * mean.Y + 0.0722f * mean.Z;
+            result.Palette[c] = new float4(color, (float)material.Relief);
+            result.InverseMean[c] = InverseMean(mean);
 
-            result.Palette[c] = new float4(color, 1 / Math.Max(luminance, 1e-3f));
-            result.InverseMean[c] = new float4(1 / Math.Max(mean.X, 1e-3f), 1 / Math.Max(mean.Y, 1e-3f), 1 / Math.Max(mean.Z, 1e-3f), mean.W);
+            if (material.Macro.Length > 0) {
+
+                var macro = layers.IndexOf(material.Macro);
+
+                macroLayerOf[c] = macro;
+                macroScaleOf[c] = (float)(1 / Math.Max(material.MacroTileSize, 0.01));
+                result.MacroInverseMean[c] = InverseMean(means[macro]);
+
+            }
 
         }
 
@@ -302,104 +339,16 @@ public sealed class TerrainMaterials : IDisposable {
         result.Layers1 = new int4(layerOf[4], layerOf[5], layerOf[6], layerOf[7]);
         result.TileScale0 = new float4(scaleOf[0], scaleOf[1], scaleOf[2], scaleOf[3]);
         result.TileScale1 = new float4(scaleOf[4], scaleOf[5], scaleOf[6], scaleOf[7]);
+        result.MacroLayers0 = new int4(macroLayerOf[0], macroLayerOf[1], macroLayerOf[2], macroLayerOf[3]);
+        result.MacroLayers1 = new int4(macroLayerOf[4], macroLayerOf[5], macroLayerOf[6], macroLayerOf[7]);
+        result.MacroScale0 = new float4(macroScaleOf[0], macroScaleOf[1], macroScaleOf[2], macroScaleOf[3]);
+        result.MacroScale1 = new float4(macroScaleOf[4], macroScaleOf[5], macroScaleOf[6], macroScaleOf[7]);
 
         return result;
 
     }
 
-    private static (byte[] Albedo, byte[] Surface, int Size) LoadLayers(string root, List<string> layers, float4[] means) {
-
-        byte[]? albedo = null;
-        byte[]? surface = null;
-        var size = 0;
-
-        for (var layer = 0; layer < layers.Count; layer++) {
-
-            var id = layers[layer];
-            var folder = Path.Combine(root, id);
-
-            using var diffuse = Load(folder, id, "diff");
-            using var height = Load(folder, id, "disp");
-            using var normal = Load(folder, id, "nor_gl");
-            using var arm = Load(folder, id, "arm");
-
-            if (layer == 0) {
-
-                size = diffuse.Width;
-                albedo = new byte[size * size * 4 * layers.Count];
-                surface = new byte[size * size * 4 * layers.Count];
-
-            }
-
-            foreach (var image in (ReadOnlySpan<int>)[diffuse.Width, diffuse.Height, height.Width, height.Height, normal.Width, normal.Height, arm.Width, arm.Height]) {
-
-                if (image != size) {
-
-                    throw new InvalidDataException($"Terrain texture set '{id}' must be {size}x{size} like the first set.");
-
-                }
-
-            }
-
-            var d = diffuse.AsSpan();
-            var h = height.AsSpan();
-            var n = normal.AsSpan();
-            var a = arm.AsSpan();
-
-            var offset = layer * size * size * 4;
-            var sum = double3.Zero;
-            var heights = 0.0;
-
-            for (var i = 0; i < size * size; i++) {
-
-                var o = offset + i * 4;
-
-                albedo![o] = d[i * 4];
-                albedo[o + 1] = d[i * 4 + 1];
-                albedo[o + 2] = d[i * 4 + 2];
-                albedo[o + 3] = h[i * 4];
-
-                surface![o] = n[i * 4];
-                surface[o + 1] = n[i * 4 + 1];
-                surface[o + 2] = a[i * 4 + 1];
-                surface[o + 3] = a[i * 4];
-
-                sum += new double3(SrgbToLinear(d[i * 4]), SrgbToLinear(d[i * 4 + 1]), SrgbToLinear(d[i * 4 + 2]));
-                heights += h[i * 4] / 255.0;
-
-            }
-
-            var mean = sum / (size * size);
-
-            means[layer] = new float4((float)mean.X, (float)mean.Y, (float)mean.Z, (float)(heights / (size * size)));
-
-        }
-
-        return (albedo!, surface!, size);
-
-    }
-
-    private static StbImage8 Load(string folder, string id, string map) {
-
-        var path = Path.Combine(folder, $"{id}_{map}_1k.jpg");
-
-        if (!File.Exists(path)) {
-
-            throw new FileNotFoundException($"Missing terrain texture '{path}'.");
-
-        }
-
-        return Stb.Load(path, 4);
-
-    }
-
-    private static double SrgbToLinear(byte value) {
-
-        var c = value / 255.0;
-
-        return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
-
-    }
+    private static float4 InverseMean(float4 mean) => new(1 / Math.Max(mean.X, 1e-3f), 1 / Math.Max(mean.Y, 1e-3f), 1 / Math.Max(mean.Z, 1e-3f), mean.W);
 
     public void Dispose() {
 

@@ -24,12 +24,12 @@
           "rock": [0.22, 0.2, 0.18], "snow": [0.85, 0.87, 0.9]
         },
         "materials": [
-          { "channel": "lowland", "texture": "aerial_grass_rock", "tileSize": 9 },
-          { "channel": "dry", "texture": "dry_ground_01", "tileSize": 5 },
-          { "channel": "highland", "texture": "dry_ground_01", "tileSize": 7 },
-          { "channel": "beach", "texture": "aerial_beach_01", "tileSize": 8 },
-          { "channel": "rock", "texture": "rocky_terrain_02", "tileSize": 6 },
-          { "channel": "snow", "texture": "snow_field_aerial", "tileSize": 12 }
+          { "channel": "lowland", "texture": "grass_ground", "tileSize": 2.5, "relief": 0.04, "macro": "aerial_grass_rock", "macroTileSize": 15 },
+          { "channel": "dry", "texture": "sandy_gravel_02", "tileSize": 2.5, "relief": 0.03, "macro": "dirt_aerial_02", "macroTileSize": 20 },
+          { "channel": "highland", "texture": "rock_ground_02", "tileSize": 3, "relief": 0.05, "macro": "dirt_aerial_03", "macroTileSize": 25 },
+          { "channel": "beach", "texture": "dense_sand", "tileSize": 1.8, "relief": 0.02, "macro": "aerial_beach_01", "macroTileSize": 30 },
+          { "channel": "rock", "texture": "rock_face_03", "tileSize": 2.7, "relief": 0.12, "macro": "aerial_rocks_02", "macroTileSize": 50 },
+          { "channel": "snow", "texture": "snow_02", "tileSize": 2, "relief": 0.04, "macro": "snow_field_aerial", "macroTileSize": 80 }
         ],
         "sites": [ {
           "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "radius": 160, "blend": 900, "minimumHeight": 6,
@@ -78,10 +78,10 @@
         "largestCrater": 1000, "smallestCrater": 30, "craterDensity": 0.55,
         "colors": { "highland": [0.3, 0.29, 0.27], "mare": [0.1, 0.1, 0.1], "ejecta": [0.48, 0.47, 0.45], "rock": [0.22, 0.21, 0.2] },
         "materials": [
-          { "channel": "highland", "texture": "moon_01", "tileSize": 6 },
-          { "channel": "mare", "texture": "moon_01", "tileSize": 8 },
-          { "channel": "ejecta", "texture": "moon_dusted_02", "tileSize": 6 },
-          { "channel": "rock", "texture": "rocky_terrain_02", "tileSize": 6 }
+          { "channel": "highland", "texture": "moon_02", "tileSize": 3.1, "relief": 0.05, "macro": "moon_meteor_01", "macroTileSize": 25 },
+          { "channel": "mare", "texture": "moon_01", "tileSize": 3.1, "relief": 0.04, "macro": "moon_meteor_02", "macroTileSize": 25 },
+          { "channel": "ejecta", "texture": "moon_04", "tileSize": 3.2, "relief": 0.06, "macro": "moon_meteor_01", "macroTileSize": 30 },
+          { "channel": "rock", "texture": "rock_boulder_dry", "tileSize": 1.8, "relief": 0.08, "macro": "moon_meteor_02", "macroTileSize": 20 }
         ],
         "scatter": "moon.json"
       },

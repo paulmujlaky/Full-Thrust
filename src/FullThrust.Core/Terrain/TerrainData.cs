@@ -98,6 +98,14 @@ public sealed class TerrainMaterialData {
     // Metres covered by one repeat of the texture.
     public double TileSize { get; set; } = 4;
 
+    // A broader texture set, usually aerial, whose variation shows through the detail one up close and replaces it with distance; empty for none.
+    public string Macro { get; set; } = "";
+
+    public double MacroTileSize { get; set; } = 30;
+
+    // Metres between the texture's lowest and highest points, for parallax; 0 leaves it flat.
+    public double Relief { get; set; } = 0.04;
+
 }
 
 // A flattened area, e.g. a launch complex. Angles in degrees.

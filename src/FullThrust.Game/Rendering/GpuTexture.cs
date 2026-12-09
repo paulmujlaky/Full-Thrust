@@ -1,3 +1,4 @@
+using Brutal;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 
@@ -35,6 +36,58 @@ public sealed class GpuTexture : IDisposable {
         _view = image.CreateImageView(layers > 0 ? VkImageViewType._2DArray : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
 
         Record(uploader, image.VkImage, uploader.Stage(rgba).VkBuffer, width, height);
+
+    }
+
+    // A block-compressed texture array with its mip chain already built: each level holds every layer in turn, levels follow one another.
+    public GpuTexture(GpuUploader uploader, string name, VkFormat format, int blockBytes, ReadOnlySpan<byte> levels, int width, int height, int mipLevels, int layers) {
+
+        MipLevels = mipLevels;
+        Layers = Math.Max(1, layers);
+
+        var image = uploader.Device.CreateImage(new ImageEx.CreateInfo {
+
+            Name = name,
+            ImageType = VkImageType._2D,
+            ImageFormat = format,
+            ImageExtent = new VkExtent3D { Width = width, Height = height, Depth = 1 },
+            ImageMipLevels = MipLevels,
+            ImageArrayLayers = Layers,
+            ImageSamples = VkSampleCountFlags._1Bit,
+            ImageTiling = VkImageTiling.Optimal,
+            ImageUsage = VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit,
+            AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+
+        });
+
+        _image = image;
+        _view = image.CreateImageView(VkImageViewType._2DArray, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+
+        var staging = uploader.Stage(levels).VkBuffer;
+        var cmd = uploader.Commands;
+        var copies = new VkBufferImageCopy[MipLevels];
+        var offset = 0L;
+
+        for (var level = 0; level < MipLevels; level++) {
+
+            var w = Math.Max(1, width >> level);
+            var h = Math.Max(1, height >> level);
+
+            copies[level] = new VkBufferImageCopy {
+
+                BufferOffset = new ByteSize64((ulong)offset),
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = level, LayerCount = Layers },
+                ImageExtent = new VkExtent3D { Width = w, Height = h, Depth = 1 },
+
+            };
+
+            offset += (long)((w + 3) / 4) * ((h + 3) / 4) * blockBytes * Layers;
+
+        }
+
+        Barrier(cmd, image.VkImage, 0, MipLevels, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal, VkAccessFlags.None, VkAccessFlags.TransferWriteBit, VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.TransferBit);
+        cmd.CopyBufferToImage(staging, image.VkImage, VkImageLayout.TransferDstOptimal, copies);
+        Barrier(cmd, image.VkImage, 0, MipLevels, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.TransferWriteBit, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.FragmentShaderBit);
 
     }
 

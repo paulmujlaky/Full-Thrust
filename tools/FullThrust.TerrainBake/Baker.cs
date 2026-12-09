@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Brutal.Numerics;
+using FullThrust.Core.Rendering;
 using FullThrust.Core.Terrain;
 
 namespace FullThrust.TerrainBake;
@@ -250,7 +251,7 @@ public sealed class Baker {
 
             }
 
-            Bc1.Encode(buffers.Srgb.AsSpan(0, size * size * 3), size, size, buffers.Albedo.AsSpan(TerrainTileFormat.MipOffset(mip), TerrainTileFormat.MipBytes(mip)));
+            BlockCompression.EncodeBc1(buffers.Srgb.AsSpan(0, size * size * 3), size, size, buffers.Albedo.AsSpan(TerrainTileFormat.MipOffset(mip), TerrainTileFormat.MipBytes(mip)));
 
         }
 

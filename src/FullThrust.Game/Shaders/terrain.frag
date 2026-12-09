@@ -15,11 +15,9 @@ layout(location = 6) in vec3 vBodyNormal;
 layout(location = 7) in vec4 vWeights0;
 layout(location = 8) in vec4 vWeights1;
 layout(location = 9) in vec2 vTileUv;
+layout(location = 12) in vec3 vNear;
 
 layout(location = 0) out vec4 outColor;
-
-// Must match TerrainRenderer.DetailPeriod: detail coordinates wrap there, so the noise repeats on the same period.
-const float DetailPeriod = 65536.0;
 
 // PCG-style integer hash; sine hashes lose precision and show grid artefacts at large cell indices.
 float Hash(vec3 cell, float period) {
@@ -399,8 +397,8 @@ float CanopyShare(uvec4 classes, vec4 weights, vec3 bodyUp) {
         uint c = min(classes[i], CoverCount - 1u);
         uint a = low * CoverCount + c;
         uint b = high * CoverCount + c;
-        float lowShare = terrain.bodies[pc.body.x].canopyShares[a >> 2u][a & 3u];
-        float highShare = terrain.bodies[pc.body.x].canopyShares[b >> 2u][b & 3u];
+        float lowShare = terrain.bodies[TerrainSlot()].canopyShares[a >> 2u][a & 3u];
+        float highShare = terrain.bodies[TerrainSlot()].canopyShares[b >> 2u][b & 3u];
 
         share += weights[i] * mix(lowShare, highShare, fract(band));
 
@@ -412,7 +410,7 @@ float CanopyShare(uvec4 classes, vec4 weights, vec3 bodyUp) {
 
 void main() {
 
-    TerrainBody body = terrain.bodies[pc.body.x];
+    TerrainBody body = terrain.bodies[TerrainSlot()];
 
     vec3 n = normalize(vNormal);
     vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
@@ -487,7 +485,6 @@ void main() {
 
     float weights[8] = float[](vWeights0.x, vWeights0.y, vWeights0.z, vWeights0.w, vWeights1.x, vWeights1.y, vWeights1.z, vWeights1.w);
     int layers[8] = int[](body.layers0.x, body.layers0.y, body.layers0.z, body.layers0.w, body.layers1.x, body.layers1.y, body.layers1.z, body.layers1.w);
-    float scales[8] = float[](body.tileScale0.x, body.tileScale0.y, body.tileScale0.z, body.tileScale0.w, body.tileScale1.x, body.tileScale1.y, body.tileScale1.z, body.tileScale1.w);
 
     // The heaviest channels that have a detail material; the rest keep the palette colour.
     int pick[Picks] = int[](-1, -1, -1);
@@ -530,27 +527,100 @@ void main() {
 
     }
 
-    vec3 blend = pow(abs(bodyNormal), vec3(4.0));
-
-    blend /= blend.x + blend.y + blend.z;
-
     vec3 albedo = vec3(0.0);
     vec3 normalOffset = vec3(0.0);
     float roughness = 0.0;
     float occlusion = 0.0;
     float covered = 0.0;
     float fade = 0.0;
+    float parallaxShadow = 1.0;
 
-    // Any pick whose coarse level still shows keeps detail on; gating on the heaviest alone cut the others off in a ring around the camera.
-    float coarsest = 1e9;
+    // Any pick whose broadest level still shows keeps detail on; gating on the heaviest alone cut the others off in a ring around the camera.
+    float visible = 0.0;
 
     for (int i = 0; i < Picks; i++) {
 
-        coarsest = pick[i] >= 0 ? min(coarsest, scales[pick[i]]) : coarsest;
+        visible = pick[i] >= 0 ? max(visible, MaterialReach(body, pick[i], metresPerPixel)) : visible;
 
     }
 
-    if (pick[0] >= 0 && TileFade(metresPerPixel, coarsest * 0.1173) > 0.0) {
+    if (visible > 0.0) {
+
+        vec3 position = vNear;
+        vec3 toCamera = transpose(mat3(pc.model)) * v;
+        int first = pick[0];
+        float firstScale = first < 4 ? body.tileScale0[first] : body.tileScale1[first - 4];
+        int firstLayer = first < 4 ? body.layers0[first] : body.layers1[first - 4];
+        float viewCosine = max(dot(toCamera, bodyNormal), 0.05);
+
+        // Parallax occlusion on the heaviest material, where its relief would shift by more than about a pixel.
+        float reliefDepth = body.palette[first].w;
+        float parallaxPixels = reliefDepth * sqrt(1.0 - viewCosine * viewCosine) / viewCosine / metresPerPixel;
+        float strength = TileFade(metresPerPixel, firstScale) * smoothstep(0.5, 2.0, parallaxPixels);
+
+        if (strength > 0.0) {
+
+            int axis = MajorAxis(bodyNormal);
+            vec2 gx = PlaneCoords(detailDx, axis);
+            vec2 gy = PlaneCoords(detailDy, axis);
+            vec2 start = PlaneCoords(vNear, axis);
+            vec2 perDepth = -PlaneCoords(toCamera, axis) / viewCosine;
+            float mean = body.inverseMean[first].w;
+            float depth = reliefDepth * strength;
+            int steps = int(clamp(parallaxPixels, 4.0, 12.0));
+            float stride = depth / float(steps);
+
+            // The mesh sits at the material's mean height; the ray enters at the relief's top and stops at its floor.
+            float ray = (mean - 1.0) * depth;
+            float gap = -1e-4;
+            float hit = mean * depth;
+
+            for (int k = 1; k <= steps; k++) {
+
+                float next = ray + stride;
+                float h = HexHeight(firstLayer, start + perDepth * next, gx, gy, firstScale);
+                float nextGap = next - (mean - h) * depth;
+
+                if (nextGap >= 0.0) {
+
+                    hit = mix(ray, next, gap / (gap - nextGap));
+
+                    break;
+
+                }
+
+                ray = next;
+                gap = nextGap;
+
+            }
+
+            vec2 landed = start + perDepth * hit;
+            float landedHeight = mean - hit / max(depth, 1e-6);
+            vec3 toSun = transpose(mat3(pc.model)) * frame.sunDirection.xyz;
+            float sunCosine = dot(toSun, bodyNormal);
+
+            position += FromPlane(landed - start, axis);
+
+            // Self-shadowing: relief standing between the landing point and the sun, nearer obstacles counting more.
+            if (sunCosine > 0.0 && landedHeight < 0.98) {
+
+                vec2 perRise = PlaneCoords(toSun, axis) / max(sunCosine, 0.05);
+                float blocked = 0.0;
+
+                for (int k = 1; k <= 4; k++) {
+
+                    float rise = (1.0 - landedHeight) * depth * float(k) / 4.0;
+                    float h = HexHeight(firstLayer, landed + perRise * rise, gx, gy, firstScale);
+
+                    blocked = max(blocked, (h - landedHeight - rise / depth) * (1.0 - float(k) / 5.0));
+
+                }
+
+                parallaxShadow = 1.0 - clamp(blocked * 5.0, 0.0, 1.0) * strength;
+
+            }
+
+        }
 
         DetailSample samples[Picks];
         float heightWeight[Picks];
@@ -566,15 +636,17 @@ void main() {
 
             }
 
-            float levelFade;
+            float materialFade;
+            float scale = pick[i] < 4 ? body.tileScale0[pick[i]] : body.tileScale1[pick[i] - 4];
 
-            samples[i] = SampleLayered(layers[pick[i]], vDetail, detailDx, detailDy, blend, scales[pick[i]], metresPerPixel, levelFade);
-            fade = max(fade, levelFade);
-            // Mean-centred heights sharpen transitions, at the fine level only so tiles never print.
-            float contrast = 0.6 * TileFade(metresPerPixel, scales[pick[i]]);
+            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, materialFade);
+            fade = max(fade, materialFade);
+
+            // Heights sharpen transitions at the fine level only, so the broad copies never print.
+            float contrast = 0.45 * TileFade(metresPerPixel, scale);
             float breakup = (ValueNoise(vDetail * (1.0 / 32.0) + float(pick[i]) * 17.0, DetailPeriod / 32.0) - 0.5) * 0.5;
 
-            heightWeight[i] = pickWeight[i] + (samples[i].height - body.inverseMean[pick[i]].w) * contrast + breakup * contrast;
+            heightWeight[i] = pickWeight[i] + samples[i].height * contrast + breakup * contrast;
             top = max(top, heightWeight[i]);
             covered += pickWeight[i];
 
@@ -594,7 +666,7 @@ void main() {
         // Height blending: the material standing proud of the others wins near a transition.
         for (int i = 0; i < Picks; i++) {
 
-            heightWeight[i] = pick[i] < 0 ? 0.0 : max(heightWeight[i] - top + 0.2, 0.0);
+            heightWeight[i] = pick[i] < 0 ? 0.0 : max(heightWeight[i] - top + 0.25, 0.0);
             total += heightWeight[i];
 
         }
@@ -608,13 +680,10 @@ void main() {
             }
 
             float w = heightWeight[i] / total;
+            vec3 ratio = samples[i].albedo;
 
-            // Texture brightness over the palette hue, with a little of the texture's own colour.
-            vec4 palette = body.palette[pick[i]];
-            float brightness = dot(samples[i].albedo, vec3(0.2126, 0.7152, 0.0722)) * palette.w;
-            vec3 coloured = palette.rgb * samples[i].albedo * body.inverseMean[pick[i]].rgb;
-
-            albedo += w * mix(palette.rgb * brightness, coloured, 0.3);
+            // The texture's brightness over the palette hue, with some of its own colour.
+            albedo += w * body.palette[pick[i]].rgb * mix(vec3(dot(ratio, vec3(0.2126, 0.7152, 0.0722))), ratio, 0.4);
             normalOffset += w * samples[i].normal;
             roughness += w * samples[i].roughness;
             occlusion += w * samples[i].occlusion;
@@ -655,6 +724,16 @@ void main() {
     s.albedo *= 1.0 + 0.6 * d;
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
 
+    // Imagery a few hundred metres per texel leaves the ground between its texels and the detail textures flat; broad lighter and darker patches fill that gap.
+    if (imagery > 0.0) {
+
+        float patches = ValueNoise(vDetail * (1.0 / 256.0), DetailPeriod / 256.0) * 0.6 + ValueNoise(vDetail * (1.0 / 64.0) + 11.0, DetailPeriod / 64.0) * 0.4 - 0.5;
+        float coarse = smoothstep(30.0, 250.0, tileTexel) * (1.0 - smoothstep(16.0, 64.0, metresPerPixel));
+
+        s.albedo *= exp2(patches * 0.6 * coarse);
+
+    }
+
     float time = frame.exposure.w;
 
     // Body-fixed kilometres bridge the gap between the vertex biomes and metre-scale detail.
@@ -689,10 +768,10 @@ void main() {
 
     }
 
-    // Wet ground just above the waterline is darker and glossier, unless trees stand on it.
+    // Wet ground just above the waterline is darker and glossier, unless trees stand on it; with cover data, only within a texel of mapped water, since low ground inland is dry.
     if (ocean && shore >= 0.0 && shore < 1.5 && !lake) {
 
-        float wet = (1.0 - smoothstep(0.0, 1.5, shore)) * (1.0 - forestShare);
+        float wet = (1.0 - smoothstep(0.0, 1.5, shore)) * (1.0 - forestShare) * (tileLayer >= 0 ? smoothstep(0.0, 0.25, max(seaShare, lakeShare)) : 1.0);
 
         s.albedo *= 1.0 - 0.45 * wet;
         s.roughness = mix(s.roughness, 0.25, wet);
@@ -762,6 +841,6 @@ void main() {
     s.occlusion *= ScreenOcclusion(gl_FragCoord.xy, s.albedo);
     s.albedo *= CascadeTint(vWorldPosition);
 
-    outColor = SceneOutput(ShadeSurface(s, vWorldPosition, n, v, SunShadow(vWorldPosition, normalize(vNormal))), vWorldPosition, gl_FragCoord.xy);
+    outColor = SceneOutput(ShadeSurface(s, vWorldPosition, n, v, SunShadow(vWorldPosition, normalize(vNormal)) * parallaxShadow), vWorldPosition, gl_FragCoord.xy);
 
 }
