@@ -11,7 +11,7 @@ public static class Preview {
     public static void Render(string path, string output, float4x4 rotation) {
 
         var model = GltfModelLoader.Load(path);
-        var triangles = new List<(float3 A, float3 B, float3 C, float3 Color)>();
+        var triangles = new List<(float3 A, float3 B, float3 C, float3 Color, Surface Surface)>();
 
         foreach (var instance in model.Instances) {
 
@@ -30,13 +30,10 @@ public static class Preview {
                     var c = model.Vertices[model.Indices[t + 2]];
                     var color = new float3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z);
 
-                    if (material.BaseColorTexture >= 0) {
+                    var texture = material.BaseColorTexture >= 0 ? model.Textures[material.BaseColorTexture] : null;
+                    var cutoff = material.AlphaMode == AlphaMode.Opaque ? -1 : material.AlphaCutoff;
 
-                        color *= Sample(model.Textures[material.BaseColorTexture], (a.Uv + b.Uv + c.Uv) / 3);
-
-                    }
-
-                    triangles.Add((float3.Transform(a.Position, transform), float3.Transform(b.Position, transform), float3.Transform(c.Position, transform), color));
+                    triangles.Add((float3.Transform(a.Position, transform), float3.Transform(b.Position, transform), float3.Transform(c.Position, transform), color, new Surface(texture, cutoff, a.Uv, b.Uv, c.Uv)));
 
                 }
 
@@ -47,7 +44,7 @@ public static class Preview {
         var min = new float3(float.MaxValue);
         var max = new float3(float.MinValue);
 
-        foreach (var (a, b, c, _) in triangles) {
+        foreach (var (a, b, c, _, _) in triangles) {
 
             min = float3.Min(min, float3.Min(a, float3.Min(b, c)));
             max = float3.Max(max, float3.Max(a, float3.Max(b, c)));
@@ -75,9 +72,9 @@ public static class Preview {
         // Front (looking down -Z), side (looking down +X) and from below (looking up +Y).
         for (var view = 0; view < 3; view++) {
 
-            foreach (var (a, b, c, color) in triangles) {
+            foreach (var (a, b, c, color, surface) in triangles) {
 
-                Raster(Project(a, view), Project(b, view), Project(c, view), Shade(a, b, c, color, view), pixels, depth, width, panel * view);
+                Raster(Project(a, view), Project(b, view), Project(c, view), Shade(a, b, c, color, view), surface, pixels, depth, width, panel * view);
 
             }
 
@@ -118,17 +115,19 @@ public static class Preview {
 
     }
 
-    private static float3 Sample(TextureData texture, float2 uv) {
+    private readonly record struct Surface(TextureData? Texture, float Cutoff, float2 A, float2 B, float2 C);
+
+    private static float4 Sample(TextureData texture, float2 uv) {
 
         var x = Math.Clamp((int)((uv.X - MathF.Floor(uv.X)) * texture.Width), 0, texture.Width - 1);
         var y = Math.Clamp((int)((uv.Y - MathF.Floor(uv.Y)) * texture.Height), 0, texture.Height - 1);
         var i = (y * texture.Width + x) * 4;
 
-        return new float3(texture.Pixels[i], texture.Pixels[i + 1], texture.Pixels[i + 2]) / 255;
+        return new float4(texture.Pixels[i], texture.Pixels[i + 1], texture.Pixels[i + 2], texture.Pixels[i + 3]) / 255;
 
     }
 
-    private static void Raster(float3 a, float3 b, float3 c, float3 color, byte[] pixels, float[] depth, int width, int offset) {
+    private static void Raster(float3 a, float3 b, float3 c, float3 color, Surface surface, byte[] pixels, float[] depth, int width, int offset) {
 
         var x0 = Math.Max(0, (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X))));
         var x1 = (int)MathF.Ceiling(MathF.Max(a.X, MathF.Max(b.X, c.X)));
@@ -175,10 +174,26 @@ public static class Preview {
 
                 }
 
+                var shaded = color;
+
+                if (surface.Texture is { } texture) {
+
+                    var texel = Sample(texture, surface.A * w0 + surface.B * w1 + surface.C * w2);
+
+                    if (texel.W < surface.Cutoff) {
+
+                        continue;
+
+                    }
+
+                    shaded *= new float3(texel.X, texel.Y, texel.Z);
+
+                }
+
                 depth[index] = z;
-                pixels[index * 4] = (byte)Math.Clamp(color.X * 255, 0, 255);
-                pixels[index * 4 + 1] = (byte)Math.Clamp(color.Y * 255, 0, 255);
-                pixels[index * 4 + 2] = (byte)Math.Clamp(color.Z * 255, 0, 255);
+                pixels[index * 4] = (byte)Math.Clamp(shaded.X * 255, 0, 255);
+                pixels[index * 4 + 1] = (byte)Math.Clamp(shaded.Y * 255, 0, 255);
+                pixels[index * 4 + 2] = (byte)Math.Clamp(shaded.Z * 255, 0, 255);
 
             }
 

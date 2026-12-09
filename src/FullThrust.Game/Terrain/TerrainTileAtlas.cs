@@ -90,7 +90,7 @@ public sealed class TerrainTileAtlas : IDisposable {
 
         ];
 
-        uploader.Commands.PipelineBarrier(VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit, VkDependencyFlags.None, [], [], barriers);
+        uploader.Commands.PipelineBarrier(VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.ComputeShaderBit, VkDependencyFlags.None, [], [], barriers);
         uploader.Flush();
 
         for (var i = 0; i < _staging.Length; i++) {
@@ -230,7 +230,7 @@ public sealed class TerrainTileAtlas : IDisposable {
 
         ];
 
-        _cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit, VkDependencyFlags.None, [], [], toRead);
+        _cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.ComputeShaderBit, VkDependencyFlags.None, [], [], toRead);
 
         _layers[layer] = new Layer { Key = key, LastUsed = _frame, Pinned = pinned };
         _layerOf[key] = layer;

@@ -1,0 +1,51 @@
+// Shared by the scatter colour and depth fragment shaders, after their inputs are declared.
+
+// Samples first, while every pixel of the quad is still live, then the screen-door crossfades and the alpha test.
+bool ScatterCoverage(ScatterMaterial material, out vec4 base) {
+
+    base = material.baseColor * texture(scatterTextures[nonuniformEXT(material.textures.x)], vUv);
+
+    // Mip averaging thins alpha; boosting it with the level keeps distant foliage as full as it is near.
+    float level = textureQueryLod(scatterTextures[nonuniformEXT(material.textures.x)], vUv).x;
+    float noise = FadeNoise(gl_FragCoord.xy, views.time.x);
+
+    if (noise < vFade.x || noise >= vFade.y) {
+
+        return false;
+
+    }
+
+    return (material.textures.w & 1) == 0 || base.a * (1.0 + max(level, 0.0) * 0.45) >= material.params.z;
+
+}
+
+float ScatterLuminance(vec3 c) {
+
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+
+}
+
+// The plant's colour, shifted towards the hue of the ground it grows in and varied per instance.
+vec3 ScatterAlbedo(vec3 albedo) {
+
+    float jitter = (vTint.a - 0.5) * 2.0 * vShading.z;
+
+    albedo *= vec3(1.0 + 0.35 * jitter, 1.0 + 0.2 * jitter, 1.0 - 0.15 * jitter) * (1.0 + 0.25 * jitter);
+
+    vec3 groundHue = vTint.rgb / max(ScatterLuminance(vTint.rgb), 1e-3);
+
+    return mix(albedo, ScatterLuminance(albedo) * groundHue, vShading.x);
+
+}
+
+// Sunlight passing through thin leaves: strongest looking towards the sun through them.
+vec3 FoliageTransmission(vec3 albedo, vec3 n, vec3 v, float shadow, vec3 p) {
+
+    vec3 l = frame.sunDirection.xyz;
+    float back = max(dot(-n, l), 0.0);
+    float through = pow(max(dot(-v, l), 0.0), 5.0);
+    vec3 transmitted = albedo * sqrt(max(albedo, vec3(0.0))) * 2.0;
+
+    return transmitted * SunIlluminanceAt(p) * shadow * (0.45 * back + 0.9 * through) / PI;
+
+}

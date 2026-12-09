@@ -1,0 +1,315 @@
+#version 450
+
+#define SCATTER_COMPUTE
+
+#include "common.glsl"
+#include "scatter_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant) uniform Push {
+
+    uint generation;
+
+} pc;
+
+// Mirrors TerrainVertex in FullThrust.Core/Terrain/TerrainChunkBuilder.cs, read as floats.
+const uint VertexFloats = 19u;
+const uint Quads = 32u;
+const uint Side = Quads + 1u;
+
+const float TileSize = 136.0;
+const float TileInterior = 128.0;
+
+vec3 Fetch3(uint vertex, uint offset) {
+
+    uint i = vertex * VertexFloats + offset;
+
+    return vec3(terrainVertices[i], terrainVertices[i + 1u], terrainVertices[i + 2u]);
+
+}
+
+float Fetch1(uint vertex, uint offset) {
+
+    return terrainVertices[vertex * VertexFloats + offset];
+
+}
+
+uint FetchBits(uint vertex, uint offset) {
+
+    return floatBitsToUint(terrainVertices[vertex * VertexFloats + offset]);
+
+}
+
+// Smooth value noise over the face's cell lattice, measured in whole cells so it stays exact at any distance from the origin.
+float LatticeNoise(uvec2 cell, vec2 jitter, uint period, uint seed) {
+
+    uvec2 base = cell / period;
+    vec2 f = (vec2(cell % period) + jitter) / float(period);
+
+    f = f * f * (3.0 - 2.0 * f);
+
+    float a = Unit(Pcg3d(uvec3(base, seed)).x);
+    float b = Unit(Pcg3d(uvec3(base + uvec2(1u, 0u), seed)).x);
+    float c = Unit(Pcg3d(uvec3(base + uvec2(0u, 1u), seed)).x);
+    float d = Unit(Pcg3d(uvec3(base + uvec2(1u, 1u), seed)).x);
+
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+
+}
+
+float FractalNoise(uvec2 cell, vec2 jitter, uint period, uint seed) {
+
+    float n = LatticeNoise(cell, jitter, period, seed) * 0.65;
+
+    n += LatticeNoise(cell, jitter, max(period / 3u, 1u), seed + 101u) * 0.35;
+
+    return n;
+
+}
+
+vec3 SrgbToLinear(vec3 c) {
+
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+
+}
+
+float Band(float value, float lo, float hi, float soft) {
+
+    return smoothstep(lo - soft, lo + soft, value) * (1.0 - smoothstep(hi - soft, hi + soft, value));
+
+}
+
+float SegmentDistance(vec3 p, vec3 a, vec3 b) {
+
+    vec3 ab = b - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+
+    return distance(p, a + ab * t);
+
+}
+
+uint CoverAt(vec2 tileUv, int layer) {
+
+    ivec2 texel = clamp(ivec2(floor(tileUv * TileSize)), ivec2(0), ivec2(int(TileSize) - 1));
+
+    return texelFetch(scatterCover, ivec3(texel, layer), 0).r;
+
+}
+
+void main() {
+
+    ScatterGeneration g = generations[pc.generation];
+    uint cells = g.a.y;
+
+    if (gl_GlobalInvocationID.x >= cells || gl_GlobalInvocationID.y >= cells) {
+
+        return;
+
+    }
+
+    ScatterLayer layer = layers[g.a.z];
+    uvec2 cell = g.b.zw + gl_GlobalInvocationID.xy;
+    uvec3 h = Pcg3d(uvec3(cell, g.b.y * 977u + layer.info.z));
+    vec2 jitter = vec2(h.xy & 0xFFFFu) / 65536.0;
+
+    // Position across the chunk's 32 by 32 quads, then the triangle the builder put there.
+    vec2 uv = (vec2(gl_GlobalInvocationID.xy) + jitter) / float(cells);
+    vec2 grid = min(uv * float(Quads), vec2(float(Quads) - 1e-4));
+    uvec2 q = uvec2(grid);
+    vec2 f = grid - vec2(q);
+
+    uint a = g.a.x + q.y * Side + q.x;
+    uint b = a + 1u;
+    uint c = a + Side;
+    uint d = c + 1u;
+
+    uvec3 tri;
+    vec3 w;
+
+    if (f.x + f.y <= 1.0) {
+
+        tri = uvec3(a, b, c);
+        w = vec3(1.0 - f.x - f.y, f.x, f.y);
+
+    } else {
+
+        tri = uvec3(d, b, c);
+        w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+
+    }
+
+    vec3 p0 = Fetch3(tri.x, 0u);
+    vec3 p1 = Fetch3(tri.y, 0u);
+    vec3 p2 = Fetch3(tri.z, 0u);
+    vec3 position = p0 * w.x + p1 * w.y + p2 * w.z;
+    vec3 normal = normalize(Fetch3(tri.x, 3u) * w.x + Fetch3(tri.y, 3u) * w.y + Fetch3(tri.z, 3u) * w.z);
+    vec3 morph = Fetch3(tri.x, 10u) * w.x + Fetch3(tri.y, 10u) * w.y + Fetch3(tri.z, 10u) * w.z;
+    float height = Fetch1(tri.x, 9u) * w.x + Fetch1(tri.y, 9u) * w.y + Fetch1(tri.z, 9u) * w.z;
+    vec4 surface = unpackUnorm4x8(FetchBits(tri.x, 6u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 6u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 6u)) * w.z;
+    vec4 weights0 = unpackUnorm4x8(FetchBits(tri.x, 7u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 7u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 7u)) * w.z;
+    vec4 weights1 = unpackUnorm4x8(FetchBits(tri.x, 8u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 8u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 8u)) * w.z;
+
+    // Ground area this cell stands for, from the triangle it falls in.
+    float quadArea = length(cross(p1 - p0, p2 - p0));
+    float cellsPerQuad = float(cells) / float(Quads);
+    float cellArea = quadArea / (cellsPerQuad * cellsPerQuad);
+
+    vec3 up = normalize(g.center.xyz + position / g.tileOffset.w);
+    float slopeCos = dot(normal, up);
+    float latitude = degrees(asin(clamp(abs(up.y), 0.0, 1.0)));
+
+    // Land cover, with its texel edges broken up so forest margins do not follow the data's grid.
+    uint cover = 0u;
+    float shore = 1.0 - smoothstep(0.5, 2.5, height);
+    vec3 ground = SrgbToLinear(surface.rgb);
+
+    if (g.tile.x >= 0) {
+
+        float scale = exp2(-float(g.tile.y));
+        uint warp = uint(max(g.tile.w, 1));
+        vec2 wobble = vec2(FractalNoise(cell, jitter, warp, 31u), FractalNoise(cell, jitter, warp, 67u)) - 0.5;
+        vec2 tileUv = (4.0 + (g.tileOffset.xy + uv * scale) * TileInterior) / TileSize;
+        vec2 texel = vec2(1.0 / TileSize);
+
+        cover = CoverAt(tileUv + wobble * texel * 1.2, g.tile.x);
+
+        uint east = CoverAt(tileUv + vec2(texel.x, 0.0), g.tile.x);
+        uint west = CoverAt(tileUv - vec2(texel.x, 0.0), g.tile.x);
+        uint north = CoverAt(tileUv + vec2(0.0, texel.y), g.tile.x);
+        uint south = CoverAt(tileUv - vec2(0.0, texel.y), g.tile.x);
+        bool wet = east <= 2u && east >= 1u || west <= 2u && west >= 1u || north <= 2u && north >= 1u || south <= 2u && south >= 1u;
+
+        shore = max(shore, wet ? 1.0 : 0.0);
+        ground = textureLod(scatterAlbedo, vec3(tileUv, float(g.tile.x)), 0.0).rgb * g.tileOffset.z;
+
+    }
+
+    if (cover == 1u || cover == 2u || height < 0.05) {
+
+        return;
+
+    }
+
+    // Clearings fade density in over their blend distance.
+    float clear = 1.0;
+
+    for (int i = 0; i < g.tile.z; i++) {
+
+        vec4 ca = g.clearings[i * 2];
+        vec4 cb = g.clearings[i * 2 + 1];
+        float distanceToPath = SegmentDistance(position, ca.xyz, cb.xyz);
+
+        clear *= smoothstep(ca.w, ca.w + cb.w, distanceToPath);
+
+    }
+
+    if (clear <= 0.0) {
+
+        return;
+
+    }
+
+    float densities[16];
+    float total = 0.0;
+    uint coverIndex = min(cover, 19u);
+
+    for (uint r = 0u; r < layer.info.y; r++) {
+
+        ScatterRule rule = rules[layer.info.x + r];
+        float density = rule.cover[coverIndex / 4u][coverIndex % 4u] + dot(rule.channels[0], weights0) + dot(rule.channels[1], weights1);
+
+        density *= Band(latitude, rule.band.x, rule.band.y, 1.5);
+        density *= Band(height, rule.band.z, rule.band.w, max(0.04 * (rule.band.w - rule.band.z), 2.0));
+
+        float slope = smoothstep(rule.shape.x - 0.02, rule.shape.x + 0.02, slopeCos);
+
+        if (rule.shape.y < 0.999) {
+
+            slope *= 1.0 - smoothstep(rule.shape.y - 0.02, rule.shape.y + 0.02, slopeCos);
+
+        }
+
+        uint period = uint(max(rule.cluster.x / layer.params.y, 1.0));
+        float clump = FractalNoise(cell, jitter, period, layer.info.z * 13u + r * 7u + 5u);
+
+        density *= slope;
+        density *= mix(1.0, rule.cluster.z, shore);
+        density *= mix(1.0, 2.0 * smoothstep(0.28, 0.72, clump), rule.cluster.y);
+        density = max(density, 0.0);
+
+        densities[r] = density;
+        total += density;
+
+    }
+
+    float chance = total * cellArea * clear;
+
+    if (Unit(h.z) >= chance) {
+
+        return;
+
+    }
+
+    // Pick the species in proportion to its share of the density here.
+    uvec3 h2 = Pcg3d(h ^ uvec3(0x9E3779B9u, 0x85EBCA6Bu, 0xC2B2AE35u));
+    float pick = Unit(h2.x) * total;
+    uint chosen = 0u;
+
+    for (uint r = 0u; r < layer.info.y; r++) {
+
+        chosen = r;
+        pick -= densities[r];
+
+        if (pick < 0.0) {
+
+            break;
+
+        }
+
+    }
+
+    ScatterRule rule = rules[layer.info.x + chosen];
+    uint prototype = rule.species.x + h2.y % max(rule.species.y, 1u);
+    ScatterPrototype proto = prototypes[prototype];
+    float scale = mix(rule.shape.z, rule.shape.w, Unit(h2.z));
+
+    // Truncated Pareto sizes: a power law between the bounds, by inverting its distribution.
+    if (rule.cluster.w > 0.0) {
+
+        float a = rule.cluster.w;
+        float spread = 1.0 - pow(rule.shape.z / max(rule.shape.w, 1e-4), a);
+
+        scale = rule.shape.z * pow(max(1.0 - Unit(h2.z) * spread, 1e-6), -1.0 / a);
+
+    }
+
+    // Upright, or following the ground, then leaning a little in a random direction.
+    vec3 axis = normalize(mix(up, normal, proto.placement.y));
+    vec3 side = normalize(cross(axis, abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    float turn = Unit(h.x ^ h2.z) * 6.28318531;
+    vec3 leanDirection = side * cos(turn) + cross(axis, side) * sin(turn);
+
+    axis = normalize(axis + leanDirection * tan(proto.placement.z * Unit(h2.x ^ h.y)));
+    position -= axis * proto.placement.x * proto.lods.w * scale;
+
+    uint slot = atomicAdd(blockCounts[g.b.x], 1u);
+
+    if (slot >= cells * cells) {
+
+        return;
+
+    }
+
+    ScatterInstance instance;
+
+    instance.position = position;
+    instance.prototype = prototype | ((h2.y >> 4u) & 0xFFFF0000u);
+    instance.morphXY = packHalf2x16(morph.xy);
+    instance.morphZScale = packHalf2x16(vec2(morph.z, scale));
+    instance.up = PackUp(axis);
+    instance.tint = packUnorm4x8(vec4(sqrt(clamp(ground, 0.0, 1.0)), Unit(h2.z ^ h.x)));
+
+    instances[g.a.w + slot] = instance;
+
+}

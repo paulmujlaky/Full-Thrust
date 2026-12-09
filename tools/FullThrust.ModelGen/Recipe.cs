@@ -97,7 +97,7 @@ public sealed class Recipe {
     // crop: textures larger than this are halved until they fit; 0 keeps them.
     public int MaxTextureSize { get; set; }
 
-    // crop: none, stretch, uniform or length, against the part's diameter and length.
+    // crop: none, stretch, uniform or length, against the part's diameter and length; ground stands a prop on y = 0.
     public string Fit { get; set; } = "none";
 
     public int RingEngines { get; set; }
@@ -113,6 +113,9 @@ public sealed class Recipe {
     public bool VacuumExtension { get; set; }
 
     public int Seed { get; set; } = 1;
+
+    // plant: 0 for the full model, 1 for the simplified distant one.
+    public int Lod { get; set; }
 
     public float3 PaintColor => Color(Paint);
 

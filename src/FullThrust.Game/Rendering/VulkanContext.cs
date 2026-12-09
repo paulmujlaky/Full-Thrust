@@ -109,9 +109,9 @@ public sealed class VulkanContext : IDisposable {
         };
 
         var supported = PhysicalDevice.GetFeatures();
-        if (!supported.DepthClamp || !supported.ShaderStorageImageExtendedFormats || !supported.TextureCompressionBC) {
+        if (!supported.DepthClamp || !supported.ShaderStorageImageExtendedFormats || !supported.TextureCompressionBC || !supported.MultiDrawIndirect || !supported.DrawIndirectFirstInstance) {
 
-            throw new InvalidOperationException("The GPU lacks depth clamping, extended storage image formats or BC texture compression, which shadows, compute effects and terrain imagery need.");
+            throw new InvalidOperationException("The GPU lacks depth clamping, extended storage image formats, BC texture compression or multi-draw indirect, which shadows, compute effects, terrain imagery and ground scatter need.");
 
         }
 
@@ -121,11 +121,17 @@ public sealed class VulkanContext : IDisposable {
             DepthClamp = true,
             ShaderStorageImageExtendedFormats = true,
             TextureCompressionBC = true,
+            MultiDrawIndirect = true,
+            DrawIndirectFirstInstance = true,
+            ShaderSampledImageArrayDynamicIndexing = true,
 
         };
 
         SamplerAnisotropy = supported.SamplerAnisotropy ? Math.Min(16.0f, PhysicalDevice.GetProperties().Limits.MaxSamplerAnisotropy) : 1.0f;
-        var features13 = new VkPhysicalDeviceVulkan13Features { Synchronization2 = true };
+
+        // Ground scatter picks each draw's textures from one array by material.
+        var features12 = new VkPhysicalDeviceVulkan12Features { ShaderSampledImageArrayNonUniformIndexing = true };
+        var features13 = new VkPhysicalDeviceVulkan13Features { Synchronization2 = true, Next = &features12 };
 
         var deviceExtensions = new HashSet<string>();
 

@@ -68,8 +68,6 @@
       "source": "nasa/ssme.glb", "sourceRotationDeg": [0, 0, 90]
     },
 
-    { "output": "scene/launchpad.glb", "type": "launchpad", "diameter": 120, "length": 3, "seed": 12 },
-    { "output": "scene/coastal-pines.glb", "type": "grove", "pattern": "pine", "diameter": 38, "length": 16, "seed": 107 },
-    { "output": "scene/coastal-scrub.glb", "type": "grove", "pattern": "scrub", "diameter": 32, "length": 5.5, "seed": 291 }
+    { "output": "scene/launchpad.glb", "type": "launchpad", "diameter": 120, "length": 3, "seed": 12 }
   ]
 }

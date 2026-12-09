@@ -1,0 +1,94 @@
+#version 450
+
+#define SCATTER_COMPUTE
+
+#include "common.glsl"
+#include "scatter_common.glsl"
+
+// One workgroup turns per-bucket counts into offsets in the visible list, then fills every indirect draw.
+layout(local_size_x = 1024) in;
+
+// x buckets in use, y draw templates per view.
+layout(push_constant) uniform Push {
+
+    uvec4 sizes;
+
+} pc;
+
+const uint PerThread = MaxBuckets / 1024u;
+
+shared uint sums[1024];
+
+void main() {
+
+    uint t = gl_LocalInvocationID.x;
+    uint first = t * PerThread;
+    uint values[PerThread];
+    uint sum = 0u;
+
+    for (uint i = 0u; i < PerThread; i++) {
+
+        uint bucket = first + i;
+
+        values[i] = bucket < pc.sizes.x ? buckets[bucket] : 0u;
+        sum += values[i];
+
+    }
+
+    sums[t] = sum;
+    barrier();
+
+    // Hillis-Steele inclusive scan over the per-thread sums.
+    for (uint step = 1u; step < 1024u; step <<= 1u) {
+
+        uint add = t >= step ? sums[t - step] : 0u;
+
+        barrier();
+        sums[t] += add;
+        barrier();
+
+    }
+
+    uint running = sums[t] - sum;
+
+    for (uint i = 0u; i < PerThread; i++) {
+
+        uint bucket = first + i;
+
+        if (bucket < pc.sizes.x) {
+
+            buckets[MaxBuckets + bucket] = running;
+            buckets[2u * MaxBuckets + bucket] = running;
+
+        }
+
+        running += values[i];
+
+    }
+
+    barrier();
+    memoryBarrierBuffer();
+
+    uint draws = pc.sizes.y * views.counts.x;
+
+    for (uint c = t; c < draws; c += 1024u) {
+
+        uint view = c / pc.sizes.y;
+        ivec4 shape = templates[c % pc.sizes.y];
+        uint bucket = view * views.counts.z + uint(shape.x);
+        uint offset = buckets[MaxBuckets + bucket];
+        uint count = buckets[bucket];
+
+        DrawCommand command;
+
+        command.indexCount = uint(shape.y);
+        command.instanceCount = offset >= views.counts.w ? 0u : min(count, views.counts.w - offset);
+        command.firstIndex = uint(shape.z);
+        command.vertexOffset = shape.w;
+        command.firstInstance = offset;
+
+        commands[c] = command;
+
+    }
+
+}

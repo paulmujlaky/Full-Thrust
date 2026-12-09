@@ -1,0 +1,344 @@
+// Ground scatter tables and helpers. Mirrors Scatter/ScatterGpu.cs.
+
+// Only compute shaders write the scatter buffers; graphics stages must see them read-only.
+#ifdef SCATTER_COMPUTE
+#define SCATTER_RW
+#else
+#define SCATTER_RW readonly
+#endif
+
+// Bucket counts, offsets and write cursors share one buffer; each section is this long.
+const uint MaxBuckets = 4096u;
+
+const uint ViewCount = 5u;
+
+const uint KindTree = 0u;
+const uint KindPalm = 1u;
+const uint KindShrub = 2u;
+const uint KindGrass = 3u;
+const uint KindRock = 4u;
+const uint KindDebris = 5u;
+
+struct ScatterInstance {
+
+    // Root on the chunk's own surface, chunk-local.
+    vec3 position;
+
+    // Low 16 bits the prototype, high 16 the yaw as unorm.
+    uint prototype;
+
+    // Half floats: step onto the parent chunk's surface (xyz) and the instance's scale.
+    uint morphXY;
+    uint morphZScale;
+
+    // Growth axis in the chunk's frame, octahedral snorm16x2.
+    uint up;
+
+    // Ground colour beneath as sqrt-encoded rgb, and a random byte for colour variation.
+    uint tint;
+
+};
+
+struct ScatterPrototype {
+
+    // xyz: bounding sphere centre in model space, w: its radius.
+    vec4 bounds;
+
+    // Camera distances where mesh levels 0, 1 and 2 end; w the model's height.
+    vec4 lods;
+
+    // x mesh level count, y impostor layer or -1, z first bucket, w kind | flags << 8 (1 casts shadows).
+    ivec4 info;
+
+    // Ground tint, translucency, flexibility, colour jitter.
+    vec4 shading;
+
+    // Bury, conform, lean in radians, the layer's range.
+    vec4 placement;
+
+};
+
+struct ScatterRule {
+
+    // Instances per square metre for each TerrainCover, then for each TerrainChannel.
+    vec4 cover[5];
+    vec4 channels[2];
+
+    // Latitude min and max in degrees, altitude min and max in metres.
+    vec4 band;
+
+    // Slope cosine min and max, scale min and max.
+    vec4 shape;
+
+    // Cluster wavelength in metres, clustering, shore multiplier.
+    vec4 cluster;
+
+    // First prototype, prototype count.
+    uvec4 species;
+
+};
+
+struct ScatterLayer {
+
+    // First rule, rule count, seed, cell level.
+    uvec4 info;
+
+    // Range, cell size in metres.
+    vec4 params;
+
+};
+
+struct ScatterChunk {
+
+    mat4 model;
+
+    // Morph start and end distances, the body's slot in the terrain motion uniforms.
+    vec4 morph;
+
+};
+
+struct ScatterBlock {
+
+    // Pool offset, capacity, chunk record, planner block id.
+    uvec4 info;
+
+    // First cull thread, layer.
+    uvec4 threads;
+
+};
+
+struct ScatterGeneration {
+
+    // Terrain vertex base, cells per side, layer, pool offset.
+    uvec4 a;
+
+    // Block id, cube face, first cell x and y on the face.
+    uvec4 b;
+
+    // Tile layer (-1 none), levels between tile and chunk, clearing count.
+    ivec4 tile;
+
+    // Chunk offset inside the tile, albedo gain, the body radius.
+    vec4 tileOffset;
+
+    // Chunk centre in the body-fixed frame.
+    vec4 center;
+
+    // Clearings as capsules in chunk-local metres: (a, radius), (b, blend).
+    vec4 clearings[16];
+
+};
+
+struct ScatterMaterial {
+
+    vec4 baseColor;
+
+    // Base colour, normal and metallic-roughness texture indices, flags (1 cutout, 2 foliage).
+    ivec4 textures;
+
+    // Metallic, roughness, alpha cutoff, normal scale.
+    vec4 params;
+
+};
+
+layout(std430, set = 1, binding = 0) SCATTER_RW buffer Instances { ScatterInstance instances[]; };
+layout(std430, set = 1, binding = 1) SCATTER_RW buffer Visible { uvec2 visible[]; };
+layout(std430, set = 1, binding = 2) SCATTER_RW buffer BlockCounts { uint blockCounts[]; };
+layout(std430, set = 1, binding = 3) readonly buffer Prototypes { ScatterPrototype prototypes[]; };
+layout(std430, set = 1, binding = 4) readonly buffer Rules { ScatterRule rules[]; };
+layout(std430, set = 1, binding = 5) readonly buffer Layers { ScatterLayer layers[]; };
+layout(std430, set = 1, binding = 6) readonly buffer Chunks { ScatterChunk chunks[]; };
+layout(std430, set = 1, binding = 7) readonly buffer Blocks { ScatterBlock blocks[]; };
+layout(std430, set = 1, binding = 8) readonly buffer Generations { ScatterGeneration generations[]; };
+
+layout(std430, set = 1, binding = 9) readonly buffer Views {
+
+    // Camera then sun cascades: six planes each.
+    vec4 planes[ViewCount * 6u];
+
+    // xyz camera in render-local space; w LOD distance scale.
+    vec4 camera;
+
+    // x views in use, y blocks, z buckets per view, w visible capacity.
+    uvec4 counts;
+
+    // x seconds, y last frame's seconds, z wind speed, w gust period.
+    vec4 time;
+
+    // Wind direction in render-local space, w density scale.
+    vec4 wind;
+
+} views;
+
+layout(std430, set = 1, binding = 10) SCATTER_RW buffer Buckets { uint buckets[]; };
+
+struct DrawCommand {
+
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int vertexOffset;
+    uint firstInstance;
+
+};
+
+layout(std430, set = 1, binding = 11) SCATTER_RW buffer Commands { DrawCommand commands[]; };
+
+// x bucket within a view, y index count, z first index, w vertex offset.
+layout(std430, set = 1, binding = 12) readonly buffer Templates { ivec4 templates[]; };
+
+layout(std430, set = 1, binding = 13) SCATTER_RW buffer Visibility { uint visibility[]; };
+
+layout(std430, set = 1, binding = 14) readonly buffer TerrainVertices { float terrainVertices[]; };
+
+layout(set = 1, binding = 15) uniform usampler2DArray scatterCover;
+layout(set = 1, binding = 16) uniform sampler2DArray scatterAlbedo;
+
+layout(std430, set = 1, binding = 17) readonly buffer Materials { ScatterMaterial materials[]; };
+
+layout(set = 1, binding = 18) uniform sampler2D scatterTextures[256];
+
+layout(set = 1, binding = 19) uniform sampler2DArray impostorAlbedo;
+layout(set = 1, binding = 20) uniform sampler2DArray impostorNormal;
+
+uvec3 Pcg3d(uvec3 v) {
+
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+
+    return v;
+
+}
+
+float Unit(uint bits) {
+
+    return float(bits >> 8u) * (1.0 / 16777216.0);
+
+}
+
+vec2 OctEncode(vec3 n) {
+
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+
+    vec2 e = n.xy;
+
+    if (n.z < 0.0) {
+
+        e = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+
+    }
+
+    return e;
+
+}
+
+vec3 OctDecode(vec2 e) {
+
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    float t = max(-n.z, 0.0);
+
+    n.x += n.x >= 0.0 ? -t : t;
+    n.y += n.y >= 0.0 ? -t : t;
+
+    return normalize(n);
+
+}
+
+uint PackUp(vec3 n) {
+
+    return packSnorm2x16(OctEncode(n));
+
+}
+
+vec3 UnpackUp(uint bits) {
+
+    return OctDecode(unpackSnorm2x16(bits));
+
+}
+
+// An orthonormal frame whose y is the growth axis, turned about it by yaw.
+mat3 InstanceBasis(vec3 up, float yaw) {
+
+    vec3 helper = abs(up.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 x = normalize(cross(helper, up));
+    vec3 z = cross(x, up);
+    float c = cos(yaw);
+    float s = sin(yaw);
+
+    return mat3(x * c - z * s, up, x * s + z * c);
+
+}
+
+struct InstanceFrame {
+
+    vec3 root;
+    mat3 basis;
+    float scale;
+    uint prototype;
+    uint chunk;
+
+};
+
+// Where an instance stands this frame in render-local space, sliding with its chunk's morph like the ground under it.
+InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 camera) {
+
+    ScatterChunk chunk = chunks[chunkIndex];
+    vec2 morphXY = unpackHalf2x16(instance.morphXY);
+    vec2 morphZScale = unpackHalf2x16(instance.morphZScale);
+    vec3 fine = (chunk.model * vec4(instance.position, 1.0)).xyz;
+    float morph = smoothstep(chunk.morph.x, chunk.morph.y, distance(fine, camera));
+    vec3 local = instance.position + vec3(morphXY, morphZScale.x) * morph;
+
+    InstanceFrame frame;
+
+    frame.root = (chunk.model * vec4(local, 1.0)).xyz;
+    frame.basis = mat3(chunk.model) * InstanceBasis(UnpackUp(instance.up), float(instance.prototype >> 16u) * (6.28318531 / 65536.0));
+    frame.scale = morphZScale.y;
+    frame.prototype = instance.prototype & 0xFFFFu;
+    frame.chunk = chunkIndex;
+
+    return frame;
+
+}
+
+// Bending under wind in the instance's own frame: the stem leans downwind with height, leaves flutter on top.
+vec3 WindOffset(vec3 local, float height, uint wind, float flexibility, float seconds, vec3 windLocal, float phaseSeed) {
+
+    vec4 w = unpackUnorm4x8(wind);
+    float branch = w.x;
+    float leaf = w.y;
+    float phase = w.z * 6.28318531 + phaseSeed;
+    float along = clamp(local.y / max(height, 0.1), 0.0, 1.5);
+
+    float speed = views.time.z;
+    float gust = 0.6 + 0.4 * sin(seconds * 6.28318531 / views.time.w + phaseSeed * 0.37) * sin(seconds * 1.7 + phaseSeed);
+    float strength = speed * speed * 0.004 * gust * flexibility;
+
+    // Stems bend quadratically, so their base stays put.
+    float sway = strength * along * along * (1.0 + 0.25 * sin(seconds * 1.3 + phaseSeed));
+    vec3 offset = windLocal * sway * height * 0.12;
+
+    offset += windLocal * branch * strength * 0.25 * sin(seconds * 2.9 + phase);
+    offset += vec3(sin(seconds * 9.0 + phase * 3.0), cos(seconds * 11.0 + phase * 2.0), sin(seconds * 7.0 + phase)) * leaf * (0.012 + strength * 0.05);
+
+    // Keep the bent length close to the rest length so tops dip rather than stretch.
+    offset.y -= dot(offset.xz, offset.xz) / max(2.0 * max(local.y, 0.05), 0.1);
+
+    return offset;
+
+}
+
+// Dither in [0, 1) that differs per pixel and per frame, so temporal accumulation turns screen-door fades into blends.
+float FadeNoise(vec2 pixel, float seconds) {
+
+    vec2 p = pixel + vec2(47.0, 17.0) * fract(seconds * 7.0);
+
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+
+}

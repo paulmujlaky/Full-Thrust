@@ -1,0 +1,37 @@
+{
+  // Moon clutter: power-law boulder fields, densest on fresh ejecta, over a carpet of stones and pebbles. No wind, no plants.
+  "wind": { "speed": 0, "directionDeg": 0, "gustPeriod": 7 },
+
+  "species": [
+    { "name": "moon_boulder", "kind": "rock", "impostor": true, "lodDistances": [60, 220], "groundTint": 0.45, "bury": 0.22, "conform": 0.7, "leanDeg": 12, "colorJitter": 0.06,
+      "variants": [["scatter/moon-rock-a.glb", "scatter/moon-rock-a-low.glb"], ["scatter/moon-rock-b.glb", "scatter/moon-rock-b-low.glb"], ["scatter/moon-rock-c.glb", "scatter/moon-rock-c-low.glb"], ["scatter/moon-rock-d.glb", "scatter/moon-rock-d-low.glb"]] },
+    { "name": "moon_stone", "kind": "rock", "lodDistances": [120], "groundTint": 0.55, "bury": 0.25, "conform": 0.9, "leanDeg": 20, "colorJitter": 0.06,
+      "variants": [["scatter/moon-rock-b-low.glb"], ["scatter/moon-rock-c-low.glb"], ["scatter/moon-rock-d-low.glb"]] },
+    { "name": "moon_pebble", "kind": "debris", "lodDistances": [50], "castShadows": false, "groundTint": 0.6, "bury": 0.3, "conform": 0.9, "leanDeg": 25, "colorJitter": 0.06,
+      "variants": [["scatter/moon-pebble-a.glb"], ["scatter/moon-pebble-b.glb"], ["scatter/moon-pebble-c.glb"]] }
+  ],
+
+  "layers": [
+    {
+      "name": "boulders", "spacing": 6, "range": 1500, "seed": 709,
+      "rules": [
+        { "species": "moon_boulder", "latitude": [0, 90], "altitude": [-20000, 20000], "slopeDeg": [0, 50], "scale": [0.5, 9], "scalePower": 2.4, "clustering": 0.7, "clusterSize": 90,
+          "density": { "Mare": 5, "Highland": 9, "None": 7, "Bare": 7 }, "channels": { "Ejecta": 110 } }
+      ]
+    },
+    {
+      "name": "stones", "spacing": 2, "range": 250, "seed": 811,
+      "rules": [
+        { "species": "moon_stone", "latitude": [0, 90], "altitude": [-20000, 20000], "slopeDeg": [0, 50], "scale": [0.12, 0.7], "scalePower": 2.2, "clustering": 0.5, "clusterSize": 40,
+          "density": { "Mare": 220, "Highland": 380, "None": 300, "Bare": 300 }, "channels": { "Ejecta": 1000 } }
+      ]
+    },
+    {
+      "name": "pebbles", "spacing": 0.7, "range": 50, "seed": 907,
+      "rules": [
+        { "species": "moon_pebble", "latitude": [0, 90], "altitude": [-20000, 20000], "slopeDeg": [0, 50], "scale": [0.025, 0.14], "scalePower": 2, "clustering": 0.4, "clusterSize": 15,
+          "density": { "Mare": 2500, "Highland": 4000, "None": 3200, "Bare": 3200 }, "channels": { "Ejecta": 7000 } }
+      ]
+    }
+  ]
+}

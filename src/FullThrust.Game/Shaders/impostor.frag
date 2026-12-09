@@ -1,0 +1,84 @@
+#version 450
+
+#include "common.glsl"
+#include "scatter_common.glsl"
+#include "scatter_push.glsl"
+#include "impostor_common.glsl"
+
+layout(location = 0) in vec3 vWorldPosition;
+layout(location = 1) in vec2 vFrameUv0;
+layout(location = 2) in vec2 vFrameUv1;
+layout(location = 3) in vec2 vFrameUv2;
+layout(location = 4) flat in ivec4 vFrames;
+layout(location = 5) flat in vec3 vWeights;
+layout(location = 6) flat in vec4 vTint;
+layout(location = 7) flat in vec4 vShading;
+layout(location = 8) flat in vec2 vFade;
+layout(location = 9) flat in vec3 vBasisX;
+layout(location = 12) flat in vec3 vBasisY;
+layout(location = 13) flat in vec3 vBasisZ;
+layout(location = 14) flat in vec4 vSphere;
+layout(location = 15) flat in vec3 vViewAxis;
+
+layout(location = 0) out vec4 outColor;
+
+#include "impostor_surface.glsl"
+
+// Same as ScatterAlbedo, for inputs named alike.
+vec3 ImpostorAlbedo(vec3 albedo) {
+
+    float jitter = (vTint.a - 0.5) * 2.0 * vShading.z;
+
+    albedo *= vec3(1.0 + 0.35 * jitter, 1.0 + 0.2 * jitter, 1.0 - 0.15 * jitter) * (1.0 + 0.25 * jitter);
+
+    float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    vec3 groundHue = vTint.rgb / max(dot(vTint.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+
+    return mix(albedo, luminance * groundHue, vShading.x);
+
+}
+
+void main() {
+
+    vec4 albedo;
+    vec2 dx;
+    vec2 dy;
+
+    if (!ImpostorCoverage(albedo, dx, dy)) {
+
+        discard;
+
+    }
+
+    vec4 packed = ImpostorBlend(impostorNormal, dx, dy) / max(albedo.a, 1e-3);
+    vec3 color = albedo.rgb / max(albedo.a, 1e-3);
+    mat3 basis = mat3(vBasisX, vBasisY, vBasisZ);
+    vec3 n = normalize(basis * OctDecode(packed.xy * 2.0 - 1.0));
+
+    // The baked depth puts the shaded point back inside the crown, so it shadows itself like the tree would.
+    vec3 p = vWorldPosition + vViewAxis * (packed.z * 2.0 - 1.0) * vSphere.w;
+
+    Surface s;
+
+    s.albedo = ImpostorAlbedo(color * color);
+    s.metallic = 0.0;
+    s.roughness = 0.85;
+    s.occlusion = packed.w * ScreenOcclusion(gl_FragCoord.xy, s.albedo);
+    s.emissive = vec3(0.0);
+    s.reflectance = 0.04;
+    s.geometricNormal = n;
+    s.relief = 0.0;
+    s.regolith = 0.0;
+
+    vec3 v = normalize(frame.cameraPosition.xyz - p);
+    float shadow = SunShadow(p, n);
+    vec3 radiance = ShadeSurface(s, p, n, v, shadow);
+
+    vec3 l = frame.sunDirection.xyz;
+    float through = pow(max(dot(-v, l), 0.0), 5.0);
+
+    radiance += s.albedo * sqrt(s.albedo) * 2.0 * SunIlluminanceAt(p) * shadow * (0.45 * max(dot(-n, l), 0.0) + 0.9 * through) / PI * vShading.y;
+
+    outColor = SceneOutput(radiance, vWorldPosition, gl_FragCoord.xy);
+
+}

@@ -25,17 +25,31 @@ public static class RenderPasses {
 
     private const VkAccessFlags Access = Writes | VkAccessFlags.ColorAttachmentReadBit | VkAccessFlags.DepthStencilAttachmentReadBit | VkAccessFlags.ShaderReadBit | VkAccessFlags.TransferReadBit;
 
-    public static unsafe VkRenderPass Create(DeviceEx device, AttachmentDesc? color, AttachmentDesc? depth) {
+    public static VkRenderPass Create(DeviceEx device, AttachmentDesc? color, AttachmentDesc? depth) {
 
-        var attachments = stackalloc VkAttachmentDescription[2];
+        return color is { } c ? CreateMulti(device, [c], depth) : CreateMulti(device, ReadOnlySpan<AttachmentDesc>.Empty, depth);
+
+    }
+
+    public static unsafe VkRenderPass CreateMulti(DeviceEx device, ReadOnlySpan<AttachmentDesc> colors, AttachmentDesc? depth) {
+
+        const int MaxColors = 4;
+
+        if (colors.Length > MaxColors) {
+
+            throw new ArgumentOutOfRangeException(nameof(colors), $"At most {MaxColors} colour attachments.");
+
+        }
+
+        var attachments = stackalloc VkAttachmentDescription[MaxColors + 1];
+        var colorRefs = stackalloc VkAttachmentReference[MaxColors];
         var count = 0;
 
-        VkAttachmentReference colorRef = default;
         VkAttachmentReference depthRef = default;
 
-        if (color is { } c) {
+        foreach (var c in colors) {
 
-            colorRef = new VkAttachmentReference { Attachment = count, Layout = c.Subpass };
+            colorRefs[count] = new VkAttachmentReference { Attachment = count, Layout = c.Subpass };
             attachments[count++] = Describe(c);
 
         }
@@ -50,8 +64,8 @@ public static class RenderPasses {
         var subpass = new VkSubpassDescription {
 
             PipelineBindPoint = VkPipelineBindPoint.Graphics,
-            ColorAttachmentCount = color is null ? 0 : 1,
-            ColorAttachments = color is null ? null : &colorRef,
+            ColorAttachmentCount = colors.Length,
+            ColorAttachments = colors.Length == 0 ? null : colorRefs,
             DepthStencilAttachment = depth is null ? null : &depthRef,
 
         };

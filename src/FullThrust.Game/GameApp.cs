@@ -18,6 +18,7 @@ using FullThrust.Core.Terrain;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Platform;
+using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
 using FullThrust.Game.Rendering.Volumetrics;
 using FullThrust.Game.Scene;
@@ -35,6 +36,7 @@ public sealed class GameOptions {
     public bool VSync = true;
 
     public bool Overlay = true;
+    public bool Scatter = true;
 
     public string SystemFile = Path.Combine("data", "celestial", "earth-moon.json");
 
@@ -151,6 +153,7 @@ public sealed class GameApp : IDisposable {
     private ModelLibrary? _modelLibrary;
     private TerrainRenderer? _terrain;
     private MeshPass? _meshPass;
+    private ScatterRenderer? _scatter;
     private AmbientOcclusion? _occlusion;
     private BackgroundPass? _background;
     private AtmosphereRenderer? _atmosphere;
@@ -368,6 +371,16 @@ public sealed class GameApp : IDisposable {
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera);
 
         _renderer.AddPass(_meshPass);
+
+        var scatterCatalog = ScatterRenderer.LoadCatalog(_terrain, Path.Combine(AppContext.BaseDirectory, "data", "scatter"));
+
+        if (_options.Scatter && scatterCatalog.Bodies.Count > 0) {
+
+            _scatter = new ScatterRenderer(_vulkan, _uploader, shaders, _renderer, _terrain, scatterCatalog, _origin, _camera.Camera, Path.Combine(AppContext.BaseDirectory, _options.ModelsDirectory));
+            _renderer.AddPass(_scatter);
+
+        }
+
         _background = new BackgroundPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders);
         _renderer.AddPass(_background);
 
@@ -407,6 +420,14 @@ public sealed class GameApp : IDisposable {
         _renderer.Prepass.AddCaster(_meshPass);
         _renderer.Shadows.AddCaster(_terrain);
         _renderer.Shadows.AddCaster(_meshPass);
+
+        if (_scatter is not null) {
+
+            _renderer.Prepass.AddCaster(_scatter);
+            _renderer.Shadows.AddCaster(_scatter);
+
+        }
+
         _renderer.LightShadows.AddCaster(_meshPass);
         _renderer.AddPass(shapes);
         _renderer.AddPass(new DebugLinePass(_vulkan.Device, _renderer.SceneRenderPass, shaders, _lines));
@@ -743,6 +764,13 @@ public sealed class GameApp : IDisposable {
         _renderer.Seconds = _clock.UniversalTime;
         _plumes!.UniversalTime = _clock.UniversalTime;
         _terrain?.Prepare(_camera.Camera.Position, _clock.UniversalTime);
+
+        if (_scatter is not null) {
+
+            _scatter.Seconds += realDeltaTime;
+
+        }
+
         _atmosphere?.Update(_camera.Camera.Position, _clock.UniversalTime);
         _clouds?.Update(_camera.Camera.Position, _clock.UniversalTime);
 

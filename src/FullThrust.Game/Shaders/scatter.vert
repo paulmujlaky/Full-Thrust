@@ -1,0 +1,109 @@
+#version 450
+
+#include "common.glsl"
+#include "scatter_common.glsl"
+#include "scatter_push.glsl"
+
+layout(location = 0) in vec3 inPosition;
+layout(location = 1) in uint inNormal;
+layout(location = 2) in uint inTangent;
+layout(location = 3) in vec2 inUv;
+layout(location = 4) in uint inMaterial;
+layout(location = 5) in uint inWind;
+
+layout(location = 0) out vec3 vWorldPosition;
+layout(location = 1) out vec3 vNormal;
+layout(location = 2) out vec4 vTangent;
+layout(location = 3) out vec2 vUv;
+layout(location = 4) flat out uint vMaterial;
+layout(location = 5) out float vOcclusion;
+layout(location = 6) flat out vec4 vTint;
+layout(location = 7) flat out vec4 vShading;
+layout(location = 8) flat out vec2 vFade;
+layout(location = 9) flat out vec3 vUp;
+layout(location = 10) out vec4 vClip;
+layout(location = 11) out vec4 vPreviousClip;
+
+// The depth prepass runs this shader too, and the opaque pass must reproduce its depth exactly.
+invariant gl_Position;
+
+void main() {
+
+    uvec2 entry = visible[gl_InstanceIndex];
+    ScatterInstance instance = instances[entry.x];
+    vec3 camera = frame.cameraPosition.xyz;
+    InstanceFrame place = PlaceInstance(instance, entry.y & 0xFFFFu, camera);
+    ScatterPrototype p = prototypes[place.prototype];
+    ScatterMaterial material = materials[inMaterial & 0xFFFFu];
+
+    uint kind = uint(p.info.w) & 0xFFu;
+    float distanceToCamera = distance(place.root, camera);
+    float range = p.placement.w;
+    float height = p.lods.w;
+    float scale = place.scale;
+
+    // Grass sinks into the ground towards the end of its range instead of dithering out.
+    vec2 fade = vec2(0.0, 1.0 - smoothstep(0.88 * range, range, distanceToCamera));
+
+    if (kind == KindGrass) {
+
+        scale *= mix(1.0, 0.15, smoothstep(0.6 * range, range, distanceToCamera));
+        fade.y = 1.0;
+
+    }
+
+    uint lod = (entry.y >> 16u) & 3u;
+    uint crossing = (entry.y >> 18u) & 3u;
+
+    if (crossing != 0u) {
+
+        uint level = crossing == 1u ? lod : lod - 1u;
+        float boundary = p.lods[level] * views.camera.w;
+        float outgoing = 1.0 - smoothstep(boundary - max(1.5, 0.1 * boundary), boundary, distanceToCamera);
+
+        fade = crossing == 1u ? vec2(0.0, min(outgoing, fade.y)) : vec2(outgoing, fade.y);
+
+    }
+
+    vec3 windWorld = views.wind.xyz;
+    vec3 windLocal = transpose(place.basis) * windWorld;
+    float seed = float(instance.tint >> 24u) * (6.28318531 / 255.0);
+    float flexibility = p.shading.z;
+    vec3 local = inPosition * scale;
+
+    vec3 bent = local + WindOffset(local, height * scale, inWind, flexibility, views.time.x, windLocal, seed);
+    vec3 bentBefore = local + WindOffset(local, height * scale, inWind, flexibility, views.time.y, windLocal, seed);
+
+    vec3 world = place.root + place.basis * bent;
+    vec3 before = PreviousTerrainPosition(int(chunks[place.chunk].morph.z), place.root) + place.basis * bentBefore;
+
+    vec3 normal = OctDecode(unpackSnorm2x16(inNormal));
+    vec4 tangent = unpackSnorm4x8(inTangent);
+
+    // Leaf cards borrow a rounded crown normal, so canopies shade as volumes rather than as flat cards.
+    if ((material.textures.w & 2) != 0) {
+
+        vec3 crown = inPosition - vec3(0.0, height * (kind == KindGrass ? -1.5 : 0.62), 0.0);
+
+        normal = normalize(mix(normal, normalize(crown), kind == KindGrass ? 0.55 : 0.6));
+
+    }
+
+    vNormal = place.basis * normal;
+    vTangent = vec4(place.basis * tangent.xyz, tangent.w);
+    vWorldPosition = world;
+    vUv = inUv;
+    vMaterial = inMaterial & 0xFFFFu;
+    vOcclusion = float((inMaterial >> 16u) & 0xFFu) / 255.0;
+    vTint = unpackUnorm4x8(instance.tint);
+    vTint.rgb *= vTint.rgb;
+    vShading = vec4(p.shading.xyw, float(kind));
+    vFade = fade;
+    vUp = place.basis[1];
+
+    gl_Position = pc.view.y >= 0 ? frame.shadowViewProjection[pc.view.y] * vec4(world, 1.0) : frame.viewProjection * vec4(world, 1.0);
+
+    vClip = frame.unjitteredViewProjection * vec4(world, 1.0);
+    vPreviousClip = frame.previousViewProjection * vec4(before, 1.0);
+
+}

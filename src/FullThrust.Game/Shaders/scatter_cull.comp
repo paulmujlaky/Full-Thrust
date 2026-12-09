@@ -1,0 +1,275 @@
+#version 450
+
+#define SCATTER_COMPUTE
+
+#include "common.glsl"
+#include "scatter_common.glsl"
+
+layout(local_size_x = 256) in;
+
+// x 0 counts what each view sees, 1 writes the visible lists; y total threads.
+layout(push_constant) uniform Push {
+
+    uvec4 mode;
+
+} pc;
+
+const uint ViewBits = 3u;
+
+bool InView(uint view, vec3 center, float radius) {
+
+    for (uint i = 0u; i < 6u; i++) {
+
+        vec4 plane = views.planes[view * 6u + i];
+
+        if (dot(plane.xyz, center) + plane.w < -radius) {
+
+            return false;
+
+        }
+
+    }
+
+    return true;
+
+}
+
+uint Bucket(uint view, ScatterPrototype p, uint slot) {
+
+    return view * views.counts.z + uint(p.info.z) + slot;
+
+}
+
+void Emit(uint bucket, uint index, uint chunk, uint lod, uint fade) {
+
+    if (pc.mode.x == 0u) {
+
+        atomicAdd(buckets[bucket], 1u);
+
+        return;
+
+    }
+
+    uint slot = atomicAdd(buckets[2u * MaxBuckets + bucket], 1u);
+
+    if (slot < views.counts.w) {
+
+        visible[slot] = uvec2(index, chunk | (lod << 16u) | (fade << 18u));
+
+    }
+
+}
+
+void main() {
+
+    uint thread = gl_GlobalInvocationID.x;
+
+    if (thread >= pc.mode.y) {
+
+        return;
+
+    }
+
+    // The block holding this thread: the last whose first thread is not past it.
+    uint lo = 0u;
+    uint hi = views.counts.y;
+
+    while (hi - lo > 1u) {
+
+        uint mid = (lo + hi) / 2u;
+
+        if (blocks[mid].threads.x <= thread) {
+
+            lo = mid;
+
+        } else {
+
+            hi = mid;
+
+        }
+
+    }
+
+    ScatterBlock block = blocks[lo];
+    uint local = thread - block.threads.x;
+
+    if (local >= min(blockCounts[block.info.w], block.info.y)) {
+
+        return;
+
+    }
+
+    uint index = block.info.x + local;
+    uint chunk = block.info.z;
+
+    if (pc.mode.x == 1u) {
+
+        uint mask = visibility[index];
+
+        if (mask == 0u) {
+
+            return;
+
+        }
+
+        ScatterPrototype p = prototypes[instances[index].prototype & 0xFFFFu];
+
+        if ((mask & 1u) != 0u) {
+
+            uint lod = (mask >> 1u) & 3u;
+            bool second = (mask & 8u) != 0u;
+
+            Emit(Bucket(0u, p, lod), index, chunk, lod, second ? 1u : 0u);
+
+            if (second) {
+
+                Emit(Bucket(0u, p, lod + 1u), index, chunk, lod + 1u, 2u);
+
+            }
+
+        }
+
+        for (uint v = 1u; v < views.counts.x; v++) {
+
+            uint bits = mask >> (4u + (v - 1u) * ViewBits);
+
+            if ((bits & 1u) != 0u) {
+
+                uint lod = (bits >> 1u) & 3u;
+
+                Emit(Bucket(v, p, lod), index, chunk, lod, 0u);
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    ScatterInstance instance = instances[index];
+    vec3 camera = views.camera.xyz;
+    InstanceFrame frame = PlaceInstance(instance, chunk, camera);
+    ScatterPrototype p = prototypes[frame.prototype];
+
+    float distanceToCamera = distance(frame.root, camera);
+    float range = p.placement.w;
+    uint kind = uint(p.info.w) & 0xFFu;
+
+    // Thinning: the quality setting everywhere, and grass also with distance, keeping a stable subset.
+    float keep = views.wind.w;
+
+    if (kind == KindGrass) {
+
+        keep *= mix(1.0, 0.35, smoothstep(0.25 * range, range, distanceToCamera));
+
+    }
+
+    float chance = Unit(Pcg3d(uvec3(floatBitsToUint(instance.position.x), floatBitsToUint(instance.position.z), instance.prototype)).x);
+
+    if (distanceToCamera > range || chance >= keep) {
+
+        visibility[index] = 0u;
+
+        return;
+
+    }
+
+    vec3 center = frame.root + frame.basis * (p.bounds.xyz * frame.scale);
+    float radius = p.bounds.w * frame.scale;
+
+    uint meshLods = uint(p.info.x);
+    uint slots = meshLods + (p.info.y >= 0 ? 1u : 0u);
+    uint lod = slots;
+    bool second = false;
+    float scale = views.camera.w;
+
+    for (uint i = 0u; i < meshLods; i++) {
+
+        float boundary = p.lods[i] * scale;
+
+        if (distanceToCamera < boundary) {
+
+            lod = i;
+
+            float band = max(1.5, 0.1 * boundary);
+
+            second = i + 1u < slots && distanceToCamera > boundary - band;
+
+            break;
+
+        }
+
+    }
+
+    if (lod == slots) {
+
+        lod = slots - 1u;
+
+        if (p.info.y < 0) {
+
+            // The last mesh level ends with the layer's range.
+            lod = meshLods - 1u;
+
+        }
+
+    }
+
+    uint mask = 0u;
+
+    if (InView(0u, center, radius)) {
+
+        mask |= 1u | (lod << 1u) | (second ? 8u : 0u);
+
+    }
+
+    if (((uint(p.info.w) >> 8u) & 1u) != 0u) {
+
+        // Shadows switch levels at the middle of the camera's crossfade.
+        uint shadowLod = lod;
+
+        if (second && distanceToCamera > p.lods[lod] * scale - 0.5 * max(1.5, 0.1 * p.lods[lod] * scale)) {
+
+            shadowLod = lod + 1u;
+
+        }
+
+        for (uint v = 1u; v < views.counts.x; v++) {
+
+            if (InView(v, center, radius)) {
+
+                mask |= (1u | (shadowLod << 1u)) << (4u + (v - 1u) * ViewBits);
+
+            }
+
+        }
+
+    }
+
+    visibility[index] = mask;
+
+    if ((mask & 1u) != 0u) {
+
+        Emit(Bucket(0u, p, lod), index, chunk, lod, 0u);
+
+        if (second) {
+
+            Emit(Bucket(0u, p, lod + 1u), index, chunk, lod + 1u, 0u);
+
+        }
+
+    }
+
+    for (uint v = 1u; v < views.counts.x; v++) {
+
+        uint bits = mask >> (4u + (v - 1u) * ViewBits);
+
+        if ((bits & 1u) != 0u) {
+
+            Emit(Bucket(v, p, (bits >> 1u) & 3u), index, chunk, 0u, 0u);
+
+        }
+
+    }
+
+}

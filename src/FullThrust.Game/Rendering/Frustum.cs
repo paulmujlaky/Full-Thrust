@@ -52,6 +52,18 @@ public readonly struct Frustum {
 
     private static bool Inside(float4 p, float3 c, float radius) => p.X * c.X + p.Y * c.Y + p.Z * c.Z + p.W >= -radius;
 
+    // Left, right, bottom, top, near, far, for culling on the GPU.
+    public void CopyTo(Span<float4> planes) {
+
+        planes[0] = _left;
+        planes[1] = _right;
+        planes[2] = _bottom;
+        planes[3] = _top;
+        planes[4] = _near;
+        planes[5] = _far;
+
+    }
+
     private static float4 Normalize(float4 p) {
 
         var length = new float3(p.X, p.Y, p.Z).Length();

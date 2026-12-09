@@ -1,3 +1,5 @@
+using FullThrust.Core.Scatter;
+
 namespace FullThrust.Core.Terrain;
 
 // Serialized terrain parameters for a body. Heights in metres relative to the body's radius.
@@ -78,6 +80,9 @@ public sealed class TerrainData {
 
     public List<SiteData> Sites { get; set; } = [];
 
+    // Ground scatter definition relative to data/scatter; empty leaves the ground bare.
+    public string Scatter { get; set; } = "";
+
 }
 
 public sealed class TerrainMaterialData {
@@ -112,18 +117,7 @@ public sealed class SiteData {
     // Land cover laid over the graded ground, e.g. mown grass; a TerrainCover name.
     public string Cover { get; set; } = "Grass";
 
-    public List<GroveData> Groves { get; set; } = [];
-
-}
-
-public sealed class GroveData {
-
-    public required string Model { get; set; }
-    public int Count { get; set; }
-    public int Seed { get; set; }
-
-    public double InnerRadius { get; set; }
-    public double OuterRadius { get; set; }
-    public double FootprintRadius { get; set; }
+    // Areas kept clear of ground scatter: the pad, its roads and service yards.
+    public List<ClearingData> Clearings { get; set; } = [];
 
 }

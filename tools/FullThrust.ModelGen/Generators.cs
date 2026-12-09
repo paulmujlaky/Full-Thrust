@@ -22,7 +22,7 @@ public static class Generators {
             "cluster" => Cluster(recipe, modelsRoot),
             "crop" => Crop(recipe, modelsRoot),
             "launchpad" => LaunchPad(recipe),
-            "grove" => CoastalGrove.Build(recipe),
+            "plant" => Botanical.Build(recipe),
             _ => throw new InvalidDataException($"{recipe.Output}: unknown recipe type '{recipe.Type}'."),
 
         };

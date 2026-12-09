@@ -188,6 +188,12 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
     public float Split(int cascade) => _splits[cascade];
 
+    // This frame's projection for a cascade, valid once the frame uniforms are written.
+    public float4x4 ViewProjection(int cascade) => _viewProjection[cascade];
+
+    // Cascades drawn this frame; none while shadows are off.
+    public int ActiveCascades => Enabled && CastShadows ? Math.Clamp(Cascades, 1, MaxCascades) : 0;
+
     // Fits one map to the part of the nearest body the camera can see: its whole face from afar, the ground out to the horizon when low.
     private void UpdateHorizon(float3 eye, float4 body, float3 lightX, float3 lightY, float3 lightZ) {
 

@@ -33,12 +33,13 @@
         ],
         "sites": [ {
           "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "radius": 160, "blend": 900, "minimumHeight": 6,
-          "groves": [
-            { "model": "scene/coastal-scrub.glb", "count": 95, "seed": 43, "innerRadius": 165, "outerRadius": 530, "footprintRadius": 18 },
-            { "model": "scene/coastal-pines.glb", "count": 105, "seed": 86, "innerRadius": 215, "outerRadius": 860, "footprintRadius": 23 },
-            { "model": "scene/coastal-pines.glb", "count": 92, "seed": 253, "innerRadius": 840, "outerRadius": 1650, "footprintRadius": 23 }
+          // Kept clear of plants and rocks: the pad apron, and the access strip along its crawler lane.
+          "clearings": [
+            { "points": [[0, 0]], "radius": 105, "blend": 30 },
+            { "points": [[60, -17], [1500, -17]], "radius": 9, "blend": 8 }
           ]
-        } ]
+        } ],
+        "scatter": "earth.json"
       },
       "clouds": { "baseAltitude": 1500, "thickness": 4000, "coverage": 0.45, "weatherScale": 60000, "shapeScale": 3000, "detailScale": 500, "extinction": 0.024, "windSpeed": 8, "cirrusAltitude": 9800, "weatherLongitudeDeg": 154.4 },
       "atmosphere": {
@@ -80,7 +81,8 @@
           { "channel": "mare", "texture": "moon_01", "tileSize": 8 },
           { "channel": "ejecta", "texture": "moon_dusted_02", "tileSize": 6 },
           { "channel": "rock", "texture": "rocky_terrain_02", "tileSize": 6 }
-        ]
+        ],
+        "scatter": "moon.json"
       },
       "orbit": {
         "semiMajorAxis": 384399000,

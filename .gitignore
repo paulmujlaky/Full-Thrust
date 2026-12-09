@@ -13,3 +13,6 @@ captures/
 
 # Baked terrain tile packs (see tools/FullThrust.TerrainBake)
 data/terrain/
+
+# Poly Haven sources for scatter models (see tools/Fetch-PolyHaven.ps1)
+data/models/polyhaven/

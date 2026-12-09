@@ -11,6 +11,7 @@ var options = new GameOptions {
     Validation = !args.Contains("--no-validation"),
     VSync = !args.Contains("--no-vsync"),
     Overlay = !args.Contains("--no-overlay"),
+    Scatter = !args.Contains("--no-scatter"),
 
 };
 

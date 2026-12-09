@@ -151,6 +151,21 @@ public static class SourceModel {
             center = recipe.SourceAxis is { Length: >= 2 } axis ? new float3((float)axis[0], center.Y, (float)axis[1]) : center;
 
         }
+
+        // Scatter props stand on their lowest point, sized by their widest horizontal extent or else their height.
+        if (fit == "ground") {
+
+            center = new float3(center.X, model.BoundsMin.Y, center.Z);
+
+            var across = MathF.Max(size.X, size.Z);
+            var uniform = recipe.Diameter > 0 && across > 0 ? (float)recipe.Diameter / across : recipe.Length > 0 && size.Y > 0 ? (float)recipe.Length / size.Y : 1;
+
+            Rescale(model, center, new float3(uniform));
+
+            return;
+
+        }
+
         var target = new float3((float)recipe.Diameter, (float)recipe.Length, (float)recipe.Diameter);
         var ratio = target / size;
 
@@ -162,6 +177,12 @@ public static class SourceModel {
             _ => throw new InvalidDataException($"{recipe.Output}: unknown fit '{recipe.Fit}'."),
 
         };
+
+        Rescale(model, center, scale);
+
+    }
+
+    private static void Rescale(ModelData model, float3 center, float3 scale) {
 
         for (var i = 0; i < model.Vertices.Length; i++) {
 
