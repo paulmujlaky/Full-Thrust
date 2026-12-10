@@ -23,6 +23,9 @@ public sealed class FlightInputSystem : ISystem {
 
     public float ThrottleRate { get; set; } = 0.75f;
 
+    // While the free camera flies, its keys are not the craft's.
+    public bool Suspended { get; set; }
+
     // Held on top of the keys, for scripted runs.
     public float3 HeldTranslation { get; set; }
 
@@ -30,7 +33,7 @@ public sealed class FlightInputSystem : ISystem {
 
         var craft = _focus.Craft;
 
-        if (!world.IsAlive(craft) || !world.Has<CraftControl>(craft)) {
+        if (Suspended || !world.IsAlive(craft) || !world.Has<CraftControl>(craft)) {
 
             return;
 

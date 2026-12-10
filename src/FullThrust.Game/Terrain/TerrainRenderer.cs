@@ -329,10 +329,33 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
+    // Wave coordinates are planar about the anchor: within this range the sphere's curvature stretches them by well under a percent.
+    private const double WaveAnchorRange = 150_000;
+
+    // On the reference sphere under the camera, re-placed only once the camera strays beyond WaveAnchorRange.
+    private double3 WaveAnchor(BodyTerrain body) {
+
+        var local = _system.WorldToBodyFixed(body.Body.Index, _camera, _time);
+        var below = double3.Normalize(local) * body.Body.Radius;
+
+        if (!body.HasWaveAnchor || (below - body.WaveAnchor).LengthSquared() > WaveAnchorRange * WaveAnchorRange) {
+
+            body.WaveAnchor = below;
+            body.HasWaveAnchor = true;
+
+        }
+
+        return body.WaveAnchor;
+
+    }
+
     // Publishes how each body's ground moved in render-local space since the last frame, for motion vectors.
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         var origin = _origin.Origin;
+        var waves = false;
+
+        uniforms.Waves = default;
 
         foreach (var body in _bodies) {
 
@@ -365,6 +388,12 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             uniforms.TerrainMotion[body.Slot] = motion;
             uniforms.TerrainCenter[body.Slot] = new float4(SpaceMath.ToFloat(center), 0);
+            if (body.Data.Ocean && !waves) {
+
+                OceanWaves.Frame(ref uniforms.Waves, WaveAnchor(body), _system.WorldToBodyFixed(body.Body.Index, origin, _time), body.Slot);
+                waves = true;
+
+            }
 
             body.PreviousRotation = rotation;
             body.PreviousCenter = center;
@@ -748,6 +777,10 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         public doubleQuat PreviousRotation;
         public double3 PreviousCenter;
         public bool HasPrevious;
+
+        // Body-fixed point the sea's wave coordinates count from; kept until the camera strays far, since moving it shifts every wave.
+        public double3 WaveAnchor;
+        public bool HasWaveAnchor;
 
         public bool TryGetBounds(in TerrainNode node, out TerrainBounds bounds) {
 

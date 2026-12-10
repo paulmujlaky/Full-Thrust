@@ -83,6 +83,9 @@ layout(set = 0, binding = 0) uniform Frame {
     // xyz: a point fixed to the ground below, in render-local space; maps snap their texels to it.
     vec4 groundAnchor;
 
+    // The nearest sea's wave frame: [0] east and [1] north in the body frame, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..5] each cascade's two lookups' coordinates at the floating origin.
+    vec4 waves[6];
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;
@@ -99,6 +102,7 @@ layout(set = 0, binding = 10) uniform sampler2D cloudShadowMap;
 layout(set = 0, binding = 12) uniform sampler3D aerialTransmittance;
 layout(set = 0, binding = 13) uniform sampler2DShadow horizonShadowMap;
 layout(set = 0, binding = 14) uniform sampler2DArrayShadow lightShadowMap;
+layout(set = 0, binding = 15) uniform sampler3D oceanWaves;
 
 const float PI = 3.14159265359;
 

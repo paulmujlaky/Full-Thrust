@@ -94,6 +94,7 @@ public sealed class TerrainSites {
             sample.Height += (site.Height - sample.Height) * grade;
             sample.Feature *= (float)(1 - grade);
             sample.Ocean *= (float)(1 - grade);
+            sample.Water *= (float)(1 - grade);
 
             if (grade > 0.35 && sample.Cover != TerrainCover.None) {
 

@@ -1,9 +1,11 @@
 param(
-    [ValidateSet('pad', 'liftoff', 'capsule', 'engines', 'night-pad', 'staging', 'earth', 'moon', 'reentry')]
-    [string[]]$View = @('pad', 'liftoff', 'capsule'),
+    [ValidateSet('lake', 'coast', 'shore', 'open-water', 'florida', 'haze', 'pad', 'liftoff', 'capsule', 'engines', 'night-pad', 'staging', 'earth', 'moon', 'reentry')]
+    [string[]]$View = @('lake', 'coast', 'shore', 'open-water', 'florida', 'haze'),
     [ValidatePattern('^[1-9][0-9]*x[1-9][0-9]*$')]
     [string]$Window = '1280x720',
-    [string]$Output = 'captures/visual-review'
+    [string]$Output = 'captures/visual-review',
+    # A hex mask of logical processors, such as FFFF0000 on the dev machine (README, Running).
+    [string]$Affinity
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,7 +15,15 @@ $game = Join-Path $root 'src/FullThrust.Game/bin/Release/net10.0/win-x64/FullThr
 
 $shots = @{
 
-    pad = '--scenario Launchpad --rocket harrier --camera-distance 110 --camera-yaw 65 --camera-pitch 3 --frames 90'
+    # The empty scene: water, shores and haze around Cape Canaveral, and Florida from orbit.
+    lake = '--camera-site 28.34,-80.92,120 --camera-yaw 270 --camera-pitch -15 --frames 240'
+    coast = '--camera-site 28.50,-80.60,150 --camera-yaw 60 --camera-pitch -38 --frames 240'
+    shore = '--camera-site 28.499,-80.80,40 --camera-yaw 90 --camera-pitch -25 --frames 240'
+    'open-water' = '--camera-site 28.60,-80.45,25 --camera-yaw 60 --camera-pitch -12 --frames 240'
+    florida = '--camera-site 25.6,-79.6,600000 --camera-yaw 0 --camera-pitch -85 --frames 240'
+    haze = '--camera-site 28.30,-80.95,300 --camera-yaw 300 --camera-pitch -2 --frames 240'
+
+    pad ='--scenario Launchpad --rocket harrier --camera-distance 110 --camera-yaw 65 --camera-pitch 3 --frames 90'
     liftoff = '--scenario Launchpad --rocket harrier --camera-distance 135 --camera-yaw 60 --camera-pitch -8 --stage 1 --sas --throttle 1 --frames 280'
     capsule = '--scenario Launchpad --rocket harrier --camera-distance 7 --camera-yaw -20 --camera-pitch 0 --frames 90'
     engines = '--scenario Launchpad --rocket harrier --camera-part engine-harrier-9 --camera-distance 12 --camera-yaw 58 --camera-pitch -19 --stage 1 --throttle 1 --sas --frames 275'
@@ -38,6 +48,13 @@ $failedViews = [Collections.Generic.List[string]]::new()
 foreach ($name in $View) {
 
     $shot = $shots[$name].Split(' ')
+
+    if ($Affinity) {
+
+        $shot += @('--affinity', $Affinity)
+
+    }
+
     $destination = Join-Path $Output $name
     Write-Host "Rendering $name at $Window"
     & $game @shot --window $Window --capture-fps 60 --capture-last --no-overlay --no-vsync --capture-dir $destination

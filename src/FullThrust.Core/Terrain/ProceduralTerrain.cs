@@ -67,6 +67,7 @@ public sealed class ProceduralTerrain : ITerrain {
         var sample = Raw(direction, resolution);
 
         sample.Ocean = HasOcean && sample.Height < 0 ? 1 : 0;
+        sample.Water = sample.Ocean;
         _sites.Apply(direction, ref sample);
 
         return sample;

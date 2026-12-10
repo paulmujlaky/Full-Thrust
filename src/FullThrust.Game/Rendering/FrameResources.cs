@@ -105,6 +105,9 @@ public struct FrameUniforms {
     // xyz: a point fixed to the ground below, in render-local space; maps snap their texels to it.
     public float4 GroundAnchor;
 
+    // The nearest sea's wave frame: see OceanWaves.Frame.
+    public WaveVectors Waves;
+
 }
 
 [InlineArray(MaxBodies)]
@@ -118,6 +121,13 @@ public struct TerrainMotions {
 
 [InlineArray(TerrainMotions.MaxBodies)]
 public struct TerrainCenters {
+
+    private float4 _element;
+
+}
+
+[InlineArray(OceanWaves.FrameVectors)]
+public struct WaveVectors {
 
     private float4 _element;
 
@@ -141,9 +151,10 @@ public static class GlobalBindings {
     public const int AerialTransmittance = 12;
     public const int HorizonShadowMap = 13;
     public const int LightShadowMap = 14;
+    public const int OceanWaves = 15;
 
     // Every binding after Frame is a combined image sampler; add new ones here and in common.glsl.
-    public const int Count = 15;
+    public const int Count = 16;
 
 }
 

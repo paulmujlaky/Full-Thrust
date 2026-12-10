@@ -1,0 +1,57 @@
+#version 450
+
+#include "ocean_fft.glsl"
+
+// Each thread runs one butterfly of every stage, so 128 threads transform a line of 256.
+layout(local_size_x = 128) in;
+
+shared vec2 line[WaveSize];
+
+// Inverse DFT of one row or column of one field, radix-2 in shared memory after a bit-reversed load.
+void main() {
+
+    int lineIndex = int(gl_WorkGroupID.x);
+    int field = int(gl_WorkGroupID.y);
+    int thread = int(gl_LocalInvocationID.x);
+    bool rows = wave.mode.x == 0;
+    int stride = rows ? 1 : WaveSize;
+    int start = field * WaveSize * WaveSize + (rows ? lineIndex * WaveSize : lineIndex);
+
+    for (int r = 0; r < 2; r++) {
+
+        int i = thread + r * (WaveSize / 2);
+
+        line[int(bitfieldReverse(uint(i)) >> 24u)] = fields[start + i * stride];
+
+    }
+
+    barrier();
+
+    for (int span = 1; span < WaveSize; span *= 2) {
+
+        int group = thread / span;
+        int position = thread - group * span;
+        int i0 = group * span * 2 + position;
+        int i1 = i0 + span;
+        float angle = 3.14159265 * float(position) / float(span);
+        vec2 a = line[i0];
+        vec2 b = ComplexMul(vec2(cos(angle), sin(angle)), line[i1]);
+
+        barrier();
+
+        line[i0] = a + b;
+        line[i1] = a - b;
+
+        barrier();
+
+    }
+
+    for (int r = 0; r < 2; r++) {
+
+        int i = thread + r * (WaveSize / 2);
+
+        fields[start + i * stride] = line[i];
+
+    }
+
+}

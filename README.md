@@ -30,6 +30,10 @@ sh run.sh
 
 From Git Bash, use `sh build.sh -c Release` for a Release build. The default build and run configuration is Debug. Pass game flags directly to `sh run.sh`.
 
+By default the game starts in an empty scene: the bodies, a free camera and the debug windows, with no pad or craft. Fly with W/A/S/D, Q/E down and up, the right mouse button to look, the wheel to change speed, Shift to go faster and Ctrl to go slower. Speed scales with height above the ground. Tab cycles the camera through the craft (when there is one), the bodies and the free camera.
+
+To bring the launch pad and a rocket back, pass a scenario: `launchpad`, `loworbit`, `lunartransfer` or `reentry`. The launch site is graded for the pad only when a scenario other than the empty one is chosen at startup.
+
 The game can be run with various command line arguments to specify the rocket, scenario, and other parameters. For example:
 
 ```sh
@@ -50,7 +54,7 @@ dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
 
 ## Tools
 
-On Windows, `./tools/Capture-Visuals.ps1` builds Release once and captures the launchpad, liftoff, and capsule views. Select other views and resolution with `./tools/Capture-Visuals.ps1 -View staging,earth,moon,reentry -Window 2560x1440`. Each view writes one PNG under `captures/visual-review`. Use `-Output` to keep a separate comparison run.
+On Windows, `./tools/Capture-Visuals.ps1` builds Release once and captures the empty-scene views: `lake`, `coast`, `shore`, `open-water`, `florida` (from orbit) and `haze`. The craft views `pad`, `liftoff`, `capsule`, `engines`, `night-pad`, `staging`, `earth`, `moon` and `reentry` start their own scenarios. Select views and resolution with `./tools/Capture-Visuals.ps1 -View staging,earth,moon,reentry -Window 2560x1440`, and pin cores with `-Affinity FFFF0000`. Each view writes one PNG under `captures/visual-review`. Use `-Output` to keep a separate comparison run.
 
 To hunt flicker, `--capture-tail N` writes the last N consecutive frames, and `--disable-pass CloudShadows,ShadowMaps` switches render passes off by name (spaces optional).
 

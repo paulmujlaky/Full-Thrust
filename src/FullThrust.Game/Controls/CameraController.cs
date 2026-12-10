@@ -19,6 +19,9 @@ public struct CameraTarget {
     public double DefaultDistance;
     public double MinDistance;
 
+    // Flown freely with the keys and mouse rather than orbiting an entity.
+    public bool Free;
+
 }
 
 public sealed class CameraController {
@@ -37,10 +40,15 @@ public sealed class CameraController {
         _scene = scene;
 
         Camera = camera;
+        Fly = new FlyCamera(scene.System);
 
     }
 
     public Camera Camera { get; }
+
+    public FlyCamera Fly { get; }
+
+    public bool IsFree => _targets.Count > 0 && _targets[_current].Free;
 
     public OrbitCameraRig Rig { get; } = new() { MaxDistance = 2.0e9 };
 
@@ -113,11 +121,20 @@ public sealed class CameraController {
 
     }
 
-    public void Update(World world) {
+    public void Update(World world, double realSeconds, double universalTime) {
 
         if (_input.WasPressed(GlfwKey.Tab)) {
 
             Focus(_current + 1);
+
+        }
+
+        if (IsFree) {
+
+            Fly.Update(_input, Camera, realSeconds, universalTime);
+            TargetPosition = Camera.Position;
+
+            return;
 
         }
 

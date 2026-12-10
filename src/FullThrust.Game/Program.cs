@@ -52,7 +52,7 @@ if (captureFps > 0 && double.IsFinite(captureFps)) {
     options.CaptureFrameSeconds = 1 / captureFps;
 
 }
-options.Focus = (int)Number("--focus", 0);
+options.Focus = (int)Number("--focus", -1);
 options.CameraDistance = Number("--camera-distance", 0);
 options.CameraPart = Value("--camera-part");
 options.CaptureDirectory = Value("--capture-dir") ?? options.CaptureDirectory;

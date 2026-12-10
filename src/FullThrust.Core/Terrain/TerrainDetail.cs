@@ -88,7 +88,7 @@ public sealed class ContinentalDetail : ITerrainDetail {
         var slope = context.Slope;
 
         // Coasts are flatter still: beaches, flats and marsh.
-        var coast = SmoothStep(0, 0.1, Math.Min(sample.Ocean, 1 - sample.Ocean));
+        var coast = SmoothStep(0, 0.1, Math.Min(sample.Water, 1 - sample.Water));
         var floor = double.Lerp(context.Floor, Math.Min(context.Floor, 0.002), coast);
 
         var roughness = Math.Min(Math.Max(slope, floor), 1.2) * _gain;

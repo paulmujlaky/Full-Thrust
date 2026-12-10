@@ -13,8 +13,14 @@ public struct TerrainSample {
     // 0..1 local feature strength: mountain cores, crater rims and ejecta.
     public float Feature;
 
-    // 0..1 share of open sea here: where it passes one half the sea surface is the ground, even over land below sea level.
+    // 0..1 share of open sea here.
     public float Ocean;
+
+    // 0..1 share of any water, sea or lake: where it passes one half the water surface at WaterLevel is the ground, even over land below it.
+    public float Water;
+
+    // Metres of the nearest water surface: zero for the sea, the lake's own level inland.
+    public double WaterLevel;
 
     // Land cover from baked data, None where the provider has none and the palette's own rules apply.
     public TerrainCover Cover;
@@ -56,7 +62,7 @@ public static class TerrainExtensions {
 
     }
 
-    public static double Ground(in TerrainSample sample) => sample.Ocean >= 0.5f ? Math.Max(sample.Height, 0) : sample.Height;
+    public static double Ground(in TerrainSample sample) => sample.Water >= 0.5f ? Math.Max(sample.Height, sample.WaterLevel) : sample.Height;
 
 }
 

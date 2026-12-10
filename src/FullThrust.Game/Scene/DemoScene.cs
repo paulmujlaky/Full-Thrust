@@ -11,6 +11,9 @@ namespace FullThrust.Game.Scene;
 
 public enum Scenario {
 
+    // Bodies only: no pad, no craft, and a free camera.
+    Empty,
+
     Launchpad,
     LowOrbit,
     LunarTransfer,
@@ -96,6 +99,15 @@ public sealed class DemoScene {
 
         }
 
+        if (scenario == Scenario.Empty) {
+
+            Scenario = scenario;
+            Rocket = rocket;
+
+            return;
+
+        }
+
         SpawnLaunchPad(world);
         Spawn(world, scenario, rocket, universalTime);
 
@@ -143,6 +155,14 @@ public sealed class DemoScene {
 
         Scenario = scenario;
         Rocket = rocket;
+
+        if (scenario == Scenario.Empty) {
+
+            Focus.Craft = Entity.Null;
+
+            return Entity.Null;
+
+        }
 
         var planet = Moon.Parent!;
         var parking = planet.Radius + ParkingAltitude;

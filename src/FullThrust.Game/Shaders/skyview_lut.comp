@@ -35,6 +35,6 @@ void main() {
     float lightViewSin = sqrt(max(1.0 - lightViewCos * lightViewCos, 0.0));
     vec3 direction = vec3(viewSin * lightViewCos, viewSin * lightViewSin, viewZenithCos);
 
-    imageStore(target, pixel, vec4(IntegrateScattering(origin, direction, sunDirection, 30, 1e12).luminance, 1.0));
+    imageStore(target, pixel, vec4(IntegrateScattering(origin, direction, sunDirection, 30, 1e12, CameraHaze()).luminance, 1.0));
 
 }

@@ -119,7 +119,8 @@ public sealed class ScatteringData {
 
     public double MieScattering { get; set; } = 3.996e-6;
 
-    public double MieAbsorption { get; set; } = 4.4e-6;
+    // Hillaire's extinction is 4.44e-6, so about a tenth of the aerosol's extinction is absorption.
+    public double MieAbsorption { get; set; } = 0.444e-6;
 
     public double MieScaleHeight { get; set; } = 1200;
 

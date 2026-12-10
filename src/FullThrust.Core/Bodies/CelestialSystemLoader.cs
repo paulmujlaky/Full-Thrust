@@ -21,12 +21,12 @@ public static class CelestialSystemLoader {
 
     public static CelestialSystem LoadFile(string path, IOrbitPropagator propagator, ITerrainFactory? terrain = null) => Load(File.ReadAllText(path), propagator, terrain);
 
-    public static CelestialSystem Load(string json, IOrbitPropagator propagator, ITerrainFactory? terrain = null) {
+    public static CelestialSystem Load(string json, IOrbitPropagator propagator, ITerrainFactory? terrain = null) => Build(Parse(json), propagator, terrain);
 
-        var data = JsonSerializer.Deserialize<CelestialSystemData>(json, Options)
-            ?? throw new InvalidDataException("Celestial system file is empty.");
+    // The definitions alone, for callers that adjust them before building.
+    public static CelestialSystemData Parse(string json) {
 
-        return Build(data, propagator, terrain);
+        return JsonSerializer.Deserialize<CelestialSystemData>(json, Options) ?? throw new InvalidDataException("Celestial system file is empty.");
 
     }
 

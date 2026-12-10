@@ -1,0 +1,112 @@
+namespace FullThrust.Core.Terrain;
+
+// Seas and lakes from a smooth water share: flat surfaces, and shores eased down to meet them so the mesh never steps. Mirrored in terrain.frag.
+public static class TerrainWater {
+
+    // Depth well inside a lake's shore; the data holds only the lake's surface.
+    public const double LakeDepth = 4;
+
+    // Least depth per unit of share past the shoreline, so the shallows never read as dry.
+    public const double ShelfDepth = 1.5;
+
+    // Quadratic B-spline weights of the texels at -1, 0 and +1 from the nearest centre, f in [-0.5, 0.5]: C1, and one texel alone still peaks above one half.
+    public static void Quadratic(double f, Span<double> w) {
+
+        w[0] = 0.5 * (0.5 - f) * (0.5 - f);
+        w[1] = 0.75 - f * f;
+        w[2] = 0.5 * (0.5 + f) * (0.5 + f);
+
+    }
+
+    // Water shares over the 3x3 cover texels nearest (tx, ty) in a side-wide grid with texel centres at whole numbers; a lake's level is the mean of its own texels' heights.
+    public static void Filter(ReadOnlySpan<byte> cover, ReadOnlySpan<short> heights, int side, double tx, double ty, double heightScale, ref TerrainSample sample) {
+
+        var cx = (int)Math.Round(tx);
+        var cy = (int)Math.Round(ty);
+
+        Span<double> wx = stackalloc double[3];
+        Span<double> wy = stackalloc double[3];
+
+        Quadratic(tx - cx, wx);
+        Quadratic(ty - cy, wy);
+
+        var sea = 0.0;
+        var lake = 0.0;
+        var lakeHeight = 0.0;
+
+        for (var j = 0; j < 3; j++) {
+
+            var row = (cy - 1 + j) * side + cx - 1;
+
+            for (var i = 0; i < 3; i++) {
+
+                var w = wx[i] * wy[j];
+                var c = (TerrainCover)cover[row + i];
+
+                if (c == TerrainCover.Ocean) {
+
+                    sea += w;
+
+                } else if (c == TerrainCover.Water) {
+
+                    lake += w;
+                    lakeHeight += w * heights[row + i];
+
+                }
+
+            }
+
+        }
+
+        var water = sea + lake;
+
+        sample.Ocean = (float)sea;
+        sample.Water = (float)water;
+        sample.WaterLevel = water > 0 ? lakeHeight * heightScale / water : 0;
+
+    }
+
+    // Moves Height to the water's bed past the shoreline and eases land within the water's reach down to its level.
+    public static void Shape(ref TerrainSample sample) {
+
+        if (sample.Water <= 0) {
+
+            return;
+
+        }
+
+        var level = sample.WaterLevel;
+        var relative = sample.Height - level;
+        var t = Math.Clamp(2.0 * (sample.Water - 0.5), -1, 1);
+
+        if (t >= 0) {
+
+            var ease = Smoother(t);
+            var sea = Math.Clamp(sample.Ocean / sample.Water, 0, 1);
+            var depth = Math.Max(double.Lerp(LakeDepth * ease, Math.Max(-relative, 0) * ease, sea), ShelfDepth * t);
+
+            sample.Height = level - depth;
+
+            return;
+
+        }
+
+        var inland = -t;
+
+        // Above the water near its shore, and down to the data again beyond the share's reach.
+        sample.Height = level + Smoother(inland) * Math.Max(relative, 0) + SmoothStep(0.8, 1, inland) * Math.Min(relative, 0);
+
+    }
+
+    // Smootherstep: zero slope and curvature at both ends, so shores show no crease in the lighting.
+    private static double Smoother(double t) => t * t * t * (t * (t * 6 - 15) + 10);
+
+    private static double SmoothStep(double edge0, double edge1, double x) {
+
+        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0, 1);
+
+        return t * t * (3 - 2 * t);
+
+    }
+
+}

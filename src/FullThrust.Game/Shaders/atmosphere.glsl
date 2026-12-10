@@ -38,21 +38,91 @@ struct Medium {
 
 };
 
-Medium SampleMedium(float height) {
+vec4 WeatherSystems(vec3 body);
+vec3 QuaternionRotate(vec4 q, vec3 v);
 
-    float rayleighDensity = exp(-max(height, 0.0) / frame.rayleighScattering.w);
-    // Extra boundary-layer aerosol (mieExtinction.w times sea level) thins out over the top half of its height (groundAlbedo.w).
-    float mieDensity = exp(-max(height, 0.0) / frame.mieScattering.w) + frame.mieExtinction.w * (1.0 - smoothstep(0.5, 1.0, max(height, 0.0) / max(frame.groundAlbedo.w, 1.0)));
+// The boundary layer's aerosol at one place and hour.
+struct Haze {
+
+    // Hygroscopic growth of its scattering (Hanel 1976), one at the climatological humidity.
+    float growth;
+
+    // 1 lets the layer deepen through the day and settle at night; 0 holds the daily mean, for the static tables.
+    float diurnal;
+
+};
+
+Haze MeanHaze() {
+
+    return Haze(1.0, 0.0);
+
+}
+
+// Relative humidity from the weather overhead: cloudy air is moist, clear air between systems dry.
+float Humidity(vec3 worldPosition) {
+
+    if (frame.cloudShell.w <= 0.0) {
+
+        return 0.7;
+
+    }
+
+    float cover = WeatherSystems(QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz)).a;
+
+    return clamp(0.45 + 0.6 * sqrt(cover), 0.35, 0.96);
+
+}
+
+Haze HazeAt(vec3 worldPosition) {
+
+    // Scattering grows as (1 - RH)^-gamma with gamma near one half, normalised to one at 70 % humidity.
+    float growth = pow((1.0 - Humidity(worldPosition)) / 0.3, -0.5);
+
+    return Haze(growth, 1.0);
+
+}
+
+// The camera's own haze, used along every ray it sees: the sky tables and the ground haze then agree at the horizon.
+Haze CameraHaze() {
+
+    return HazeAt(frame.cameraPosition.xyz);
+
+}
+
+// sunCos is the sun's elevation cosine at the sample, which sets how deep the mixed layer has grown.
+Medium SampleMedium(float height, float sunCos, Haze haze) {
+
+    height = max(height, 0.0);
+
+    float rayleighDensity = exp(-height / frame.rayleighScattering.w);
+
+    // The mixed layer (groundAlbedo.w deep on average) is shallow at dawn and grows through the day; a shallow layer packs much the same aerosol nearer the ground.
+    float depth = max(frame.groundAlbedo.w, 1.0) * mix(1.0, mix(0.4, 1.3, smoothstep(-0.05, 0.6, sunCos)), haze.diurnal);
+    float packed = pow(max(frame.groundAlbedo.w, 1.0) / depth, 0.6);
+
+    // Extra boundary-layer aerosol (mieExtinction.w times sea level) thins out over the top half of the layer.
+    float background = exp(-height / frame.mieScattering.w);
+    float boundary = frame.mieExtinction.w * packed * (1.0 - smoothstep(0.5, 1.0, height / depth));
+    float dry = background + boundary;
+
+    // Water taken up by the particles scatters; it does not absorb, and the free troposphere above the layer grows less.
+    float wet = background * mix(1.0, haze.growth, 0.5) + boundary * haze.growth;
     float ozoneDensity = max(0.0, 1.0 - abs(height - frame.ozoneAbsorption.w) / frame.atmosphereShape.w);
 
     Medium m;
 
     m.rayleighScattering = frame.rayleighScattering.rgb * rayleighDensity;
-    m.mieScattering = frame.mieScattering.rgb * mieDensity;
+    m.mieScattering = frame.mieScattering.rgb * wet;
     m.scattering = m.rayleighScattering + m.mieScattering;
-    m.extinction = m.rayleighScattering + frame.mieExtinction.rgb * mieDensity + frame.ozoneAbsorption.rgb * ozoneDensity;
+    m.extinction = m.rayleighScattering + m.mieScattering + (frame.mieExtinction.rgb - frame.mieScattering.rgb) * dry + frame.ozoneAbsorption.rgb * ozoneDensity;
 
     return m;
+
+}
+
+Medium SampleMedium(float height) {
+
+    return SampleMedium(height, 0.0, MeanHaze());
 
 }
 
@@ -62,12 +132,19 @@ float RayleighPhase(float cosTheta) {
 
 }
 
-float MiePhase(float cosTheta) {
+// Cornette-Shanks; swollen, moist particles throw more of their light forward, round the sun.
+float MiePhase(float cosTheta, Haze haze) {
 
-    float g = frame.atmosphereShape.y;
+    float g = clamp(frame.atmosphereShape.y + 0.05 * (haze.growth - 1.0), 0.6, 0.9);
     float g2 = g * g;
 
     return 3.0 / (8.0 * PI) * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5));
+
+}
+
+float MiePhase(float cosTheta) {
+
+    return MiePhase(cosTheta, MeanHaze());
 
 }
 
@@ -199,12 +276,12 @@ struct ScatteringResult {
 };
 
 // One segment added to a running integral: visibility dims direct sun (what it removes goes to lost), skylight the multiply scattered light an eclipse takes.
-void ShadowedScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhase, float miePhase, float visibility, vec3 skylight, inout ScatteringResult result, inout vec3 lost) {
+void ShadowedScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhase, float miePhase, float visibility, vec3 skylight, Haze haze, inout ScatteringResult result, inout vec3 lost) {
 
     float r = length(p);
     float sunCos = dot(sunDirection, p / r);
 
-    Medium m = SampleMedium(r - BottomRadius());
+    Medium m = SampleMedium(r - BottomRadius(), sunCos, haze);
     vec3 stepTransmittance = exp(-m.extinction * dt);
     vec3 weight = result.transmittance * (1.0 - stepTransmittance) / max(m.extinction, vec3(1e-12));
 
@@ -216,16 +293,16 @@ void ShadowedScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhas
 
 }
 
-void ScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhase, float miePhase, inout ScatteringResult result) {
+void ScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhase, float miePhase, Haze haze, inout ScatteringResult result) {
 
     vec3 lost = vec3(0.0);
 
-    ShadowedScatterStep(p, dt, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), result, lost);
+    ShadowedScatterStep(p, dt, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
 
 }
 
 // In-scattered light along a ray, per unit of sun illuminance, with multiple scattering from the LUT.
-ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirection, int samples, float maxDistance) {
+ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirection, int samples, float maxDistance, Haze haze) {
 
     ScatteringResult result;
 
@@ -262,16 +339,22 @@ ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirect
 
     float cosTheta = dot(direction, sunDirection);
     float rayleighPhase = RayleighPhase(cosTheta);
-    float miePhase = MiePhase(cosTheta);
+    float miePhase = MiePhase(cosTheta, haze);
     float dt = (end - start) / float(samples);
 
     for (int i = 0; i < samples; i++) {
 
-        ScatterStep(origin + direction * (start + (float(i) + 0.3) * dt), dt, sunDirection, rayleighPhase, miePhase, result);
+        ScatterStep(origin + direction * (start + (float(i) + 0.3) * dt), dt, sunDirection, rayleighPhase, miePhase, haze, result);
 
     }
 
     return result;
+
+}
+
+ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirection, int samples, float maxDistance) {
+
+    return IntegrateScattering(origin, direction, sunDirection, samples, maxDistance, MeanHaze());
 
 }
 
@@ -552,9 +635,11 @@ ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
 
     }
 
+    // From high above, the air over the surface below is what hazes it, whatever the weather under the camera.
+    Haze haze = HazeAt(origin + direction * min(distance, far) + frame.atmosphereCenter.xyz);
     float cosTheta = dot(direction, frame.sunDirection.xyz);
     float rayleighPhase = RayleighPhase(cosTheta);
-    float miePhase = MiePhase(cosTheta);
+    float miePhase = MiePhase(cosTheta, haze);
     float previous = 0.0;
     vec3 lost = vec3(0.0);
 
@@ -567,7 +652,7 @@ ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
         vec3 p = origin + direction * (start + (previous + t) * 0.5 * span);
         vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
 
-        ShadowedScatterStep(p, dt, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), eclipse + (1.0 - eclipse) * EclipseHorizonGlow, result, lost);
+        ShadowedScatterStep(p, dt, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
 
         previous = t;
 

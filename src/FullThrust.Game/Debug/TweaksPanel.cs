@@ -145,6 +145,14 @@ public sealed class TweaksPanel : IDebugPanel {
 
         ImGuiEx.SliderScalar("Distance"u8, ImGuiDataType.Double, ref rig.Distance, rig.MinDistance, rig.MaxDistance, "%.1f m"u8, ImGuiSliderFlags.Logarithmic);
 
+        var speed = _camera.Fly.SpeedScale;
+
+        if (ImGuiEx.SliderScalar("Fly speed"u8, ImGuiDataType.Double, ref speed, 0.01, 100.0, "%.2fx"u8, ImGuiSliderFlags.Logarithmic)) {
+
+            _camera.Fly.SpeedScale = speed;
+
+        }
+
     }
 
     private void DrawRendering() {

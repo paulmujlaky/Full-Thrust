@@ -268,7 +268,7 @@ public sealed class TerrainChunkBuilder {
 
     }
 
-    // Signed height for drawing the shore: below zero exactly where the sea covers the ground, so land below sea level stays dry.
+    // Signed height above the nearest water for drawing the shore: below zero exactly where water covers the ground, so land below its level stays dry.
     private static double Shoreline(in TerrainSample sample, bool ocean) {
 
         if (!ocean) {
@@ -277,7 +277,9 @@ public sealed class TerrainChunkBuilder {
 
         }
 
-        return sample.Ocean >= 0.5f ? Math.Min(sample.Height, -0.05) : Math.Max(sample.Height, 0.05);
+        var level = sample.Water > 0 ? sample.WaterLevel : 0;
+
+        return sample.Water >= 0.5f ? Math.Min(sample.Height - level, -0.05) : Math.Max(sample.Height - level, 0.05);
 
     }
 

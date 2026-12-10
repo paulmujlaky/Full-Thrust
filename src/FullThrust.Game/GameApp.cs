@@ -46,14 +46,15 @@ public sealed class GameOptions {
 
     public string ModelsDirectory = Path.Combine("data", "models");
 
-    public Scenario Scenario = Scenario.Launchpad;
+    public Scenario Scenario = Scenario.Empty;
 
     // Starting attitude for the orbital scenarios; null keeps each scenario's own.
     public Attitude? Attitude;
 
     public string? Rocket;
 
-    public int Focus;
+    // Camera target index; -1 picks the free camera in an empty scene and the craft otherwise.
+    public int Focus = -1;
 
     public double CameraDistance;
     public string? CameraPart;
@@ -222,7 +223,20 @@ public sealed class GameApp : IDisposable {
 
         var root = AppContext.BaseDirectory;
 
-        _bodies = CelestialSystemLoader.LoadFile(Path.Combine(root, options.SystemFile), new KeplerPropagator());
+        var system = CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(root, options.SystemFile)));
+
+        // Sites are graded for the pad that stands on them; without one the ground stays natural.
+        if (options.Scenario == Scenario.Empty) {
+
+            foreach (var definition in system.Bodies) {
+
+                definition.Terrain?.Sites.Clear();
+
+            }
+
+        }
+
+        _bodies = CelestialSystemLoader.Build(system, new KeplerPropagator());
         _predictor = new TrajectoryPredictor(_bodies, new PatchedConicSolver(_bodies));
 
         _parts = PartCatalogLoader.LoadFile(Path.Combine(root, options.PartsFile), _models);
@@ -306,7 +320,7 @@ public sealed class GameApp : IDisposable {
         _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
         _debugUi.AddPanel(new ControlsPanel());
 
-        _origin.ShiftTo(_world.Get<Transform>(_scene.Craft).Position);
+        _origin.ShiftTo(_world.IsAlive(_scene.Craft) ? _world.Get<Transform>(_scene.Craft).Position : _camera.Camera.Position);
 
     }
 
@@ -327,7 +341,12 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        _camera.Focus(_options.Focus);
+        // Last, so --focus keeps numbering the craft and bodies as before.
+        _camera.AddTarget(new CameraTarget { Label = "Free camera", DefaultDistance = 25, MinDistance = 2, Free = true });
+
+        PlaceFlyCamera();
+
+        _camera.Focus(_options.Focus >= 0 ? _options.Focus : _options.Scenario == Scenario.Empty ? _camera.TargetCount - 1 : 0);
 
         if (_options.CameraPart is { } part) {
 
@@ -355,6 +374,20 @@ public sealed class GameApp : IDisposable {
 
     }
 
+    // Starts over the --camera-site place, or else a few hundred metres above LC-39A looking up the coast.
+    private void PlaceFlyCamera() {
+
+        var planet = _scene.Moon.Parent!;
+        var fly = _camera.Fly;
+        var site = _site ?? new double3(DemoScene.LaunchLatitudeDeg, DemoScene.LaunchLongitudeDeg, 350);
+
+        fly.Place(planet, site.X, site.Y, site.Z);
+        fly.Heading = double.IsNaN(_options.CameraYaw) ? 0.35 : _options.CameraYaw * Math.PI / 180;
+        fly.Pitch = double.IsNaN(_options.CameraPitch) ? -0.2 : _options.CameraPitch * Math.PI / 180;
+        fly.Update(_input, _camera.Camera, 0, _clock.UniversalTime);
+
+    }
+
     private static double CraftDistance(RocketPreset rocket) => Math.Max(25, rocket.Height * 1.6);
 
     private DebugShapePass CreatePasses() {
@@ -371,6 +404,7 @@ public sealed class GameApp : IDisposable {
 
         _terrain.ShowLevels = _options.ShowTerrainLevels;
         _renderer.AddPass(_terrain);
+        _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames));
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera);
 
         _renderer.AddPass(_meshPass);
@@ -475,9 +509,17 @@ public sealed class GameApp : IDisposable {
 
         _predictor.Reset();
         _camera.Retarget(0, craft, CraftDistance(rocket), 2);
-        _origin.ShiftTo(_world.Get<Transform>(craft).Position);
+
+        if (_world.IsAlive(craft)) {
+
+            _camera.Focus(0);
+            _origin.ShiftTo(_world.Get<Transform>(craft).Position);
+
+        }
 
     }
+
+    private string CapturePrefix => _options.Scenario == Scenario.Empty ? "view" : $"{_scene.Rocket.Id}-{_options.Scenario}";
 
     private void CaptureNow() {
 
@@ -524,7 +566,7 @@ public sealed class GameApp : IDisposable {
 
                 if (measured == _options.SmokeFrames - 1 || tail || (!_options.CaptureLast && _options.CaptureEvery > 0 && measured % _options.CaptureEvery == 0)) {
 
-                    _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{_scene.Rocket.Id}-{_options.Scenario}-{measured:D6}.png"));
+                    _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{CapturePrefix}-{measured:D6}.png"));
                     capturing = true;
 
                 }
@@ -598,14 +640,18 @@ public sealed class GameApp : IDisposable {
 
         _profile.ResetAllocations();
 
-        ref var control = ref _world.Get<CraftControl>(_scene.Craft);
+        if (_world.IsAlive(_scene.Craft)) {
 
-        control.Sas = _options.SmokeSas;
-        _flightInput.HeldTranslation = _options.SmokeTranslation;
+            ref var control = ref _world.Get<CraftControl>(_scene.Craft);
 
-        if (_options.SmokeThrottle > 0) {
+            control.Sas = _options.SmokeSas;
+            _flightInput.HeldTranslation = _options.SmokeTranslation;
 
-            control.Throttle = (float)_options.SmokeThrottle;
+            if (_options.SmokeThrottle > 0) {
+
+                control.Throttle = (float)_options.SmokeThrottle;
+
+            }
 
         }
 
@@ -733,7 +779,8 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        _camera.Update(_world);
+        _flightInput.Suspended = _camera.IsFree;
+        _camera.Update(_world, realDeltaTime, _clock.UniversalTime);
         PlaceCamera();
         _origin.Update(_site is null ? _camera.TargetPosition : _camera.Camera.Position);
 
@@ -880,6 +927,12 @@ public sealed class GameApp : IDisposable {
             var forward = (north * Math.Cos(yaw) + east * Math.Sin(yaw)) * Math.Cos(pitch) + up * Math.Sin(pitch);
 
             camera.Rotation = OrbitCameraRig.LookRotation(forward, up);
+
+            return;
+
+        }
+
+        if (_camera.IsFree) {
 
             return;
 

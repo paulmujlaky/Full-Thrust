@@ -281,7 +281,7 @@ void main() {
 
         } else {
 
-            ScatteringResult result = IntegrateScattering(origin, direction, frame.sunDirection.xyz, 32, 1e12);
+            ScatteringResult result = IntegrateScattering(origin, direction, frame.sunDirection.xyz, 32, 1e12, CameraHaze());
 
             sky = result.luminance;
             transmittance = ground ? vec3(0.0) : result.transmittance;

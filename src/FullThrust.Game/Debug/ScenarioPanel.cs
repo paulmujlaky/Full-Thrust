@@ -179,8 +179,10 @@ public sealed class ScenarioPanel : IDebugPanel {
 
     private static string ScenarioName(Scenario scenario) => scenario switch {
 
+        Scenario.Empty => "empty",
         Scenario.Launchpad => "launch pad",
         Scenario.LowOrbit => "low orbit",
+        Scenario.Reentry => "reentry",
         _ => "lunar transfer",
 
     };

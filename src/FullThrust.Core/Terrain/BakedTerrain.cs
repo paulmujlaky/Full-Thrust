@@ -89,6 +89,7 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         var strength = 1 - _sites.Influence(direction);
 
         _detail.Apply(direction, resolution, new TerrainDetailContext(context.Texel, context.Gradient, strength, context.Floor), ref sample);
+        TerrainWater.Shape(ref sample);
         _sites.Apply(direction, ref sample);
 
         return sample;
@@ -150,6 +151,8 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         var total = 1.0;
         var height = sample.Height;
         double ocean = sample.Ocean;
+        double water = sample.Water;
+        var waterLevel = sample.WaterLevel * sample.Water;
         double moisture = sample.Moisture;
         var gradient = context.Gradient;
         var floor = context.Floor;
@@ -171,6 +174,8 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
             total += weight;
             height += across.Height * weight;
             ocean += across.Ocean * weight;
+            water += across.Water * weight;
+            waterLevel += across.WaterLevel * across.Water * weight;
             moisture += across.Moisture * weight;
             gradient += acrossContext.Gradient * weight;
             floor += acrossContext.Floor * weight;
@@ -179,6 +184,8 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
 
         sample.Height = height / total;
         sample.Ocean = (float)(ocean / total);
+        sample.Water = (float)(water / total);
+        sample.WaterLevel = water > 0 ? waterLevel / water : 0;
         sample.Moisture = (float)(moisture / total);
         context = new TerrainDetailContext(context.Texel, gradient / total, 1, floor / total);
 
@@ -309,12 +316,11 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         var cy = Math.Clamp((int)Math.Round(ty + jitter.Y), 0, Side - 1);
         var cover = (TerrainCover)entry.Cover[cy * Side + cx];
 
-        // Bilinear shares of open sea and of maria.
+        // Bilinear share of maria.
         var bx = (int)Math.Floor(tx);
         var by = (int)Math.Floor(ty);
         var ox = tx - bx;
         var oy = ty - by;
-        var ocean = 0.0;
         var mare = 0.0;
 
         floor = 0;
@@ -326,20 +332,27 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
             var w = (kx == 0 ? 1 - ox : ox) * (ky == 0 ? 1 - oy : oy);
             var c = (TerrainCover)entry.Cover[(by + ky) * Side + bx + kx];
 
-            ocean += c == TerrainCover.Ocean ? w : 0;
             mare += c == TerrainCover.Mare ? w : 0;
             floor += w * _detail.Floor(c);
 
         }
 
-        return new TerrainSample {
+        var sample = new TerrainSample {
 
             Height = height * HeightScale,
-            Ocean = HasOcean ? (float)ocean : 0,
             Moisture = _cratered ? (float)mare : 0.5f,
             Cover = cover,
 
         };
+
+        // B-spline filtered water, so the shoreline never follows the texel grid.
+        if (HasOcean) {
+
+            TerrainWater.Filter(entry.Cover, entry.Height, Side, tx, ty, HeightScale, ref sample);
+
+        }
+
+        return sample;
 
     }
 

@@ -1,13 +1,16 @@
-// Wind-driven deep-water waves; unresolved ones fold into roughness so the glint survives from orbit.
+// Wind-driven waves from the FFT cascades in oceanWaves; what a pixel cannot resolve folds into roughness so the glint survives from orbit.
 
-// Trains down to about a metre; shorter capillary ripples come from noise, since crossing sinusoids there read as a lattice.
-const int WaveCount = 16;
+// Must match OceanWaves.Patches, ReferenceWind, ResolvedShare and CopyTurn.
+const vec3 WavePatches = vec3(287.3, 41.71, 6.317);
+const float ReferenceWind = 10.0;
+const float ResolvedShare = 0.75;
+const float WaveCopyTurn = 0.55;
 
-vec3 WaveRandom(float i) {
+// Shortest wave in each cascade (OceanSpectrum.Cascades): a quarter of the next patch, then OceanSpectrum.ShortestWave.
+const vec3 WaveShortest = vec3(41.71 / 4.0, 6.317 / 4.0, 0.22);
 
-    return fract(sin(vec3(i * 12.9898, i * 78.233, i * 37.719)) * 43758.5453);
-
-}
+// A lake's short fetch and sheltered shores raise only short, low waves.
+const float LakeFetch = 0.35;
 
 struct OceanSurface {
 
@@ -36,7 +39,7 @@ float SeaWind(vec3 direction) {
 
 }
 
-// Mean square slope of a wind sea (Cox and Munk 1954).
+// Mean square slope of a wind sea (Cox and Munk 1954); must match OceanSpectrum.SlopeVariance.
 float SlopeVariance(float wind) {
 
     return 0.003 + 0.00512 * wind;
@@ -50,17 +53,19 @@ float WhitecapCoverage(float wind) {
 
 }
 
-OceanSurface Ocean(vec3 position, vec3 up, float time, float metresPerPixel) {
+// plane: body-fixed metres along waves[0] and waves[1] from the floating origin; position: body-fixed detail coordinates; up: the body-fixed vertical.
+OceanSurface Ocean(vec2 plane, vec3 position, vec3 up, float time, float metresPerPixel, float fetch) {
 
     OceanSurface o;
 
-    o.wind = SeaWind(up);
+    o.wind = SeaWind(up) * mix(0.6, 1.0, fetch);
     o.crest = 0.0;
 
     float variance = SlopeVariance(o.wind);
-    float coverage = WhitecapCoverage(o.wind);
+    float coverage = WhitecapCoverage(o.wind) * fetch;
+    bool framed = frame.waves[2].w > 0.5 && int(frame.waves[2].z) == TerrainSlot();
 
-    if (metresPerPixel >= 40.0) {
+    if (metresPerPixel >= 40.0 || !framed) {
 
         o.normal = up;
         o.roughness = pow(0.04 * 0.04 + variance, 0.25);
@@ -70,130 +75,88 @@ OceanSurface Ocean(vec3 position, vec3 up, float time, float metresPerPixel) {
 
     }
 
+    vec3 east = frame.waves[0].xyz;
+    vec3 north = frame.waves[1].xyz;
+    vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
     float sea = clamp((o.wind - 2.0) / 15.0, 0.0, 1.0);
 
-    // Three winds a third of a turn apart share the sea; which one rules turns slowly across the globe, so swell arrives from a different quarter on each coast.
-    // Every train keeps one heading and wavelength everywhere: coordinates are tens of kilometres, so the least drift in either would tear the phase.
-    const vec3 winds[3] = vec3[](vec3(0.80, 0.31, 0.52), vec3(-0.45, 0.62, -0.64), vec3(-0.28, -0.74, 0.61));
+    // The cascades hold the reference sea; slopes scale with the square root of the slope variance.
+    float amplitude = sqrt(variance / SlopeVariance(ReferenceWind));
 
-    vec3 sector = texture(cloudNoise, up * 5.3 + vec3(0.77, 0.31, 0.12)).gba;
-    vec3 rule = pow(max(sector - min(sector.x, min(sector.y, sector.z)) * 0.8, vec3(0.0)), vec3(3.0));
-
-    rule = sqrt(rule / max(rule.x + rule.y + rule.z, 1e-5));
-
-    vec3 downwind = normalize(winds[0] * rule.x + winds[1] * rule.y + winds[2] * rule.z);
-
-    downwind = normalize(downwind - up * dot(downwind, up));
-
-    vec3 crosswind = cross(up, downwind);
-
-    // A fully developed sea's dominant wave grows with the square of the wind; longer trains than that have not been raised yet.
+    // A sea's dominant wave grows with the square of the wind and needs fetch: longer cascades wait for both.
     float dominant = 10.0 + 0.9 * o.wind * o.wind;
-    float wavelength = 290.0;
-    float raised = 0.0;
+    vec3 grown = vec3(fetch * fetch * smoothstep(WaveShortest.x, WaveShortest.x * 4.0, dominant), fetch * smoothstep(WaveShortest.y, WaveShortest.y * 4.0, dominant), 1.0);
 
-    for (int i = 0; i < WaveCount; i++) {
+    // Two lookups per cascade, turned apart and mixed by a slow field that keeps the variance: neither patch's period survives the mix.
+    vec2 heading = frame.waves[2].xy;
+    vec2 turned = vec2(heading.x * cos(WaveCopyTurn) - heading.y * sin(WaveCopyTurn), heading.y * cos(WaveCopyTurn) + heading.x * sin(WaveCopyTurn));
+    mat2 toA = mat2(heading.x, -heading.y, heading.y, heading.x);
+    mat2 toB = mat2(turned.x, -turned.y, turned.y, turned.x);
+    vec2 field = texture(cloudNoise, vec3(absolute * (1.0 / 1700.0), 0.37)).rg;
+    float shareA = smoothstep(0.25, 0.75, field.x);
+    float shareB = 1.0 - shareA;
+    float keep = inversesqrt(shareA * shareA + shareB * shareB);
 
-        float present = 1.0 - smoothstep(dominant * 0.9, dominant * 1.6, wavelength);
+    // Wave groups: the longest cascade swells and fades over a few hundred metres.
+    float groups = 0.7 + 0.6 * field.y;
 
-        raised += present * present;
-        wavelength *= 0.72;
+    vec2 slope = vec2(0.0);
+    float folds = 0.0;
+    float lost = 0.0;
 
-    }
+    for (int c = 0; c < 3; c++) {
 
-    // Four fifths of the slope variance is in the trains; ripples and what the pixel cannot show carry the rest.
-    float steepness = sqrt(1.6 * variance / max(raised, 0.5));
+        float patchVariance = texelFetch(oceanWaves, ivec3(0, 0, c), 0).a * amplitude * amplitude * grown[c] * grown[c];
 
-    wavelength = 290.0;
+        // A wave needs about three pixels to be drawn; below that only its slope variance remains.
+        float resolved = 1.0 - smoothstep(0.12, 0.3, metresPerPixel / WaveShortest[c]);
 
-    vec3 slope = vec3(0.0);
-    float lostVariance = 0.0;
-    float crests = 0.0;
-    float crestScale = 0.0;
+        lost += patchVariance * (1.0 - resolved * resolved);
 
-    // A slow field groups each train and bends its crests, so the crossing trains never settle into a lattice seen from above.
-    mat3 sway = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.00, 0.48, 0.64, 0.60);
-    vec4 groups = texture(cloudNoise, sway * position * (1.0 / 211.0) + vec3(0.37, 0.11, 0.73));
-    vec3 warped = position + (texture(cloudNoise, sway * position * (1.0 / 67.0) + vec3(0.71, 0.29, 0.53)).gba - 0.5) * 8.0;
+        if (resolved <= 0.0) {
 
-    for (int i = 0; i < WaveCount; i++) {
+            continue;
 
-        vec3 random = WaveRandom(float(i) + 1.0);
-        float span = wavelength * (0.85 + 0.3 * random.x);
-        float k = 6.2831853 / span;
-        float omega = sqrt(9.81 * k);
+        }
 
-        // Each train belongs to one of the three winds; long waves run with it, short ones spread up to a right angle either side.
-        int owner = i % 3;
-        float spread = 0.25 + 1.3 * float(i) / float(WaveCount);
-        vec3 direction = normalize(winds[owner] + (random * 2.0 - 1.0) * spread);
-        float share = (owner == 0 ? rule.x : owner == 1 ? rule.y : rule.z) * 1.7320508;
-        float present = (1.0 - smoothstep(dominant * 0.9, dominant * 1.6, wavelength)) * share;
+        vec4 origin = frame.waves[3 + c];
+        float slice = (float(c) + 0.5) / 3.0;
+        vec4 a = texture(oceanWaves, vec3(origin.xy + toA * plane / WavePatches[c], slice));
+        vec4 b = texture(oceanWaves, vec3(origin.zw + toB * plane / WavePatches[c], slice));
+        float gain = amplitude * grown[c] * resolved * (c == 0 ? groups : 1.0);
 
-        // A wave needs about four pixels per wavelength to be drawn; below that only its slope variance remains.
-        float resolved = 1.0 - smoothstep(0.15, 0.3, metresPerPixel / span);
-        float group = owner == 0 ? groups.g : (owner == 1 ? groups.b : groups.a);
-        float phase = dot(warped, direction) * k - omega * time + (random.y + groups.r * (1.0 + random.z)) * 6.2831853;
-        float weight = steepness * present * (0.3 + 1.4 * group) * resolved;
-        float lift = sin(phase);
+        // Slopes come back from each lookup's turned frame to the plane's.
+        slope += (shareA * (transpose(toA) * a.xy) + shareB * (transpose(toB) * b.xy)) * keep * gain;
 
-        // Wind sharpens crests and flattens troughs: the slope steepens towards the top of each wave.
-        slope += direction * (weight * cos(phase) * (1.0 + 0.7 * sea * lift));
-        crests += weight * max(lift, 0.0) * max(lift, 0.0);
-        crestScale += steepness * present;
-        lostVariance += 0.5 * steepness * steepness * present * present * (1.0 - resolved);
+        if (c < 2) {
 
-        wavelength *= 0.72;
+            folds += (shareA * (1.0 - a.z) + shareB * (1.0 - b.z)) * keep * gain;
+
+        }
 
     }
 
-    // Wind ripples from drifting noise break up what regularity the wave trains leave.
-    float rippleResolved = 1.0 - smoothstep(0.1, 0.4, metresPerPixel);
-    float rippleScale = 0.4 + 1.2 * sea;
+    vec3 slope3 = east * slope.x + north * slope.y;
 
-    if (rippleResolved > 0.0) {
+    slope3 -= up * dot(slope3, up);
+    o.normal = normalize(up - slope3);
 
-        vec3 drift = downwind * (time * 0.05);
-        // Rotated off the noise texture's axes, at scales that share no period, so its tiling never lines up.
-        mat3 turn = mat3(0.78, 0.42, -0.46, -0.31, 0.90, 0.30, 0.54, -0.11, 0.83);
-        vec3 fine = texture(cloudNoise, turn * (position - drift * 7.3) * (1.0 / 7.3)).gba - 0.5;
-        vec3 finer = texture(cloudNoise, (position - drift * 5.8) * (turn * vec3(1.0 / 2.9))).gba - 0.5;
+    // GGX alpha squared grows by the unresolved slope variance, plus ripples shorter than any cascade; roughness is the square root of alpha.
+    o.roughness = pow(0.04 * 0.04 + lost + 0.5 * (1.0 - ResolvedShare) * variance, 0.25);
 
-        slope += (fine * 0.12 + finer * 0.05) * (rippleResolved * rippleScale);
-
-    }
-
-    lostVariance += 0.2 * variance * (1.0 - rippleResolved);
-    slope -= up * dot(slope, up);
-
-    o.normal = normalize(up - slope);
-
-    // GGX alpha squared grows by the unresolved slope variance; roughness is the square root of alpha.
-    o.roughness = pow(0.04 * 0.04 + lostVariance, 0.25);
-
-    // Whitecaps break where the trains pile their crests together, then trail downwind as streaks that fade.
-    float piled = crests / max(crestScale * 0.35, 1e-4);
+    // Whitecaps break where the choppy crests fold over, then trail downwind as streaks that fade.
+    vec3 downwind = east * heading.x + north * heading.y;
+    vec3 crosswind = cross(up, downwind);
     vec3 streakPosition = position - downwind * (time * 0.6);
     float streaks = texture(cloudNoise, (crosswind * dot(streakPosition, crosswind) * 3.0 + downwind * dot(streakPosition, downwind) * 0.5 + up * dot(streakPosition, up)) * (1.0 / 23.0)).r;
     float bubbles = texture(cloudNoise, position * (1.0 / 3.7) + vec3(time * 0.02)).a;
-    // Crests average about 0.7 here and rarely pass twice that, so only the tallest few break, more of them as the wind rises.
-    float threshold = mix(1.7, 1.15, coverage / 0.35);
-    float breaking = smoothstep(threshold, threshold + 0.25, piled * (0.75 + 0.5 * streaks)) * (0.35 + 0.65 * smoothstep(0.3, 0.7, bubbles));
+    float threshold = mix(0.95, 0.55, coverage / 0.35);
+    float breaking = smoothstep(threshold, threshold + 0.3, folds * (0.8 + 0.4 * streaks)) * (0.35 + 0.65 * smoothstep(0.3, 0.7, bubbles));
     float drawn = 1.0 - smoothstep(4.0, 30.0, metresPerPixel);
 
     o.foam = mix(coverage, breaking * step(3.5, o.wind), drawn);
-    o.crest = clamp(piled * sea, 0.0, 1.0) * drawn;
+    o.crest = clamp(folds * sea * 1.2, 0.0, 1.0) * drawn;
 
     return o;
-
-}
-
-// Breaking water along the shore: depth is metres below sea level, so it shows only in the shallows.
-float ShoreFoam(vec3 position, float depth, float time) {
-
-    float band = 1.0 - smoothstep(0.0, 1.2, depth);
-    float surge = 0.5 + 0.5 * sin(time * 0.9 - depth * 3.0 + dot(position, vec3(0.031, 0.017, 0.023)));
-
-    return band * smoothstep(0.35, 0.9, surge * band);
 
 }
