@@ -37,7 +37,7 @@ public struct WeatherState {
     // What the region holds: cover, depth, cumuliform share, cirrus.
     public float4 RegionWeather;
 
-    // x how strongly the region overrides the climate, y the planet radius, z precipitation bias, w unused.
+    // x how strongly the region overrides the climate, y the planet radius, z how strongly the usual local cumulus fill it under the climate preset, w unused.
     public float4 RegionExtra;
 
     // Advection cycle: x seconds into phase A, y into phase B, z weight of A, w the cycle length.

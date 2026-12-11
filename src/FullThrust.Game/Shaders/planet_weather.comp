@@ -104,7 +104,7 @@ void main() {
     float speckle = clamp(abs(observed - textureLod(satellite, seenUv, 1.5).a) * 5.0, 0.0, 1.0);
 
     // A 20 km texel averages popcorn cumulus down to a faint alpha, so the low end is lifted; edges grow and dissolve with the drifting cells.
-    float seen = clamp(pow(observed, 0.6) * 1.15 - 0.05 + (meso - 0.5) * 0.3 + (cells - 0.5) * 0.15, 0.0, 1.0);
+    float seen = clamp(pow(observed, 0.75) * 1.1 - 0.04 + ((meso - 0.5) * 0.3 + (cells - 0.5) * 0.15) * smoothstep(0.02, 0.12, observed), 0.0, 1.0);
 
     // Lows from WeatherModel: comma heads and trailing cold fronts swept round each centre, an ice shield ahead.
     float fronts = 0.0;
@@ -195,7 +195,16 @@ void main() {
 
     // A preset holds its own weather over the region round its site, broken up by the same mesoscale cells.
     float angle = acos(clamp(dot(p, weather.region.xyz), -1.0, 1.0));
-    float hold = weather.regionExtra.x * (1.0 - smoothstep(weather.region.w, weather.region.w * 1.8, angle));
+    float near = 1.0 - smoothstep(weather.region.w, weather.region.w * 1.8, angle);
+    float hold = weather.regionExtra.x * near;
+
+    // The composite is one day's weather; round the site the usual cloudiness of the place returns as fair-weather cumulus, so its sky is never stuck clear.
+    float usual = textureLod(satellite, uv, 5.0).a * (0.7 + 0.6 * smoothstep(0.25, 0.75, meso * 0.5 + cells * 0.5));
+    float fair = near * weather.regionExtra.z * smoothstep(cover, cover + 0.1, usual);
+
+    cover = mix(cover, usual, fair);
+    depth = mix(depth, 0.22 + 0.15 * cells, fair);
+    cumuliform = mix(cumuliform, 1.0, fair);
 
     if (hold > 0.0) {
 

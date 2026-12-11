@@ -86,6 +86,9 @@ public sealed class WeatherSystem {
 
     public double RegionStrength => Settings.Preset == WeatherPreset.Climate || !_regionPlaced ? 0 : 1;
 
+    // Under the climate preset the place's usual cumulus fill the region round a low camera; from orbit the composite alone is right.
+    public double ClimateRegion => Settings.Preset == WeatherPreset.Climate && _regionPlaced ? 1 - Math.Clamp((Altitude - 20_000) / 40_000, 0, 1) : 0;
+
     public WeatherRegime Regime => _regime;
 
     public float3 MoonDirection { get; private set; } = float3.UnitY;

@@ -163,7 +163,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         state.Region = new float4((float)region.X, (float)region.Y, (float)region.Z, (float)_weather.Settings.RegionRadius);
         state.RegionWeather = new float4((float)regime.Cover, (float)regime.Depth, (float)regime.Cumuliform, (float)regime.Cirrus);
-        state.RegionExtra = new float4((float)_weather.RegionStrength, (float)(body?.Radius ?? 6.371e6), 0, 0);
+        state.RegionExtra = new float4((float)_weather.RegionStrength, (float)(body?.Radius ?? 6.371e6), (float)_weather.ClimateRegion, 0);
 
         // Two phases of the same drift half a cycle apart, each weighted by a triangle so neither is seen as it restarts.
         var phase = time / FlowCycle;

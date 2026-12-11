@@ -72,6 +72,7 @@ void main() {
 
     // Wisps finer than a texel or a step alias differently each time the map moves under the camera, which shimmers on the ground; the shadow of a whole cloud does not need them.
     volumeFootprint = max(max(3.0 * texelSize, dt), 250.0);
+    cloudBillows = false;
 
     for (int i = 0; i < Steps; i++) {
 

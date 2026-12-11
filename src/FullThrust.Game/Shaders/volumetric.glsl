@@ -128,6 +128,9 @@ float cloudMargin = 0.0;
 // Height of the last cloud sample within its own cloud, 0 at the base to 1 at the crown, set by CloudLayer.
 float cloudHeight = 0.0;
 
+// Whether CloudLayer samples its billows: the ground shadow of whole clouds does without them.
+bool cloudBillows = true;
+
 // The first stretch of a spherical shell along a ray, from below, inside or above it. Even a ray grazing the limb from orbit is shorter than the cap.
 bool ShellSegment(VolumePrimitive v, vec3 origin, vec3 direction, out float enter, out float exit) {
 
@@ -630,8 +633,16 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
 
     // The groups move cover between neighbourhoods without changing its mean, and fade once a pixel spans them.
     float mesoWeight = 1.0 - smoothstep(2000.0, 8000.0, volumeFootprint);
-    float local = clamp(cover + (meso - 0.5) * mix(0.3, 0.65, heaped) * (1.0 - cover * cover) * mesoWeight, 0.0, 1.0);
-    float top = min(mix(0.08, 1.0, depth) * mix(1.0, 0.45 + 0.8 * towers, heaped), 1.0);
+    float local = clamp(cover + (meso - 0.5) * mix(0.3, 0.4, heaped) * (1.0 - cover * cover) * mesoWeight, 0.0, 1.0);
+    float size = smoothstep(0.35, 0.85, meso * 0.5 + towers * 0.5);
+    float top = min(mix(0.08, 1.0, depth) * mix(1.0, (0.45 + 0.8 * towers) * mix(0.8, 1.2, size), heaped), 1.0);
+
+    // Above the tallest crown the billows could raise, there is nothing to find.
+    if (h > top * 1.25 + 0.02) {
+
+        return s;
+
+    }
 
     // Billows, and beyond them the heaps, fade out where a pixel spans them; past that the layer is drawn by its average transmittance.
     float billowWeight = 1.0 - smoothstep(0.08, 0.25, volumeFootprint * v.params2.z);
@@ -639,7 +650,7 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     float detailWeight = 1.0 - smoothstep(0.15, 0.5, volumeFootprint * v.params2.w);
     float billows = 0.5;
 
-    if (billowWeight > 0.0) {
+    if (billowWeight > 0.0 && cloudBillows) {
 
         // Heaped cloud has smaller billows than a deck; a second octave breaks up the first's same-sized lumps.
         vec3 b = cell * mix(1.0, 1.8, heaped) + 0.35 * (mid.gba - 0.5);
@@ -654,8 +665,23 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
 
     if (heapWeight > 0.0) {
 
-        // Cumulus: blobs of one to two kilometres covering local of the ground, each rising highest at its core.
-        float heap = UniformWorley(texture(shapeNoise, CloudTurnB * ground * 0.9 + 0.21).g) * 0.55 + UniformPerlinWorley(texture(shapeNoise, CloudTurnA * ground * 0.4 + 0.63).r) * 0.45;
+        // The outline wanders with height, so a heap's sides bulge and lean rather than stand as a wall.
+        ground += (texture(shapeNoise, CloudTurnB * cell * 0.6 + 0.83).gba - 0.5) * 0.25 * heaped;
+
+        // Cumulus: blobs covering local of the ground, each rising highest at its core; dense groups grow fewer, larger heaps than their fringes.
+        float heap = 0.0;
+
+        if (size < 0.99) {
+
+            heap += (1.0 - size) * (UniformWorley(texture(shapeNoise, CloudTurnB * ground * 0.9 + 0.21).g) * 0.55 + UniformPerlinWorley(texture(shapeNoise, CloudTurnA * ground * 0.4 + 0.63).r) * 0.45);
+
+        }
+
+        if (size > 0.01) {
+
+            heap += size * (UniformWorley(texture(shapeNoise, CloudTurnA * ground * 0.38 + 0.47).g) * 0.55 + UniformPerlinWorley(texture(shapeNoise, CloudTurnB * ground * 0.17 + 0.13).r) * 0.45);
+
+        }
 
         heap = clamp((heap - 0.5) * 1.5 + 0.5, 0.0, 1.0);
 
@@ -663,7 +689,7 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
         float upward = h / max(top, 0.02);
 
         // A dome over each heap, in units of its own size: flat at the base, round at the crown; billows push its surface into cauliflower lumps.
-        float within = 1.0 - length(vec2(1.0 - rise, upward)) + (billows - 0.5) * 0.45;
+        float within = 1.0 - length(vec2(1.0 - rise, upward)) + (billows - 0.5) * 0.55;
 
         // Density climbs inward from the surface, so thin edges glow and fray while the core stays dense.
         float cumulus = smoothstep(0.0, 0.3, within) * smoothstep(0.0, 0.015, h);
