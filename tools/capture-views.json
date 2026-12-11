@@ -15,6 +15,16 @@
     "staging": "--scenario LowOrbit --rocket harrier --stage 2 --throttle 0.3 --sas --camera-distance 145 --camera-yaw 68 --camera-pitch 12 --frames 285",
     "earth": "--scenario LunarTransfer --rocket harrier --focus 1 --camera-distance 14500000 --camera-yaw 155 --camera-pitch 18 --frames 120",
     "moon": "--scenario LunarTransfer --rocket harrier --focus 2 --camera-distance 4100000 --camera-yaw 145 --camera-pitch 4 --frames 120",
-    "reentry": "--scenario Reentry --rocket concord-return --camera-distance 7 --camera-yaw 80 --camera-pitch -8 --frames 350 --time-scale 8"
+    "reentry": "--scenario Reentry --rocket concord-return --camera-distance 7 --camera-yaw 80 --camera-pitch -8 --frames 350 --time-scale 8",
+
+    "weather-clear": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather clear --frames 150",
+    "weather-fair": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather fair --frames 150",
+    "weather-overcast": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather overcast --frames 150",
+    "weather-storm": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather storm --weather-seed 3 --frames 150",
+    "weather-fog": "--camera-site 28.499,-80.80,20 --camera-yaw 90 --camera-pitch -2 --weather fog --frames 150",
+    "weather-pad-storm": "--scenario Launchpad --rocket harrier --camera-distance 140 --camera-yaw 60 --camera-pitch 6 --weather storm --frames 150",
+    "weather-cumulus-flight": "--camera-site 28.4,-80.9,2600 --camera-yaw 230 --camera-pitch 2 --weather fair --frames 150",
+    "weather-orbit-day": "--camera-site 27.0,-75.0,420000 --camera-yaw 280 --camera-pitch -35 --weather-hours 30 --frames 150",
+    "weather-night-sky": "--camera-site 28.34,-80.92,30 --camera-yaw 120 --camera-pitch 22 --sun 70,-25 --weather clear --frames 150"
 
 }

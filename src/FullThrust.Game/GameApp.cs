@@ -3,6 +3,7 @@ using System.Globalization;
 using Brutal.GlfwApi;
 using Brutal.Logging;
 using Brutal.Numerics;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Craft;
 using FullThrust.Core.Diagnostics;
@@ -20,6 +21,7 @@ using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
 using FullThrust.Game.Rendering.Volumetrics;
+using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Scene;
 using FullThrust.Game.Terrain;
 using FullThrust.Physics.Jolt;
@@ -82,6 +84,9 @@ public sealed class GameOptions {
 
     // Turns temporal anti-aliasing off, for before-and-after captures.
     public bool NoTaa;
+
+    // Preset, seed and hour of the weather, so captures are reproducible.
+    public WeatherSettings Weather = new();
 
     public double TimeScale = 1;
 
@@ -147,6 +152,7 @@ public sealed class GameApp : IDisposable {
     private VolumetricRenderer? _volumetrics;
     private PlumeSource? _plumes;
     private CloudSource? _clouds;
+    private WeatherSystem? _weather;
     private ReentrySource? _reentry;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
@@ -399,9 +405,11 @@ public sealed class GameApp : IDisposable {
         _background = new BackgroundPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders);
         _renderer.AddPass(_background);
 
-        _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin, _uploader);
+        _weather = new WeatherSystem(_bodies, _origin, _options.Weather);
+        _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin);
         _renderer.AddPass(_volumetrics);
         _renderer.AddPass(_volumetrics.CompositePass);
+        _renderer.AddPass(new PrecipitationPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
 
         var hulls = new HullSet(_world, _origin);
 
@@ -412,8 +420,11 @@ public sealed class GameApp : IDisposable {
         _reentry = new ReentrySource(_world, _origin, _volumetrics.Lights, hulls);
         _volumetrics.AddSource(_reentry);
 
-        _clouds = new CloudSource(_bodies, _origin);
+        _clouds = new CloudSource(_bodies, _origin, _weather);
         _volumetrics.AddSource(_clouds);
+
+        // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
+        _renderer.AddPass(new WeatherRenderer(_vulkan.Device, shaders, _renderer.Frames, _uploader, _volumetrics.Noise, _weather));
 
         // Cloud shadows come first among the preparation passes: the aerial perspective table shades its haze with them.
         _renderer.AddPass(new CloudShadowMap(_vulkan.Device, shaders, _renderer.Frames, _volumetrics.Noise, _clouds));
@@ -748,7 +759,9 @@ public sealed class GameApp : IDisposable {
         var aspect = size.Y > 0 ? (float)size.X / size.Y : 1.0f;
 
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
+        _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         CollectSiteLights();
+        _weather?.AddLightning(_lighting.SiteLights);
         _renderer.Seconds = _clock.UniversalTime;
         _plumes!.UniversalTime = _clock.UniversalTime;
         _terrain?.Prepare(_camera.Camera.Position, _clock.UniversalTime);

@@ -290,9 +290,25 @@ void main() {
 
         sky *= frame.sunIlluminance.rgb;
 
+        // After dusk the moon lights the same air: a full moon gives a blue sky some four hundred thousand times fainter than day.
+        float sunElevation = dot(origin / r, frame.sunDirection.xyz);
+
+        if (sunElevation < 0.1 && dot(weather.moonIlluminance.rgb, vec3(1.0)) > 0.0) {
+
+            sky += IntegrateScattering(origin, direction, weather.moonDirection.xyz, 10, 1e12, CameraHaze()).luminance * weather.moonIlluminance.rgb;
+
+        }
+
+        vec3 glow = Airglow(origin, direction, BottomRadius());
+
+        sky += glow * (r < TopRadius() ? transmittance : vec3(1.0));
+
     }
 
     vec3 radiance = sky + (Stars(equatorial) + MilkyWay(equatorial) + SunDisc(direction)) * transmittance;
+
+    // Ground fog hides the sky near the horizon and dims it overhead; rays out of the layer see a finite amount of it.
+    radiance = ApplyFog(radiance, frame.cameraPosition.xyz + direction * 1.0e6, 1.0);
 
     outColor = vec4(Expose(radiance), 1.0);
 

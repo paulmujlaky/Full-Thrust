@@ -5,6 +5,8 @@ const vec2 MultiScatterLutSize = vec2(32.0, 32.0);
 const vec2 SkyViewLutSize = vec2(192.0, 108.0);
 const vec2 IrradianceLutSize = vec2(64.0, 16.0);
 
+#include "weather.glsl"
+
 bool AtmosphereEnabled() {
 
     return frame.atmosphereShape.z > 0.5;
@@ -39,6 +41,7 @@ struct Medium {
 };
 
 vec4 WeatherSystems(vec3 body);
+float CloudShadow(vec3 worldPosition);
 vec3 QuaternionRotate(vec4 q, vec3 v);
 
 // The boundary layer's aerosol at one place and hour.
@@ -69,7 +72,11 @@ float Humidity(vec3 worldPosition) {
 
     float cover = WeatherSystems(QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz)).a;
 
-    return clamp(0.45 + 0.6 * sqrt(cover), 0.35, 0.96);
+    // A map texel averages clear and cloudy air, so it never reaches the saturated humidity of the cloud itself; fog and rain near the camera do.
+    float climate = clamp(0.45 + 0.42 * sqrt(cover), 0.35, 0.85);
+    float near = 1.0 - smoothstep(60000.0, 220000.0, length(worldPosition - frame.cameraPosition.xyz));
+
+    return max(climate, weather.fog.z * near);
 
 }
 
@@ -499,7 +506,25 @@ vec3 AtmosphereIrradiance(vec3 worldPosition, vec3 n) {
     vec3 groundSun = Transmittance(BottomRadius(), sunCos) * SunVisibility(BottomRadius(), sunCos) * max(sunCos, 0.0) * sun;
 
     float view = BottomRadius() / max(r, BottomRadius());
-    vec3 below = (groundSun + groundSky) * frame.groundAlbedo.rgb * view * view;
+    vec3 albedo = frame.groundAlbedo.rgb;
+
+    // Under a deck the sky dims and greys; above it the deck itself is a bright floor.
+    if (frame.cloudShell.w > 0.0) {
+
+        vec3 relative = worldPosition - frame.cloudShell.xyz;
+        float shell = length(relative);
+        vec4 systems = WeatherSystems(QuaternionRotate(frame.cloudRotation, relative));
+        float under = 1.0 - smoothstep(frame.cloudShell.w, mix(frame.cloudShell.w, frame.cloudWeather.x, 0.5), shell);
+        vec3 direct = Transmittance(r, sunCos) * SunVisibility(r, sunCos) * max(sunCos, 0.0) * sun;
+
+        sky = OvercastSky(sky, direct, systems, under);
+        groundSky = OvercastSky(groundSky, groundSun, systems, under);
+        groundSun *= 1.0 - OvercastAmount(systems) * under;
+        albedo = mix(albedo, vec3(0.72), systems.a * frame.cloudWeather.y * (1.0 - under));
+
+    }
+
+    vec3 below = (groundSun + groundSky) * albedo * view * view;
     float t = dot(n, up) * 0.5 + 0.5;
 
     return sky * t + below * (1.0 - t);
@@ -682,6 +707,24 @@ vec3 FroxelAerialPerspective(vec3 radiance, float distance, vec2 fragCoord, floa
 
 }
 
+// Ground fog and rain haze around the camera, lit by the camera's own sky and the sunlight its clouds let through.
+vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
+
+    if (weather.fog.x <= 0.0 || !AtmosphereEnabled()) {
+
+        return radiance;
+
+    }
+
+    vec3 camera = frame.cameraPosition.xyz;
+    vec3 up = normalize(PlanetRelative(camera));
+    vec3 sky = AtmosphereIrradiance(camera, up);
+    vec3 sun = SunIlluminanceAt(camera) * CloudShadow(camera);
+
+    return ApplyWeatherFog(radiance, worldPosition, opacity, sky, sun);
+
+}
+
 // Aerial perspective between the camera and a surface; radiance is before exposure. aerialPerspective.w picks the method.
 vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, float opacity) {
 
@@ -699,14 +742,14 @@ vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, f
 
     if (marched <= 0.0) {
 
-        return froxel;
+        return ApplyFog(froxel, worldPosition, opacity);
 
     }
 
     ScatteringResult r = MarchToSurface(PlanetRelative(frame.cameraPosition.xyz), offset / max(distance, 1e-5), distance);
     vec3 direct = radiance * r.transmittance + r.luminance * opacity * frame.sunIlluminance.rgb;
 
-    return mix(froxel, direct, marched);
+    return ApplyFog(mix(froxel, direct, marched), worldPosition, opacity);
 
 }
 

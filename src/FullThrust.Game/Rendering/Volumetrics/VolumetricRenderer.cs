@@ -83,13 +83,13 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     // Which pixel of each 2x2 block the last march sampled.
     private float2 _offset;
 
-    public VolumetricRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, FloatingOrigin origin, GpuUploader uploader) {
+    public VolumetricRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, FloatingOrigin origin) {
 
         _device = device;
         _target = target;
         _origin = origin;
 
-        _noise = new VolumeNoise(device, shaders, frames.SetLayout, uploader);
+        _noise = new VolumeNoise(device, shaders, frames.SetLayout);
 
         _pointSampler = CreateSampler(device, VkFilter.Nearest);
         _linearSampler = CreateSampler(device, VkFilter.Linear);
@@ -183,7 +183,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         CompositePass = new Composite(this, shaders, frames.SetLayout);
 
         frames.WriteImage(GlobalBindings.CloudNoise, _noise.Shape, _noise.Sampler, VkImageLayout.General);
-        frames.WriteImage(GlobalBindings.WeatherMap, _noise.Weather, _noise.Sampler, VkImageLayout.General);
 
     }
 

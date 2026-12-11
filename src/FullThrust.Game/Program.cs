@@ -71,6 +71,7 @@ options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
 options.CameraSpeed = Number("--camera-speed", 0);
 options.Rocket = Value("--rocket");
+options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather"), Value("--weather-seed"), Value("--weather-hours"));
 
 if (Value("--scenario") is { } scenario) {
 

@@ -1,17 +1,22 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Space;
+using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Rendering.Volumetrics;
 
-// One cumulus layer per body with cloud data, turning with the planet and drifting on the wind.
+// One cloud layer per body, turning with the planet, plus a rain shell below it near raining cloud; the weather map moves the systems.
 public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
     // Beyond this many radii the planet is a few pixels across at any zoom, and its clouds no longer show.
     private const double MaxDistanceRadii = 2500;
 
+    // Rain shafts are too faint to matter from higher than this.
+    private const double RainCeiling = 30000;
+
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
+    private readonly WeatherSystem _weather;
 
     private double3 _camera;
     private double _time;
@@ -23,11 +28,12 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
     private double _nearestDistance = double.MaxValue;
     private double _heightAbove;
 
-    public CloudSource(CelestialSystem system, FloatingOrigin origin) {
+    public CloudSource(CelestialSystem system, FloatingOrigin origin, WeatherSystem weather) {
 
         _system = system;
         _origin = origin;
-        _layers = new VolumePrimitive[system.Count * 2];
+        _weather = weather;
+        _layers = new VolumePrimitive[system.Count * 3];
 
     }
 
@@ -86,6 +92,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
             }
 
             var primitive = Describe(body, clouds, center);
+            var altitude = (_camera - center).Length() - body.Radius;
 
             _layers[_count++] = primitive;
 
@@ -102,11 +109,25 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
             }
 
+            if (altitude < RainCeiling && _weather.Body == body && Math.Max(_weather.Nearby.X, _weather.Local.W) > 0.01f && primitive.Params1.Y > 0) {
+
+                // Drops scatter almost without colour and fairly evenly; the shell runs from below the lowest ground to just inside the cloud base.
+                var rain = primitive;
+                rain.Kind = new int4((int)VolumeKind.Rain, 40, 0, 0);
+                rain.Params0.W = (float)(body.Radius - 400);
+                rain.Params1.X = (float)(body.Radius + clouds.BaseAltitude + 250);
+                rain.Position.W = rain.Params1.X;
+                rain.Medium = new float4(0.9f, 0.92f, 0.95f, 0.0016f);
+                rain.Emission.W = 0.35f;
+                _layers[_count++] = rain;
+
+            }
+
             if (distance < _nearestDistance) {
 
                 _nearest = primitive;
                 _nearestDistance = distance;
-                _heightAbove = (_camera - center).Length() - body.Radius - clouds.BaseAltitude - clouds.Thickness;
+                _heightAbove = altitude - clouds.BaseAltitude - clouds.Thickness;
 
             }
 
@@ -129,21 +150,20 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
         var inner = (float)(body.Radius + clouds.BaseAltitude);
         var outer = (float)(body.Radius + clouds.BaseAltitude + clouds.Thickness);
 
-        // World to body-fixed, so the weather map turns with the ground below it.
-        var drift = clouds.WindSpeed * _time;
-        var turn = body.RotationAt(_time) * doubleQuat.CreateFromAxisAngle(double3.UnitY, drift / body.Radius + clouds.WeatherLongitudeDeg * Math.PI / 180);
+        // World to weather frame: the body's own rotation and the configured offset, so the map turns with the ground below it.
+        var turn = body.RotationAt(_time) * doubleQuat.CreateFromAxisAngle(double3.UnitY, clouds.WeatherLongitudeDeg * Math.PI / 180);
         var rotation = new doubleQuat(-turn.X, -turn.Y, -turn.Z, turn.W);
 
         return new VolumePrimitive {
 
-            Kind = new int4((int)VolumeKind.CloudLayer, 96, 5, 0),
+            Kind = new int4((int)VolumeKind.CloudLayer, 112, 5, 0),
             Position = new float4(_origin.ToLocal(center), outer),
             Axis = new float4((float)rotation.X, (float)rotation.Y, (float)rotation.Z, (float)rotation.W),
             Medium = new float4(1, 1, 1, (float)clouds.Extinction),
             Emission = new float4(0, 0, 0, 0.8f),
             Params0 = new float4(_origin.ToLocal(center), inner),
-            Params1 = new float4(outer, (float)Math.Clamp(clouds.Coverage * CoverageScale, 0, 1), (float)(1 / clouds.WeatherScale), (float)(drift / clouds.WeatherScale % 1.0)),
-            Params2 = new float4((float)(drift / clouds.ShapeScale % 1.0), (float)(drift * 2 / clouds.DetailScale % 1.0), (float)(1 / clouds.ShapeScale), (float)(1 / clouds.DetailScale)),
+            Params1 = new float4(outer, (float)Math.Clamp(clouds.Coverage * CoverageScale, 0, 1), (float)(1 / clouds.WeatherScale), 0),
+            Params2 = new float4(0, 0, (float)(1 / clouds.ShapeScale), (float)(1 / clouds.DetailScale)),
 
         };
 

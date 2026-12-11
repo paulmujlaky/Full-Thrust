@@ -162,6 +162,9 @@ public static class GlobalBindings {
     // Every binding after Frame is a combined image sampler; add new ones here and in common.glsl.
     public const int Count = 16;
 
+    // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
+    public const int Weather = 24;
+
 }
 
 // One uniform buffer per frame in flight, bound as descriptor set 0 by every scene pipeline.
@@ -181,7 +184,7 @@ public sealed class FrameResources : IDisposable {
 
         _device = device;
 
-        Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[GlobalBindings.Count];
+        Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[GlobalBindings.Count + 1];
 
         bindings[0] = Descriptors.Binding(GlobalBindings.Frame, VkDescriptorType.UniformBuffer, AllStages);
 
@@ -191,12 +194,15 @@ public sealed class FrameResources : IDisposable {
 
         }
 
+        bindings[GlobalBindings.Count] = Descriptors.Binding(GlobalBindings.Weather, VkDescriptorType.StorageBuffer, AllStages);
+
         SetLayout = Descriptors.CreateLayout(device, bindings);
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = Renderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * (GlobalBindings.Count - 1) },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
 
@@ -236,6 +242,9 @@ public sealed class FrameResources : IDisposable {
         }
 
     }
+
+    // One buffer per frame in flight, written at load like WriteImage.
+    public void WriteStorageBuffer(int frameIndex, int binding, VkBuffer buffer, ByteSize size) => Descriptors.WriteStorageBuffer(_device, _sets[frameIndex], binding, buffer, size);
 
     public void Dispose() {
 

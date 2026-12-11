@@ -13,6 +13,7 @@ public enum VolumeKind {
     Shock,
     GroundOutflow,
     Cirrus,
+    Rain,
 
 }
 
