@@ -59,10 +59,11 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
             Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
-        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 }]);
+        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 3 }]);
         _set = Descriptors.Allocate(device, _pool, _setLayout);
 
         OnResize(target.Extent);
@@ -108,6 +109,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
         Descriptors.WriteImage(_device, _set, 0, _target.PostView, _sampler, _target.PostLayout);
         Descriptors.WriteImage(_device, _set, 1, _bloom.View, _bloom.Sampler, VkImageLayout.General);
+        Descriptors.WriteImage(_device, _set, 2, _bloom.GlareView, _bloom.Sampler, VkImageLayout.General);
 
     }
 
