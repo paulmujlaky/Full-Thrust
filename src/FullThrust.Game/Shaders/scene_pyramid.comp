@@ -1,0 +1,45 @@
+#version 450
+
+// Half-resolution copy of the frame for glossy reflections and the probe: each texel the four beneath it, weighted so lone highlights cannot flood the levels above.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D target;
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(target);
+
+    if (any(greaterThanEqual(pixel, size))) {
+
+        return;
+
+    }
+
+    ivec2 sourceSize = textureSize(source, 0);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+
+    for (int i = 0; i < 4; i++) {
+
+        vec3 c = texelFetch(source, min(pixel * 2 + ivec2(i & 1, i >> 1), sourceSize - 1), 0).rgb;
+
+        if (any(isnan(c)) || any(isinf(c))) {
+
+            continue;
+
+        }
+
+        // Karis's average: by one over brightness.
+        float w = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
+
+        sum += c * w;
+        weights += w;
+
+    }
+
+    imageStore(target, pixel, vec4(weights > 0.0 ? sum / weights : vec3(0.0), 1.0));
+
+}

@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Space;
+using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
 
@@ -25,6 +26,23 @@ public sealed class SceneLighting {
     // Each re-pick of the anchor shifts shadow texels once, so it happens only this far from the last.
     private const double ShadowAnchorReach = 20000;
 
+    // Geometric albedo: what a body returns at full phase against a white disc of its size. Rock like the Moon's, or cloud and sea.
+    private const double AirlessAlbedo = 0.12;
+    private const double AtmosphereAlbedo = 0.37;
+
+    // Moonlight is sunlight reddened a little by the regolith.
+    private static readonly float3 RegolithTint = new(1.0f, 0.94f, 0.86f);
+
+    // Starlight, airglow and the skyglow of distant towns on a moonless night, in lux.
+    private static readonly float3 NightSkyLight = new(0.0028f, 0.0030f, 0.0032f);
+
+    // The shadow maps follow the moon once the sun is this far below the horizon, the moon above it and bright enough to cast shadows.
+    private static readonly double MoonKeySunHeight = Math.Sin(-4 * Math.PI / 180);
+    private static readonly double MoonKeyMoonHeight = Math.Sin(2 * Math.PI / 180);
+    private const double MoonKeyMinimumLux = 0.004;
+
+    private static readonly double MoonFadeSunHeight = Math.Sin(-10 * Math.PI / 180);
+
     private int _anchorBody = -1;
     private double3 _anchor;
 
@@ -35,6 +53,9 @@ public sealed class SceneLighting {
 
     // Degrees of azimuth from north and elevation above the camera's local horizon; for inspecting lighting.
     public float2? SunAzimuthElevation { get; set; }
+
+    // The same for the brightest moon, whose phase then follows from where it stands against the sun.
+    public float2? MoonAzimuthElevation { get; set; }
 
     // xyz centre relative to the camera, w radius, for the bodies nearest the camera.
     public ReadOnlySpan<float4> Occluders => _occluders;
@@ -57,6 +78,27 @@ public sealed class SceneLighting {
     // A point fixed to the ground below, relative to the camera; shadow maps snap their texels to it so shadows do not crawl as the body turns.
     public float3 ShadowAnchor { get; private set; }
 
+    // The brightest moon or planet in the sky: direction from the camera, light above the atmosphere for its phase, and angular radius.
+    public float3 MoonDirection { get; private set; } = float3.UnitY;
+
+    public float3 MoonIlluminance { get; private set; }
+
+    public float MoonAngularRadius { get; private set; }
+
+    // Whether the shadow maps follow the moon rather than the sun.
+    public bool MoonIsKey { get; private set; }
+
+    public float3 KeyDirection => MoonIsKey ? MoonDirection : SunDirection;
+
+    public float KeyAngularRadius => MoonIsKey ? MoonAngularRadius : MathF.Acos(SunCosAngularRadius);
+
+    // The night sky around the camera in lux, moonlit air included: on a surface facing up, and facing down.
+    public float3 NightSkyUp { get; private set; }
+
+    public float3 NightSkyDown { get; private set; }
+
+    public float CameraAltitude { get; private set; }
+
     public float Exposure => 1.0f / (1.2f * MathF.Pow(2.0f, Ev100));
 
     public PointLights SiteLights { get; } = new();
@@ -77,12 +119,7 @@ public sealed class SceneLighting {
 
         if (SunAzimuthElevation is { } azel) {
 
-            var east = double3.Normalize(double3.Cross(double3.UnitY, up));
-            var north = double3.Cross(up, east);
-            var azimuth = azel.X * Math.PI / 180;
-            var elevation = azel.Y * Math.PI / 180;
-
-            direction = (east * Math.Sin(azimuth) + north * Math.Cos(azimuth)) * Math.Cos(elevation) + up * Math.Sin(elevation);
+            direction = LocalDirection(up, azel);
 
         }
 
@@ -114,6 +151,105 @@ public sealed class SceneLighting {
 
         SkyIrradiance = SpaceMath.ToFloat(sky + floor);
         GroundIrradiance = SpaceMath.ToFloat(ground + floor * 0.5);
+
+        UpdateMoon(system, universalTime, camera, body, up, double3.Normalize(direction));
+
+        var moonHeight = double3.Dot(up, SpaceMath.ToDouble(MoonDirection));
+        var night = float3.Zero;
+        var moonGround = float3.Zero;
+
+        CameraAltitude = (float)Math.Max(distance - body.Radius, 0);
+
+        if (body.AtmosphereModel is { } air) {
+
+            // Against twilight and daylight moonlight is lost, and shaders skip it once it is zero.
+            MoonIlluminance *= (float)(1 - SmoothStep(MoonFadeSunHeight, MoonKeySunHeight * 0.75, sunHeight));
+
+            // The moonlit sky by the same rule as the daylit one; the ground returns it and the moon's own light.
+            var density = CameraAltitude < air.Height ? body.SampleAtmosphere(CameraAltitude).Pressure / air.SurfacePressure : 0;
+            var moonSky = MoonIlluminance * SpaceMath.ToFloat(SkyTint) * (float)(SkyFraction * density * SmoothStep(-0.12, 0.25, moonHeight));
+
+            night = NightSkyLight + moonSky;
+            moonGround = MoonIlluminance * (float)(Math.Max(moonHeight, 0) * density);
+
+        }
+
+        NightSkyUp = night;
+        NightSkyDown = (night + moonGround) * (float)PlanetAlbedo;
+        MoonIsKey = sunHeight < MoonKeySunHeight && moonHeight > MoonKeyMoonHeight && MoonIlluminance.Y > MoonKeyMinimumLux;
+
+    }
+
+    // The brightest body the sun lights in this sky, other than the one below: the Moon from Earth, the Earth from the Moon. Its phase follows the lunar law (Allen 1973).
+    private void UpdateMoon(CelestialSystem system, double universalTime, double3 camera, CelestialBody below, double3 up, double3 sunDirection) {
+
+        var brightest = 0.0;
+
+        MoonIlluminance = float3.Zero;
+
+        foreach (var body in system.Bodies) {
+
+            if (body.Index == below.Index) {
+
+                continue;
+
+            }
+
+            var offset = system.StateAt(body.Index, universalTime).Position - camera;
+            var distance = offset.Length();
+
+            if (distance <= body.Radius * 1.01) {
+
+                continue;
+
+            }
+
+            var toBody = MoonAzimuthElevation is { } azel ? LocalDirection(up, azel) : offset / distance;
+            var ratio = body.Radius / distance;
+            var lux = ReflectedLux(system.Sun.Illuminance, body.HasAtmosphere ? AtmosphereAlbedo : AirlessAlbedo, ratio, sunDirection, toBody);
+
+            if (lux <= brightest) {
+
+                continue;
+
+            }
+
+            brightest = lux;
+            MoonDirection = SpaceMath.ToFloat(toBody);
+            MoonAngularRadius = (float)Math.Asin(ratio);
+            MoonIlluminance = system.Sun.Color * (body.HasAtmosphere ? float3.One : RegolithTint) * (float)lux;
+
+        }
+
+    }
+
+    // Sunlight a sphere of this geometric albedo and angular size sends towards the viewer at its phase.
+    private static double ReflectedLux(double sunLux, double albedo, double ratio, double3 sunDirection, double3 toBody) {
+
+        var phase = Math.Acos(Math.Clamp(double3.Dot(sunDirection, -toBody), -1, 1)) * 180 / Math.PI;
+
+        return sunLux * albedo * ratio * ratio * Math.Pow(10, -0.4 * (0.026 * phase + 4e-9 * Math.Pow(phase, 4)));
+
+    }
+
+    // A direction from degrees of azimuth from north and elevation above the horizon whose zenith is up.
+    private static double3 LocalDirection(double3 up, float2 azimuthElevation) {
+
+        var east = double3.Normalize(double3.Cross(double3.UnitY, up));
+        var north = double3.Cross(up, east);
+        var azimuth = azimuthElevation.X * Math.PI / 180;
+        var elevation = azimuthElevation.Y * Math.PI / 180;
+
+        return (east * Math.Sin(azimuth) + north * Math.Cos(azimuth)) * Math.Cos(elevation) + up * Math.Sin(elevation);
+
+    }
+
+    public void Fill(ref LightingUniforms uniforms) {
+
+        uniforms.MoonDirection = new float4(MoonDirection, MathF.Cos(MoonAngularRadius));
+        uniforms.MoonIlluminance = new float4(MoonIlluminance, MoonIsKey ? 1 : 0);
+        uniforms.NightSkyUp = new float4(NightSkyUp, 0);
+        uniforms.NightSkyDown = new float4(NightSkyDown, 0);
 
     }
 

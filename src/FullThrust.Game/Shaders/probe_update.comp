@@ -1,0 +1,85 @@
+#version 450
+
+#include "common.glsl"
+
+// The camera's local reflection probe, gathered from this frame: every direction on screen takes what the frame saw there, the rest drift back to the sky model.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform image2D probe;
+
+layout(push_constant) uniform Push {
+
+    // x share of a seen texel replaced each frame, y share of an unseen one drawn back to the sky model, z this frame's exposure over the stored one, w 1 to start afresh.
+    vec4 params;
+
+    // x distance stored for open sky, y share of the camera's height inside which the scene is the camera's own surroundings and left out.
+    vec4 limits;
+
+} pc;
+
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(probe);
+
+    if (any(greaterThanEqual(texel, size))) {
+
+        return;
+
+    }
+
+    vec2 uv = (vec2(texel) + 0.5) / vec2(size);
+    vec3 direction = ProbeDirection(uv);
+    vec3 camera = frame.cameraPosition.xyz;
+
+    vec4 fallback = vec4(min(EnvironmentRadiance(camera, direction, 0.0) * frame.exposure.x, vec3(64000.0)), pc.limits.x);
+    vec4 stored = imageLoad(probe, texel);
+
+    stored.rgb *= pc.params.z;
+
+    if (pc.params.w > 0.5 || any(isnan(stored)) || any(isinf(stored))) {
+
+        stored = fallback;
+
+    }
+
+    vec4 result = mix(stored, fallback, pc.params.y);
+    vec4 clip = frame.viewProjection * vec4(direction, 0.0);
+
+    if (clip.w > 0.0) {
+
+        vec2 screen = clip.xy / clip.w * 0.5 + 0.5;
+
+        if (all(greaterThan(screen, vec2(0.002))) && all(lessThan(screen, vec2(0.998)))) {
+
+            // Read the levels whose texels span about one probe texel.
+            float pixelAngle = 2.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
+            float texelAngle = 4.0 / float(size.y);
+            float level = max(log2(texelAngle / pixelAngle), 0.0);
+
+            vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+            float depth = textureLod(hiZDepth, screen, max(level - 1.0, 0.0)).r;
+            float distance = depth > 0.0 ? LinearDepth(depth) / max(dot(direction, forward), 1e-3) : pc.limits.x;
+
+            float height = AtmosphereEnabled() ? max(length(PlanetRelative(camera)) - BottomRadius(), 0.0) : 0.0;
+            float own = clamp(height * pc.limits.y, 4.0, 30.0);
+
+            // The sun's disc is direct light already, so the sky beside it stands in.
+            bool sunDisc = depth <= 0.0 && dot(direction, frame.sunDirection.xyz) > cos(acos(frame.sunDirection.w) * 4.0);
+
+            if (distance > own && !sunDisc) {
+
+                vec3 radiance = textureLod(scenePyramid, screen, max(level - 1.0, 0.0)).rgb;
+
+                result = mix(stored, vec4(radiance, min(distance, pc.limits.x)), pc.params.x);
+
+            }
+
+        }
+
+    }
+
+    imageStore(probe, texel, result);
+
+}

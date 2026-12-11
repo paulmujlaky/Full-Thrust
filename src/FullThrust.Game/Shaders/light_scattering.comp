@@ -1,0 +1,111 @@
+#version 450
+
+#include "common.glsl"
+
+// Light from lamps and flames scattered by the haze between the camera and the scene, shadowed by what stands in their beams. Half resolution.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D scattering;
+
+layout(push_constant) uniform Push {
+
+    // x scattering coefficient of the haze per metre, y its Henyey-Greenstein asymmetry, z samples per light, w furthest distance marched.
+    vec4 params;
+
+} pc;
+
+float HazePhase(float cosTheta, float g) {
+
+    float denominator = 1.0 + g * g - 2.0 * g * cosTheta;
+
+    return (1.0 - g * g) / (4.0 * PI * denominator * sqrt(denominator));
+
+}
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(scattering);
+
+    if (any(greaterThanEqual(pixel, size))) {
+
+        return;
+
+    }
+
+    int lights = int(frame.lightCount.x);
+
+    if (lights == 0) {
+
+        imageStore(scattering, pixel, vec4(0.0));
+
+        return;
+
+    }
+
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec3 view = ViewDirection(uv * 2.0 - 1.0);
+    vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+
+    // The nearest surface in the 2x2 block, so haze never shows through a foreground edge.
+    float depth = texelFetch(hiZDepth, min(pixel, textureSize(hiZDepth, 1) - 1), 1).r;
+    float far = min(depth > 0.0 ? LinearDepth(depth) / max(dot(view, forward), 1e-3) : pc.params.w, pc.params.w);
+
+    vec3 origin = frame.cameraPosition.xyz;
+    float sigma = pc.params.x;
+    int samples = int(pc.params.z);
+    float noise = TemporalNoise(vec2(pixel));
+    vec3 total = vec3(0.0);
+
+    for (int i = 0; i < lights; i++) {
+
+        vec4 light = frame.lightPositions[i];
+        vec3 toLight = light.xyz - origin;
+        float along = dot(toLight, view);
+        float h = max(length(toLight - view * along), 0.05 + light.w);
+
+        // Equiangular sampling (Kulla and Fajardo 2012): samples crowd where the ray passes closest to the light.
+        float a = atan(-along / h);
+        float b = atan((far - along) / h);
+
+        if (b - a < 1e-4) {
+
+            continue;
+
+        }
+
+        vec3 sum = vec3(0.0);
+
+        for (int s = 0; s < samples; s++) {
+
+            float t = along + h * tan(mix(a, b, (float(s) + noise) / float(samples)));
+            vec3 x = origin + view * t;
+            vec3 toLamp = light.xyz - x;
+            float distanceSquared = dot(toLamp, toLamp);
+            vec3 pl = toLamp * inversesqrt(max(distanceSquared, 1e-6));
+            float beam = BeamWeight(i, pl);
+
+            if (beam <= 0.0) {
+
+                continue;
+
+            }
+
+            vec4 coord;
+            float shadow = LightShadowCoord(i, x, pl, coord) ? texture(lightShadowMap, coord) : 1.0;
+
+            // One over the sampling density, which cancels the inverse square but for the light's own softening.
+            float inverseDensity = (b - a) * (h * h + (t - along) * (t - along)) / h;
+
+            sum += beam * shadow * HazePhase(dot(pl, view), pc.params.y) * exp(-sigma * 1.1 * t) * inverseDensity / (distanceSquared + light.w * light.w);
+
+        }
+
+        total += sum / float(samples) * frame.lightIntensities[i].rgb;
+
+    }
+
+    imageStore(scattering, pixel, vec4(min(total * sigma * frame.exposure.x, vec3(64000.0)), 0.0));
+
+}

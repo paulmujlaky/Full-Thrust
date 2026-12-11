@@ -1,0 +1,37 @@
+#version 450
+
+// One level of a colour mip chain from the level before: the mean of each 2x2 block, an odd last row or column folded into the edge.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 1, rgba16f) uniform readonly image2D source;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D target;
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(target);
+
+    if (any(greaterThanEqual(pixel, size))) {
+
+        return;
+
+    }
+
+    ivec2 sourceSize = imageSize(source);
+    ivec2 extent = ivec2(2) + ivec2(equal(pixel, size - 1)) * (sourceSize - size * 2);
+    vec4 sum = vec4(0.0);
+
+    for (int y = 0; y < extent.y; y++) {
+
+        for (int x = 0; x < extent.x; x++) {
+
+            sum += imageLoad(source, min(pixel * 2 + ivec2(x, y), sourceSize - 1));
+
+        }
+
+    }
+
+    imageStore(target, pixel, sum / float(extent.x * extent.y));
+
+}

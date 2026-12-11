@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
 
@@ -52,6 +53,7 @@ public sealed class Renderer : IDisposable {
 
         LightShadows = new LightShadowMaps(device, Shadows.RenderPass);
         Frames.WriteImage(GlobalBindings.LightShadowMap, LightShadows.View, Shadows.Sampler);
+        Frames.WriteImage(GlobalBindings.ShadowDepth, Shadows.View, Shadows.DepthSampler);
 
         AddPass(Shadows);
         AddPass(LightShadows);
@@ -396,7 +398,7 @@ public sealed class Renderer : IDisposable {
 
         }
 
-        Shadows.Update(view, projection, lighting.SunDirection, lighting.Occluders[0], lighting.ShadowAnchor);
+        Shadows.Update(view, projection, lighting.KeyDirection, lighting.KeyAngularRadius, lighting.Occluders[0], lighting.ShadowAnchor);
 
         for (var i = 0; i < _passes.Count; i++) {
 
@@ -410,9 +412,24 @@ public sealed class Renderer : IDisposable {
 
         lighting.SiteLights.Fill(ref uniforms, true);
 
+        var lightingUniforms = new LightingUniforms();
+
+        lighting.Fill(ref lightingUniforms);
+
+        for (var i = 0; i < _passes.Count; i++) {
+
+            if (_passes[i] is ILightingUniformsWriter writer) {
+
+                writer.Fill(ref lightingUniforms, _passes[i].Enabled);
+
+            }
+
+        }
+
         // Every light is in place now, so their shadow maps can be aimed.
-        LightShadows.Fill(ref uniforms);
+        LightShadows.Fill(ref uniforms, ref lightingUniforms);
         Frames.Write(_frame, uniforms);
+        Frames.Write(_frame, lightingUniforms);
 
     }
 

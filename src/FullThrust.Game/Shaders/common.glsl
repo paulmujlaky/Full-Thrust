@@ -19,7 +19,7 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 exposure;
 
     // The sun's cascades, the planet-scale horizon map, then six cube faces for each point light.
-    mat4 shadowViewProjection[29];
+    mat4 shadowViewProjection[53];
     vec4 shadowSplits;
     vec4 shadowTexel;
 
@@ -54,9 +54,9 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 cloudRotation;
 
     // Point lights such as engine plumes: xyz position, w softening radius; rgb intensity in candela; x count.
-    vec4 lightPositions[4];
-    vec4 lightIntensities[4];
-    vec4 lightDirections[4];
+    vec4 lightPositions[8];
+    vec4 lightIntensities[8];
+    vec4 lightDirections[8];
     vec4 lightCount;
 
     // Bodies that can pass in front of the sun: xyz centre relative to the camera, w radius; rgb of the sunlight each leaks into its umbra.
@@ -115,6 +115,8 @@ const float PI = 3.14159265359;
 
 #include "atmosphere.glsl"
 
+#include "lighting.glsl"
+
 // World-space view ray through an NDC position, built in view space so it stays exact far from the floating origin.
 vec3 ViewDirection(vec2 ndc) {
 
@@ -160,8 +162,8 @@ vec3 AmbientIrradiance(vec3 p, vec3 n) {
 
     }
 
-    // ambientUp.w is the night-time floor.
-    vec3 atmosphere = AtmosphereIrradiance(p, n) + vec3(0.6, 0.7, 1.0) * frame.ambientUp.w;
+    // Beneath the sunlit sky: moonlight scattered by the air, then starlight, airglow and skyglow.
+    vec3 atmosphere = AtmosphereIrradiance(p, n) + NightIrradiance(n);
 
     return mix(hemisphere, atmosphere, weight);
 
@@ -231,7 +233,7 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
 
     vec3 environment = mix(sky, AtmosphereIrradiance(p, -up) / PI, below);
 
-    environment = environment + vec3(0.6, 0.7, 1.0) * frame.ambientUp.w / PI;
+    environment += NightIrradiance(direction) / PI;
 
     return mix(hemisphere, environment, weight);
 
@@ -307,12 +309,18 @@ float BeamWeight(int index, vec3 towardLight) {
 
 float CloudShadow(vec3 worldPosition);
 
-// Visibility of a point light from a surface, through the cube of depth maps around it. Mirrors the face tables in LightShadowMaps.cs.
-float LightShadow(int index, vec3 p, vec3 normal) {
+// Shadow matrices of the point lights start after the sun's cascades and the horizon map. Mirrors LightShadowMaps.FirstMatrix.
+const int LightShadowFirst = 5;
+
+// Where a point falls in a point light's shadow maps: one map along a spotlight's beam, else the cube of maps around it. Mirrors LightShadowMaps.cs.
+// False when the light has no maps or the point is too near it; coord holds the map coordinates, layer and comparison depth.
+bool LightShadowCoord(int index, vec3 p, vec3 normal, out vec4 coord) {
+
+    coord = vec4(0.0);
 
     if (frame.lightShadow.x < 0.5) {
 
-        return 1.0;
+        return false;
 
     }
 
@@ -325,6 +333,24 @@ float LightShadow(int index, vec3 p, vec3 normal) {
     // A texel widens with distance; stepping off the surface by about one keeps it from shading itself.
     toSurface += normal * (range * frame.lightShadow.z * 3.0 + 0.02);
 
+    float layer = float(index * 6);
+
+    if (lighting.lightShadowModes[index].x > 0.5) {
+
+        vec4 clip = frame.shadowViewProjection[LightShadowFirst + index * 6] * vec4(frame.lightPositions[index].xyz + toSurface, 1.0);
+
+        if (clip.w <= frame.lightShadow.y) {
+
+            return false;
+
+        }
+
+        coord = vec4(clip.xy / clip.w * 0.5 + 0.5, layer, clip.z / (clip.w * 0.985));
+
+        return true;
+
+    }
+
     vec3 a = abs(toSurface);
     int face = a.x >= a.y && a.x >= a.z ? (toSurface.x > 0.0 ? 0 : 1) : a.y >= a.z ? (toSurface.y > 0.0 ? 2 : 3) : (toSurface.z > 0.0 ? 4 : 5);
 
@@ -336,21 +362,34 @@ float LightShadow(int index, vec3 p, vec3 normal) {
 
     if (depth <= frame.lightShadow.y) {
 
+        return false;
+
+    }
+
+    coord = vec4(vec2(dot(toSurface, right), -dot(toSurface, up)) / depth * 0.5 + 0.5, layer + float(face), frame.lightShadow.y / (depth * 0.985));
+
+    return true;
+
+}
+
+// Visibility of a point light from a surface, through four bilinear comparisons.
+float LightShadow(int index, vec3 p, vec3 normal) {
+
+    vec4 coord;
+
+    if (!LightShadowCoord(index, p, normal, coord)) {
+
         return 1.0;
 
     }
 
-    vec2 uv = vec2(dot(toSurface, right), -dot(toSurface, up)) / depth * 0.5 + 0.5;
-    float reference = frame.lightShadow.y / (depth * 0.985);
-    float layer = float(index * 6 + face);
-    float texel = frame.lightShadow.z;
     float sum = 0.0;
 
     for (int y = 0; y < 2; y++) {
 
         for (int x = 0; x < 2; x++) {
 
-            sum += texture(lightShadowMap, vec4(uv + (vec2(x, y) - 0.5) * texel * 1.5, layer, reference));
+            sum += texture(lightShadowMap, vec4(coord.xy + (vec2(x, y) - 0.5) * frame.lightShadow.z * 1.5, coord.z, coord.w));
 
         }
 
@@ -360,98 +399,225 @@ float LightShadow(int index, vec3 p, vec3 normal) {
 
 }
 
-vec3 ShadeSurface(Surface s, vec3 p, vec3 n, vec3 v, float shadow) {
+// Layers a surface may carry over its base: a clear coat, and the highlight of brushed metal stretched along its tangent.
+struct SurfaceLayers {
 
-    vec3 l = frame.sunDirection.xyz;
-    vec3 h = normalize(l + v);
+    float clearCoat;
+    float clearCoatRoughness;
 
-    float roughness = clamp(s.roughness, 0.045, 1.0);
+    // Positive stretches highlights along the tangent, negative across it.
+    float anisotropy;
+    vec3 tangent;
+
+};
+
+SurfaceLayers NoLayers() {
+
+    return SurfaceLayers(0.0, 0.0, 0.0, vec3(0.0));
+
+}
+
+// GGX stretched along the tangent, with its height-correlated visibility (Heitz 2014, as parametrised in Filament).
+float AnisotropicSpecular(vec3 n, vec3 t, vec3 v, vec3 l, vec3 h, float roughness, float anisotropy) {
+
+    vec3 b = normalize(cross(n, t));
+    float a = roughness * roughness;
+    float at = max(a * (1.0 + anisotropy), 0.002);
+    float ab = max(a * (1.0 - anisotropy), 0.002);
+
+    float th = dot(t, h);
+    float bh = dot(b, h);
+    float nh = dot(n, h);
+    float d = th * th / (at * at) + bh * bh / (ab * ab) + nh * nh;
+    float distribution = 1.0 / (PI * at * ab * d * d);
+
     float nv = max(dot(n, v), 1e-4);
     float nl = max(dot(n, l), 0.0);
-    float nh = max(dot(n, h), 0.0);
-    float vh = max(dot(v, h), 0.0);
+    float lv = nl * length(vec3(at * dot(t, v), ab * dot(b, v), nv));
+    float ll = nv * length(vec3(at * dot(t, l), ab * dot(b, l), nl));
 
-    vec3 f0 = mix(vec3(s.reflectance), s.albedo, s.metallic);
-    vec3 f = FresnelSchlick(vh, f0);
+    return distribution * 0.5 / max(lv + ll, 1e-5);
 
-    vec3 specular = DistributionGgx(nh, roughness) * VisibilitySmithGgx(nv, nl, roughness) * f;
-    vec3 diffuse = (1.0 - f) * (1.0 - s.metallic) * s.albedo / PI;
+}
 
-    // Rough surfaces scatter more light back toward the viewer at grazing angles.
-    float grazing = 2.0 * roughness * vh * vh - 0.5;
-    float diffuseResponse = (1.0 + grazing * pow(1.0 - nl, 5.0)) * (1.0 + grazing * pow(1.0 - nv, 5.0));
-    vec3 sun = SunIlluminanceAt(p);
-    vec3 direct = (diffuse * diffuseResponse + specular) * sun * nl * shadow;
+// Light reflected towards v per lux arriving from l, the cosine included.
+vec3 SurfaceLight(Surface s, SurfaceLayers layers, vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) {
+
+    float nl = max(dot(n, l), 0.0);
+    float nv = max(dot(n, v), 1e-4);
 
     if (s.regolith > 0.0) {
 
         // Lommel-Seeliger with a little Lambert (the lunar-Lambert law): no limb darkening at full phase, a hard terminator at the quarters.
         float lunar = mix(nl, 2.0 * nl / max(nl + nv, 1e-4), 0.7);
 
-        // Opposition surge: looking down the sunlight, every grain hides its own shadow.
+        // Opposition surge: looking down the light, every grain hides its own shadow.
         float phase = acos(clamp(dot(l, v), -1.0, 1.0));
         float surge = 1.0 + 0.55 / (1.0 + tan(phase * 0.5) / 0.07);
 
-        direct = s.albedo / PI * sun * lunar * surge * shadow;
+        return s.albedo / PI * lunar * surge;
 
     }
 
-    // Specular ambient reflects the sky and the ground, blurring towards irradiance as roughness rises.
-    vec3 ambientF = FresnelSchlickRoughness(nv, f0, roughness);
-    vec3 irradiance = AmbientIrradiance(p, n);
-    vec3 reflected = EnvironmentRadiance(p, reflect(-v, n), roughness);
+    if (nl <= 0.0) {
+
+        return vec3(0.0);
+
+    }
+
+    vec3 h = normalize(l + v);
+    float nh = max(dot(n, h), 0.0);
+    float vh = max(dot(v, h), 0.0);
+    vec3 f = FresnelSchlick(vh, f0);
+
+    float lobe = layers.anisotropy != 0.0 ? AnisotropicSpecular(n, layers.tangent, v, l, h, roughness, layers.anisotropy) : DistributionGgx(nh, roughness) * VisibilitySmithGgx(nv, nl, roughness);
+    vec3 diffuse = (1.0 - f) * (1.0 - s.metallic) * s.albedo / PI;
+
+    // Rough surfaces scatter more light back toward the viewer at grazing angles.
+    float grazing = 2.0 * roughness * vh * vh - 0.5;
+    float diffuseResponse = (1.0 + grazing * pow(1.0 - nl, 5.0)) * (1.0 + grazing * pow(1.0 - nv, 5.0));
+    vec3 color = (diffuse * diffuseResponse + lobe * f) * nl;
+
+    if (layers.clearCoat > 0.0) {
+
+        // The coat lies smooth over any normal map; Kelemen's visibility suits its thin layer.
+        vec3 coatNormal = s.geometricNormal;
+        float coatRoughness = clamp(layers.clearCoatRoughness, 0.045, 1.0);
+        float coatFresnel = FresnelSchlick(vh, vec3(0.04)).x * layers.clearCoat;
+        float coat = DistributionGgx(max(dot(coatNormal, h), 0.0), coatRoughness) * 0.25 / max(vh * vh, 1e-4) * coatFresnel;
+
+        color = color * (1.0 - coatFresnel) + coat * max(dot(coatNormal, l), 0.0);
+
+    }
+
+    return color;
+
+}
+
+// Overcast near the camera greys the analytic sky and its light, which know nothing of the clouds; the probe sees them itself.
+void CloudOvercast(vec3 p, vec3 n, vec3 sun, inout vec3 irradiance, inout vec3 sky) {
+
     vec3 relative = p - frame.cloudShell.xyz;
-    if (frame.cloudShell.w > 0.0 && length(relative) < frame.cloudShell.w) {
 
-        vec3 up = normalize(relative);
-        float cover = clamp(1.0 - CloudShadow(p), 0.0, 1.0);
-        float skyView = 0.5 + 0.5 * dot(n, up);
-        float daylight = max(dot(up, l), 0.0);
-        vec3 transmitted = sun * daylight * cover;
-        // Cloud bases redistribute part of the intercepted sunlight across the sky hemisphere.
-        vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-        float diffuseSky = dot(transmitted, luma) * mix(0.085, 0.38, skyView);
-        irradiance = mix(irradiance, vec3(dot(irradiance, luma)), cover) + diffuseSky;
-        vec3 cloudReflection = vec3(dot(reflected, luma)) * 0.55 + irradiance * (0.45 / PI);
-        reflected = mix(reflected, cloudReflection, cover);
+    if (frame.cloudShell.w <= 0.0 || length(relative) >= frame.cloudShell.w) {
+
+        return;
 
     }
 
-    float specularVisibility = clamp(pow(nv + s.occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + s.occlusion, 0.0, 1.0);
-    vec3 ambient = (1.0 - ambientF) * (1.0 - s.metallic) * s.albedo * irradiance / PI + ambientF * mix(reflected, irradiance / PI, roughness) * specularVisibility;
+    vec3 up = normalize(relative);
+    float cover = clamp(1.0 - CloudShadow(p), 0.0, 1.0);
+    float skyView = 0.5 + 0.5 * dot(n, up);
+    float daylight = max(dot(up, frame.sunDirection.xyz), 0.0);
+    vec3 transmitted = sun * daylight * cover;
 
-    ambient *= EclipseSkylight(p);
+    // Cloud bases redistribute part of the intercepted sunlight across the sky hemisphere.
+    vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float diffuseSky = dot(transmitted, luma) * mix(0.085, 0.38, skyView);
+
+    irradiance = mix(irradiance, vec3(dot(irradiance, luma)), cover) + diffuseSky;
+    sky = mix(sky, vec3(dot(sky, luma)) * 0.55 + irradiance * (0.45 / PI), cover);
+
+}
+
+vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v, float shadow) {
+
+    float roughness = clamp(s.roughness, 0.045, 1.0);
+    float nv = max(dot(n, v), 1e-4);
+    vec3 f0 = mix(vec3(s.reflectance), s.albedo, s.metallic);
+
+    // One directional key light, which the shadow maps follow: the sun, or at night the moon, when the sun has no light left.
+    vec3 key = lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
+    vec3 direct = SurfaceLight(s, layers, n, v, KeyLightDirection(), roughness, f0) * key * shadow;
+
+    // Brushed metal reflects its surroundings smeared across the brushing: bend the reflection normal towards it.
+    vec3 reflectionNormal = n;
+
+    if (layers.anisotropy != 0.0) {
+
+        vec3 b = normalize(cross(n, layers.tangent));
+        vec3 grain = layers.anisotropy >= 0.0 ? b : layers.tangent;
+        vec3 bent = cross(cross(grain, v), grain);
+
+        reflectionNormal = normalize(mix(n, bent, abs(layers.anisotropy) * clamp(5.0 * roughness, 0.0, 1.0)));
+
+    }
+
+    vec3 r = reflect(-v, reflectionNormal);
+    vec3 irradiance = AmbientIrradiance(p, n);
+    vec3 sky = EnvironmentRadiance(p, r, roughness);
+
+    CloudOvercast(p, n, key, irradiance, sky);
+
+    vec3 eclipse = EclipseSkylight(p);
+
+    irradiance *= eclipse;
+
+    // The sky model is unfiltered, so rough lobes lean on its irradiance; the probe's mips are filtered already.
+    sky = mix(sky, irradiance / PI, roughness) * eclipse;
+
+    float local = ProbeWeight(p);
+
+    if (local > 0.0) {
+
+        irradiance = mix(irradiance, ProbeIrradiance(n), local * lighting.irradiance.y);
+
+    }
+
+    // Specular occlusion from the ambient occlusion (Lagarde 2014) and from reflections that dip under the surface's horizon.
+    float specularVisibility = clamp(pow(nv + s.occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + s.occlusion, 0.0, 1.0);
+    float horizon = clamp(1.0 + dot(r, s.geometricNormal), 0.0, 1.0);
+
+    specularVisibility *= horizon * horizon;
+
+    vec3 ambientF = FresnelSchlickRoughness(nv, f0, roughness);
+    vec3 reflected = SpecularEnvironment(p, r, roughness, sky, specularVisibility);
+    vec3 ambient = (1.0 - ambientF) * (1.0 - s.metallic) * s.albedo * irradiance / PI * s.occlusion + ambientF * reflected;
+
+    if (layers.clearCoat > 0.0) {
+
+        vec3 coatR = reflect(-v, s.geometricNormal);
+        float coatRoughness = clamp(layers.clearCoatRoughness, 0.045, 1.0);
+        float coatFresnel = FresnelSchlickRoughness(max(dot(s.geometricNormal, v), 1e-4), vec3(0.04), coatRoughness).x * layers.clearCoat;
+        vec3 coatSky = EnvironmentRadiance(p, coatR, coatRoughness) * eclipse;
+
+        ambient = ambient * (1.0 - coatFresnel) + coatFresnel * SpecularEnvironment(p, coatR, coatRoughness, coatSky, specularVisibility);
+
+    }
 
     for (int i = 0; i < int(frame.lightCount.x); i++) {
 
         vec3 toLight = frame.lightPositions[i].xyz - p;
         float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
         vec3 pl = toLight * inversesqrt(max(dot(toLight, toLight), 1e-6));
-        vec3 ph = normalize(pl + v);
-        float pnl = max(dot(n, pl), 0.0);
-        vec3 pf = FresnelSchlick(max(dot(v, ph), 0.0), f0);
-        // A light the size of a plume blurs its highlight: widen roughness by its angular size (Karis 2013).
-        float pointRoughness = sqrt(clamp(roughness * roughness + frame.lightPositions[i].w * inversesqrt(distanceSquared) * 0.5, 0.0, 1.0));
-        vec3 pointSpecular = DistributionGgx(max(dot(n, ph), 0.0), pointRoughness) * VisibilitySmithGgx(nv, pnl, pointRoughness) * pf;
-        vec3 pointDiffuse = (1.0 - pf) * (1.0 - s.metallic) * s.albedo / PI;
 
         // Unshadowed lights still cannot reach below the surface they skim, nor past the relief of rough ground.
         float skim = dot(s.geometricNormal, pl);
         float exposed = s.relief > 0.0 ? smoothstep(0.0, s.relief, skim) : step(0.0, skim);
+        float reach = exposed * BeamWeight(i, pl);
 
-        float reach = pnl * exposed * BeamWeight(i, pl);
+        if (reach <= 0.0 || dot(n, pl) <= 0.0) {
 
-        if (reach > 0.0) {
-
-            reach *= LightShadow(i, p, s.geometricNormal);
+            continue;
 
         }
 
-        direct += (pointDiffuse + pointSpecular) * frame.lightIntensities[i].rgb / distanceSquared * reach;
+        reach *= LightShadow(i, p, s.geometricNormal);
+
+        // A light the size of a plume blurs its highlight: widen roughness by its angular size (Karis 2013).
+        float pointRoughness = sqrt(clamp(roughness * roughness + frame.lightPositions[i].w * inversesqrt(distanceSquared) * 0.5, 0.0, 1.0));
+
+        direct += SurfaceLight(s, layers, n, v, pl, pointRoughness, f0) * frame.lightIntensities[i].rgb / distanceSquared * reach;
 
     }
 
-    return direct + ambient * s.occlusion + s.emissive;
+    return direct + ambient + s.emissive;
+
+}
+
+vec3 ShadeSurface(Surface s, vec3 p, vec3 n, vec3 v, float shadow) {
+
+    return ShadeSurfaceLayered(s, NoLayers(), p, n, v, shadow);
 
 }
 
@@ -479,8 +645,18 @@ int ShadowCascade(float viewDepth) {
 
 }
 
-// 3x3 bilinear comparison taps: a smooth 4x4-texel tent around the receiver, scaled by the filter radius.
-float SampleCascade(int cascade, vec3 worldPosition, vec3 normal) {
+// Vogel disc: even coverage for any tap count, turned per pixel so its pattern becomes noise that temporal accumulation removes.
+vec2 VogelDisc(int i, int count, float angle) {
+
+    float r = sqrt((float(i) + 0.5) / float(count));
+    float theta = float(i) * 2.399963 + angle;
+
+    return r * vec2(cos(theta), sin(theta));
+
+}
+
+// Contact-hardening shadows (PCSS, Fernando 2005): the penumbra widens with the gap between blocker and receiver, by the key light's angular size.
+float SampleCascade(int cascade, vec3 worldPosition, vec3 normal, bool soft) {
 
     vec3 offset = normal * frame.shadowTexel[cascade] * frame.shadowParams.y;
     vec4 clip = frame.shadowViewProjection[cascade] * vec4(worldPosition + offset, 1.0);
@@ -492,22 +668,72 @@ float SampleCascade(int cascade, vec3 worldPosition, vec3 normal) {
 
     }
 
-    vec2 texel = frame.shadowParams.z / vec2(textureSize(shadowMap, 0).xy);
-    float sum = 0.0;
+    vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0).xy);
 
-    for (int y = 0; y < 3; y++) {
+    // The box is as deep as it is wide, so one unit of depth spans the whole map.
+    float texelWorld = frame.shadowTexel[cascade];
+    float depthRange = texelWorld * float(textureSize(shadowMap, 0).x);
+    float spread = lighting.shadowFilter.y;
 
-        for (int x = 0; x < 3; x++) {
+    // Blockers up to about 40 m above the receiver can widen its penumbra; where that stays within two texels, the tent filter already covers it.
+    float search = spread * 40.0 / texelWorld;
 
-            vec2 tap = uv + (vec2(x, y) - 1.0) * texel * 1.33;
+    if (!soft || lighting.shadowFilter.x < 0.5 || search < 2.0) {
 
-            sum += texture(shadowMap, vec4(tap, float(cascade), clip.z));
+        // 3x3 bilinear comparison taps: a smooth 4x4-texel tent around the receiver, scaled by the filter radius.
+        float sum = 0.0;
+
+        for (int y = 0; y < 3; y++) {
+
+            for (int x = 0; x < 3; x++) {
+
+                sum += texture(shadowMap, vec4(uv + (vec2(x, y) - 1.0) * texel * frame.shadowParams.z * 1.33, float(cascade), clip.z));
+
+            }
+
+        }
+
+        return sum / 9.0;
+
+    }
+
+    float angle = InterleavedNoise(ScreenPoint(worldPosition).xy) * 6.2831853;
+
+    search = min(search, 16.0);
+
+    float blockers = 0.0;
+    float blockerDepth = 0.0;
+
+    for (int i = 0; i < 12; i++) {
+
+        float depth = textureLod(shadowDepth, vec3(uv + VogelDisc(i, 12, angle) * search * texel, float(cascade)), 0.0).r;
+
+        if (depth > clip.z) {
+
+            blockers += 1.0;
+            blockerDepth += depth;
 
         }
 
     }
 
-    return sum / 9.0;
+    if (blockers == 0.0) {
+
+        return 1.0;
+
+    }
+
+    float gap = (blockerDepth / blockers - clip.z) * depthRange;
+    float radius = clamp(gap * spread / texelWorld, frame.shadowParams.z, 12.0);
+    float sum = 0.0;
+
+    for (int i = 0; i < 16; i++) {
+
+        sum += texture(shadowMap, vec4(uv + VogelDisc(i, 16, angle) * radius * texel, float(cascade), clip.z));
+
+    }
+
+    return sum / 16.0;
 
 }
 
@@ -551,8 +777,8 @@ float HorizonShadow(vec3 worldPosition, vec3 normal) {
 
 }
 
-// Sun visibility from the cascades; the last tenth of each cascade blends into the next so seams do not show.
-float CascadeShadow(vec3 worldPosition, vec3 normal) {
+// Key light visibility from the cascades; the last tenth of each cascade blends into the next so seams do not show. Soft adds contact hardening.
+float CascadeShadow(vec3 worldPosition, vec3 normal, bool soft) {
 
     int count = int(frame.shadowParams.x);
 
@@ -571,7 +797,7 @@ float CascadeShadow(vec3 worldPosition, vec3 normal) {
 
     }
 
-    float shadow = SampleCascade(cascade, worldPosition, normal);
+    float shadow = SampleCascade(cascade, worldPosition, normal, soft);
 
     float end = frame.shadowSplits[cascade];
     float start = cascade == 0 ? 0.0 : frame.shadowSplits[cascade - 1];
@@ -579,7 +805,7 @@ float CascadeShadow(vec3 worldPosition, vec3 normal) {
 
     if (blend > 0.0) {
 
-        float next = cascade + 1 < count ? SampleCascade(cascade + 1, worldPosition, normal) : HorizonShadow(worldPosition, normal);
+        float next = cascade + 1 < count ? SampleCascade(cascade + 1, worldPosition, normal, soft) : HorizonShadow(worldPosition, normal);
 
         shadow = mix(shadow, next, blend);
 
@@ -747,9 +973,45 @@ float CloudShadow(vec3 worldPosition) {
 
 }
 
-// Sun visibility at a surface: shadow cascades and the clouds overhead.
+// Key light visibility at a surface in full: contact-hardened cascades, contact shadows below their resolution, and the clouds overhead while the sun is key.
+float KeyLightShadow(vec3 worldPosition, vec3 normal) {
+
+    float shadow = CascadeShadow(worldPosition, normal, true);
+
+    if (shadow > 0.0) {
+
+        shadow *= ContactShadow(worldPosition, normal);
+
+    }
+
+    return lighting.moonIlluminance.w > 0.5 ? shadow : shadow * CloudShadow(worldPosition);
+
+}
+
+// Key light visibility for a visible surface: the screen-space shadow mask holds it in full, computed once per pixel; anything else takes the plain cascades.
 float SunShadow(vec3 worldPosition, vec3 normal) {
 
-    return CascadeShadow(worldPosition, normal) * CloudShadow(worldPosition);
+    if (lighting.shadowMask.x > 0.5) {
+
+        vec3 screen = ScreenPoint(worldPosition);
+        ivec2 pixel = ivec2(screen.xy);
+
+        if (all(greaterThanEqual(pixel, ivec2(0))) && all(lessThan(pixel, ivec2(frame.viewport.xy)))) {
+
+            float surface = LinearDepth(texelFetch(hiZDepth, pixel, 0).r);
+
+            if (abs(LinearDepth(screen.z) - surface) < surface * 0.01 + 0.05) {
+
+                return texelFetch(ambientOcclusion, pixel, 0).g;
+
+            }
+
+        }
+
+    }
+
+    float shadow = CascadeShadow(worldPosition, normal, false);
+
+    return lighting.moonIlluminance.w > 0.5 ? shadow : shadow * CloudShadow(worldPosition);
 
 }

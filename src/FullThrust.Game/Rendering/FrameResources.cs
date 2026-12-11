@@ -4,6 +4,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Terrain;
 
 namespace FullThrust.Game.Rendering;
@@ -27,7 +28,7 @@ public struct OccluderVectors {
 [InlineArray(MaxPointLights)]
 public struct LightVectors {
 
-    public const int MaxPointLights = 4;
+    public const int MaxPointLights = 8;
 
     private float4 _element;
 
@@ -159,8 +160,20 @@ public static class GlobalBindings {
     public const int LightShadowMap = 14;
     public const int OceanWaves = 15;
 
-    // Every binding after Frame is a combined image sampler; add new ones here and in common.glsl.
-    public const int Count = 16;
+    // Lighting: its own uniform block (lighting.glsl), then the images reflections, ambient and soft shadows read.
+    public const int Lighting = 16;
+    public const int HiZ = 17;
+    public const int PreviousScene = 18;
+    public const int ScenePyramid = 19;
+    public const int LocalProbe = 20;
+    public const int IrradianceSh = 21;
+    public const int ShadowDepth = 22;
+    public const int SceneVelocity = 23;
+
+    // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
+    public const int Count = 24;
+
+    public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
 }
 
@@ -177,17 +190,23 @@ public sealed class FrameResources : IDisposable {
     private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Renderer.FramesInFlight];
 
+    private readonly BufferEx[] _lightingBuffers = new BufferEx[Renderer.FramesInFlight];
+    private readonly MappedMemory[] _lightingMapped = new MappedMemory[Renderer.FramesInFlight];
+
     public FrameResources(DeviceEx device) {
 
         _device = device;
 
         Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[GlobalBindings.Count];
 
-        bindings[0] = Descriptors.Binding(GlobalBindings.Frame, VkDescriptorType.UniformBuffer, AllStages);
+        var blocks = 0;
 
-        for (var i = 1; i < GlobalBindings.Count; i++) {
+        for (var i = 0; i < GlobalBindings.Count; i++) {
 
-            bindings[i] = Descriptors.Binding(i, VkDescriptorType.CombinedImageSampler, AllStages);
+            var block = GlobalBindings.IsUniformBlock(i);
+
+            bindings[i] = Descriptors.Binding(i, block ? VkDescriptorType.UniformBuffer : VkDescriptorType.CombinedImageSampler, AllStages);
+            blocks += block ? 1 : 0;
 
         }
 
@@ -195,8 +214,8 @@ public sealed class FrameResources : IDisposable {
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = Renderer.FramesInFlight },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * (GlobalBindings.Count - 1) },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = Renderer.FramesInFlight * blocks },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * (GlobalBindings.Count - blocks) },
 
         ]);
 
@@ -216,6 +235,19 @@ public sealed class FrameResources : IDisposable {
 
             Descriptors.WriteUniformBuffer(device, _sets[i], GlobalBindings.Frame, _buffers[i].VkBuffer, ByteSize.Of<FrameUniforms>());
 
+            _lightingBuffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
+
+                Name = "LightingUniforms",
+                BufferSize = ByteSize.Of<LightingUniforms>(),
+                BufferUsage = VkBufferUsageFlags.UniformBufferBit,
+                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+
+            });
+
+            _lightingMapped[i] = _lightingBuffers[i].Map();
+
+            Descriptors.WriteUniformBuffer(device, _sets[i], GlobalBindings.Lighting, _lightingBuffers[i].VkBuffer, ByteSize.Of<LightingUniforms>());
+
         }
 
     }
@@ -225,6 +257,19 @@ public sealed class FrameResources : IDisposable {
     public VkDescriptorSet Set(int frameIndex) => _sets[frameIndex];
 
     public void Write(int frameIndex, in FrameUniforms uniforms) => _mapped[frameIndex].AsSpan<FrameUniforms>()[0] = uniforms;
+
+    public void Write(int frameIndex, in LightingUniforms uniforms) => _lightingMapped[frameIndex].AsSpan<LightingUniforms>()[0] = uniforms;
+
+    // A uniform block another pass fills on the GPU; at load, like WriteImage.
+    public void WriteUniformBuffer(int binding, VkBuffer buffer, ByteSize size) {
+
+        foreach (var set in _sets) {
+
+            Descriptors.WriteUniformBuffer(_device, set, binding, buffer, size);
+
+        }
+
+    }
 
     // Not per frame: call at load or on resize, while no frame that uses the sets is in flight.
     public void WriteImage(int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal) {
@@ -243,6 +288,8 @@ public sealed class FrameResources : IDisposable {
 
             _mapped[i].Dispose();
             _buffers[i].Dispose();
+            _lightingMapped[i].Dispose();
+            _lightingBuffers[i].Dispose();
 
         }
 

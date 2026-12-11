@@ -15,6 +15,12 @@
     "staging": "--scenario LowOrbit --rocket harrier --stage 2 --throttle 0.3 --sas --camera-distance 145 --camera-yaw 68 --camera-pitch 12 --frames 285",
     "earth": "--scenario LunarTransfer --rocket harrier --focus 1 --camera-distance 14500000 --camera-yaw 155 --camera-pitch 18 --frames 120",
     "moon": "--scenario LunarTransfer --rocket harrier --focus 2 --camera-distance 4100000 --camera-yaw 145 --camera-pitch 4 --frames 120",
-    "reentry": "--scenario Reentry --rocket concord-return --camera-distance 7 --camera-yaw 80 --camera-pitch -8 --frames 350 --time-scale 8"
+    "reentry": "--scenario Reentry --rocket concord-return --camera-distance 7 --camera-yaw 80 --camera-pitch -8 --frames 350 --time-scale 8",
+
+    "lighting-lake-mirror": "--camera-site 28.34,-80.945,10 --camera-yaw 270 --camera-pitch -4 --frames 240",
+    "lighting-moonlit-pad": "--scenario Launchpad --rocket harrier --camera-distance 160 --camera-yaw 40 --camera-pitch 6 --sun 70,-20 --moon 230,35 --frames 180",
+    "lighting-low-sun-pad": "--scenario Launchpad --rocket harrier --camera-distance 60 --camera-yaw 120 --camera-pitch -6 --sun 250,9 --frames 120",
+    "lighting-moonlit-shore": "--camera-site 28.499,-80.80,30 --camera-yaw 90 --camera-pitch -6 --sun 70,-20 --moon 95,18 --frames 240",
+    "lighting-engines-metal": "--scenario Launchpad --rocket harrier --camera-part engine-harrier-9 --camera-distance 9 --camera-yaw 30 --camera-pitch -12 --frames 120"
 
 }

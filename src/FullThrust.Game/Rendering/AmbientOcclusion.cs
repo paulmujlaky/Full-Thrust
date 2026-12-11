@@ -3,6 +3,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
 
@@ -15,8 +16,8 @@ public struct AoPush {
 
 }
 
-// Screen-space ambient occlusion from the prepass depth (GTAO), filtered and published to every scene shader.
-public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUniformsWriter {
+// Screen-space visibility from the prepass depth: ambient occlusion (GTAO), filtered, in red, and the key light's shadow mask in green.
+public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUniformsWriter, ILightingUniformsWriter {
 
     private const int GroupSize = 8;
 
@@ -31,6 +32,7 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
     private readonly ComputeKernel _occlusion;
     private readonly ComputeKernel _filter;
+    private readonly ComputeKernel _shadowMask;
 
     private readonly RenderTexture _raw;
     private readonly RenderTexture _filtered;
@@ -71,11 +73,12 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
         _occlusion = new ComputeKernel(device, shaders, "gtao.comp", frames.SetLayout, _setLayout, ByteSize.Of<AoPush>());
         _filter = new ComputeKernel(device, shaders, "ao_filter.comp", frames.SetLayout, _setLayout, ByteSize.Of<AoPush>());
+        _shadowMask = new ComputeKernel(device, shaders, "shadow_mask.comp", frames.SetLayout, _setLayout, ByteSize.Zero);
 
         var extent = target.Extent;
 
         _raw = new RenderTexture(device, "AoRaw", VkFormat.R8UNorm, extent.Width, extent.Height);
-        _filtered = new RenderTexture(device, "AoFiltered", VkFormat.R8UNorm, extent.Width, extent.Height);
+        _filtered = new RenderTexture(device, "AoFiltered", VkFormat.R8G8UNorm, extent.Width, extent.Height);
 
         WriteDescriptors();
 
@@ -125,6 +128,15 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
     }
 
+    // Key light shadows evaluated once per visible pixel rather than in every scene shader; off, the shaders filter the cascades themselves.
+    public bool ShadowMask { get; set; } = true;
+
+    public void Fill(ref LightingUniforms uniforms, bool enabled) {
+
+        uniforms.ShadowMask = new float4(enabled && ShadowMask ? 1 : 0, 0, 0, 0);
+
+    }
+
     public void Record(in FrameContext frame) {
 
         var cmd = frame.CommandBuffer;
@@ -132,30 +144,36 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
         _raw.Prepare(cmd);
         _filtered.Prepare(cmd);
 
-        if (!Active) {
-
-            return;
-
-        }
-
-        var projection = frame.Projection;
-
-        var push = new AoPush {
-
-            Projection = new float4(projection.X.X, MathF.Abs(projection.Y.Y), projection.W.Z, 0),
-            Params = new float4(Radius, Falloff, Power, MaxRadiusPixels),
-            Size = new int4(frame.Extent.Width, frame.Extent.Height, 0, 0),
-
-        };
-
         var x = ComputeKernel.Groups(frame.Extent.Width, GroupSize);
         var y = ComputeKernel.Groups(frame.Extent.Height, GroupSize);
 
         Barriers.ShadersToCompute(cmd);
-        _occlusion.Dispatch(cmd, frame.FrameSet, _set, push, x, y, 1);
-        Barriers.ComputeToShaders(cmd);
-        _filter.Dispatch(cmd, frame.FrameSet, _set, push, x, y, 1);
-        Barriers.ComputeToShaders(cmd);
+
+        if (Active) {
+
+            var projection = frame.Projection;
+
+            var push = new AoPush {
+
+                Projection = new float4(projection.X.X, MathF.Abs(projection.Y.Y), projection.W.Z, 0),
+                Params = new float4(Radius, Falloff, Power, MaxRadiusPixels),
+                Size = new int4(frame.Extent.Width, frame.Extent.Height, 0, 0),
+
+            };
+
+            _occlusion.Dispatch(cmd, frame.FrameSet, _set, push, x, y, 1);
+            Barriers.ComputeToShaders(cmd);
+            _filter.Dispatch(cmd, frame.FrameSet, _set, push, x, y, 1);
+            Barriers.ComputeToShaders(cmd);
+
+        }
+
+        if (ShadowMask) {
+
+            _shadowMask.Dispatch(cmd, frame.FrameSet, _set, x, y, 1);
+            Barriers.ComputeToShaders(cmd);
+
+        }
 
     }
 
@@ -163,6 +181,7 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
         _occlusion.Dispose();
         _filter.Dispose();
+        _shadowMask.Dispose();
         _raw.Dispose();
         _filtered.Dispose();
 
