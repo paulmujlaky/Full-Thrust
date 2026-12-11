@@ -171,6 +171,9 @@ layout(std430, set = 1, binding = 9) readonly buffer Views {
     // Wind direction in render-local space, w density scale.
     vec4 wind;
 
+    // x: metres within which plants that cast no shadows of their own still cast into the first cascade; 0 for none.
+    vec4 shadows;
+
 } views;
 
 layout(std430, set = 1, binding = 10) SCATTER_RW buffer Buckets { uint buckets[]; };
@@ -370,5 +373,22 @@ float TreeThinning(uint kind, ScatterLayer layer, float distanceToCamera) {
     }
 
     return mix(1.0, 0.4, smoothstep(0.35 * layer.params.x, layer.params.x, distanceToCamera));
+
+}
+
+// Height, as a share of the model's, that leaf cards bend their normals away from: palms carry their crown at the top of a bare trunk.
+float CrownCentre(uint kind) {
+
+    return kind == KindPalm ? 0.88 : 0.62;
+
+}
+
+// Per-instance colour: brightness and a yellow-green to blue-green hue from two values drawn off one random byte, so no two neighbours match.
+vec3 InstanceVariation(vec3 albedo, float random, float amount) {
+
+    float bright = (random - 0.5) * 2.0 * amount;
+    float hue = (fract(random * 61.7 + 0.31) - 0.5) * 2.0 * amount;
+
+    return albedo * vec3(1.0 + 0.5 * hue, 1.0 + 0.08 * hue, 1.0 - 0.45 * hue) * (1.0 + 0.35 * bright);
 
 }

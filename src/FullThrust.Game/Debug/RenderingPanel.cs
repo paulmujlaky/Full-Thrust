@@ -75,6 +75,14 @@ public sealed class RenderingPanel : IDebugPanel {
 
         }
 
+        var smallShadows = _scatter.SmallPlantShadows;
+
+        if (ImGui.Checkbox("Grass shadows"u8, ref smallShadows)) {
+
+            _scatter.SmallPlantShadows = smallShadows;
+
+        }
+
         var planner = _scatter.Planner;
 
         ImGui.Text($"Blocks {_scatter.ActiveBlocks}  generating {_scatter.Generations}  cull threads {_scatter.CullThreads}");

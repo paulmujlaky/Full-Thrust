@@ -36,7 +36,7 @@ void main() {
 
     if ((material.textures.w & 2) != 0) {
 
-        vec3 crown = inPosition - vec3(0.0, pc.center.w * 0.62, 0.0);
+        vec3 crown = inPosition - vec3(0.0, pc.center.w * CrownCentre(uint(pc.kind.x)), 0.0);
 
         normal = normalize(mix(normal, normalize(crown), 0.6));
 

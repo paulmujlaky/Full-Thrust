@@ -563,13 +563,15 @@ void main() {
     float imagery = 0.0;
     float fineImagery = 0.0;
     float forestShare = 0.0;
+    vec3 imageryTone = vec3(0.0);
+    float groundShare[8] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     TileWater tileWater = TileWater(0.0, 0.0, 0.0, 1.0, 0.0);
 
     if (tileLayer >= 0) {
 
         imagery = 1.0;
 
-        vec3 image = texture(albedoTiles, tileCoord).rgb * body.imagery.x;
+        vec3 image = CorrectImagery(body, texture(albedoTiles, tileCoord).rgb, body.imagery.x);
         float luma = dot(image, vec3(0.2126, 0.7152, 0.0722));
 
         image = max(mix(vec3(luma), image, body.imagery.y), 0.0);
@@ -586,11 +588,12 @@ void main() {
 
             if (fine.a > 0.0) {
 
-                vec3 tone = fine.rgb * frame.imageryParams.x;
+                vec3 tone = CorrectImagery(body, fine.rgb, frame.imageryParams.x);
                 float fineLuma = dot(tone, vec3(0.2126, 0.7152, 0.0722));
 
                 macro = mix(macro, max(mix(vec3(fineLuma), tone, frame.imageryParams.y), 0.0), fine.a);
                 fineImagery = fine.a;
+                imageryTone = tone;
 
             }
 
@@ -601,6 +604,18 @@ void main() {
         vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
 
         forestShare = CanopyShare(classes, w, bodyUp);
+
+        for (int i = 0; i < 4; i++) {
+
+            int slot = GroundSlot(body, classes[i]);
+
+            if (slot >= 0) {
+
+                groundShare[slot] += w[i];
+
+            }
+
+        }
 
         if (ocean) {
 
@@ -634,6 +649,47 @@ void main() {
 
     float weights[8] = float[](vWeights0.x, vWeights0.y, vWeights0.z, vWeights0.w, vWeights1.x, vWeights1.y, vWeights1.z, vWeights1.w);
     int layers[8] = int[](body.layers0.x, body.layers0.y, body.layers0.z, body.layers0.w, body.layers1.x, body.layers1.y, body.layers1.z, body.layers1.w);
+
+    // The imagery tells grass from bare soil and sand finer than the land cover does: its greenness and brightness re-sort those three.
+    float regrade = body.balance.w * fineImagery;
+
+    // The graded apron is laid to mown grass, which the imagery of the real hardstand would turn to sand.
+    if (body.site.w > 0.0) {
+
+        regrade *= mix(0.3, 1.0, smoothstep(0.8 * body.site.w, body.site.w, length(bodyUp - body.site.xyz) * body.streets.x));
+
+    }
+
+    if (regrade > 0.0) {
+
+        float open = weights[0] + weights[1] + weights[3];
+        float greenness = (2.0 * imageryTone.g - imageryTone.r - imageryTone.b) / max(imageryTone.r + imageryTone.g + imageryTone.b, 1e-4);
+        float grass = smoothstep(0.08, 0.22, greenness);
+        float sand = (1.0 - grass) * smoothstep(0.1, 0.22, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
+
+        weights[0] = mix(weights[0], open * grass, regrade);
+        weights[1] = mix(weights[1], open * (1.0 - grass - sand), regrade);
+        weights[3] = mix(weights[3], open * sand, regrade);
+
+    }
+
+    // Land cover lays its own ground, such as forest litter, over whatever the channels hold there, leaving patches of them showing through.
+    float patches = ValueNoise(vDetail * (1.0 / 24.0) + 41.0, DetailPeriod / 24.0) * 0.65 + ValueNoise(vDetail * (1.0 / 6.0) + 5.0, DetailPeriod / 6.0) * 0.35;
+    float laid = mix(0.4, 1.0, smoothstep(0.35, 0.6, patches));
+    float groundTotal = 0.0;
+
+    for (int c = 0; c < 8; c++) {
+
+        groundShare[c] *= laid;
+        groundTotal += groundShare[c];
+
+    }
+
+    for (int c = 0; c < 8; c++) {
+
+        weights[c] = weights[c] * (1.0 - groundTotal) + groundShare[c];
+
+    }
 
     // The heaviest channels that have a detail material; the rest keep the palette colour.
     int pick[Picks] = int[](-1, -1, -1);
@@ -806,14 +862,19 @@ void main() {
 
         float total = 0.0;
         vec3 expected = vec3(0.0);
+        float trusted = 0.0;
 
+        // Only materials that take the imagery's colour say what colour it is expected to be.
         for (int i = 0; i < Picks; i++) {
 
-            expected += pick[i] < 0 ? vec3(0.0) : body.palette[pick[i]].rgb * pickWeight[i];
+            float weight = pick[i] < 0 ? 0.0 : pickWeight[i] * ImageryTrust(body, pick[i]);
+
+            expected += pick[i] < 0 ? vec3(0.0) : body.palette[pick[i]].rgb * weight;
+            trusted += weight;
 
         }
 
-        expected /= max(covered, 1e-4);
+        vec3 toImagery = trusted > 1e-4 ? clamp(macro / max(expected / trusted, vec3(1e-3)), vec3(0.05), vec3(20.0)) : vec3(1.0);
 
         // Height blending: the material standing proud of the others wins near a transition.
         for (int i = 0; i < Picks; i++) {
@@ -833,17 +894,38 @@ void main() {
 
             float w = heightWeight[i] / total;
             vec3 ratio = samples[i].albedo;
+            float trust = ImageryTrust(body, pick[i]);
 
-            // The texture's brightness over the palette hue, with some of its own colour.
-            albedo += w * body.palette[pick[i]].rgb * mix(vec3(dot(ratio, vec3(0.2126, 0.7152, 0.0722))), ratio, 0.4);
+            // The texture's brightness over the palette hue with some of its own colour, pulled in log terms towards the imagery as far as the material trusts it.
+            vec3 own = body.palette[pick[i]].rgb * mix(vec3(dot(ratio, vec3(0.2126, 0.7152, 0.0722))), ratio, mix(1.0, 0.4, trust));
+
+            albedo += w * own * pow(toImagery, vec3(trust));
             normalOffset += w * samples[i].normal;
             roughness += w * samples[i].roughness;
             occlusion += w * samples[i].occlusion;
 
         }
 
-        // Detail keeps its pattern but averages to the macro colour, so fading it out with distance leaves no visible edge.
-        albedo *= macro / max(expected, vec3(1e-3));
+    }
+
+    // Within the scatter's reach, ground covers keep their own colour after their texture fades, so gaps between trees show floor, not the crowns the imagery photographed.
+    float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
+    float beyond = canopyReach > 0.0 ? smoothstep(0.3 * canopyReach, canopyReach, length(frame.cameraPosition.xyz - vWorldPosition)) : 1.0;
+    vec3 groundColor = vec3(0.0);
+    float groundOwn = 0.0;
+
+    for (int c = 0; c < 8; c++) {
+
+        float own = groundShare[c] * (1.0 - ImageryTrust(body, c));
+
+        groundColor += own * body.palette[c].rgb;
+        groundOwn += own;
+
+    }
+
+    if (groundOwn > 0.0) {
+
+        macro = mix(macro, groundColor / groundOwn, groundOwn * (1.0 - beyond));
 
     }
 
@@ -902,10 +984,8 @@ void main() {
     s.albedo *= mix(vec3(1.0), exp2(cover * vec3(0.6, -0.12, -0.45)), vWeights0.x);
 
     // Forest cover takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach.
-    if (body.canopy.w > 0.0 && pc.detail.w <= 0.0 && forestShare > 0.0) {
+    if (canopyReach > 0.0 && forestShare > 0.0) {
 
-        float reach = -pc.detail.w;
-        float beyond = smoothstep(0.3 * reach, reach, length(frame.cameraPosition.xyz - vWorldPosition));
         float canopy = forestShare * beyond;
 
         // Crown-sized lumps, lit on top and dark between, until they shrink below a pixel.
@@ -916,11 +996,6 @@ void main() {
         // Streamed imagery already has the crowns' colour; it lacks only their relief.
         s.albedo = mix(s.albedo, body.canopy.rgb * shading, canopy * (1.0 - fineImagery));
         s.albedo *= mix(1.0, shading, canopy * fineImagery);
-
-        // Near the camera the imagery photographs crowns the scatter now draws, so the floor between them shows litter and understory.
-        vec3 litter = vec3(0.075, 0.06, 0.035) * (0.75 + 0.5 * lumps);
-
-        s.albedo = mix(s.albedo, litter, 0.75 * forestShare * fineImagery * (1.0 - beyond));
         s.roughness = mix(s.roughness, 0.9, canopy);
 
         // Crowns shade the gaps between them, which a flat surface cannot.

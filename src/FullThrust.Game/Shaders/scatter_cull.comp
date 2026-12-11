@@ -234,7 +234,16 @@ void main() {
 
     }
 
-    if (((uint(p.info.w) >> 8u) & 1u) != 0u && layer.params.w < 0.5) {
+    bool casts = ((uint(p.info.w) >> 8u) & 1u) != 0u;
+
+    // Grass and small plants shade the ground only up close, where the first cascade resolves them.
+    if (!casts && layer.params.w < 0.5 && distanceToCamera < views.shadows.x && views.counts.x > 1u && InView(1u, center, radius)) {
+
+        mask |= (1u | (min(lod + 1u, slots - 1u) << 1u)) << 4u;
+
+    }
+
+    if (casts && layer.params.w < 0.5) {
 
         // Shadows switch levels at the middle of the camera's crossfade.
         uint shadowLod = lod;

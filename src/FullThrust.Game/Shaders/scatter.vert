@@ -84,7 +84,7 @@ void main() {
     // Leaf cards borrow a rounded crown normal, so canopies shade as volumes rather than as flat cards.
     if ((material.textures.w & 2) != 0) {
 
-        vec3 crown = inPosition - vec3(0.0, height * (kind == KindGrass ? -1.5 : 0.62), 0.0);
+        vec3 crown = inPosition - vec3(0.0, height * (kind == KindGrass ? -1.5 : CrownCentre(kind)), 0.0);
 
         normal = normalize(mix(normal, normalize(crown), kind == KindGrass ? 0.55 : 0.35));
 
