@@ -1,6 +1,7 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using FullThrust.Core.Craft;
+using FullThrust.Core.Simulation;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Scene;
 
@@ -15,24 +16,26 @@ public sealed class ScenarioPanel : IDebugPanel {
     private readonly CraftDebugDraw _craftDraw;
     private readonly CameraController _camera;
 
-    private readonly Action _capture;
+    private readonly TimeWarpController _warp;
+    private readonly SimulationClock _clock;
 
     private int _rocket;
 
-    public ScenarioPanel(Action<Scenario, RocketPreset> reset, DemoScene scene, OrbitDebugDraw orbits, CraftDebugDraw craftDraw, CameraController camera, Action capture) {
+    public ScenarioPanel(Action<Scenario, RocketPreset> reset, DemoScene scene, OrbitDebugDraw orbits, CraftDebugDraw craftDraw, CameraController camera, TimeWarpController warp, SimulationClock clock) {
 
         _reset = reset;
         _scene = scene;
         _orbits = orbits;
         _craftDraw = craftDraw;
         _camera = camera;
-        _capture = capture;
+        _warp = warp;
+        _clock = clock;
 
         _rocket = Math.Max(0, scene.Rockets.IndexOf(scene.Rocket));
 
     }
 
-    public string Title => "Launch";
+    public string Title => "Flight";
 
     public bool Visible { get; set; } = true;
 
@@ -40,9 +43,10 @@ public sealed class ScenarioPanel : IDebugPanel {
 
         ImGui.SetNextWindowPos(new float2(730, 30), ImGuiCond.FirstUseEver);
 
-        if (ImGui.Begin("Launch"u8)) {
+        if (ImGui.Begin("Flight"u8)) {
 
             DrawLaunch();
+            DrawTime();
 
             ImGui.SeparatorText("Camera focus (Tab)"u8);
 
@@ -112,15 +116,24 @@ public sealed class ScenarioPanel : IDebugPanel {
 
             }
 
-            if (ImGui.Button("Capture screenshot (F12)"u8)) {
-
-                _capture();
-
-            }
-
         }
 
         ImGui.End();
+
+    }
+
+    private void DrawTime() {
+
+        var (d, h, m, s) = TimeFormat.Split(_clock.UniversalTime);
+
+        ImGui.SeparatorText("Time (P pause, . , warp, / stop)"u8);
+        ImGui.Text($"UT {d}d {h:00}:{m:00}:{s:00}  warp x{_warp.Rate:F0} {_warp.Mode}{(_clock.Paused ? "  PAUSED" : "")}");
+
+        if (_warp.BlockedReason is { Length: > 0 } reason) {
+
+            ImGui.TextColored(new float4(1, 0.7f, 0.3f, 1), reason);
+
+        }
 
     }
 

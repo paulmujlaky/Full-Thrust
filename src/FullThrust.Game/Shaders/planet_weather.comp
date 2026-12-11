@@ -1,59 +1,131 @@
 #version 450
 
+// Global weather for the cloud layer, by climate regime: the ITCZ's deep convection, trade-wind cumulus, subtropical stratocumulus decks,
+// mid-latitude cyclones with their fronts and cirrus shields, and polar stratus; the satellite composite places and thickens them like real weather.
+// Writes r: cloud depth (0 shallow to 1 towering), g: cirrus cover, b: cumuliform share, a: low and middle cloud cover.
+
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 8) uniform sampler3D noise;
 layout(set = 1, binding = 0, rgba8) uniform writeonly image2D target;
+layout(set = 1, binding = 1) uniform sampler2D satellite;
 
 const float Pi = 3.14159265;
+const int Cyclones = 18;
+
+float Fbm(vec3 p) {
+
+    return textureLod(noise, p, 0).g * 0.55 + textureLod(noise, p * 2.03 + 0.37, 0).g * 0.3 + textureLod(noise, p * 4.11 + 0.71, 0).g * 0.15;
+
+}
+
+float Gauss(float x, float width) {
+
+    return exp(-(x * x) / (width * width));
+
+}
 
 void main() {
 
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    vec2 uv = (vec2(pixel) + 0.5) / vec2(imageSize(target));
-    float latitude = (uv.y - 0.5) * Pi;
-    float longitude = (uv.x - 0.5) * (2.0 * Pi);
+    ivec2 size = imageSize(target);
+
+    if (pixel.x >= size.x || pixel.y >= size.y) {
+
+        return;
+
+    }
+
+    // Same mapping as WeatherSystems in common.glsl: u runs west with atan(z, x), v south from the north pole.
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    float latitude = (0.5 - uv.y) * Pi;
+    float longitude = (0.5 - uv.x) * (2.0 * Pi);
     vec3 p = vec3(cos(latitude) * cos(longitude), sin(latitude), cos(latitude) * sin(longitude));
+    float lat = degrees(latitude);
+    float band = abs(lat);
+
+    // Air displaced by the large-scale flow, so every field below meanders rather than following parallels.
     vec3 wind = textureLod(noise, p * 0.47 + 0.71, 0).gba - 0.5;
     vec3 air = normalize(p + 0.16 * wind);
-    float fronts = 0.0;
-    float ice = 0.0;
 
-    // Local rotations bend only the air around each low; distant fronts keep their own headings.
-    for (int i = 0; i < 23; i++) {
+    float synoptic = Fbm(air * 1.1 + 0.13);
+    float meso = Fbm(air * 6.5 + 0.57);
+    float cells = Fbm(air * 23.0 + 0.29);
+
+    // The composite's own cloud, blurred to the size of weather systems, says where real ones stood.
+    float observed = textureLod(satellite, uv, 3.5).a;
+    float observedFine = textureLod(satellite, uv, 1.5).a;
+
+    // Mid-latitude lows: comma heads and trailing cold fronts swept round each centre, with an ice shield ahead.
+    float fronts = 0.0;
+    float shield = 0.0;
+
+    for (int i = 0; i < Cyclones; i++) {
 
         float seed = float(i) + 1.0;
-        float y = 1.0 - 2.0 * (float(i) + 0.5) / 23.0;
-        float az = seed * 2.399963 + 0.16 * sin(seed * 19.7);
-        vec3 east = vec3(-sin(az), 0.0, cos(az));
-        vec3 centre = vec3(cos(az) * sqrt(1.0 - y * y), y, sin(az) * sqrt(1.0 - y * y));
-        vec3 north = cross(east, centre);
-        float radius = 0.23 + 0.16 * fract(seed * 0.618);
+        float hemisphere = (i & 1) == 0 ? 1.0 : -1.0;
+        float centreLatitude = radians(hemisphere * (38.0 + 24.0 * fract(seed * 0.618034)));
+        float centreLongitude = seed * 2.399963 + 0.3 * sin(seed * 19.7);
+        vec3 centre = vec3(cos(centreLatitude) * cos(centreLongitude), sin(centreLatitude), cos(centreLatitude) * sin(centreLongitude));
+        vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), centre));
+        vec3 north = cross(centre, east);
+        float radius = 0.2 + 0.14 * fract(seed * 0.75488);
         vec2 local = vec2(dot(air, east), dot(air, north)) / radius;
         float range = length(local);
 
-        if (dot(centre, air) < 0.80 || range >= 1.65) {
+        if (dot(centre, air) < 0.75 || range >= 1.8) {
 
             continue;
 
         }
 
-        float turn = sign(y + 0.01) * (0.8 + 4.7 * exp(-2.1 * range * range)) + seed * 1.73;
+        // Cyclonic: anticlockwise in the north, clockwise in the south, winding tighter towards the centre.
+        float turn = hemisphere * (0.9 + 4.5 * exp(-2.0 * range * range)) + seed * 1.73;
+
         local = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * local;
+
         float trail = local.y - 0.33 * local.x * local.x + 0.12;
-        float across = 0.06 + 0.13 * smoothstep(-0.8, 0.3, local.x);
-        float taper = smoothstep(-1.6, -0.63, local.x) * (1.0 - smoothstep(0.30, 0.92, local.x));
-        float strength = 0.55 + 0.45 * fract(seed * 0.75488);
-        vec3 weatherCoord = vec3(local.x * 1.1, local.y * 2.9, seed * 0.19);
-        vec4 lanes = textureLod(noise, weatherCoord + 0.18 * wind, 0);
-        float breaks = 0.20 + 0.85 * smoothstep(0.30, 0.70, lanes.g);
-        fronts = max(fronts, strength * breaks * taper * exp(-trail * trail / (across * across)));
-        ice = max(ice, taper * exp(-pow((trail - 0.18) / (across + 0.18), 2.0)));
+        float across = 0.07 + 0.14 * smoothstep(-0.8, 0.3, local.x);
+        float taper = smoothstep(-1.7, -0.6, local.x) * (1.0 - smoothstep(0.3, 0.95, local.x));
+        float strength = 0.6 + 0.4 * fract(seed * 0.4142);
+        float lanes = textureLod(noise, vec3(local.x * 1.1, local.y * 2.9, seed * 0.19) + 0.18 * wind, 0).g;
+        float breaks = 0.25 + 0.8 * smoothstep(0.3, 0.7, lanes);
+        float head = exp(-2.5 * range * range) * smoothstep(0.35, 0.65, Fbm(vec3(local * 1.7, seed)));
+
+        fronts = max(fronts, strength * max(breaks * taper * Gauss(trail, across), 0.85 * head));
+        shield = max(shield, strength * taper * Gauss(trail - 0.2, across + 0.2));
 
     }
 
-    float humid = 0.68 * textureLod(noise, air * 1.18 + 0.31, 0).g + 0.32 * textureLod(noise, air * 3.72, 0).g;
-    float belt = exp(-pow((latitude - 0.11 * sin(longitude * 2.0) - wind.x * 0.32) / 0.21, 2.0));
-    float cells = smoothstep(0.34, 0.72, humid);
-    imageStore(target, pixel, vec4(fronts, cells, belt, ice));
+    // Regimes, each with its share of the cover and the depth and form its clouds take.
+    float itcz = Gauss(lat - 5.0 - 4.0 * sin(longitude * 2.0 + 0.6) - 9.0 * wind.x, 6.5);
+    float clusters = smoothstep(0.38, 0.68, synoptic * 0.5 + meso * 0.5);
+    float convection = itcz * clusters * (0.55 + 0.45 * smoothstep(0.3, 0.7, cells));
+
+    float trades = smoothstep(4.0, 11.0, band) * (1.0 - smoothstep(30.0, 38.0, band));
+    float subsidence = Gauss(band - 24.0, 8.0);
+    float cumulus = trades * (0.22 + 0.4 * smoothstep(0.3, 0.75, meso)) * mix(1.0, 0.65, subsidence) * (0.6 + 0.4 * cells);
+
+    float decks = subsidence * smoothstep(0.4, 0.8, observed) * 0.85;
+
+    float storms = smoothstep(33.0, 44.0, band) * (1.0 - smoothstep(66.0, 76.0, band));
+    float stratiform = storms * smoothstep(0.42, 0.75, synoptic) * (0.45 + 0.35 * meso);
+    float frontal = storms * fronts + (1.0 - storms) * fronts * 0.5;
+
+    float polar = smoothstep(58.0, 72.0, band) * (0.35 + 0.35 * synoptic);
+
+    float total = convection + cumulus + decks + frontal + stratiform + polar + 1e-4;
+    float cover = max(max(convection, frontal), max(max(cumulus, decks), max(stratiform, polar)));
+
+    // Where the composite saw cloud, systems are thicker; where it saw none, thinner, but never wiped out.
+    cover = clamp(cover * (0.7 + 0.6 * observed) + 0.25 * observedFine * (1.0 - cover), 0.0, 1.0);
+
+    float depth = (convection * 1.0 + frontal * 0.75 + stratiform * 0.45 + cumulus * 0.32 + decks * 0.12 + polar * 0.25) / total;
+    float cumuliform = (convection * 1.0 + cumulus * 1.0 + frontal * 0.35 + stratiform * 0.4 + decks * 0.25 + polar * 0.3) / total;
+
+    // Anvils over the deep convection, shields ahead of the fronts, and stray streaks under the jet.
+    float jet = Gauss(band - 40.0, 12.0);
+    float cirrus = max(max(itcz * clusters * 0.85, shield * 0.8), (jet * 0.45 + 0.12) * smoothstep(0.45, 0.8, Fbm(air * 3.1 + 0.83)));
+
+    imageStore(target, pixel, vec4(depth, cirrus, cumuliform, cover));
 
 }

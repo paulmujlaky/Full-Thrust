@@ -86,6 +86,30 @@ public sealed class TerrainData {
     // Ground scatter definition relative to data/scatter; empty leaves the ground bare.
     public string Scatter { get; set; } = "";
 
+    // Web map tiles streamed at run time over the baked imagery; null for none.
+    public ImageryData? Imagery { get; set; }
+
+}
+
+// A Web Mercator (EPSG:3857) tile service of 256-pixel JPEG or PNG tiles.
+public sealed class ImageryData {
+
+    // {z}, {x} and {y} are replaced by the zoom, column and row.
+    public string Url { get; set; } = "";
+
+    // Shown in the credits; the licence of most open imagery requires it.
+    public string Attribution { get; set; } = "";
+
+    // The finest zoom the service holds real data at; coarser levels follow one zoom apart.
+    public int MaxZoom { get; set; } = 14;
+
+    public double Gain { get; set; } = 1;
+
+    public double Saturation { get; set; } = 1;
+
+    // Downloaded tiles kept on disk, oldest dropped first past this.
+    public double CacheMegabytes { get; set; } = 4096;
+
 }
 
 public sealed class TerrainMaterialData {
@@ -127,6 +151,9 @@ public sealed class SiteData {
 
     // Land cover laid over the graded ground, e.g. mown grass; a TerrainCover name.
     public string Cover { get; set; } = "Grass";
+
+    // Half-width in metres of the square paved slab at the centre, whose surround is worn to gravel; 0 for none.
+    public double Pad { get; set; }
 
     // Areas kept clear of ground scatter: the pad, its roads and service yards.
     public List<ClearingData> Clearings { get; set; } = [];

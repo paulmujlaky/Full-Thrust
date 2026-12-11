@@ -546,6 +546,14 @@ void main() {
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
     float radiansPerPixel = length(fwidth(bodyUp));
     bool ocean = body.deepWater.w > 0.5;
+    bool streamed = TerrainSlot() == int(frame.imageryParams.z);
+    vec2 mercator = MercatorOf(bodyUp);
+    vec2 mercatorDx = dFdx(mercator);
+    vec2 mercatorDy = dFdy(mercator);
+
+    // Across the antimeridian the longitude wraps; the true step is the short way round.
+    mercatorDx.x -= round(mercatorDx.x);
+    mercatorDy.x -= round(mercatorDy.x);
 
     // Baked imagery, relief and land cover, where the body has tiles; the push constants are uniform, so this branch is too.
     int tileLayer = pc.body.y;
@@ -553,6 +561,7 @@ void main() {
     float tileTexel = intBitsToFloat(pc.body.w);
     vec3 tileCoord = vec3(vTileUv, float(max(tileLayer, 0)));
     float imagery = 0.0;
+    float fineImagery = 0.0;
     float forestShare = 0.0;
     TileWater tileWater = TileWater(0.0, 0.0, 0.0, 1.0, 0.0);
 
@@ -569,6 +578,23 @@ void main() {
         vec3 hued = macro * (luma / max(dot(macro, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
 
         macro = mix(image, hued, body.imagery.w);
+
+        // Streamed imagery, some ten metres a texel, over the baked few hundred where it has loaded.
+        if (streamed) {
+
+            vec4 fine = StreamedImagery(mercator, mercatorDx, mercatorDy, metresPerPixel, sqrt(max(1.0 - bodyUp.y * bodyUp.y, 0.0)));
+
+            if (fine.a > 0.0) {
+
+                vec3 tone = fine.rgb * frame.imageryParams.x;
+                float fineLuma = dot(tone, vec3(0.2126, 0.7152, 0.0722));
+
+                macro = mix(macro, max(mix(vec3(fineLuma), tone, frame.imageryParams.y), 0.0), fine.a);
+                fineImagery = fine.a;
+
+            }
+
+        }
 
         uvec4 classes = textureGather(coverTiles, tileCoord, 0);
         vec2 f = fract(vTileUv * TileSize - 0.5);
@@ -854,7 +880,7 @@ void main() {
     if (imagery > 0.0) {
 
         float patches = ValueNoise(vDetail * (1.0 / 256.0), DetailPeriod / 256.0) * 0.6 + ValueNoise(vDetail * (1.0 / 64.0) + 11.0, DetailPeriod / 64.0) * 0.4 - 0.5;
-        float coarse = smoothstep(30.0, 250.0, tileTexel) * (1.0 - smoothstep(16.0, 64.0, metresPerPixel));
+        float coarse = smoothstep(30.0, 250.0, tileTexel) * (1.0 - smoothstep(16.0, 64.0, metresPerPixel)) * (1.0 - fineImagery);
 
         s.albedo *= exp2(patches * 0.6 * coarse);
 
@@ -879,18 +905,49 @@ void main() {
     if (body.canopy.w > 0.0 && pc.detail.w <= 0.0 && forestShare > 0.0) {
 
         float reach = -pc.detail.w;
-        float canopy = forestShare * smoothstep(0.3 * reach, reach, length(frame.cameraPosition.xyz - vWorldPosition));
+        float beyond = smoothstep(0.3 * reach, reach, length(frame.cameraPosition.xyz - vWorldPosition));
+        float canopy = forestShare * beyond;
 
         // Crown-sized lumps, lit on top and dark between, until they shrink below a pixel.
         float lumps = ValueNoise(vDetail * 0.125, DetailPeriod * 0.125) * 0.6 + ValueNoise(vDetail * 0.25 + 7.0, DetailPeriod * 0.25) * 0.4;
         float resolved = 1.0 - smoothstep(3.0, 12.0, metresPerPixel);
-        vec3 crowns = body.canopy.rgb * mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
+        float shading = mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
 
-        s.albedo = mix(s.albedo, crowns, canopy);
+        // Streamed imagery already has the crowns' colour; it lacks only their relief.
+        s.albedo = mix(s.albedo, body.canopy.rgb * shading, canopy * (1.0 - fineImagery));
+        s.albedo *= mix(1.0, shading, canopy * fineImagery);
+
+        // Near the camera the imagery photographs crowns the scatter now draws, so the floor between them shows litter and understory.
+        vec3 litter = vec3(0.075, 0.06, 0.035) * (0.75 + 0.5 * lumps);
+
+        s.albedo = mix(s.albedo, litter, 0.75 * forestShare * fineImagery * (1.0 - beyond));
         s.roughness = mix(s.roughness, 0.9, canopy);
 
         // Crowns shade the gaps between them, which a flat surface cannot.
         s.occlusion *= mix(1.0, 0.5, canopy);
+
+    }
+
+    // Traffic, blast and runoff wear the ground round the paved slab to gravel and dirt, so the slab does not meet lawn along a ruled edge.
+    if (body.pad.w > 0.0) {
+
+        vec3 offset = (bodyUp - body.site.xyz) * body.streets.x;
+        vec2 local = vec2(dot(offset, body.pad.xyz), dot(offset, cross(body.site.xyz, body.pad.xyz)));
+        float outside = max(abs(local.x), abs(local.y)) - body.pad.w;
+
+        if (outside < 40.0) {
+
+            float ragged = ValueNoise(vDetail * 0.125, DetailPeriod * 0.125) * 0.65 + ValueNoise(vDetail * 0.5 + 3.0, DetailPeriod * 0.5) * 0.35;
+            float worn = 1.0 - smoothstep(0.0, 6.0 + 22.0 * ragged, outside + 4.0 * ragged);
+            vec3 gravel = vec3(0.2, 0.18, 0.145) * (0.7 + 0.6 * ragged);
+
+            // Grime washed off the slab darkens its first metres.
+            gravel *= mix(0.6, 1.0, smoothstep(0.0, 3.0, outside));
+
+            s.albedo = mix(s.albedo, gravel, 0.9 * worn);
+            s.roughness = mix(s.roughness, 0.95, worn);
+
+        }
 
     }
 

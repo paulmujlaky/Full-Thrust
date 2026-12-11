@@ -201,7 +201,7 @@ public static class SourceModel {
 
     }
 
-    private static TextureData[] Shrink(TextureData[] textures, int limit) {
+    public static TextureData[] Shrink(TextureData[] textures, int limit) {
 
         if (limit <= 0) {
 
@@ -233,7 +233,7 @@ public static class SourceModel {
 
     }
 
-    private static byte[] EncodeJpeg(TextureData texture) {
+    public static byte[] EncodeJpeg(TextureData texture) {
 
         var path = Path.Combine(Path.GetTempPath(), $"modelgen-{Guid.NewGuid():N}.jpg");
 

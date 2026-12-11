@@ -375,11 +375,11 @@ public sealed class Renderer : IDisposable {
             SunDirection = new float4(lighting.SunDirection, lighting.SunCosAngularRadius),
             SunIlluminance = new float4(lighting.SunIlluminance, 0),
 
-            AmbientUp = new float4(lighting.AmbientUp, lighting.MinimumAmbientLux * lighting.AmbientScale),
+            AmbientUp = new float4(lighting.AmbientUp, (float)SceneLighting.MinimumAmbientLux),
             SkyIrradiance = new float4(lighting.SkyIrradiance, 0),
-            GroundIrradiance = new float4(lighting.GroundIrradiance, lighting.AmbientScale),
+            GroundIrradiance = new float4(lighting.GroundIrradiance, 0),
 
-            Exposure = new float4(lighting.Exposure, lighting.Ev100, (float)lighting.Tonemapper, (float)(Seconds % 3600.0)),
+            Exposure = new float4(lighting.Exposure, lighting.Ev100, 0, (float)(Seconds % 3600.0)),
 
             Viewport = new float4(Swapchain.Extent.Width, Swapchain.Extent.Height, 1.0f / Swapchain.Extent.Width, 1.0f / Swapchain.Extent.Height),
 

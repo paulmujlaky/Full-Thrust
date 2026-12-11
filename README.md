@@ -52,25 +52,20 @@ dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
 
 `fetch`, `prepare`, `earth` and `moon` run the steps one at a time. `stats <pack>` summarises a pack, and `map <pack> relief|cover|albedo <prefix> [lat lon span]` renders previews. `--sources` and `--output` move the cache and the packs, `--threads` limits the workers, and `--affinity <hex mask>` pins the bake to chosen cores. Set `FULLTHRUST_TERRAIN` to load packs from another folder. Tests bake small stand-in packs of their own. Data sources and licences are listed in `tools/FullThrust.TerrainBake/NOTICE.md`.
 
-## Tools
+## Captures
 
-On Windows, `./tools/Capture-Visuals.ps1` builds Release once and captures the empty-scene views: `lake`, `coast`, `shore`, `open-water`, `florida` (from orbit) and `haze`. The craft views `pad`, `liftoff`, `capsule`, `engines`, `night-pad`, `staging`, `earth`, `moon` and `reentry` start their own scenarios. Select views and resolution with `./tools/Capture-Visuals.ps1 -View staging,earth,moon,reentry -Window 2560x1440`, and pin cores with `-Affinity FFFF0000`. Each view writes one PNG under `captures/visual-review`. Use `-Output` to keep a separate comparison run.
+`tools/Capture.ps1` is the one capture tool. It builds Release, runs the game headless (any run with `--frames` renders to a hidden window and exits), and writes `<name>.png` plus `<name>.log` (frame and per-pass GPU timings) to `captures/latest`.
 
-To hunt flicker, `--capture-tail N` writes the last N consecutive frames, and `--disable-pass CloudShadows,ShadowMaps` switches render passes off by name (spaces optional).
-
-Use the `engines` and `night-pad` views to inspect nozzle alignment and pad lighting. In the game command line, `--camera-part engine-harrier-9` places the camera pivot on that part of the selected rocket.
-
-For a repeatable liftoff view, run the following command. After warmup each rendered frame advances the simulation by 1/60 of a second. The game writes the final frame and reports measured GPU time.
-
-```sh
-dotnet run -c Release --project src/FullThrust.Game -- --rocket harrier --scenario launchpad --stage 1 --throttle 1 --sas --camera-distance 110 --camera-yaw 65 --camera-pitch -8 --frames 300 --capture-fps 60 --capture-last --capture-dir captures/liftoff --window 1280x720 --no-overlay --no-vsync
+```powershell
+./tools/Capture.ps1 -View coast,pad              # named views from tools/capture-views.json, or -View all
+./tools/Capture.ps1 -Shot '--camera-site 28.5,-80.6,300 --debug-view levels' -Name lod
 ```
 
-To stress test the garbage collector, run the following command:
+`-Window 2560x1440`, `-Output captures/before`, `-Tail 8` (last 8 frames, for flicker), `-Overlay` (include the debug UI), `-NoBuild`. Set `FULLTHRUST_AFFINITY=FFFF0000` to pin every capture to the E-cores. Add a view by adding a line to `tools/capture-views.json`.
 
-```sh
-dotnet run tools/GcStress/GcStress.cs -- 15
-```
+Useful game flags in a shot: `--camera-part <part>`, `--sun <azimuth>,<elevation>`, `--ev100 <n>`, `--debug-view ao|cascades|levels`, `--disable-pass CloudShadows,ShadowMaps`, `--no-taa`, `--no-scatter`. F12 saves a screenshot in an interactive session.
+
+## Models
 
 To generate models from GLB files, run the following command:
 

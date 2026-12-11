@@ -84,8 +84,8 @@ public sealed class CloudData {
 
     public double Thickness { get; set; } = 4000;
 
-    // Fraction of the sky covered, 0 to 1.
-    public double Coverage { get; set; } = 0.45;
+    // Scales the cover the climate weather map gives; 1 keeps it as generated.
+    public double Coverage { get; set; } = 1;
 
     // Size of one weather system.
     public double WeatherScale { get; set; } = 60_000;

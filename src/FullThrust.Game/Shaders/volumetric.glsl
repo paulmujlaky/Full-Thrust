@@ -541,6 +541,7 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     }
 
     vec3 body = QuaternionRotate(v.axis, relative);
+    vec4 systems = WeatherSystems(body);
     float weather = CloudWeather(shapeNoise, body, v.params1.z, v.params1.w, v.params1.y);
 
     if (weather <= 0.0) {
@@ -555,8 +556,8 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     vec4 coarse = texture(shapeNoise, cell * 0.125 + 0.37 + 0.83 * driftField);
     float towers = smoothstep(0.32, 0.80, coarse.r);
 
-    // Flat bases and rounded tops that rise where the weather is densest.
-    float top = (0.35 + 0.65 * weather) * (0.6 + 0.4 * towers);
+    // Flat bases and rounded tops: shallow trade cumulus and decks, deep where the climate convects or fronts lift the air.
+    float top = (0.14 + 0.86 * systems.r) * (0.55 + 0.45 * towers) * (0.65 + 0.35 * weather);
     float base = 0.10 * smoothstep(0.2, 0.8, coarse.b) * (1.0 - 0.6 * weather);
     float gradient = smoothstep(base, base + 0.08, h) * clamp(Remap(h, top * 0.6, top, 1.0, 0.0), 0.0, 1.0);
 
@@ -582,6 +583,9 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
         billows = mix(billows, clamp(Remap(shape.r * rise, fbm - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0), shapeWeight);
 
     }
+
+    // Stratiform cloud fills its layer evenly; only cumulus keeps the billows' gaps.
+    billows = mix(0.78 + 0.14 * coarse.g, billows, 0.3 + 0.7 * systems.b);
 
     float density = clamp(Remap(billows * gradient, 1.0 - weather, 1.0, 0.0, 1.0), 0.0, 1.0);
     density *= mix(0.18, 1.0, smoothstep(0.18, 0.80, coarse.g)) * sqrt(weather);
@@ -688,7 +692,7 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
         vec4 warp = texture(shapeNoise, cell * 0.036);
         vec3 streak = cell * vec3(1.7, 7.0, 9.0) + 2.5 * warp.rgb + vec3(v.params1.w, 0.0, 0.0);
         vec4 systems = WeatherSystems(body);
-        float weather = sqrt(systems.a) * smoothstep(0.32, 0.68, warp.g) * v.params1.y;
+        float weather = systems.g * smoothstep(0.32, 0.68, warp.g) * v.params1.y;
         float fibres = texture(shapeNoise, streak).r;
         float fine = texture(detailNoise, streak * 2.1).g;
         float density = weather * smoothstep(0.31, 0.78, fibres * 0.78 + fine * 0.22);

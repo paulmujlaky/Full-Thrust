@@ -4,24 +4,6 @@ using FullThrust.Core.Space;
 
 namespace FullThrust.Game.Rendering;
 
-public enum EclipseTest {
-
-    None,
-    Solar,
-    Lunar,
-
-}
-
-public enum Tonemapper {
-
-    Aces,
-    AgX,
-    PbrNeutral,
-    Reinhard,
-    Clamp,
-
-}
-
 // Physical light levels for the frame: lux for the sun, with a hemisphere ambient standing in for sky and planetshine.
 public sealed class SceneLighting {
 
@@ -29,6 +11,9 @@ public sealed class SceneLighting {
     private const double SkyFraction = 0.18;
 
     private const double PlanetAlbedo = 0.3;
+
+    // Starlight and airglow on the dark side; auto exposure brings it up to a readable level.
+    public const double MinimumAmbientLux = 0.5;
 
     private static readonly double3 SkyTint = new(0.45, 0.62, 1.0);
 
@@ -48,25 +33,8 @@ public sealed class SceneLighting {
 
     public float Ev100 { get; set; } = 15.0f;
 
-    public Tonemapper Tonemapper { get; set; } = Tonemapper.Aces;
-
-    public float AmbientScale { get; set; } = 1.0f;
-
-    // Starlight and airglow on the dark side; auto exposure brings it up to a readable level.
-    public float MinimumAmbientLux { get; set; } = 0.5f;
-
-    public bool OverrideSun { get; set; }
-
-    // Debug aid for inspecting models: the sun shines from over the camera's shoulder.
-    public bool Headlight { get; set; }
-
-    public float3 SunOverride { get; set; } = float3.Normalize(new float3(0.6f, 0.7f, 0.35f));
-
     // Degrees of azimuth from north and elevation above the camera's local horizon; for inspecting lighting.
     public float2? SunAzimuthElevation { get; set; }
-
-    // Debug aid: lines the sun up behind a moon so its shadow falls on the planet below the camera (solar), or behind the planet so the moon is shaded (lunar).
-    public EclipseTest Eclipse { get; set; }
 
     // xyz centre relative to the camera, w radius, for the bodies nearest the camera.
     public ReadOnlySpan<float4> Occluders => _occluders;
@@ -93,16 +61,10 @@ public sealed class SceneLighting {
 
     public PointLights SiteLights { get; } = new();
 
-    public void Update(CelestialSystem system, double universalTime, double3 camera, double3 cameraForward, double3 cameraUp) {
+    public void Update(CelestialSystem system, double universalTime, double3 camera) {
 
         var sun = system.Sun;
-        var direction = OverrideSun ? SpaceMath.ToDouble(SunOverride) : sun.DirectionAt(universalTime);
-
-        if (Headlight) {
-
-            direction = double3.Normalize(cameraUp * 0.6 - cameraForward + double3.Cross(cameraForward, cameraUp) * 0.4);
-
-        }
+        var direction = sun.DirectionAt(universalTime);
 
         var body = system.DominantBodyAt(camera, universalTime);
         var offset = camera - system.StateAt(body.Index, universalTime).Position;
@@ -110,16 +72,6 @@ public sealed class SceneLighting {
         UpdateOccluders(system, universalTime, camera);
         UpdateShadowAnchor(body, universalTime, offset);
 
-        if (Eclipse != EclipseTest.None && FindMoon(system) is { Parent: { } planet } moon) {
-
-            var moonPosition = system.StateAt(moon.Index, universalTime).Position;
-            var planetPosition = system.StateAt(planet.Index, universalTime).Position;
-
-            var below = planetPosition + double3.Normalize(camera - planetPosition) * planet.Radius;
-
-            direction = double3.Normalize(Eclipse == EclipseTest.Solar ? moonPosition - below : planetPosition - moonPosition);
-
-        }
         var distance = Math.Max(offset.Length(), body.Radius);
         var up = offset / Math.Max(offset.Length(), 1e-9);
 
@@ -160,8 +112,8 @@ public sealed class SceneLighting {
         var ground = new double3(planetshine) + sky * PlanetAlbedo;
         var floor = NightTint * MinimumAmbientLux;
 
-        SkyIrradiance = SpaceMath.ToFloat((sky + floor) * AmbientScale);
-        GroundIrradiance = SpaceMath.ToFloat((ground + floor * 0.5) * AmbientScale);
+        SkyIrradiance = SpaceMath.ToFloat(sky + floor);
+        GroundIrradiance = SpaceMath.ToFloat(ground + floor * 0.5);
 
     }
 
@@ -218,22 +170,6 @@ public sealed class SceneLighting {
             _occluderGlow[slot] = body.Atmosphere?.Scattering is not null ? new float4(UmbraGlow, 0) : float4.Zero;
 
         }
-
-    }
-
-    private static CelestialBody? FindMoon(CelestialSystem system) {
-
-        foreach (var body in system.Bodies) {
-
-            if (body.Parent is not null) {
-
-                return body;
-
-            }
-
-        }
-
-        return null;
 
     }
 

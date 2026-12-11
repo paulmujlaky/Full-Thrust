@@ -60,6 +60,9 @@ public struct TerrainBodyUniforms {
     // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
     public float4 Site;
 
+    // xyz: the paved slab's body-fixed x axis, as the pad model is stood on the site; w: its half-width in metres, 0 for none.
+    public float4 Pad;
+
     // rgb: linear albedo of distant forest canopy; w: 1 when the body has one.
     public float4 Canopy;
 
@@ -101,9 +104,10 @@ public sealed class TerrainMaterials : IDisposable {
     private readonly VkSampler _sampler;
     private readonly VkSampler _tileSampler;
     private readonly VkSampler _coverSampler;
+    private readonly VkSampler _imagerySampler;
     private readonly VkDescriptorPool _pool;
 
-    public TerrainMaterials(DeviceEx device, GpuUploader uploader, float anisotropy, string texturesRoot, TerrainTileAtlas tiles, IReadOnlyList<(TerrainData Data, TerrainPalette Palette, double Radius, ITerrain Terrain)> bodies) {
+    public TerrainMaterials(DeviceEx device, GpuUploader uploader, float anisotropy, string texturesRoot, TerrainTileAtlas tiles, VkImageView imagery, IReadOnlyList<(TerrainData Data, TerrainPalette Palette, double Radius, ITerrain Terrain)> bodies) {
 
         _device = device;
 
@@ -211,6 +215,21 @@ public sealed class TerrainMaterials : IDisposable {
 
         }, null);
 
+        // Clipmap levels wrap toroidally, and the shader picks the level, so one mip suffices.
+        _imagerySampler = device.CreateSampler(new VkSamplerCreateInfo {
+
+            MagFilter = VkFilter.Linear,
+            MinFilter = VkFilter.Linear,
+            MipmapMode = VkSamplerMipmapMode.Nearest,
+            AddressModeU = VkSamplerAddressMode.Repeat,
+            AddressModeV = VkSamplerAddressMode.Repeat,
+            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            AnisotropyEnable = anisotropy > 1,
+            MaxAnisotropy = Math.Min(anisotropy, 4.0f),
+            MaxLod = 0,
+
+        }, null);
+
         SetLayout = Descriptors.CreateLayout(device, [
 
             Descriptors.Binding(0, VkDescriptorType.UniformBuffer, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit),
@@ -219,13 +238,14 @@ public sealed class TerrainMaterials : IDisposable {
             Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(6, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, 1, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 1 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 },
 
         ]);
 
@@ -237,6 +257,7 @@ public sealed class TerrainMaterials : IDisposable {
         Descriptors.WriteImage(device, Set, 3, tiles.AlbedoView, _tileSampler);
         Descriptors.WriteImage(device, Set, 4, tiles.HeightView, _tileSampler);
         Descriptors.WriteImage(device, Set, 5, tiles.CoverView, _coverSampler);
+        Descriptors.WriteImage(device, Set, 6, imagery, _imagerySampler);
 
     }
 
@@ -284,6 +305,13 @@ public sealed class TerrainMaterials : IDisposable {
             var site = terrain.Sites[0];
 
             result.Site = new float4(SpaceMath.ToFloat(site.Direction), (float)(site.Radius + 0.65 * site.Blend));
+
+            // Model x under the shortest rotation from +y to the site direction, as SpaceMath.FromTo turns the pad.
+            var d = site.Direction;
+            var axis = new double3(d.Y + d.Z * d.Z / (1 + d.Y), -d.X, -d.X * d.Z / (1 + d.Y));
+            var pad = data.Sites.Count > 0 ? data.Sites[0].Pad : 0;
+
+            result.Pad = new float4(SpaceMath.ToFloat(double3.Normalize(axis)), (float)pad);
 
         }
 
@@ -357,6 +385,7 @@ public sealed class TerrainMaterials : IDisposable {
         _device.DestroySampler(_sampler, null);
         _device.DestroySampler(_tileSampler, null);
         _device.DestroySampler(_coverSampler, null);
+        _device.DestroySampler(_imagerySampler, null);
 
         _uniforms.Dispose();
         _albedo?.Dispose();

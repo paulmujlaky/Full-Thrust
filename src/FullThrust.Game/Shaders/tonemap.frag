@@ -7,14 +7,17 @@ layout(set = 0, binding = 1) uniform sampler2D bloom;
 
 layout(push_constant) uniform Push {
 
-    int tonemapper;
-    float whitePoint;
     float bloomIntensity;
 
     // Lens: share of bright light thrown into ghosts and a halo, colour fringing at the corners in pixels, and how far the corners darken.
     float flare;
     float fringe;
     float vignette;
+
+    // Daylight white balance gains.
+    float whiteRed;
+    float whiteGreen;
+    float whiteBlue;
 
 } pc;
 
@@ -46,64 +49,6 @@ vec3 HueKeepingAces(vec3 color) {
     hue = mix(hue, vec3(white), 0.6 * smoothstep(1.0, 8.0, peak));
 
     return mix(channels, hue, 0.5 * smoothstep(1.0, 4.0, peak));
-
-}
-
-// Minimal AgX (Troy Sobotka) with a sigmoid fit; output is linear sRGB.
-vec3 AgX(vec3 color) {
-
-    const mat3 inset = mat3(0.842479, 0.0423282, 0.0423756, 0.0784336, 0.878468, 0.0784336, 0.0792237, 0.0791661, 0.879142);
-    const mat3 outset = mat3(1.19688, -0.0528969, -0.0529716, -0.0980209, 1.15190, -0.0980435, -0.0990297, -0.0989612, 1.15107);
-    const float minEv = -12.47393;
-    const float maxEv = 4.026069;
-
-    vec3 x = inset * max(color, vec3(1e-10));
-
-    x = clamp((log2(x) - minEv) / (maxEv - minEv), 0.0, 1.0);
-
-    vec3 x2 = x * x;
-    vec3 x4 = x2 * x2;
-
-    x = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
-    x = outset * x;
-
-    return pow(max(x, vec3(0.0)), vec3(2.2));
-
-}
-
-// Khronos PBR Neutral: keeps base colours faithful up to the highlights.
-vec3 PbrNeutral(vec3 color) {
-
-    const float startCompression = 0.8 - 0.04;
-    const float desaturation = 0.15;
-
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-
-    color -= offset;
-
-    float peak = max(color.r, max(color.g, color.b));
-
-    if (peak < startCompression) {
-
-        return color;
-
-    }
-
-    float d = 1.0 - startCompression;
-    float newPeak = 1.0 - d * d / (peak + d - startCompression);
-
-    color *= newPeak / peak;
-
-    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-
-    return mix(color, vec3(newPeak), g);
-
-}
-
-vec3 Reinhard(vec3 x, float white) {
-
-    return x * (1.0 + x / (white * white)) / (1.0 + x);
 
 }
 
@@ -206,7 +151,7 @@ void main() {
     }
 
     // Energy-conserving: bloom takes its share of the image rather than adding light.
-    vec3 color = mix(scene, texture(bloom, vUv).rgb, pc.bloomIntensity);
+    vec3 color = mix(scene, texture(bloom, vUv).rgb, pc.bloomIntensity) * vec3(pc.whiteRed, pc.whiteGreen, pc.whiteBlue);
 
     if (pc.flare > 0.0) {
 
@@ -219,17 +164,7 @@ void main() {
 
     color *= mix(1.0, falloff * falloff, pc.vignette);
 
-    vec3 mapped;
-
-    switch (pc.tonemapper) {
-
-        case 0: mapped = HueKeepingAces(color); break;
-        case 1: mapped = AgX(color); break;
-        case 2: mapped = PbrNeutral(color); break;
-        case 3: mapped = Reinhard(color, pc.whitePoint); break;
-        default: mapped = clamp(color, 0.0, 1.0); break;
-
-    }
+    vec3 mapped = HueKeepingAces(color);
 
     // The swapchain encodes sRGB, so dither in (approximately) encoded space and convert back.
     vec3 encoded = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2)) + Dither(gl_FragCoord.xy) / 255.0;

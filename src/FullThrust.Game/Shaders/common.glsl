@@ -86,6 +86,11 @@ layout(set = 0, binding = 0) uniform Frame {
     // The nearest sea's wave frame: [0] east and [1] north in the body frame, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..5] each cascade's two lookups' coordinates at the floating origin.
     vec4 waves[6];
 
+    // Streamed map imagery, one zoom per clipmap level: first column, first row, zoom, 1 when active; two words of loaded slots per level; gain, saturation, terrain slot, body radius.
+    vec4 imageryWindows[6];
+    ivec4 imageryMasks[3];
+    vec4 imageryParams;
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;
@@ -155,8 +160,8 @@ vec3 AmbientIrradiance(vec3 p, vec3 n) {
 
     }
 
-    // ambientUp.w is the night-time floor and groundIrradiance.w the overlay's ambient scale.
-    vec3 atmosphere = AtmosphereIrradiance(p, n) * frame.groundIrradiance.w + vec3(0.6, 0.7, 1.0) * frame.ambientUp.w;
+    // ambientUp.w is the night-time floor.
+    vec3 atmosphere = AtmosphereIrradiance(p, n) + vec3(0.6, 0.7, 1.0) * frame.ambientUp.w;
 
     return mix(hemisphere, atmosphere, weight);
 
@@ -189,7 +194,7 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
             vec3 groundNormal = normalize(direction * hit - center);
             float day = max(0.0, dot(groundNormal, frame.sunDirection.xyz));
             vec3 tint = AtmosphereEnabled() ? vec3(0.12, 0.18, 0.25) : vec3(0.16, 0.15, 0.14);
-            vec3 globe = frame.sunIlluminance.rgb * tint * day * disc * frame.groundIrradiance.w / PI;
+            vec3 globe = frame.sunIlluminance.rgb * tint * day * disc / PI;
             return mix(globe, hemisphere, smoothstep(0.16, 0.48, roughness));
 
         }
@@ -226,7 +231,7 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
 
     vec3 environment = mix(sky, AtmosphereIrradiance(p, -up) / PI, below);
 
-    environment = environment * frame.groundIrradiance.w + vec3(0.6, 0.7, 1.0) * frame.ambientUp.w / PI;
+    environment = environment + vec3(0.6, 0.7, 1.0) * frame.ambientUp.w / PI;
 
     return mix(hemisphere, environment, weight);
 
@@ -406,7 +411,7 @@ vec3 ShadeSurface(Surface s, vec3 p, vec3 n, vec3 v, float shadow) {
         // Cloud bases redistribute part of the intercepted sunlight across the sky hemisphere.
         vec3 luma = vec3(0.2126, 0.7152, 0.0722);
         float diffuseSky = dot(transmitted, luma) * mix(0.085, 0.38, skyView);
-        irradiance = mix(irradiance, vec3(dot(irradiance, luma)), cover) + diffuseSky * frame.groundIrradiance.w;
+        irradiance = mix(irradiance, vec3(dot(irradiance, luma)), cover) + diffuseSky;
         vec3 cloudReflection = vec3(dot(reflected, luma)) * 0.55 + irradiance * (0.45 / PI);
         reflected = mix(reflected, cloudReflection, cover);
 
@@ -633,7 +638,7 @@ vec3 QuaternionRotate(vec4 q, vec3 v) {
 
 }
 
-// Cloud coverage at a body-fixed point: local weather thinned or thickened by systems a thousand kilometres across.
+// Weather at a body-fixed point, from planet_weather.comp: r cloud depth, g cirrus cover, b cumuliform share, a low and middle cloud cover.
 vec4 WeatherSystems(vec3 body) {
 
     vec3 p = normalize(body);
@@ -648,10 +653,10 @@ vec4 WeatherSystems(vec3 body) {
 float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, float coverage) {
 
     vec3 coord = body * inverseScale + vec3(drift, 0.0, 0.0);
-    float satellite = WeatherSystems(body).a;
+    float cover = WeatherSystems(body).a;
     float billow = texture(noise, coord).r;
 
-    return clamp(sqrt(satellite) * coverage * (1.5 + 0.5 * billow), 0.0, 1.0);
+    return clamp(cover * coverage * (0.7 + 0.6 * billow), 0.0, 1.0);
 
 }
 

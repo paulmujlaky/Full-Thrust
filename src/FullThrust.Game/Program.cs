@@ -63,27 +63,10 @@ options.StartTime = Number("--ut", 0);
 options.SmokeStages = (int)Number("--stage", 0);
 options.SmokeAutoStage = args.Contains("--auto-stage");
 options.SmokeSas = args.Contains("--sas");
-options.GcEvery = (int)Number("--gc-every", 0);
-
-if (Value("--translate")?.Split(',') is [var tx, var ty, var tz]) {
-
-    options.SmokeTranslation = new Brutal.Numerics.float3(float.Parse(tx, CultureInfo.InvariantCulture), float.Parse(ty, CultureInfo.InvariantCulture), float.Parse(tz, CultureInfo.InvariantCulture));
-
-}
-
-options.Headlight = args.Contains("--headlight");
-options.ShowTerrainLevels = args.Contains("--terrain-levels");
 options.DebugView = Value("--debug-view");
 options.DisabledPasses = Value("--disable-pass")?.Replace(" ", "").Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
 options.Ev100 = Number("--ev100", double.NaN);
 options.Sun = Value("--sun");
-
-if (Value("--eclipse") is { } eclipse) {
-
-    options.Eclipse = Enum.Parse<FullThrust.Game.Rendering.EclipseTest>(eclipse, ignoreCase: true);
-
-}
-options.DebugVolume = args.Contains("--debug-volume");
 options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
 options.CameraSpeed = Number("--camera-speed", 0);

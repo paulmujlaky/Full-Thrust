@@ -183,7 +183,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         CompositePass = new Composite(this, shaders, frames.SetLayout);
 
         frames.WriteImage(GlobalBindings.CloudNoise, _noise.Shape, _noise.Sampler, VkImageLayout.General);
-        frames.WriteImage(GlobalBindings.WeatherMap, _noise.Weather, _noise.Sampler);
+        frames.WriteImage(GlobalBindings.WeatherMap, _noise.Weather, _noise.Sampler, VkImageLayout.General);
 
     }
 

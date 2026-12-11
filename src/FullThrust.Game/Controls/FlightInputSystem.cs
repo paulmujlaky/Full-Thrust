@@ -26,9 +26,6 @@ public sealed class FlightInputSystem : ISystem {
     // While the free camera flies, its keys are not the craft's.
     public bool Suspended { get; set; }
 
-    // Held on top of the keys, for scripted runs.
-    public float3 HeldTranslation { get; set; }
-
     public void Update(World world, in SimTime time) {
 
         var craft = _focus.Craft;
@@ -48,7 +45,7 @@ public sealed class FlightInputSystem : ISystem {
         control.Translation = new float3(
             _input.Axis(GlfwKey.J, GlfwKey.L),
             _input.Axis(GlfwKey.N, GlfwKey.H),
-            _input.Axis(GlfwKey.I, GlfwKey.K)) + HeldTranslation;
+            _input.Axis(GlfwKey.I, GlfwKey.K));
 
         var throttle = control.Throttle + _input.Axis(GlfwKey.LeftControl, GlfwKey.LeftShift) * ThrottleRate * (float)time.RealDeltaTime;
 

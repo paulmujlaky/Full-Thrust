@@ -92,6 +92,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private readonly TerrainWorkers _workers;
     private readonly TerrainMaterials _materials;
     private readonly TerrainTileAtlas _atlas;
+    private readonly ImageryStreamer _imagery;
 
     private readonly Dictionary<ulong, int> _slotOf = new(SlotCount + JobCount * 2);
     private readonly Slot[] _slots = new Slot[SlotCount];
@@ -153,7 +154,10 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         _bodies = bodies.ToArray();
         _atlas = new TerrainTileAtlas(device, uploader, bodies.Any(b => b.Tiles != null) ? TileCapacity : 1);
-        _materials = new TerrainMaterials(device, uploader, anisotropy, texturesRoot, _atlas, bodies.Select(b => (b.Data, b.Palette, b.Body.Radius, b.Terrain)).ToArray());
+        var imagery = _bodies.FirstOrDefault(b => b.Data.Imagery is not null);
+
+        _imagery = new ImageryStreamer(device, uploader, imagery?.Data.Imagery, imagery?.Body.Radius ?? 1, imagery?.Slot ?? -1);
+        _materials = new TerrainMaterials(device, uploader, anisotropy, texturesRoot, _atlas, _imagery.View, bodies.Select(b => (b.Data, b.Palette, b.Body.Radius, b.Terrain)).ToArray());
         _workers = new TerrainWorkers(JobCount, Math.Clamp(Environment.ProcessorCount - 3, 1, 4));
 
         // The face roots stay resident, so every chunk always has some imagery while its own tile streams in.
@@ -325,6 +329,12 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             var detail = double.Lerp(1, Math.Clamp(body.Data.OrbitalDetailScale, 1, 5), orbital);
             body.Quadtree.Update(local, body, detail);
 
+            if (body.Slot == _imagery.BodySlot) {
+
+                _imagery.Prepare(local);
+
+            }
+
         }
 
     }
@@ -356,6 +366,8 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         var waves = false;
 
         uniforms.Waves = default;
+
+        _imagery.Fill(ref uniforms.ImageryWindow, ref uniforms.ImageryMask, ref uniforms.ImageryParams);
 
         foreach (var body in _bodies) {
 
@@ -409,6 +421,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         var uploads = 0;
 
         _atlas.BeginFrame(_frame, cmd, frame.FrameIndex);
+        _imagery.Upload(cmd, frame.FrameIndex);
 
         while (uploads < UploadsPerFrame && _atlas.CanUpload && _workers.TryTakeCompleted(out var index)) {
 
@@ -550,6 +563,8 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     public static int VertexStride => VertexBytes;
 
     public TerrainTileAtlas Atlas => _atlas;
+
+    public ImageryStreamer Imagery => _imagery;
 
     // Free slots first, then the oldest chunk not touched for long enough that no frame in flight can still read it.
     private int AllocateSlot() {
@@ -717,6 +732,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         _workers.Dispose();
         _materials.Dispose();
         _atlas.Dispose();
+        _imagery.Dispose();
 
         _device.DestroyPipeline(_pipeline, null);
         _device.DestroyPipeline(_depthPipeline, null);

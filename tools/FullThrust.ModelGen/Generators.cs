@@ -23,6 +23,7 @@ public static class Generators {
             "crop" => Crop(recipe, modelsRoot),
             "launchpad" => LaunchPad(recipe),
             "plant" => Botanical.Build(recipe),
+            "scanned-tree" => TreeScan.Build(recipe, modelsRoot),
             _ => throw new InvalidDataException($"{recipe.Output}: unknown recipe type '{recipe.Type}'."),
 
         };

@@ -117,6 +117,21 @@ public sealed class Recipe {
     // plant: 0 for the full model, 1 for the simplified distant one.
     public int Lod { get; set; }
 
+    // scanned-tree: materials whose triangles are needles or leaves, matched by name fragment; they become cards.
+    public List<string> FoliageMaterials { get; set; } = [];
+
+    // scanned-tree: the edge of a foliage card's cell in metres, at the full level.
+    public double CardSize { get; set; }
+
+    // scanned-tree: foliage colour multiplier.
+    public double[]? Tint { get; set; }
+
+    // scanned-tree: horizontal stretch after scaling to length, for crowns broader than the scan's.
+    public double Spread { get; set; }
+
+    // scanned-tree: wood triangles whose edges are all shorter than this, in metres, are twigs and go into the cards; 0 keeps all wood as mesh.
+    public double TwigEdge { get; set; }
+
     public float3 PaintColor => Color(Paint);
 
     public float3 AccentColor => Color(Accent);

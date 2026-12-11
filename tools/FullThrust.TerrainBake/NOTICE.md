@@ -7,6 +7,7 @@ Earth
 - Land cover: Buchhorn, M. et al., Copernicus Global Land Service: Land Cover 100m, collection 3, epoch 2019, globe (v3.0.1), doi:10.5281/zenodo.3939050. Licensed CC BY 4.0. [Source](https://zenodo.org/records/3939050)
 - Launch site elevation: U.S. Geological Survey, 3D Elevation Program 1/3 arc-second DEM, tile n29w081. Public domain. [Source](https://www.usgs.gov/3d-elevation-program)
 - Launch site land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Zanaga, D. et al., ESA WorldCover 10 m 2021 v200, doi:10.5281/zenodo.7254221. Licensed CC BY 4.0. [Source](https://esa-worldcover.org)
+- Streamed surface colour near the ground (not baked; fetched at run time and cached under `cache/imagery`): Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016). Licensed CC BY 4.0. [Source](https://s2maps.eu)
 
 Moon
 

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime;
 using Brutal.GlfwApi;
 using Brutal.Logging;
 using Brutal.Numerics;
@@ -63,20 +62,11 @@ public sealed class GameOptions {
 
     public double CameraYaw = double.NaN;
 
-    public bool Headlight;
-
-    public bool ShowTerrainLevels;
-
     // NaN keeps the default daylight exposure.
     public double Ev100 = double.NaN;
 
     // "azimuth,elevation" in degrees relative to the local horizon.
     public string? Sun;
-
-    public EclipseTest Eclipse;
-
-    // Puts a ball of smoke beside the camera target.
-    public bool DebugVolume;
 
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
@@ -84,7 +74,7 @@ public sealed class GameOptions {
     // Metres per second the site camera travels along its yaw, holding its height above the ground.
     public double CameraSpeed;
 
-    // Replaces the shaded scene with a debug view for captures: "ao" or "cascades".
+    // Replaces the shaded scene with a debug view for captures: "ao", "cascades" or "levels".
     public string? DebugView;
 
     // Render passes switched off by name at start, for isolating what a pass contributes.
@@ -115,11 +105,6 @@ public sealed class GameOptions {
 
     public bool SmokeSas;
 
-    public float3 SmokeTranslation;
-
-    // Forces a full compacting collection every this many frames, so heap corruption and untracked references surface early.
-    public int GcEvery;
-
     public int CaptureEvery;
 
     // Consecutive frames captured at the end of the run, for spotting flicker between them.
@@ -141,8 +126,6 @@ public sealed class GameApp : IDisposable {
 
     // Metres the orbit camera keeps above the ground.
     private const double CameraClearance = 2.0;
-
-    private static readonly double[] StageCaptureDelays = [0.5, 2.0];
 
     private readonly GameOptions _options;
 
@@ -202,7 +185,6 @@ public sealed class GameApp : IDisposable {
 
     private int _pendingStages;
     private double _lastStageTime = double.NegativeInfinity;
-    private int _stageCaptures;
     private bool _profileAfterCapture;
 
     // Latitude and longitude in degrees and metres above the ground, from --camera-site.
@@ -256,9 +238,11 @@ public sealed class GameApp : IDisposable {
         Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_NO_API);
         Glfw.WindowHint(GlfwWindowHint.Resizable, Glfw.Constants.GLFW_TRUE);
 
+        // Scripted runs render to a hidden window so captures never take over the desktop.
         if (options.SmokeFrames > 0) {
 
-            Glfw.WindowHint(GlfwWindowHint.Decorated, Glfw.Constants.GLFW_FALSE);
+            Glfw.WindowHint(GlfwWindowHint.Visible, Glfw.Constants.GLFW_FALSE);
+            Glfw.WindowHint(GlfwWindowHint.FocusOnShow, Glfw.Constants.GLFW_FALSE);
 
         }
 
@@ -266,8 +250,6 @@ public sealed class GameApp : IDisposable {
         _input = new InputState(_window);
 
         _vulkan = new VulkanContext(_window, options.Validation);
-        _lighting.Headlight = options.Headlight;
-        _lighting.Eclipse = options.Eclipse;
 
         if (options.Sun?.Split(',') is [var azimuth, var elevation]) {
 
@@ -308,17 +290,13 @@ public sealed class GameApp : IDisposable {
         _orbitDraw = new OrbitDebugDraw(_bodies, _predictor, _lines);
         _craftDraw = new CraftDebugDraw(_world, _lines);
 
-        var shapes = CreatePasses();
+        CreatePasses();
 
         _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer, _vulkan));
-        _debugUi.AddPanel(new SimulationPanel(_world, _clock, _origin, _stats, _scene, shapes));
-        _debugUi.AddPanel(new TweaksPanel(_clock, _origin, _renderer, _camera, _flightInput));
+        _debugUi.AddPanel(new ScenarioPanel(ResetScenario, _scene, _orbitDraw, _craftDraw, _camera, _warp, _clock));
         _debugUi.AddPanel(new OrbitPanel(_world, _bodies, _clock, _scene, _predictor, _orbitEvents));
-        _debugUi.AddPanel(new TimeWarpPanel(_warp, _clock));
-        _debugUi.AddPanel(new ScenarioPanel(ResetScenario, _scene, _orbitDraw, _craftDraw, _camera, CaptureNow));
         _debugUi.AddPanel(new CraftPanel(_world, _focus, _bodies, _parts, _physicsFrame, _physics, _flight));
         _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
-        _debugUi.AddPanel(new ControlsPanel());
 
         _origin.ShiftTo(_world.IsAlive(_scene.Craft) ? _world.Get<Transform>(_scene.Craft).Position : _camera.Camera.Position);
 
@@ -390,7 +368,7 @@ public sealed class GameApp : IDisposable {
 
     private static double CraftDistance(RocketPreset rocket) => Math.Max(25, rocket.Height * 1.6);
 
-    private DebugShapePass CreatePasses() {
+    private void CreatePasses() {
 
         var shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
 
@@ -402,7 +380,7 @@ public sealed class GameApp : IDisposable {
 
         _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"));
 
-        _terrain.ShowLevels = _options.ShowTerrainLevels;
+        _terrain.ShowLevels = _options.DebugView == "levels";
         _renderer.AddPass(_terrain);
         _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames));
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera);
@@ -443,12 +421,6 @@ public sealed class GameApp : IDisposable {
         _atmosphere = new AtmosphereRenderer(_vulkan.Device, shaders, _renderer.Frames, _bodies, _origin);
         _renderer.AddPass(_atmosphere);
 
-        if (_options.DebugVolume) {
-
-            _volumetrics.AddSource(new DebugVolumeSource(() => _camera.TargetPosition, () => _clock.UniversalTime, _origin));
-
-        }
-
         _occlusion = new AmbientOcclusion(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { ShowOcclusion = _options.DebugView == "ao" };
         _renderer.Shadows.ShowCascades = _options.DebugView == "cascades";
         _renderer.AddPass(_occlusion);
@@ -481,7 +453,7 @@ public sealed class GameApp : IDisposable {
 
         _renderer.AddPass(_exposure);
         _renderer.AddPass(_bloom);
-        _renderer.AddPass(new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom));
+        _renderer.AddPass(new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom) { WhiteBalance = Daylight.WhiteBalance(_bodies) });
         _renderer.AddPass(new ImGuiPass(_debugUi.Renderer));
 
         foreach (var pass in _renderer.Passes) {
@@ -494,8 +466,6 @@ public sealed class GameApp : IDisposable {
             }
 
         }
-
-        return shapes;
 
     }
 
@@ -553,7 +523,6 @@ public sealed class GameApp : IDisposable {
             if (smoke && warmupFrames >= 0) {
 
                 DriveSmokeScript();
-                CaptureAfterStaging();
 
                 capturing = _renderer.Capture.IsPending;
 
@@ -578,13 +547,6 @@ public sealed class GameApp : IDisposable {
             Frame(smoke && warmupFrames >= 0 && _options.CaptureFrameSeconds > 0 ? _options.CaptureFrameSeconds : frameSeconds);
 
             _stats.EndFrame(frameSeconds);
-
-            if (_options.GcEvery > 0 && _stats.FrameCount % _options.GcEvery == 0) {
-
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Forced, true, true);
-
-            }
 
             if (!smoke) {
 
@@ -645,7 +607,6 @@ public sealed class GameApp : IDisposable {
             ref var control = ref _world.Get<CraftControl>(_scene.Craft);
 
             control.Sas = _options.SmokeSas;
-            _flightInput.HeldTranslation = _options.SmokeTranslation;
 
             if (_options.SmokeThrottle > 0) {
 
@@ -707,29 +668,6 @@ public sealed class GameApp : IDisposable {
         staging.Requested = true;
         _lastStageTime = _clock.UniversalTime;
         _pendingStages = Math.Max(0, _pendingStages - 1);
-        _stageCaptures = 0;
-
-    }
-
-    // With captures enabled, also grab frames shortly after each stage so separations are on record.
-    private void CaptureAfterStaging() {
-
-        if (_options.CaptureLast || _options.CaptureEvery <= 0 || _stageCaptures >= StageCaptureDelays.Length || double.IsNegativeInfinity(_lastStageTime)) {
-
-            return;
-
-        }
-
-        if (_clock.UniversalTime - _lastStageTime < StageCaptureDelays[_stageCaptures]) {
-
-            return;
-
-        }
-
-        var stage = _world.IsAlive(_scene.Craft) ? _world.Get<CraftStaging>(_scene.Craft).NextStage : 0;
-
-        _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{_scene.Rocket.Id}-{_options.Scenario}-stage{stage}-{_stageCaptures}.png"));
-        _stageCaptures++;
 
     }
 
@@ -809,7 +747,7 @@ public sealed class GameApp : IDisposable {
         var size = _window.FramebufferSize;
         var aspect = size.Y > 0 ? (float)size.X / size.Y : 1.0f;
 
-        _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.Forward, _camera.Camera.Up);
+        _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         CollectSiteLights();
         _renderer.Seconds = _clock.UniversalTime;
         _plumes!.UniversalTime = _clock.UniversalTime;

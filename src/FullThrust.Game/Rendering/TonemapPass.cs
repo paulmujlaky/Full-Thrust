@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Brutal;
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 
@@ -11,13 +12,15 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     [StructLayout(LayoutKind.Sequential)]
     private struct PushData {
 
-        public int Tonemapper;
-        public float WhitePoint;
         public float BloomIntensity;
 
         public float Flare;
         public float Fringe;
         public float Vignette;
+
+        public float WhiteRed;
+        public float WhiteGreen;
+        public float WhiteBlue;
 
     }
 
@@ -83,13 +86,14 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
     }
 
+    // Per-channel gains like a camera's daylight preset: see Daylight.WhiteBalance.
+    public float3 WhiteBalance { get; set; } = float3.One;
+
     public string Name => "Tonemap";
 
     public RenderStage Stage => RenderStage.Post;
 
     public bool Enabled { get; set; } = true;
-
-    public float WhitePoint { get; set; } = 8.0f;
 
     // Share of very bright light that reflects inside the lens into ghosts and a halo; 0 for none.
     public float LensFlare { get; set; } = 0.012f;
@@ -113,7 +117,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, _set, []);
-        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new PushData { Tonemapper = (int)_lighting.Tonemapper, WhitePoint = WhitePoint, BloomIntensity = _bloom.Intensity, Flare = LensFlare, Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f, Vignette = Vignette });
+        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new PushData { BloomIntensity = _bloom.Intensity, Flare = LensFlare, Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f, Vignette = Vignette, WhiteRed = WhiteBalance.X, WhiteGreen = WhiteBalance.Y, WhiteBlue = WhiteBalance.Z });
         cmd.Draw(3, 1, 0, 0);
 
     }

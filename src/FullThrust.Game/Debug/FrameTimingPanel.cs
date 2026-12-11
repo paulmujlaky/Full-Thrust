@@ -51,6 +51,14 @@ public sealed class FrameTimingPanel : IDebugPanel {
             ImGui.Text($"{extent.Width}x{extent.Height}  {_renderer.Swapchain.PresentMode}");
             ImGui.Text($"Validation: {(_context.ValidationEnabled ? "on" : "off")}  Recreations: {_renderer.SwapchainRecreations}");
 
+            var vsync = _renderer.VSync;
+
+            if (ImGui.Checkbox("VSync"u8, ref vsync)) {
+
+                _renderer.VSync = vsync;
+
+            }
+
             var profiler = _renderer.Profiler;
 
             ImGui.SeparatorText("GPU passes"u8);
@@ -59,10 +67,11 @@ public sealed class FrameTimingPanel : IDebugPanel {
             for (var i = 0; i < _renderer.Passes.Count && i < GpuProfiler.MaxScopes; i++) {
 
                 var pass = _renderer.Passes[i];
+                var enabled = pass.Enabled;
 
-                if (pass.Enabled) {
+                if (pass is not ImGuiPass && ImGui.Checkbox($"{pass.Name,-22} {profiler.ScopeMs(i):F3} ms###{pass.Name}", ref enabled)) {
 
-                    ImGui.Text($"{pass.Name,-22} {profiler.ScopeMs(i):F3} ms");
+                    pass.Enabled = enabled;
 
                 }
 

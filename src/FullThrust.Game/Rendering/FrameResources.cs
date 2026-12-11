@@ -4,6 +4,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Terrain;
 
 namespace FullThrust.Game.Rendering;
 
@@ -51,7 +52,7 @@ public struct FrameUniforms {
     public float4 SkyIrradiance;
     public float4 GroundIrradiance;
 
-    // x exposure, y EV100, z tonemapper, w seconds.
+    // x exposure, y EV100, z unused, w seconds.
     public float4 Exposure;
 
     public CascadeMatrices ShadowViewProjection;
@@ -107,6 +108,11 @@ public struct FrameUniforms {
 
     // The nearest sea's wave frame: see OceanWaves.Frame.
     public WaveVectors Waves;
+
+    // Streamed map imagery: see ImageryStreamer.Fill.
+    public ImageryWindows ImageryWindow;
+    public ImageryMasks ImageryMask;
+    public float4 ImageryParams;
 
 }
 

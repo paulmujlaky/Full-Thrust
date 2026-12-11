@@ -89,6 +89,55 @@ float SegmentDistance(vec3 p, vec3 a, vec3 b) {
 
 }
 
+// Value noise in face metres, shared by every layer so stands of trees, their gaps and the undergrowth between them line up.
+float StandNoise(vec2 metres, float period, uint seed) {
+
+    vec2 p = metres / period;
+    vec2 base = floor(p);
+    vec2 f = p - base;
+    uvec2 cell = uvec2(ivec2(base) + ivec2(1 << 20));
+
+    f = f * f * (3.0 - 2.0 * f);
+
+    float a = Unit(Pcg3d(uvec3(cell, seed)).x);
+    float b = Unit(Pcg3d(uvec3(cell + uvec2(1u, 0u), seed)).x);
+    float c = Unit(Pcg3d(uvec3(cell + uvec2(0u, 1u), seed)).x);
+    float d = Unit(Pcg3d(uvec3(cell + uvec2(1u, 1u), seed)).x);
+
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+
+}
+
+// Trees grow in stands with open gaps; palmetto, shrubs and grass fill in where the canopy thins.
+float StandFactor(uint kind, vec2 metres) {
+
+    float stand = StandNoise(metres, 520.0, 7101u) * 0.6 + StandNoise(metres, 170.0, 7103u) * 0.4;
+    float gap = StandNoise(metres, 140.0, 7109u) * 0.7 + StandNoise(metres, 45.0, 7111u) * 0.3;
+    float open = 1.0 - smoothstep(0.3, 0.42, gap);
+    float canopy = smoothstep(0.2, 0.8, stand) * (1.0 - open);
+
+    if (kind == KindTree || kind == KindPalm) {
+
+        return mix(0.2, 1.9, canopy);
+
+    }
+
+    if (kind == KindShrub) {
+
+        return mix(1.35, 0.7, canopy);
+
+    }
+
+    if (kind == KindGrass) {
+
+        return mix(1.25, 0.75, canopy);
+
+    }
+
+    return 1.0;
+
+}
+
 uint CoverAt(vec2 tileUv, int layer) {
 
     ivec2 texel = clamp(ivec2(floor(tileUv * TileSize)), ivec2(0), ivec2(int(TileSize) - 1));
@@ -215,6 +264,7 @@ void main() {
     float densities[16];
     float total = 0.0;
     uint coverIndex = min(cover, 19u);
+    vec2 faceMetres = (vec2(cell) + jitter) * layer.params.y;
 
     for (uint r = 0u; r < layer.info.y; r++) {
 
@@ -238,6 +288,7 @@ void main() {
         density *= slope;
         density *= mix(1.0, rule.cluster.z, shore);
         density *= mix(1.0, 2.0 * smoothstep(0.28, 0.72, clump), rule.cluster.y);
+        density *= StandFactor(uint(prototypes[rule.species.x].info.w) & 0xFFu, faceMetres);
         density = max(density, 0.0);
 
         densities[r] = density;
