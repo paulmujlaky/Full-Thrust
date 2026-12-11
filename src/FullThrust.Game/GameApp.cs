@@ -382,7 +382,7 @@ public sealed class GameApp : IDisposable {
 
         _terrain.ShowLevels = _options.DebugView == "levels";
         _renderer.AddPass(_terrain);
-        _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames));
+        _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy));
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera);
 
         _renderer.AddPass(_meshPass);

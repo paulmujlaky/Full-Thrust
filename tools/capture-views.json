@@ -20,6 +20,7 @@
     "terrain-forest-floor": "--camera-site 28.40,-80.80,7 --camera-yaw 200 --camera-pitch -12 --frames 240",
     "terrain-forest-top": "--camera-site 28.34,-80.92,450 --camera-yaw 270 --camera-pitch -55 --frames 240",
     "terrain-grass": "--camera-site 28.56,-80.68,10 --camera-yaw 120 --camera-pitch -14 --frames 240",
-    "terrain-beach": "--camera-site 28.50,-80.562,18 --camera-yaw 80 --camera-pitch -18 --frames 240"
+    "terrain-beach": "--camera-site 28.37,-80.614,25 --camera-yaw 95 --camera-pitch -20 --frames 240",
+    "terrain-surf": "--camera-site 28.37,-80.596,60 --camera-yaw 330 --camera-pitch -35 --frames 240"
 
 }

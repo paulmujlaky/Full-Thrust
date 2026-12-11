@@ -9,6 +9,9 @@ public static class TerrainWater {
     // Least depth per unit of share past the shoreline, so the shallows never read as dry.
     public const double ShelfDepth = 1.5;
 
+    // Crest of the foredune that surf and wind pile up behind an open-sea beach.
+    public const double DuneHeight = 2.5;
+
     // Quadratic B-spline weights of the texels at -1, 0 and +1 from the nearest centre, f in [-0.5, 0.5]: C1, and one texel alone still peaks above one half.
     public static void Quadratic(double f, Span<double> w) {
 
@@ -94,9 +97,12 @@ public static class TerrainWater {
         var inland = -t;
 
         // Above the water near its shore, and down to the data again beyond the share's reach.
-        sample.Height = level + Smoother(inland) * Math.Max(relative, 0) + SmoothStep(0.8, 1, inland) * Math.Min(relative, 0);
+        sample.Height = level + Smoother(inland) * Math.Max(relative, 0) + SmoothStep(0.8, 1, inland) * Math.Min(relative, 0) + Dune(inland, sample.Ocean / sample.Water);
 
     }
+
+    // A ridge behind the beach of an open-sea shore, inland from the waterline by about a third of the water's reach.
+    public static double Dune(double inland, double sea) => DuneHeight * Math.Clamp(sea, 0, 1) * SmoothStep(0.12, 0.38, inland) * (1 - SmoothStep(0.5, 0.9, inland));
 
     // Smootherstep: zero slope and curvature at both ends, so shores show no crease in the lighting.
     private static double Smoother(double t) => t * t * t * (t * (t * 6 - 15) + 10);

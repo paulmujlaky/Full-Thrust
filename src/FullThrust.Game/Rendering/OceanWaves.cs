@@ -95,8 +95,11 @@ public sealed class OceanWaves : IRenderPass {
     private readonly DeviceEx _device;
     private readonly BufferEx _spectrum;
     private readonly BufferEx _fields;
-    private readonly RenderTexture _texture;
+    private readonly ImageEx _image;
+    private readonly ImageViewEx _sampled;
+    private readonly ImageViewEx _written;
     private readonly VkSampler _sampler;
+    private bool _ready;
     private readonly VkDescriptorSetLayout _layout;
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet _set;
@@ -106,7 +109,13 @@ public sealed class OceanWaves : IRenderPass {
 
     private readonly WavePush _push;
 
-    public OceanWaves(DeviceEx device, GpuUploader uploader, ShaderLibrary shaders, FrameResources frames) {
+    // Levels down to one texel; must match WaveLevels in ocean.glsl.
+    public const int Levels = 9;
+
+    // Slopes for each cascade, then its heights; must match WaveCascades in ocean.glsl.
+    private const int Layers = 2 * Cascades;
+
+    public OceanWaves(DeviceEx device, GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, float anisotropy) {
 
         _device = device;
 
@@ -136,17 +145,36 @@ public sealed class OceanWaves : IRenderPass {
 
         });
 
-        _texture = new RenderTexture(device, "OceanWaves", VkFormat.R16G16B16A16SFloat, Size, Size, Cascades);
+        // A mip chain per cascade, so a pixel spanning many waves reads their mean slope and, from the mean square, the variance it hides.
+        _image = device.CreateImage(new ImageEx.CreateInfo {
 
-        // Repeats across the patch; along the cascades it is read at slice centres only.
+            Name = "OceanWaves",
+            ImageType = VkImageType._2D,
+            ImageFormat = VkFormat.R16G16B16A16SFloat,
+            ImageExtent = new VkExtent3D { Width = Size, Height = Size, Depth = 1 },
+            ImageMipLevels = Levels,
+            ImageArrayLayers = Layers,
+            ImageSamples = VkSampleCountFlags._1Bit,
+            ImageTiling = VkImageTiling.Optimal,
+            ImageUsage = VkImageUsageFlags.StorageBit | VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit,
+            AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+
+        });
+
+        _sampled = _image.CreateImageView(VkImageViewType._2DArray, _image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+        _written = _image.CreateImageView(VkImageViewType._2DArray, Range(0, 1), null);
+
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
             MagFilter = VkFilter.Linear,
             MinFilter = VkFilter.Linear,
-            MipmapMode = VkSamplerMipmapMode.Nearest,
+            MipmapMode = VkSamplerMipmapMode.Linear,
             AddressModeU = VkSamplerAddressMode.Repeat,
             AddressModeV = VkSamplerAddressMode.Repeat,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            AddressModeW = VkSamplerAddressMode.Repeat,
+            AnisotropyEnable = anisotropy > 1,
+            MaxAnisotropy = Math.Min(anisotropy, 8.0f),
+            MaxLod = Levels,
 
         }, null);
 
@@ -169,9 +197,9 @@ public sealed class OceanWaves : IRenderPass {
 
         Descriptors.WriteStorageBuffer(device, _set, 0, _spectrum.VkBuffer, ByteSize.Of<float4>(amplitudes.Length));
         Descriptors.WriteStorageBuffer(device, _set, 1, _fields.VkBuffer, ByteSize.Of<float2>(Size * Size * Cascades * Fields));
-        Descriptors.WriteStorageImage(device, _set, 2, _texture.View);
+        Descriptors.WriteStorageImage(device, _set, 2, _written.VkImageView);
 
-        frames.WriteImage(GlobalBindings.OceanWaves, _texture.View, _sampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.OceanWaves, _sampled.VkImageView, _sampler, VkImageLayout.General);
 
         _evolve = new ComputeKernel(device, shaders, "ocean_spectrum.comp", frames.SetLayout, _layout, ByteSize.Of<WavePush>());
         _transform = new ComputeKernel(device, shaders, "ocean_fft.comp", frames.SetLayout, _layout, ByteSize.Of<WavePush>());
@@ -189,8 +217,16 @@ public sealed class OceanWaves : IRenderPass {
 
         var cmd = frame.CommandBuffer;
         var push = _push;
+        var image = _image.VkImage;
 
-        _texture.Prepare(cmd);
+        if (!_ready) {
+
+            Barrier(cmd, Range(0, Levels), VkImageLayout.Undefined, VkAccessFlags.None, VkAccessFlags.ShaderReadBit | VkAccessFlags.ShaderWriteBit, VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.ComputeShaderBit);
+
+            _ready = true;
+
+        }
+
         Barriers.ShadersToCompute(cmd);
 
         _evolve.Dispatch(cmd, frame.FrameSet, _set, push, Size / 16, Size / 16, Cascades);
@@ -205,7 +241,53 @@ public sealed class OceanWaves : IRenderPass {
         Barriers.ComputeToShaders(cmd);
 
         _assemble.Dispatch(cmd, frame.FrameSet, _set, push, Size / 8, Size / 8, Cascades);
-        Barriers.ComputeToShaders(cmd);
+
+        // The assembled level feeds the blits, and last frame's reads of the smaller levels finish before they are overwritten.
+        Barrier(cmd, Range(0, 1), VkImageLayout.General, VkAccessFlags.ShaderWriteBit, VkAccessFlags.TransferReadBit, VkPipelineStageFlags.ComputeShaderBit, VkPipelineStageFlags.TransferBit);
+        Barrier(cmd, Range(1, Levels - 1), VkImageLayout.General, VkAccessFlags.None, VkAccessFlags.TransferWriteBit, VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.ComputeShaderBit, VkPipelineStageFlags.TransferBit);
+
+        for (var level = 1; level < Levels; level++) {
+
+            var source = Size >> (level - 1);
+            var blit = new VkImageBlit {
+
+                SrcSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = level - 1, LayerCount = Layers },
+                DstSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = level, LayerCount = Layers },
+
+            };
+
+            blit.SrcOffsets[1] = new VkOffset3D { X = source, Y = source, Z = 1 };
+            blit.DstOffsets[1] = new VkOffset3D { X = source / 2, Y = source / 2, Z = 1 };
+
+            cmd.BlitImage(image, VkImageLayout.General, image, VkImageLayout.General, [blit], VkFilter.Linear);
+            Barrier(cmd, Range(level, 1), VkImageLayout.General, VkAccessFlags.TransferWriteBit, VkAccessFlags.TransferReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.TransferBit);
+
+        }
+
+        Barrier(cmd, Range(0, Levels), VkImageLayout.General, VkAccessFlags.TransferWriteBit, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.FragmentShaderBit);
+
+    }
+
+    private static VkImageSubresourceRange Range(int level, int levels) => new() { AspectMask = VkImageAspectFlags.ColorBit, BaseMipLevel = level, LevelCount = levels, LayerCount = Layers };
+
+    private void Barrier(CommandBuffer cmd, VkImageSubresourceRange range, VkImageLayout from, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage) {
+
+        cmd.PipelineBarrier(srcStage, dstStage, VkDependencyFlags.None, [], [], [
+
+            new VkImageMemoryBarrier {
+
+                SrcAccessMask = srcAccess,
+                DstAccessMask = dstAccess,
+                OldLayout = from,
+                NewLayout = VkImageLayout.General,
+                SrcQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
+                DstQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
+                Image = _image.VkImage,
+                SubresourceRange = range,
+
+            },
+
+        ]);
 
     }
 
@@ -214,7 +296,9 @@ public sealed class OceanWaves : IRenderPass {
         _evolve.Dispose();
         _transform.Dispose();
         _assemble.Dispose();
-        _texture.Dispose();
+        _written.Dispose();
+        _sampled.Dispose();
+        _image.Dispose();
         _fields.Dispose();
         _spectrum.Dispose();
 

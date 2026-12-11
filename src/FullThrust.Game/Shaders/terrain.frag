@@ -477,9 +477,60 @@ float SplineHeight(vec3 coord, float heightScale) {
 
 }
 
+// Texels from the nearest land within three, as a smooth minimum over round texels, so surf lines bend with the coast instead of stepping with the texels.
+float ShoreDistance(vec3 coord) {
+
+    vec2 t = coord.xy * TileSize - 0.5;
+    ivec2 centre = ivec2(floor(t + 0.5));
+    int layer = int(coord.z);
+    float near = 0.0;
+
+    for (int j = -3; j <= 3; j++) {
+
+        for (int i = -3; i <= 3; i++) {
+
+            ivec2 texel = centre + ivec2(i, j);
+            uint c = texelFetch(coverTiles, ivec3(texel, layer), 0).r;
+
+            if (c != 1u && c != 2u) {
+
+                near += exp(-4.0 * length(t - vec2(texel)));
+
+            }
+
+        }
+
+    }
+
+    return near > 0.0 ? max(-log(near) / 4.0 - 0.5, 0.0) : 1e3;
+
+}
+
+// The deepest bed some reach in texels around, in metres: an open coast shelves away into deep water, a lagoon stays shallow.
+float OpenWaterNearby(vec3 coord, float heightScale, float reach) {
+
+    float e = reach / TileSize;
+    float a = textureLod(heightTiles, coord + vec3(e, 0.0, 0.0), 0.0).r;
+    float b = textureLod(heightTiles, coord - vec3(e, 0.0, 0.0), 0.0).r;
+    float c = textureLod(heightTiles, coord + vec3(0.0, e, 0.0), 0.0).r;
+    float d = textureLod(heightTiles, coord - vec3(0.0, e, 0.0), 0.0).r;
+
+    return min(min(a, b), min(c, d)) * heightScale;
+
+}
+
 float Smoother(float t) {
 
     return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+
+}
+
+// Must match TerrainWater.DuneHeight and Dune.
+const float DuneHeight = 2.5;
+
+float Dune(float inland, float sea) {
+
+    return DuneHeight * sea * smoothstep(0.12, 0.38, inland) * (1.0 - smoothstep(0.5, 0.9, inland));
 
 }
 
@@ -498,7 +549,9 @@ float ShapedShore(float height, TileWater tw) {
 
     }
 
-    return Smoother(-t) * max(relative, 0.0) + smoothstep(0.8, 1.0, -t) * min(relative, 0.0);
+    float sea = clamp(tw.sea / max(tw.water, 1e-4), 0.0, 1.0);
+
+    return Smoother(-t) * max(relative, 0.0) + smoothstep(0.8, 1.0, -t) * min(relative, 0.0) + Dune(-t, sea);
 
 }
 
@@ -664,8 +717,10 @@ void main() {
 
         float open = weights[0] + weights[1] + weights[3];
         float greenness = (2.0 * imageryTone.g - imageryTone.r - imageryTone.b) / max(imageryTone.r + imageryTone.g + imageryTone.b, 1e-4);
-        float grass = smoothstep(0.08, 0.22, greenness);
-        float sand = (1.0 - grass) * smoothstep(0.1, 0.22, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
+
+        // The strip the waves wash is beach whatever the imagery, whose shallows bleed teal onto it.
+        float grass = smoothstep(0.08, 0.22, greenness) * (ocean ? smoothstep(0.4, 1.5, shore) : 1.0);
+        float sand = (1.0 - grass) * smoothstep(0.14, 0.26, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
 
         weights[0] = mix(weights[0], open * grass, regrade);
         weights[1] = mix(weights[1], open * (1.0 - grass - sand), regrade);
@@ -934,6 +989,16 @@ void main() {
     Surface s;
 
     s.albedo = mix(macro, albedo, detail);
+
+    // Bright imagery, glare off roofs or bare limestone, would turn bare ground to snow: soil and dry sand rarely reflect more than a quarter.
+    float lit = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+
+    if (lit > 0.2) {
+
+        s.albedo *= mix(1.0, (0.2 + 0.35 * (lit - 0.2)) / lit, 1.0 - clamp(weights[5], 0.0, 1.0));
+
+    }
+
     s.metallic = 0.0;
     s.roughness = mix(vSurface.a, roughness, detail);
     s.occlusion = mix(1.0, occlusion, detail);
@@ -1027,14 +1092,15 @@ void main() {
     }
 
     // Wet ground just above the waterline is darker and glossier, unless trees stand on it; with cover data, only within a texel of mapped water, since low ground inland is dry.
-    if (ocean && shore >= 0.0 && shore < 1.5) {
+    if (ocean && shore >= 0.0 && shore < 0.8) {
 
-        float wet = (1.0 - smoothstep(0.0, 1.5, shore)) * (1.0 - forestShare) * (tileLayer >= 0 ? smoothstep(0.0, 0.25, tileWater.water) : 1.0);
+        float wet = (1.0 - smoothstep(0.0, 0.8, shore)) * (1.0 - forestShare) * (tileLayer >= 0 ? smoothstep(0.0, 0.25, tileWater.water) : 1.0);
 
         s.albedo *= 1.0 - 0.45 * wet;
-        s.roughness = mix(s.roughness, 0.25, wet);
+        s.roughness = mix(s.roughness, 0.4, wet);
 
     }
+
 
     // The shoreline follows the signed height, so coasts are smooth between vertices and texels; lakes are the same water, calmer.
     if (ocean && shore < 0.0) {
@@ -1063,15 +1129,41 @@ void main() {
 
         // At grazing angles the footprint's long axis would drop ripples that still read across the view.
         float waveFootprint = sqrt(length(detailDx) * length(detailDy));
-        OceanSurface water = Ocean(plane, vDetail, transpose(toWorld) * up, time, waveFootprint, lake ? LakeFetch : 1.0);
+        vec2 planeDx = vec2(dot(detailDx, frame.waves[0].xyz), dot(detailDx, frame.waves[1].xyz));
+        vec2 planeDy = vec2(dot(detailDy, frame.waves[0].xyz), dot(detailDy, frame.waves[1].xyz));
+        OceanSurface water = Ocean(plane, planeDx, planeDy, vDetail, transpose(toWorld) * up, time, waveFootprint, lake ? LakeFetch : 1.0);
 
         // Whitecaps need open water under them.
         float foam = water.foam * smoothstep(1.0, 12.0, column);
+
+        // Only the open sea raises surf: lakes and sheltered lagoons lap their shores quietly. Only tiles fine enough that a few texels span the surf zone can place it.
+        float seaShare = tileWater.water > 0.0 ? clamp(tileWater.sea / tileWater.water, 0.0, 1.0) : 0.0;
+
+        if (seaShare > 0.0 && tileTexel < 90.0) {
+
+            float offshore = ShoreDistance(tileCoord) * tileTexel;
+
+            if (offshore < 160.0) {
+
+                float exposure = smoothstep(-4.0, -9.0, OpenWaterNearby(tileCoord, body.imagery.z, clamp(1000.0 / tileTexel, 3.0, 60.0)));
+                vec2 surf = SurfFoam(offshore, depth, exposure, vDetail, time, water.wind, waveFootprint) * seaShare;
+
+                foam = max(foam, surf.x);
+
+                // Breakers stir sand into the shallows.
+                scattering = mix(scattering, vec3(0.05, 0.06, 0.045), 0.5 * surf.y);
+
+            }
+
+        }
 
         // Sunlight entering the back of a steep crest leaves its face as a green glow.
         float through = pow(max(dot(v, -frame.sunDirection.xyz), 0.0), 3.0) * max(dot(up, frame.sunDirection.xyz), 0.0);
 
         scattering *= 1.0 + (0.6 + 5.0 * through) * water.crest;
+
+        // Light scattered up through the water shows most where the crests stand thin above the troughs, and most of all with the sun behind them.
+        scattering *= mix(0.7, 1.4, 0.5 + 0.5 * water.swell) + 1.5 * through * max(water.swell, 0.0);
 
         s.albedo = mix(s.albedo * transmittance + scattering * (1.0 - transmittance), vec3(0.8), foam);
         s.metallic = 0.0;

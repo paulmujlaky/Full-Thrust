@@ -21,7 +21,7 @@
         "continentFrequency": 1.6, "oceanDepth": 4200, "mountainHeight": 5200,
         "detailAmplitude": 320, "detailWavelength": 120000, "roughness": 0.8,
         "colors": {
-          "deepWater": [0.006, 0.02, 0.045], "shallowWater": [0.02, 0.07, 0.09], "beach": [0.5, 0.47, 0.4],
+          "deepWater": [0.006, 0.02, 0.045], "shallowWater": [0.02, 0.07, 0.09], "beach": [0.42, 0.39, 0.33],
           "lowland": [0.07, 0.12, 0.035], "dry": [0.32, 0.26, 0.15], "highland": [0.2, 0.17, 0.12],
           "rock": [0.22, 0.2, 0.18], "snow": [0.85, 0.87, 0.9]
         },
