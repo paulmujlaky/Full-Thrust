@@ -130,7 +130,7 @@ public struct ScatterViews {
     public float4 Time;
     public float4 Wind;
 
-    // x: metres within which plants that cast no shadows of their own still cast into the first cascade; 0 for none.
+    // x: metres within which plants that cast no shadows of their own still cast into the first cascade, 0 for none; y: the shadow map's side in texels.
     public float4 Shadows;
 
 }

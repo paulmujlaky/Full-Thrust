@@ -34,6 +34,16 @@ bool InView(uint view, vec3 center, float radius) {
 
 }
 
+// Metres a shadow texel spans in a cascade: its left and right planes face each other across the map.
+float CascadeTexel(uint view) {
+
+    vec4 left = views.planes[view * 6u];
+    vec4 right = views.planes[view * 6u + 1u];
+
+    return (left.w + right.w) / max(views.shadows.y, 1.0);
+
+}
+
 uint Bucket(uint view, ScatterPrototype p, uint slot) {
 
     return view * views.counts.z + uint(p.info.z) + slot;
@@ -259,9 +269,19 @@ void main() {
 
         for (uint v = 1u; v < views.counts.x; v++) {
 
+            // A caster under about three texels of its cascade casts nothing the map resolves.
+            if (radius < 1.5 * CascadeTexel(v)) {
+
+                continue;
+
+            }
+
+            // Past the first two cascades a texel spans a branch or more, so trees cast as their impostors.
+            uint level = v > 2u && p.info.y >= 0 ? slots - 1u : shadowLod;
+
             if (InView(v, center, radius)) {
 
-                mask |= (1u | (shadowLod << 1u)) << (4u + (v - 1u) * ViewBits);
+                mask |= (1u | (level << 1u)) << (4u + (v - 1u) * ViewBits);
 
             }
 

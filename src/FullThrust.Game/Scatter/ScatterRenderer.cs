@@ -730,7 +730,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         views.Counts = new int4(_viewCount, _blockCount, _library.BucketsPerView, VisibleCapacity);
         views.Time = new float4((float)seconds, (float)_previousSeconds, (float)wind.Speed, (float)Math.Max(wind.GustPeriod, 0.5));
         views.Wind = new float4(direction, Math.Clamp(DensityScale, 0, 1));
-        views.Shadows = new float4(SmallPlantShadows ? SmallShadowDistance : 0, 0, 0, 0);
+        views.Shadows = new float4(SmallPlantShadows ? SmallShadowDistance : 0, _shadows.Resolution, 0, 0);
 
         _previousSeconds = seconds;
 

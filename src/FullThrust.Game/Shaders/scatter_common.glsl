@@ -171,7 +171,7 @@ layout(std430, set = 1, binding = 9) readonly buffer Views {
     // Wind direction in render-local space, w density scale.
     vec4 wind;
 
-    // x: metres within which plants that cast no shadows of their own still cast into the first cascade; 0 for none.
+    // x: metres within which plants that cast no shadows of their own still cast into the first cascade, 0 for none; y: the shadow map's side in texels.
     vec4 shadows;
 
 } views;
