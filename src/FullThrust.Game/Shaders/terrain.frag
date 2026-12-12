@@ -654,7 +654,7 @@ void main() {
     // A lake's surface, its shoreline following the signed height so it is smooth between vertices and texels, is left to the water pass with its muddy bed and depth.
     if (ocean && lake) {
 
-        outColor = vec4(mix(macro, vec3(0.1, 0.08, 0.05), 0.5), LakeMark + LakeMarkSpan * min(-shore / LakeMarkDepth, 1.0));
+        outColor = vec4(mix(macro, vec3(0.07, 0.055, 0.035), 0.8), LakeMark + LakeMarkSpan * min(-shore / LakeMarkDepth, 1.0));
 
         return;
 

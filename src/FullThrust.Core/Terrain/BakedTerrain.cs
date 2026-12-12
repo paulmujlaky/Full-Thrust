@@ -117,8 +117,7 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         }
 
         _pack.ReadAlbedo(index, albedo, scratch);
-        _pack.ReadHeight(index, height, scratch);
-        _pack.ReadCover(index, cover, scratch);
+        _pack.ReadWater(index, height, cover, scratch);
 
     }
 

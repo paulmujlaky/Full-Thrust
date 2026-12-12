@@ -235,6 +235,46 @@ public class TerrainWaterTests {
 
     }
 
+    [Fact]
+    public void LakesTheSeaTakesInBecomeSeaWhileInlandLakesStay() {
+
+        var cover = new byte[Side * Side];
+        var heights = new short[Side * Side];
+
+        void Fill(int x0, int x1, int y0, int y1, TerrainCover kind, short height) {
+
+            for (var y = y0; y < y1; y++) {
+
+                for (var x = x0; x < x1; x++) {
+
+                    cover[y * Side + x] = (byte)kind;
+                    heights[y * Side + x] = height;
+
+                }
+
+            }
+
+        }
+
+        Fill(0, Side, 0, Side, TerrainCover.Grass, 10);
+        Fill(0, 8, 0, Side, TerrainCover.Ocean, 0);
+
+        // A wet strand touching the sea a little above it, a lagoon apart from it at its level, an inland pond, and a lake on the sea's edge well above it.
+        Fill(8, 10, 0, 12, TerrainCover.Water, 3);
+        Fill(16, 20, 4, 8, TerrainCover.Water, 1);
+        Fill(24, 28, 4, 8, TerrainCover.Water, 3);
+        Fill(8, 12, 20, 24, TerrainCover.Water, 8);
+
+        TerrainWater.JoinSea(cover, heights, Side, 1.0);
+
+        Assert.Equal((byte)TerrainCover.Ocean, cover[5 * Side + 9]);
+        Assert.Equal((byte)TerrainCover.Ocean, cover[5 * Side + 18]);
+        Assert.Equal((byte)TerrainCover.Water, cover[5 * Side + 26]);
+        Assert.Equal((byte)TerrainCover.Water, cover[22 * Side + 10]);
+        Assert.Equal((byte)TerrainCover.Grass, cover[15 * Side + 15]);
+
+    }
+
     private static double Ground(double share, double ocean, double level, double height) {
 
         var sample = new TerrainSample { Height = height, Water = (float)share, Ocean = (float)(share * ocean), WaterLevel = level };

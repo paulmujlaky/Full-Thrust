@@ -93,8 +93,7 @@ public sealed class TerrainTileCache {
 
             try {
 
-                _pack.ReadHeight(tile, entry.Height, scratch);
-                _pack.ReadCover(tile, entry.Cover, scratch);
+                _pack.ReadWater(tile, entry.Height, entry.Cover, scratch);
 
             } catch {
 

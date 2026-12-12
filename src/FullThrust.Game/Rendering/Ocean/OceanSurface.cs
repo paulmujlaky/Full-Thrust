@@ -199,7 +199,7 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
                 FragmentShader = "lake.frag",
                 Cull = VkCullModeFlags.None,
                 Blend = &blend,
-                Depth = DepthMode.None,
+                Depth = DepthMode.Equal,
 
             });
 

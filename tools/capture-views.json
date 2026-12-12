@@ -37,6 +37,9 @@
     "water-swell-low-sun": "--camera-site 28.45,-80.35,12 --camera-yaw 100 --camera-pitch -4 --sun 100,5 --frames 240",
     "water-lake-golden": "--camera-site 28.34,-80.945,8 --camera-yaw 275 --camera-pitch -5 --sun 280,6 --frames 240",
     "water-storm": "--camera-site 28.55,-80.45,20 --camera-yaw 60 --camera-pitch -10 --weather storm --weather-seed 3 --frames 240",
-    "water-orbit-glint": "--camera-site 27.0,-75.0,400000 --camera-yaw 100 --camera-pitch -35 --sun 100,35 --frames 240"
+    "water-orbit-glint": "--camera-site 27.0,-75.0,400000 --camera-yaw 100 --camera-pitch -35 --sun 100,35 --frames 240",
+    "water-coast-aerial": "--camera-site 28.42,-80.64,700 --camera-yaw 60 --camera-pitch -40 --frames 240",
+    "water-lakes-aerial": "--camera-site 28.62,-80.66,700 --camera-yaw 80 --camera-pitch -40 --frames 240",
+    "water-horizon-high": "--camera-site 28.50,-80.60,1500 --camera-yaw 0 --camera-pitch -4 --frames 240"
 
 }

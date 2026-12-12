@@ -56,7 +56,7 @@ void main() {
     vec2 bedDx = dFdx(bedPlane);
     vec2 bedDy = dFdy(bedPlane);
 
-    // The discard below costs the pass its early depth test, so land in front is turned away here before any shading.
+    // The discard below costs the pass its early depth test, so land in front is turned away here before any shading. Floor standing proud of a trough is left to the lake pass.
     if (underDepth > gl_FragCoord.z) {
 
         discard;
@@ -86,7 +86,7 @@ void main() {
     // Whitecaps need open water under them; on an open shore the surf breaks over the shallows instead.
     vec4 bed = Bathymetry(vPlane);
     vec2 absolute = vPlane + vec2(frame.waves[0].w, frame.waves[1].w);
-    vec2 surf = SurfFoam(bed.z, depth, bed.w, vec3(absolute.x, 0.0, absolute.y), time, wind, footprint) * step(0.5, bed.y);
+    vec2 surf = SurfFoam(bed.z, depth, bed.w, vec3(absolute.x, 0.0, absolute.y), time, wind, footprint) * BathymetrySea(bed);
 
     surface.foam = max(surface.foam * smoothstep(1.0, 8.0, min(depth, bed.x)), surf.x);
 
@@ -129,9 +129,12 @@ void main() {
     float shadow = SunShadow(vWorld, up);
     vec3 floorLight = floorSeen.rgb / frame.exposure.x;
 
+    // Sea the swell never reaches is a brackish lagoon fed by swamps: half stained like a lake, over mud rather than sand.
+    float lagoon = BathymetryLagoon(bed);
+
     if (floorSeen.a < SeaFloorMark + 0.125 && depth < 60.0) {
 
-        vec3 floorAlbedo = Seabed(ocean.sand.rgb, depth, bedPlane, bedDx, bedDy);
+        vec3 floorAlbedo = Seabed(mix(ocean.sand.rgb, Mud, lagoon), depth, bedPlane, bedDx, bedDy);
         float focus = smoothstep(0.05, 0.6, depth) * exp(-depth / 15.0);
         float caustics = mix(1.0, Caustics(vec3(bedPlane.x, 0.0, bedPlane.y), vec3(bedDx.x, 0.0, bedDx.y), vec3(bedDy.x, 0.0, bedDy.y), time, length(abs(bedDx) + abs(bedDy))), focus);
 
@@ -139,8 +142,10 @@ void main() {
 
     }
 
-    float turbidity = clamp(0.7 * surf.y + 0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w, 0.0, 1.0);
-    WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, ocean.deepColor.rgb, ocean.shallowColor.rgb);
+    float turbidity = clamp(0.7 * surf.y + 0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.4 * lagoon, 0.0, 1.0);
+    vec3 deep = mix(ocean.deepColor.rgb, TanninDeep, lagoon);
+    vec3 shallow = mix(ocean.shallowColor.rgb, TanninShallow, lagoon);
+    WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, TanninStain * 0.5 * lagoon, deep, shallow);
 
     vec3 radiance = ShadeWater(surface, volume, vWorld, up, v, shadow);
 

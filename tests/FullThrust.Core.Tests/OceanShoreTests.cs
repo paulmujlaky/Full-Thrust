@@ -108,4 +108,34 @@ public class OceanShoreTests {
 
     }
 
+    [Fact]
+    public void EnclosedWaterReadsShelteredWhileAnOpenCoastReadsOpen() {
+
+        var sea = new float[Side * Side];
+        var openness = new float[Side * Side];
+        var open = new float[Side * Side];
+
+        // Open sea east of column 30; west of it land holding a pond eight texels across.
+        for (var y = 0; y < Side; y++) {
+
+            for (var x = 0; x < Side; x++) {
+
+                var pond = Math.Abs(x - 12) < 4 && Math.Abs(y - 24) < 4;
+
+                sea[y * Side + x] = x >= 30 || pond ? 1 : 0;
+
+            }
+
+        }
+
+        OceanShore.Openness(sea, Side, 10, 200, openness);
+        OceanShore.Shelter(Side, 10, openness, Side, 10, open);
+
+        Assert.Equal(0f, openness[24 * Side + 12]);
+        Assert.Equal(0f, open[24 * Side + 12]);
+        Assert.InRange(openness[24 * Side + 31], 0.4f, 0.7f);
+        Assert.Equal(1f, open[24 * Side + 31]);
+
+    }
+
 }

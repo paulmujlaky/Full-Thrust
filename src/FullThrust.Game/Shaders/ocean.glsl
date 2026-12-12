@@ -22,6 +22,12 @@ const vec4 WhitecapShare = vec4(1.0, 0.9, 0.3, 0.0);
 // A lake's short fetch and sheltered shores raise only short, low waves.
 const float LakeFetch = 0.35;
 
+// Florida's lakes and lagoons drain swamps: tannins stain them dark tea over a bed of mud, the bed gone within a metre or two.
+const vec3 TanninStain = vec3(0.45, 0.85, 1.7);
+const vec3 TanninDeep = vec3(0.010, 0.012, 0.006);
+const vec3 TanninShallow = vec3(0.030, 0.028, 0.014);
+const vec3 Mud = vec3(0.07, 0.055, 0.035);
+
 // Water's index of refraction, and the reflectance it gives at normal incidence.
 const float WaterIor = 1.333;
 const float WaterF0 = 0.02;
@@ -359,6 +365,9 @@ struct WaterVolume {
     // 0 for clear blue water to 1 for water clouded with sediment.
     float turbidity;
 
+    // Extinction per metre from matter dissolved in the water: tannins steep a lake brown.
+    vec3 stain;
+
     // Light the deep water sends back up per unit of light entering it: the body's deep and shallow water colours.
     vec3 deepColor;
     vec3 shallowColor;
@@ -384,11 +393,17 @@ vec3 Seabed(vec3 sand, float depth, vec2 plane, vec2 dx, vec2 dy) {
     vec3 p = vec3(plane.x, 0.0, plane.y);
     vec3 px = vec3(dx.x, 0.0, dx.y);
     vec3 py = vec3(dy.x, 0.0, dy.y);
-    float patches = textureGrad(cloudNoise, p * (1.0 / 1300.0) + vec3(0.37, 0.61, 0.13), px / 1300.0, py / 1300.0).r * 0.6 + textureGrad(cloudNoise, p * (1.0 / 240.0) + vec3(0.83, 0.29, 0.71), px / 240.0, py / 240.0).g * 0.4;
-    float meadow = smoothstep(0.55, 0.7, patches) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
+
+    // A broad warp bends the finer octave, read on a slanted slice of the noise, so its cells never line up into a lattice across the bay.
+    vec2 warp = textureGrad(cloudNoise, p * (1.0 / 3100.0) + vec3(0.11, 0.47, 0.89), px / 3100.0, py / 3100.0).rg - 0.5;
+    vec3 q = p + vec3(warp.x, 0.0, warp.y) * 900.0;
+    vec3 slant = vec3(q.x, 0.37 * q.z, q.z);
+    float broad = textureGrad(cloudNoise, q * (1.0 / 1300.0) + vec3(0.37, 0.61, 0.13), px / 1300.0, py / 1300.0).r;
+    float fine = textureGrad(cloudNoise, slant * (1.0 / 410.0) + vec3(0.83, 0.29, 0.71), px / 410.0, py / 410.0).g;
+    float meadow = smoothstep(0.58, 0.75, broad * 0.7 + fine * 0.3) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
     vec3 bottom = mix(sand, vec3(0.16, 0.15, 0.12), smoothstep(4.0, 30.0, depth));
 
-    return mix(bottom, vec3(0.035, 0.06, 0.03), meadow * 0.85);
+    return mix(bottom, vec3(0.035, 0.06, 0.03), meadow * 0.6);
 
 }
 
@@ -445,7 +460,7 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     vec3 down = refract(-l, up, 1.0 / WaterIor);
     float sunSlant = 1.0 / max(-dot(down, up), 0.2);
 
-    vec3 extinction = ClearExtinction + TurbidExtinction * volume.turbidity;
+    vec3 extinction = ClearExtinction + TurbidExtinction * volume.turbidity + volume.stain;
     vec3 water = mix(volume.deepColor, volume.shallowColor, volume.turbidity);
 
     // The bed, dimmed by the water above it and along the view; the column glows by its scattering where the bed has faded.

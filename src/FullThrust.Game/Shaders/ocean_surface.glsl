@@ -19,7 +19,7 @@ layout(push_constant) uniform OceanPush {
 layout(set = 1, binding = 0) uniform sampler2D underlayColor;
 layout(set = 1, binding = 1) uniform sampler2D underlayDepth;
 
-// Near and far maps of bed depth, sea share, metres offshore and exposure to the swell (OceanBathymetry).
+// Near and far maps of bed depth, openness (0 enclosed to 1 open sea), metres offshore and exposure to the swell (OceanBathymetry).
 layout(set = 1, binding = 2) uniform sampler2DArray bathymetry;
 
 // Open deep sea, where no map reaches.
@@ -46,9 +46,30 @@ vec4 SampleMap(vec4 map, float layer, vec2 plane, vec4 outside) {
 
 }
 
-// The sea floor at plane: bed depth, sea share, metres offshore and exposure, the near map within the far one.
+// The sea floor at plane: bed depth, openness, metres offshore and exposure, the near map within the far one.
 vec4 Bathymetry(vec2 plane) {
 
     return SampleMap(ocean.nearMap, 0.0, plane, SampleMap(ocean.farMap, 1.0, plane, OpenSea));
+
+}
+
+// 1 where the map holds sea, 0 on land: past half the near map's first texel offshore, the midpoint between that texel and the land beside it.
+float BathymetrySea(vec4 bed) {
+
+    return step(2.0, bed.z);
+
+}
+
+// How enclosed the water is, 0 for an open coast to 1 for a lagoon the swell never reaches.
+float BathymetryLagoon(vec4 bed) {
+
+    return 1.0 - clamp(bed.y, 0.0, 1.0);
+
+}
+
+// Whether the terrain left a lake's surface at this pixel for the water pass.
+bool LakeMarked(float mark) {
+
+    return abs(mark - (LakeMark + 0.5 * LakeMarkSpan)) <= 0.5 * LakeMarkSpan + 0.01;
 
 }

@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace FullThrust.Core.Terrain;
 
 // Seas and lakes from a smooth water share: flat surfaces, and shores eased down to meet them so the mesh never steps. Mirrored in terrain.frag.
@@ -11,6 +13,73 @@ public static class TerrainWater {
 
     // Crest of the foredune that surf and wind pile up behind an open-sea beach.
     public const double DuneHeight = 2.5;
+
+    // Metres above the sea below which water the cover calls a lake lies at the sea's own level.
+    public const double SeaLevelLake = 2;
+
+    // Metres above the sea below which lake water joined to the sea is part of it; the data's heights on a wet strand run a little above the true level.
+    public const double SeaJoinHeight = 5;
+
+    // Water the cover calls a lake but which lies at the sea's level, or joins the sea low enough, becomes sea: lagoons, tidal marsh and the wet strand behind a beach, which would otherwise stand apart from it as lakes.
+    public static void JoinSea(Span<byte> cover, ReadOnlySpan<short> heights, int side, double heightScale) {
+
+        var pending = ArrayPool<int>.Shared.Rent(cover.Length);
+        var count = 0;
+
+        for (var i = 0; i < cover.Length; i++) {
+
+            if (cover[i] == (byte)TerrainCover.Water && heights[i] * heightScale < SeaLevelLake) {
+
+                cover[i] = (byte)TerrainCover.Ocean;
+
+            }
+
+            if (cover[i] == (byte)TerrainCover.Ocean) {
+
+                pending[count++] = i;
+
+            }
+
+        }
+
+        while (count > 0) {
+
+            var i = pending[--count];
+            var x = i % side;
+
+            if (x > 0) {
+
+                Join(cover, heights, heightScale, i - 1, pending, ref count);
+
+            }
+
+            if (x < side - 1) {
+
+                Join(cover, heights, heightScale, i + 1, pending, ref count);
+
+            }
+
+            Join(cover, heights, heightScale, i - side, pending, ref count);
+            Join(cover, heights, heightScale, i + side, pending, ref count);
+
+        }
+
+        ArrayPool<int>.Shared.Return(pending);
+
+    }
+
+    private static void Join(Span<byte> cover, ReadOnlySpan<short> heights, double heightScale, int i, int[] pending, ref int count) {
+
+        if (i < 0 || i >= cover.Length || cover[i] != (byte)TerrainCover.Water || heights[i] * heightScale >= SeaJoinHeight) {
+
+            return;
+
+        }
+
+        cover[i] = (byte)TerrainCover.Ocean;
+        pending[count++] = i;
+
+    }
 
     // Quadratic B-spline weights of the texels at -1, 0 and +1 from the nearest centre, f in [-0.5, 0.5]: C1, and one texel alone still peaks above one half.
     public static void Quadratic(double f, Span<double> w) {

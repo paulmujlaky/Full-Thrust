@@ -6,7 +6,7 @@ using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering.Ocean;
 
-// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread: bed depth, sea share, metres offshore and exposure to the swell, so waves shoal, sheltered water stays calm and surf finds the beach.
+// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread: bed depth, how open the water lies to the swell (carried onto the land beside it, so a shore never blends toward enclosed), metres offshore and exposure to the swell, so waves shoal, sheltered water stays calm and surf finds the beach.
 public sealed class OceanBathymetry : IDisposable {
 
     public const int Side = 512;
@@ -18,6 +18,10 @@ public sealed class OceanBathymetry : IDisposable {
     // Metres within which a lagoon looks for open water, and past which offshore distances stop counting.
     private const double ExposureReach = 1500;
     private const double OffshoreCap = 2000;
+
+    // Metres of open water a shore must see to receive swell, and the finest grid that is looked along.
+    private const double OpenReach = 4000;
+    private const double OpennessTexel = 64;
 
     private const int TexelBytes = 8;
 
@@ -158,14 +162,39 @@ public sealed class OceanBathymetry : IDisposable {
         OceanShore.Offshore(sea, Side, texel, OffshoreCap, offshore);
         OceanShore.Exposure(depth, sea, Side, reach, exposure);
 
+        // Openness is read on a coarser grid reaching past the map, so water near its edge still finds the land enclosing it.
+        var coarse = Math.Max(texel, OpennessTexel);
+        var coarseSide = (int)Math.Ceiling((extent + 2 * OpenReach) / coarse);
+        var mask = new float[coarseSide * coarseSide];
+        var openness = new float[coarseSide * coarseSide];
+        var open = new float[Side * Side];
+
+        Parallel.For(0, coarseSide, y => {
+
+            for (var x = 0; x < coarseSide; x++) {
+
+                var plane = centre + new double2((x + 0.5 - coarseSide * 0.5) * coarse, (y + 0.5 - coarseSide * 0.5) * coarse);
+                var direction = double3.Normalize(anchor + east * plane.X + north * plane.Y);
+                var sample = terrain.Sample(direction, coarse);
+
+                // Coarse cover leaves stray land specks out at sea; a bed below sea level is water whatever the cover says.
+                mask[y * coarseSide + x] = sample.Ocean >= 0.5 || sample.Height < -1 ? 1f : 0f;
+
+            }
+
+        });
+
+        OceanShore.Openness(mask, coarseSide, coarse, OpenReach, openness);
+        OceanShore.Shelter(Side, texel, openness, coarseSide, coarse, open);
+
         var texels = new Half[Side * Side * 4];
 
         for (var i = 0; i < Side * Side; i++) {
 
             texels[i * 4] = (Half)Math.Min(depth[i], 60000f);
-            texels[i * 4 + 1] = (Half)sea[i];
+            texels[i * 4 + 1] = (Half)open[i];
             texels[i * 4 + 2] = (Half)offshore[i];
-            texels[i * 4 + 3] = (Half)exposure[i];
+            texels[i * 4 + 3] = (Half)(exposure[i] * open[i]);
 
         }
 

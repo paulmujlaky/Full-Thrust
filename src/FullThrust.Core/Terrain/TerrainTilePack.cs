@@ -220,6 +220,15 @@ public sealed class TerrainTilePack : IDisposable {
 
     }
 
+    // Height and cover together, with lakes the sea takes in already counted as sea, so every reader of a tile agrees on its water.
+    public void ReadWater(int index, Span<short> height, Span<byte> cover, Span<byte> scratch) {
+
+        ReadHeight(index, height, scratch);
+        ReadCover(index, cover, scratch);
+        TerrainWater.JoinSea(cover, height, TerrainTileFormat.Size, HeightScale);
+
+    }
+
     public void ReadAlbedo(int index, Span<byte> albedo, Span<byte> scratch) {
 
         var compressed = scratch[.._albedoBytes[index]];
