@@ -1193,7 +1193,10 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         float dt = min(coarse ? min(fine * Stride, max(chord / 6.0, fine)) : fine, exit - t);
         float at = max(t + dt * 0.5, 0.0);
 
-        volumeFootprint = max(at * pixelAngle, dt * 0.4);
+        // Toward the horizon one pixel spans kilometres of the layer along the ray, so it averages detail its width alone would keep and alias into dots.
+        float grazing = max(abs(dot(direction, normalize(PlanetRelative(origin + direction * at)))), pixelAngle);
+
+        volumeFootprint = max(at * pixelAngle * max(0.1 / grazing, 1.0), dt * 0.4);
 
         if (coarse) {
 

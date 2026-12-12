@@ -24,11 +24,40 @@ float ViewDistance(float depth) {
 }
 
 // How well a half-resolution sample stands for a full-resolution pixel: 1 on the same surface, 0 across a silhouette.
-float DepthMatch(ivec2 tap, float distance) {
+float DepthMatch(ivec2 tap, float distance, float spread) {
 
-    float difference = abs(ViewDistance(texelFetch(volumeDepth, tap, 0).r) - distance) / (distance * 0.02 + 0.05);
+    float difference = abs(ViewDistance(texelFetch(volumeDepth, tap, 0).r) - distance) / (distance * 0.02 + 0.05 + spread);
 
     return exp(-difference * difference);
+
+}
+
+// How far this surface's distance runs across a half-resolution texel; grazing water toward the horizon outruns the fixed share and would match nothing.
+float DepthSpread(ivec2 pixel, float depth, float distance) {
+
+    if (depth <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    ivec2 limit = textureSize(sceneDepth, 0) - 1;
+    float spread = 0.0;
+
+    for (int axis = 0; axis < 2; axis++) {
+
+        ivec2 stride = axis == 0 ? ivec2(2, 0) : ivec2(0, 2);
+        float before = texelFetch(sceneDepth, clamp(pixel - stride, ivec2(0), limit), 0).r;
+        float after = texelFetch(sceneDepth, clamp(pixel + stride, ivec2(0), limit), 0).r;
+        float a = before > 0.0 ? abs(ViewDistance(before) - distance) : 1e30;
+        float b = after > 0.0 ? abs(ViewDistance(after) - distance) : 1e30;
+        float side = min(a, b);
+
+        spread = max(spread, side < 1e29 ? side : 0.0);
+
+    }
+
+    return spread;
 
 }
 
@@ -40,7 +69,9 @@ void main() {
     ivec2 base = ivec2(floor(position));
     vec2 f = position - vec2(base);
 
-    float distance = ViewDistance(texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r);
+    float depth = texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+    float distance = ViewDistance(depth);
+    float spread = DepthSpread(ivec2(gl_FragCoord.xy), depth, distance);
 
     vec4 sum = vec4(0.0);
     float weights = 0.0;
@@ -52,7 +83,7 @@ void main() {
 
             ivec2 tap = clamp(base + ivec2(x, y), ivec2(0), size - 1);
             float bilinear = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
-            float match = DepthMatch(tap, distance);
+            float match = DepthMatch(tap, distance, spread);
 
             sum += texelFetch(volumeColor, tap, 0) * (bilinear * match);
             weights += bilinear * match;
@@ -81,7 +112,7 @@ void main() {
 
             ivec2 tap = clamp(base + ivec2(x, y), ivec2(0), size - 1);
             vec2 offset = vec2(x, y) - f;
-            float match = DepthMatch(tap, distance) - 0.02 * dot(offset, offset);
+            float match = DepthMatch(tap, distance, spread) - 0.02 * dot(offset, offset);
 
             if (match > bestMatch) {
 
