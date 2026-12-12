@@ -413,7 +413,7 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(shapes);
         _renderer.AddPass(new DebugLinePass(_vulkan.Device, _renderer.SceneRenderPass, shaders, _lines));
         // Post effects chain in this order, each reading the one before; exposure, bloom and tonemapping read the last.
-        _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { Active = !_options.NoTaa };
+        _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _volumetrics) { Active = !_options.NoTaa };
         _renderer.Jitter = _antiAliasing;
         _renderer.AddPass(_antiAliasing);
 

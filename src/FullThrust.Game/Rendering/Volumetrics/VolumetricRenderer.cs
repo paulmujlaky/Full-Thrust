@@ -65,6 +65,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private readonly RenderTexture _depth;
     private readonly RenderTexture _distance;
     private readonly RenderTexture[] _history = new RenderTexture[2];
+    private readonly RenderTexture _motion;
 
     // History texture this frame resolved into, which the composite reads.
     private int _written;
@@ -147,13 +148,14 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(3, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(4, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
 
         ]);
 
         _resolvePool = Descriptors.CreatePool(device, 2, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 4 },
 
         ]);
 
@@ -168,6 +170,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _distance = new RenderTexture(device, "VolumeDistance", VkFormat.R32SFloat, half.Width, half.Height);
         _history[0] = new RenderTexture(device, "VolumeHistory0", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
         _history[1] = new RenderTexture(device, "VolumeHistory1", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
+        _motion = new RenderTexture(device, "VolumeMotion", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
 
         WriteDescriptors();
 
@@ -205,6 +208,11 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     // Register with the renderer after this pass.
     public IRenderPass CompositePass { get; }
+
+    // Screen motion and cover of the volumes each pixel shows, for the passes that reproject the finished frame.
+    public VkImageView Motion => _motion.View;
+
+    public bool MotionValid => Enabled && _historyValid;
 
     public void AddSource(IVolumeSource source) => _sources.Add(source);
 
@@ -250,6 +258,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _distance.Resize(half.Width, half.Height);
         _history[0].Resize(half.Width, half.Height);
         _history[1].Resize(half.Width, half.Height);
+        _motion.Resize(half.Width, half.Height);
         _historyValid = false;
 
         WriteDescriptors();
@@ -277,6 +286,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             Descriptors.WriteImage(_device, _resolveSets[k], 1, _distance.View, _pointSampler, VkImageLayout.General);
             Descriptors.WriteImage(_device, _resolveSets[k], 2, _history[1 - k].View, _linearSampler, VkImageLayout.General);
             Descriptors.WriteStorageImage(_device, _resolveSets[k], 3, _history[k].View);
+            Descriptors.WriteStorageImage(_device, _resolveSets[k], 4, _motion.View);
 
         }
 
@@ -292,6 +302,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _distance.Prepare(cmd);
         _history[0].Prepare(cmd);
         _history[1].Prepare(cmd);
+        _motion.Prepare(cmd);
 
         Hulls?.Update();
         _volumes.Clear();
@@ -399,6 +410,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _distance.Dispose();
         _history[0].Dispose();
         _history[1].Dispose();
+        _motion.Dispose();
 
         for (var i = 0; i < _buffers.Length; i++) {
 

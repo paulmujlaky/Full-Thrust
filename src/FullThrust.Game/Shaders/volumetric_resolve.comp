@@ -9,6 +9,9 @@ layout(set = 1, binding = 1) uniform sampler2D distances;
 layout(set = 1, binding = 2) uniform sampler2D history;
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D resolved;
 
+// xy: how far this volume moved on screen since last frame, in UV; z: how much of the pixel it covers.
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D motion;
+
 layout(push_constant) uniform Push {
 
     // xyz: this frame's floating origin minus the previous one; w: weight of the new frame.
@@ -74,6 +77,8 @@ void main() {
     }
 
     vec4 now = texelFetch(current, pixel, 0);
+
+    imageStore(motion, pixel, vec4(0.0));
 
     if (pc.originShift.w >= 1.0) {
 
@@ -159,6 +164,9 @@ void main() {
     // Cloud uncovered from behind a ridge or a hull has no history worth keeping.
     weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a)) * 0.6);
 
-    imageStore(resolved, pixel, mix(previous, now, weight));
+    vec4 result = mix(previous, now, weight);
+
+    imageStore(resolved, pixel, result);
+    imageStore(motion, pixel, vec4(centre * frame.viewport.zw - uv, 1.0 - result.a, 0.0));
 
 }
