@@ -4,9 +4,10 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 2, rgba16f) uniform writeonly image2DArray waves;
+// Layers per cascade: the surface, its displacement, then last frame's displacement (OceanWaves.Layer).
+layout(set = 1, binding = 2, rgba16f) uniform image2DArray waves;
 
-// Packs each cascade for sampling: slopes along x and z, the Jacobian of the choppy displacement (below one on sharpened crests), and the square slope, whose mips less the mean slope squared give the variance a pixel hides; its height goes to a layer after all the cascades.
+// Packs each cascade for sampling. Surface: the displaced surface's slopes, the Jacobian (below one where crests sharpen, below zero where they fold) and the square slope, whose mips less the mean slope squared give the variance a pixel hides. Displacement: horizontal shift, height and whitecap foam, which lingers where a crest broke and fades.
 void main() {
 
     ivec3 id = ivec3(gl_GlobalInvocationID);
@@ -14,14 +15,23 @@ void main() {
     int field = id.z * WaveFields * count + id.y * WaveSize + id.x;
 
     vec2 slopes = fields[field];
-    vec2 stretch = fields[field + count];
-    vec2 shearHeight = fields[field + 2 * count];
-    float shear = shearHeight.x;
-    float chop = float(wave.mode.y) * 0.001;
+    vec2 displacement = fields[field + count];
+    vec2 heightShear = fields[field + 2 * count];
+    vec2 stretch = fields[field + 3 * count];
+    float chop = wave.shape.x;
 
-    float jacobian = (1.0 + chop * stretch.x) * (1.0 + chop * stretch.y) - chop * chop * shear * shear;
+    vec2 spread = 1.0 + chop * stretch;
+    float jacobian = spread.x * spread.y - chop * chop * heightShear.y * heightShear.y;
 
-    imageStore(waves, id, vec4(slopes, jacobian, dot(slopes, slopes)));
-    imageStore(waves, ivec3(id.xy, id.z + WaveCascades), vec4(shearHeight.y, 0.0, 0.0, 0.0));
+    // Slopes against the displaced grid: where points crowd together on a crest the same rise happens over less distance.
+    vec2 effective = slopes / max(spread, vec2(0.25));
+
+    float previous = imageLoad(waves, ivec3(id.xy, id.z + 2 * WaveCascades)).w;
+    float fade = exp(-wave.shape.y / wave.shape.w);
+    float breaking = clamp((wave.shape.z - jacobian) * 2.5, 0.0, 1.0);
+    float foam = max(previous * fade, breaking);
+
+    imageStore(waves, id, vec4(effective, jacobian, dot(effective, effective)));
+    imageStore(waves, ivec3(id.xy, id.z + WaveCascades), vec4(displacement.x * chop, heightShear.x, displacement.y * chop, foam));
 
 }

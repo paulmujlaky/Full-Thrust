@@ -41,6 +41,10 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
     public float CoverageScale { get; set; } = 1.0f;
 
+    public int MarchSteps { get; set; } = 112;
+
+    public int SunSteps { get; set; } = 5;
+
     // Shadows on the ground come from the layer of the body nearest the camera.
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
@@ -156,7 +160,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
         return new VolumePrimitive {
 
-            Kind = new int4((int)VolumeKind.CloudLayer, 112, 5, 0),
+            Kind = new int4((int)VolumeKind.CloudLayer, MarchSteps, SunSteps, 0),
             Position = new float4(_origin.ToLocal(center), outer),
             Axis = new float4((float)rotation.X, (float)rotation.Y, (float)rotation.Z, (float)rotation.W),
             Medium = new float4(1, 1, 1, (float)clouds.Extinction),

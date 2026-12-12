@@ -7,6 +7,7 @@ using FullThrust.Core.Bodies;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Rendering.Ocean;
 
 namespace FullThrust.Game.Terrain;
 
@@ -359,13 +360,58 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
+    // Where the nearest sea lies this frame: its wave frame about an anchor under the camera, and the camera above it.
+    public bool TryPlaceOcean(out OceanPlacement placement) {
+
+        placement = default;
+
+        foreach (var body in _bodies) {
+
+            if (!body.Data.Ocean || body.Slot >= TerrainMotions.MaxBodies) {
+
+                continue;
+
+            }
+
+            var anchor = WaveAnchor(body);
+            var up = double3.Normalize(anchor);
+            var cross = double3.Cross(double3.UnitY, up);
+            var east = cross.LengthSquared() > 1e-12 ? double3.Normalize(cross) : double3.UnitX;
+            var north = double3.Cross(up, east);
+            var rotation = body.Body.RotationAt(_time);
+            var camera = _system.WorldToBodyFixed(body.Body.Index, _camera, _time);
+            var origin = _system.WorldToBodyFixed(body.Body.Index, _origin.Origin, _time) - anchor;
+            var offset = camera - anchor;
+
+            placement = new OceanPlacement {
+
+                Body = body,
+                Radius = body.Body.Radius,
+                Anchor = anchor,
+                East = east,
+                North = north,
+                OriginPlane = new double2(double3.Dot(origin, east), double3.Dot(origin, north)),
+                CameraPlane = new double2(double3.Dot(offset, east), double3.Dot(offset, north)),
+                CameraAltitude = camera.Length() - body.Body.Radius,
+                EastWorld = rotation * east,
+                NorthWorld = rotation * north,
+                UpWorld = rotation * double3.Normalize(camera),
+                Rotation = rotation,
+
+            };
+
+            return true;
+
+        }
+
+        return false;
+
+    }
+
     // Publishes how each body's ground moved in render-local space since the last frame, for motion vectors.
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         var origin = _origin.Origin;
-        var waves = false;
-
-        uniforms.Waves = default;
 
         _imagery.Fill(ref uniforms.ImageryWindow, ref uniforms.ImageryMask, ref uniforms.ImageryParams);
 
@@ -400,12 +446,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             uniforms.TerrainMotion[body.Slot] = motion;
             uniforms.TerrainCenter[body.Slot] = new float4(SpaceMath.ToFloat(center), 0);
-            if (body.Data.Ocean && !waves) {
-
-                OceanWaves.Frame(ref uniforms.Waves, WaveAnchor(body), _system.WorldToBodyFixed(body.Body.Index, origin, _time), body.Slot);
-                waves = true;
-
-            }
 
             body.PreviousRotation = rotation;
             body.PreviousCenter = center;

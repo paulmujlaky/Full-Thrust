@@ -5,6 +5,9 @@ namespace FullThrust.Core.Rendering;
 // One FFT patch of the sea: its side in metres and the band of wavelengths it carries, so nested patches never count a wave twice.
 public readonly record struct OceanCascade(double Patch, double LongestWavelength, double ShortestWavelength);
 
+// Swell from distant weather: its significant height and wavelength in metres, and its heading in radians from the wind's.
+public readonly record struct OceanSwell(double Height, double Wavelength, double Heading);
+
 // A wind sea's directional spectrum (JONSWAP, Hasselmann spreading) as Tessendorf amplitudes on FFT grids, scaled so its slopes match Cox and Munk.
 public static class OceanSpectrum {
 
@@ -14,7 +17,7 @@ public static class OceanSpectrum {
     public const double CapillaryWavenumber = 370;
 
     // Ripples shorter than this are left to surface roughness, so no cascade carries detail its texels would alias.
-    public const double ShortestWave = 0.22;
+    public const double ShortestWave = 0.05;
 
     public static double Dispersion(double k) => Math.Sqrt(Gravity * k * (1 + k * k / (CapillaryWavenumber * CapillaryWavenumber)));
 
@@ -39,8 +42,8 @@ public static class OceanSpectrum {
 
     }
 
-    // Fills size*size amplitudes per cascade (h0(k), then conj(h0(-k))) and each cascade's slope variance; all cascades together carry share of the Cox-Munk slope variance.
-    public static void Generate(int size, ReadOnlySpan<OceanCascade> cascades, double wind, double share, int seed, Span<float4> amplitudes, Span<double> variances) {
+    // Fills size*size amplitudes per cascade (h0(k), then conj(h0(-k))) and each cascade's slope variance; all cascades together carry share of the Cox-Munk slope variance, and any swell rides on top.
+    public static void Generate(int size, ReadOnlySpan<OceanCascade> cascades, double wind, double share, int seed, Span<float4> amplitudes, Span<double> variances, OceanSwell swell = default) {
 
         var random = new Random(seed);
         var count = size * size;
@@ -105,6 +108,90 @@ public static class OceanSpectrum {
         for (var c = 0; c < cascades.Length; c++) {
 
             variances[c] *= scale;
+
+        }
+
+        if (swell.Height > 0) {
+
+            AddSwell(size, cascades, swell, seed, amplitudes);
+
+        }
+
+    }
+
+    // Swell run in from distant storms: a narrow band of long waves around one wavelength and heading, carrying the given significant height, in whichever cascade holds that wavelength.
+    private static void AddSwell(int size, ReadOnlySpan<OceanCascade> cascades, OceanSwell swell, int seed, Span<float4> amplitudes) {
+
+        const double Width = 0.12;
+        const double Spread = 24;
+
+        var count = size * size;
+        var peak = Math.Tau / swell.Wavelength;
+        var c = 0;
+
+        while (c + 1 < cascades.Length && swell.Wavelength <= cascades[c].ShortestWavelength) {
+
+            c++;
+
+        }
+
+        var dk = Math.Tau / cascades[c].Patch;
+        var shape = new double[count];
+        var total = 0.0;
+
+        for (var y = 0; y < size; y++) {
+
+            for (var x = 0; x < size; x++) {
+
+                var kx = (x < size / 2 ? x : x - size) * dk;
+                var ky = (y < size / 2 ? y : y - size) * dk;
+                var k = Math.Sqrt(kx * kx + ky * ky);
+
+                if (k <= 0) {
+
+                    continue;
+
+                }
+
+                var offset = (k - peak) / (Width * peak);
+                var heading = Math.Cos((Math.Atan2(ky, kx) - swell.Heading) * 0.5);
+
+                shape[y * size + x] = Math.Exp(-0.5 * offset * offset) * Math.Pow(Math.Abs(heading), 2 * Spread);
+                total += shape[y * size + x];
+
+            }
+
+        }
+
+        if (total <= 0) {
+
+            return;
+
+        }
+
+        // Heights have a variance of a sixteenth of the significant height squared, shared out over the band.
+        var random = new Random(seed ^ 0x5EA5);
+        var variance = swell.Height * swell.Height / 16;
+        var h0 = new double2[count];
+
+        for (var i = 0; i < count; i++) {
+
+            h0[i] = Gaussian(random) * Math.Sqrt(variance * shape[i] / total * 0.25);
+
+        }
+
+        var output = amplitudes.Slice(c * count, count);
+
+        for (var y = 0; y < size; y++) {
+
+            for (var x = 0; x < size; x++) {
+
+                var a = h0[y * size + x];
+                var b = h0[(size - y) % size * size + (size - x) % size];
+
+                output[y * size + x] += new float4((float)a.X, (float)a.Y, (float)b.X, (float)-b.Y);
+
+            }
 
         }
 

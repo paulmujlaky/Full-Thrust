@@ -18,6 +18,9 @@ public enum RenderStage {
     // HDR colour with the prepass depth.
     Opaque,
 
+    // The sea's own surface over the opaque scene, outside any shared render pass: it reads the scene it covers.
+    Water,
+
     // Reads opaque colour and depth, e.g. volumetrics.
     AfterOpaque,
 
@@ -37,7 +40,7 @@ public static class RenderStages {
 
     public static bool IsOutsideRenderPass(RenderStage stage) {
 
-        return stage is RenderStage.Prepare or RenderStage.AfterDepth or RenderStage.AfterOpaque or RenderStage.PostProcess;
+        return stage is RenderStage.Prepare or RenderStage.AfterDepth or RenderStage.Water or RenderStage.AfterOpaque or RenderStage.PostProcess;
 
     }
 

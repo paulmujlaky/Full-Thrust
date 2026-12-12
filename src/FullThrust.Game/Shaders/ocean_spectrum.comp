@@ -11,7 +11,7 @@ const float CapillaryWavenumber = 370.0;
 // The sea repeats exactly every hour, so the frame clock can wrap there without a jump (Tessendorf's quantised dispersion).
 const float RepeatSeconds = 3600.0;
 
-// Advances each wave of the stored spectrum to the frame's time and writes the spectra of its slopes and displacement derivatives.
+// Advances each wave of the stored spectrum to the frame's time and writes the spectra of its slopes, displacement and Jacobian terms.
 void main() {
 
     ivec3 id = ivec3(gl_GlobalInvocationID);
@@ -35,17 +35,19 @@ void main() {
     vec2 e = vec2(cos(phase), sin(phase));
     vec2 h = ComplexMul(h0.xy, e) + ComplexMul(h0.zw, vec2(e.x, -e.y));
     vec2 ih = Rotate90(h);
-    float inverse = 1.0 / wavenumber;
+    vec2 unit = k / wavenumber;
 
-    // Two real fields share each complex transform: the first in the real part, the second in the imaginary.
+    // Two real fields share each complex transform: the first in the real part, the second in the imaginary. Displacement leans towards the crests, so they sharpen.
     vec2 slopes = ih * k.x + Rotate90(ih * k.y);
-    vec2 stretch = h * (k.x * k.x * inverse) + Rotate90(h * (k.y * k.y * inverse));
-    vec2 shear = h * (k.x * k.y * inverse) + Rotate90(h);
+    vec2 displacement = ih * unit.x + Rotate90(ih * unit.y);
+    vec2 heightShear = h + Rotate90(-h * (k.x * unit.y));
+    vec2 stretch = -h * (k.x * unit.x) + Rotate90(-h * (k.y * unit.y));
 
     int field = id.z * WaveFields * count + index;
 
     fields[field] = slopes;
-    fields[field + count] = stretch;
-    fields[field + 2 * count] = shear;
+    fields[field + count] = displacement;
+    fields[field + 2 * count] = heightShear;
+    fields[field + 3 * count] = stretch;
 
 }

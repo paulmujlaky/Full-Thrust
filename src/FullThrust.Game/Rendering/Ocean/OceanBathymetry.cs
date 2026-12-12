@@ -1,0 +1,273 @@
+using Brutal;
+using Brutal.Numerics;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Rendering;
+
+namespace FullThrust.Game.Rendering.Ocean;
+
+// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread: bed depth, sea share, metres offshore and exposure to the swell, so waves shoal, sheltered water stays calm and surf finds the beach.
+public sealed class OceanBathymetry : IDisposable {
+
+    public const int Side = 512;
+    public const int Maps = 2;
+
+    // Sides of the near and far maps in metres.
+    public static ReadOnlySpan<double> Extents => [4096.0, 65536.0];
+
+    // Metres within which a lagoon looks for open water, and past which offshore distances stop counting.
+    private const double ExposureReach = 1500;
+    private const double OffshoreCap = 2000;
+
+    private const int TexelBytes = 8;
+
+    private readonly DeviceEx _device;
+    private readonly ImageEx _image;
+    private readonly ImageViewEx _view;
+    private readonly BufferEx _staging;
+    private readonly MappedMemory _stagingMapped;
+    private readonly Map[] _maps = new Map[Maps];
+
+    private bool _ready;
+
+    private sealed class Map {
+
+        public double2 Centre;
+        public double3 Anchor;
+        public bool Valid;
+
+        public Task<Half[]>? Building;
+        public double2 BuildingCentre;
+        public double3 BuildingAnchor;
+
+    }
+
+    public OceanBathymetry(DeviceEx device) {
+
+        _device = device;
+
+        for (var i = 0; i < Maps; i++) {
+
+            _maps[i] = new Map();
+
+        }
+
+        _image = device.CreateImage(new ImageEx.CreateInfo {
+
+            Name = "OceanBathymetry",
+            ImageType = VkImageType._2D,
+            ImageFormat = VkFormat.R16G16B16A16SFloat,
+            ImageExtent = new VkExtent3D { Width = Side, Height = Side, Depth = 1 },
+            ImageMipLevels = 1,
+            ImageArrayLayers = Maps,
+            ImageSamples = VkSampleCountFlags._1Bit,
+            ImageTiling = VkImageTiling.Optimal,
+            ImageUsage = VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferDstBit,
+            AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+
+        });
+
+        _view = _image.CreateImageView(VkImageViewType._2DArray, _image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+
+        _staging = device.CreateBuffer(new BufferEx.CreateInfo {
+
+            Name = "OceanBathymetryStaging",
+            BufferSize = new ByteSize((nuint)(Side * Side * TexelBytes * Maps)),
+            BufferUsage = VkBufferUsageFlags.TransferSrcBit,
+            AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+
+        });
+
+        _stagingMapped = _staging.Map();
+
+    }
+
+    public VkImageView View => _view.VkImageView;
+
+    // A map's centre relative to the floating origin in plane metres, its side, and 1 while it holds data about this anchor.
+    public float4 Window(int map, in OceanPlacement placement) {
+
+        var m = _maps[map];
+
+        return m.Valid && m.Anchor == placement.Anchor ? new float4((float)(m.Centre.X - placement.OriginPlane.X), (float)(m.Centre.Y - placement.OriginPlane.Y), (float)Extents[map], 1) : default;
+
+    }
+
+    // Starts rebuilding any map the camera has strayed an eighth of its side from, or whose anchor has moved.
+    public void Update(in OceanPlacement placement) {
+
+        for (var i = 0; i < Maps; i++) {
+
+            var map = _maps[i];
+            var extent = Extents[i];
+
+            if (map.Building is not null) {
+
+                continue;
+
+            }
+
+            var moved = double2.Distance(map.Centre, placement.CameraPlane) > extent / 8;
+
+            if (map.Valid && !moved && map.Anchor == placement.Anchor) {
+
+                continue;
+
+            }
+
+            // Snapped to whole texels, so a rebuilt map lands on the same grid and nothing shimmers.
+            var texel = extent / Side;
+            var centre = new double2(Math.Round(placement.CameraPlane.X / texel) * texel, Math.Round(placement.CameraPlane.Y / texel) * texel);
+            var terrain = placement.Body.Terrain;
+            var anchor = placement.Anchor;
+            var east = placement.East;
+            var north = placement.North;
+            var reach = Math.Max((int)(ExposureReach / texel), 2);
+
+            map.BuildingCentre = centre;
+            map.BuildingAnchor = anchor;
+            map.Building = Task.Run(() => Build(terrain, anchor, east, north, centre, extent, reach));
+
+        }
+
+    }
+
+    private static Half[] Build(Core.Terrain.ITerrain terrain, double3 anchor, double3 east, double3 north, double2 centre, double extent, int reach) {
+
+        var texel = extent / Side;
+        var depth = new float[Side * Side];
+        var sea = new float[Side * Side];
+        var offshore = new float[Side * Side];
+        var exposure = new float[Side * Side];
+
+        Parallel.For(0, Side, y => {
+
+            for (var x = 0; x < Side; x++) {
+
+                var plane = centre + new double2((x + 0.5 - Side * 0.5) * texel, (y + 0.5 - Side * 0.5) * texel);
+                var direction = double3.Normalize(anchor + east * plane.X + north * plane.Y);
+                var sample = terrain.Sample(direction, texel);
+
+                depth[y * Side + x] = (float)Math.Max(-sample.Height, 0);
+                sea[y * Side + x] = sample.Ocean;
+
+            }
+
+        });
+
+        OceanShore.Offshore(sea, Side, texel, OffshoreCap, offshore);
+        OceanShore.Exposure(depth, sea, Side, reach, exposure);
+
+        var texels = new Half[Side * Side * 4];
+
+        for (var i = 0; i < Side * Side; i++) {
+
+            texels[i * 4] = (Half)Math.Min(depth[i], 60000f);
+            texels[i * 4 + 1] = (Half)sea[i];
+            texels[i * 4 + 2] = (Half)offshore[i];
+            texels[i * 4 + 3] = (Half)exposure[i];
+
+        }
+
+        return texels;
+
+    }
+
+    // Clears the maps on first use, then copies in any that have finished building.
+    public void Upload(CommandBuffer cmd) {
+
+        if (!_ready) {
+
+            Transition(cmd, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal, VkAccessFlags.None, VkAccessFlags.TransferWriteBit, VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.TransferBit);
+            unsafe {
+
+                var clear = new VkClearColorValue();
+
+                cmd.ClearColorImage(_image.VkImage, VkImageLayout.TransferDstOptimal, &clear, [_image.GetFullRange(VkImageAspectFlags.ColorBit)]);
+
+            }
+            Transition(cmd, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.TransferWriteBit, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit);
+
+            _ready = true;
+
+        }
+
+        for (var i = 0; i < Maps; i++) {
+
+            var map = _maps[i];
+
+            if (map.Building is not { IsCompleted: true } building) {
+
+                continue;
+
+            }
+
+            map.Building = null;
+
+            if (!building.IsCompletedSuccessfully) {
+
+                continue;
+
+            }
+
+            var bytes = Side * Side * TexelBytes;
+
+            building.Result.AsSpan().CopyTo(_stagingMapped.AsSpan<Half>().Slice(i * Side * Side * 4, Side * Side * 4));
+
+            Transition(cmd, VkImageLayout.ShaderReadOnlyOptimal, VkImageLayout.TransferDstOptimal, VkAccessFlags.ShaderReadBit, VkAccessFlags.TransferWriteBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit, VkPipelineStageFlags.TransferBit);
+
+            cmd.CopyBufferToImage(_staging.VkBuffer, _image.VkImage, VkImageLayout.TransferDstOptimal, [new VkBufferImageCopy {
+
+                BufferOffset = new ByteSize64((ulong)(i * bytes)),
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = 0, BaseArrayLayer = i, LayerCount = 1 },
+                ImageExtent = new VkExtent3D { Width = Side, Height = Side, Depth = 1 },
+
+            }]);
+
+            Transition(cmd, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.TransferWriteBit, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit);
+
+            map.Centre = map.BuildingCentre;
+            map.Anchor = map.BuildingAnchor;
+            map.Valid = true;
+
+        }
+
+    }
+
+    private void Transition(CommandBuffer cmd, VkImageLayout from, VkImageLayout to, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage) {
+
+        cmd.PipelineBarrier(srcStage, dstStage, VkDependencyFlags.None, [], [], [
+
+            new VkImageMemoryBarrier {
+
+                SrcAccessMask = srcAccess,
+                DstAccessMask = dstAccess,
+                OldLayout = from,
+                NewLayout = to,
+                SrcQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
+                DstQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
+                Image = _image.VkImage,
+                SubresourceRange = _image.GetFullRange(VkImageAspectFlags.ColorBit),
+
+            },
+
+        ]);
+
+    }
+
+    public void Dispose() {
+
+        foreach (var map in _maps) {
+
+            map.Building?.Wait();
+
+        }
+
+        _stagingMapped.Dispose();
+        _staging.Dispose();
+        _view.Dispose();
+        _image.Dispose();
+
+    }
+
+}

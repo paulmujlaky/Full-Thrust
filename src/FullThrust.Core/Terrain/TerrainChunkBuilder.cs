@@ -70,7 +70,7 @@ public sealed class TerrainChunkBuilder {
                 var i = gy * Border + gx;
                 var direction = CubeSphere.Direction(node.Face, node.U0 + (gx - 1) * step, node.V0 + (gy - 1) * step);
                 var sample = terrain.Sample(direction, resolution);
-                var height = ocean ? TerrainExtensions.Ground(sample) : sample.Height;
+                var height = ocean ? TerrainExtensions.Mesh(sample) : sample.Height;
 
                 _directions[i] = direction;
                 _samples[i] = sample;
@@ -150,7 +150,7 @@ public sealed class TerrainChunkBuilder {
                 var sample = terrain.Sample(direction, resolution);
 
                 _parentHeights[py * ParentBorder + px] = Shoreline(sample, ocean);
-                _parentPositions[py * ParentBorder + px] = direction * (radius + (ocean ? TerrainExtensions.Ground(sample) : sample.Height));
+                _parentPositions[py * ParentBorder + px] = direction * (radius + (ocean ? TerrainExtensions.Mesh(sample) : sample.Height));
 
             }
 

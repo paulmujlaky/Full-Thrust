@@ -1,51 +1,74 @@
-// Wind-driven waves from the FFT cascades in oceanWaves; what a pixel cannot resolve folds into roughness so the glint survives from orbit.
+// Wind-driven waves from the FFT cascades in oceanWaves and the light water returns, shared by the ocean surface and the lakes; what a pixel cannot resolve folds into roughness so the glint survives from orbit.
 
-// Must match OceanWaves.Patches, ReferenceWind, ResolvedShare and CopyTurn.
-const vec3 WavePatches = vec3(287.3, 41.71, 6.317);
-const float ReferenceWind = 10.0;
-const float ResolvedShare = 0.75;
+// Must match OceanWaves.Patches, ResolvedShare and CopyTurn.
+const vec4 WavePatches = vec4(5471.0, 389.3, 27.83, 1.987);
+const float ResolvedShare = 0.85;
 const float WaveCopyTurn = 0.55;
 
-// Must match OceanWaves.Levels.
-const int WaveLevels = 9;
-
-// Must match OceanWaves.Size and Cascades; the cascades' heights follow their slopes in the array.
+// Must match OceanWaves.Size, Levels and Cascades; each cascade's surface, displacement and last frame's displacement sit in that order of layer groups.
 const int WaveSize = 256;
-const int WaveCascades = 3;
+const int WaveLevels = 9;
+const int WaveCascades = 4;
+const int SurfaceLayer = 0;
+const int DisplacementLayer = 4;
+const int PreviousLayer = 8;
 
-// Shortest wave in each cascade (OceanSpectrum.Cascades): a quarter of the next patch, then OceanSpectrum.ShortestWave.
-const vec3 WaveShortest = vec3(41.71 / 4.0, 6.317 / 4.0, 0.22);
+// The wavelength each cascade's energy centres on, which needs about a twelfth of it in depth to run unhindered.
+const vec4 WaveTypical = vec4(160.0, 30.0, 2.5, 0.2);
+
+// How much of each cascade's breaking shows as foam: whitecaps are the long waves' crests, which the short ones only fleck.
+const vec4 WhitecapShare = vec4(1.0, 0.9, 0.3, 0.0);
 
 // A lake's short fetch and sheltered shores raise only short, low waves.
 const float LakeFetch = 0.35;
 
-struct OceanSurface {
+// Water's index of refraction, and the reflectance it gives at normal incidence.
+const float WaterIor = 1.333;
+const float WaterF0 = 0.02;
 
-    vec3 normal;
-    float roughness;
+// Light lost per metre in clear sea water: absorption, red first, with a little scattering (Pope and Fry 1997, Smith and Baker 1981).
+const vec3 ClearExtinction = vec3(0.40, 0.075, 0.045);
 
-    // Share of the surface covered by whitecaps.
-    float foam;
+// What sediment stirred up in the surf and the shallows adds per metre.
+const vec3 TurbidExtinction = vec3(0.55, 0.45, 0.5);
 
-    // 0..1 where a steep crest stands between the eye and the light, which glows with light scattered through it.
-    float crest;
+int OceanSlot() {
 
-    // -1 in the troughs to 1 on the crests of the waves a pixel resolves, against the height a sea this windy runs to.
-    float swell;
+    return int(frame.waves[2].z);
 
-    // Wind at ten metres, in m/s.
-    float wind;
+}
 
-};
+// A render-local direction in the sea's body frame.
+vec3 OceanBodyDirection(vec3 world) {
+
+    return QuaternionRotate(frame.waves[9], world);
+
+}
+
+// Body-frame metres along the wave frame's east and north from the floating origin.
+vec2 WavePlane(vec3 world) {
+
+    return vec2(dot(world, frame.waves[0].xyz), dot(world, frame.waves[1].xyz));
+
+}
 
 // Wind over the water at a body-fixed direction: calm between weather systems, a gale under them, with gusts a few hundred kilometres across.
 float SeaWind(vec3 direction) {
 
     float storm = sqrt(WeatherSystems(direction).a);
-    float gusts = texture(cloudNoise, direction * 19.0 + vec3(0.41, 0.17, 0.83)).r;
-    float regional = texture(cloudNoise, direction * 3.1 + vec3(0.09, 0.63, 0.27)).g;
+    float gusts = textureLod(cloudNoise, direction * 19.0 + vec3(0.41, 0.17, 0.83), 0.0).r;
+    float regional = textureLod(cloudNoise, direction * 3.1 + vec3(0.09, 0.63, 0.27), 0.0).g;
 
     return mix(2.0, 17.0, smoothstep(0.15, 1.05, 0.55 * storm + 0.45 * gusts + 0.35 * regional));
+
+}
+
+// The weather's wind at the camera, which the spectrum was built for, varying with the sea's regions away from it.
+float OceanWind(vec3 bodyUp) {
+
+    vec3 camera = OceanBodyDirection(frame.waves[7].xyz);
+
+    return frame.waves[8].y * SeaWind(bodyUp) / SeaWind(camera);
 
 }
 
@@ -66,7 +89,7 @@ float WhitecapCoverage(float wind) {
 // How the cascades lie over a stretch of sea: each one's gain for the wind there, and the two lookups turned apart whose mix hides every patch's period.
 struct WaveLayout {
 
-    vec3 gains;
+    vec4 gains;
     mat2 toA;
     mat2 toB;
 
@@ -80,12 +103,11 @@ WaveLayout LayWaves(vec2 plane, float wind, float fetch) {
 
     WaveLayout w;
 
-    // The cascades hold the reference sea; slopes and heights scale with the square root of the slope variance.
-    float amplitude = sqrt(SlopeVariance(wind) / SlopeVariance(ReferenceWind));
+    // The spectrum holds the sea at the camera's wind; slopes and heights scale with the square root of the slope variance.
+    float amplitude = sqrt(SlopeVariance(wind) / SlopeVariance(max(frame.waves[8].y, 0.5)));
 
-    // A sea's dominant wave grows with the square of the wind and needs fetch: longer cascades wait for both.
-    float dominant = 10.0 + 0.9 * wind * wind;
-    vec3 grown = vec3(fetch * fetch * smoothstep(WaveShortest.x, WaveShortest.x * 4.0, dominant), fetch * smoothstep(WaveShortest.y, WaveShortest.y * 4.0, dominant), 1.0);
+    // A short fetch raises only short waves.
+    vec4 grown = vec4(fetch * fetch * fetch, fetch * fetch, fetch, 1.0);
 
     vec2 heading = frame.waves[2].xy;
     vec2 turned = vec2(heading.x * cos(WaveCopyTurn) - heading.y * sin(WaveCopyTurn), heading.y * cos(WaveCopyTurn) + heading.x * sin(WaveCopyTurn));
@@ -99,131 +121,118 @@ WaveLayout LayWaves(vec2 plane, float wind, float fetch) {
     w.shareA = shareA * keep;
     w.shareB = (1.0 - shareA) * keep;
 
-    // Wave groups: the longest cascade swells and fades over a few hundred metres.
-    w.gains = amplitude * grown * vec3(0.7 + 0.6 * field.y, 1.0, 1.0);
+    // Wave groups: the swell rises and fades over a few kilometres.
+    w.gains = amplitude * grown * vec4(0.7 + 0.6 * field.y, 1.0, 1.0, 1.0);
 
     return w;
 
 }
 
-bool WavesFramed() {
+vec3 WaveUvA(WaveLayout w, vec2 plane, int c) {
 
-    return frame.waves[2].w > 0.5 && int(frame.waves[2].z) == TerrainSlot();
+    return vec3(frame.waves[3 + c].xy + w.toA * plane / WavePatches[c], float(c));
 
 }
 
-// Metres the sea stands above its mean, each cascade read at the level a mesh this coarse can carry, so vertices never alias a wave; the shortest cascade is always finer than any vertex.
-float WaveHeight(vec2 plane, vec3 up, float spacing, float fetch) {
+vec3 WaveUvB(WaveLayout w, vec2 plane, int c) {
 
-    if (!WavesFramed()) {
+    return vec3(frame.waves[3 + c].zw + w.toB * plane / WavePatches[c], float(c));
 
-        return 0.0;
+}
 
-    }
+// Gain of each cascade over water depth metres deep, and exposure 0 to 1 to the open sea: long waves need deep water and an open fetch to reach a shore.
+vec4 DepthGains(float depth, float exposure) {
 
-    WaveLayout w = LayWaves(plane, SeaWind(up) * mix(0.6, 1.0, fetch), fetch);
+    vec4 room = smoothstep(vec4(0.0), WaveTypical / 12.0, vec4(depth));
+
+    return room * vec4(exposure, mix(0.25, 1.0, exposure), 1.0, 1.0);
+
+}
+
+// Displacement at plane along east, up and north in metres, from one layer group, each cascade read at the level a mesh this coarse can carry, so vertices never alias a wave.
+vec3 WaveDisplacement(WaveLayout w, vec2 plane, float spacing, vec4 depthGains, int layer) {
+
+    vec2 horizontal = vec2(0.0);
     float height = 0.0;
 
-    for (int c = 0; c < 2; c++) {
+    for (int c = 0; c < WaveCascades; c++) {
 
         float level = log2(max(2.0 * spacing * float(WaveSize) / WavePatches[c], 1.0));
+        float gain = w.gains[c] * depthGains[c];
 
-        if (level >= float(WaveLevels - 1)) {
+        if (level >= float(WaveLevels - 1) || gain <= 0.0) {
 
             continue;
 
         }
 
-        vec4 origin = frame.waves[3 + c];
-        float layer = float(c + WaveCascades);
-        float a = textureLod(oceanWaves, vec3(origin.xy + w.toA * plane / WavePatches[c], layer), level).r;
-        float b = textureLod(oceanWaves, vec3(origin.zw + w.toB * plane / WavePatches[c], layer), level).r;
+        vec3 uvA = WaveUvA(w, plane, c);
+        vec3 uvB = WaveUvB(w, plane, c);
+        vec3 a = textureLod(oceanWaves, vec3(uvA.xy, uvA.z + float(layer)), level).xyz;
+        vec3 b = textureLod(oceanWaves, vec3(uvB.xy, uvB.z + float(layer)), level).xyz;
 
-        height += (w.shareA * a + w.shareB * b) * w.gains[c];
+        // Shifts come back from each lookup's turned frame to the plane's.
+        horizontal += (w.shareA * (transpose(w.toA) * a.xz) + w.shareB * (transpose(w.toB) * b.xz)) * gain;
+        height += (w.shareA * a.y + w.shareB * b.y) * gain;
 
     }
 
-    return height;
+    return vec3(horizontal.x, height, horizontal.y);
 
 }
 
-// A terrain vertex, at body-fixed position and depth metres under the water, heaved by the swell; shallows and lakes, shoaled or sheltered, stay flat.
-vec3 HeaveSea(vec3 position, float depth) {
+struct WaterSurface {
 
-    if (depth <= 4.0) {
+    vec3 normal;
+    float roughness;
 
-        return position;
+    // Share of the surface white with foam from breaking crests.
+    float foam;
 
-    }
+    // 0 to 1 where crests crowd and sharpen, thin enough for light to shine through.
+    float crest;
 
-    vec3 world = (pc.model * vec4(position, 1.0)).xyz;
-    vec3 fromOrigin = transpose(mat3(pc.model)) * world;
-    vec2 plane = vec2(dot(fromOrigin, frame.waves[0].xyz), dot(fromOrigin, frame.waves[1].xyz));
-    vec3 up = normalize(pc.center.xyz + position);
+};
 
-    // The quadtree keeps vertices within about a fiftieth of their distance apart.
-    float spacing = distance(world, frame.cameraPosition.xyz) / 50.0;
+// The surface's normal, roughness and whitecaps at plane, filtered over the pixel's footprint (dx, dy); east, north and up in render-local axes.
+WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthGains, vec3 up, float wind, float fetch) {
 
-    return position + up * WaveHeight(plane, up, spacing, 1.0) * smoothstep(4.0, 12.0, depth);
-
-}
-
-// plane: body-fixed metres along waves[0] and waves[1] from the floating origin, with its screen derivatives; position: body-fixed detail coordinates; up: the body-fixed vertical.
-OceanSurface Ocean(vec2 plane, vec2 planeDx, vec2 planeDy, vec3 position, vec3 up, float time, float metresPerPixel, float fetch) {
-
-    OceanSurface o;
-
-    o.wind = SeaWind(up) * mix(0.6, 1.0, fetch);
-    o.crest = 0.0;
-    o.swell = 0.0;
-
-    float variance = SlopeVariance(o.wind);
-    float coverage = WhitecapCoverage(o.wind) * fetch;
-
-    if (metresPerPixel >= 40.0 || !WavesFramed()) {
-
-        o.normal = up;
-        o.roughness = pow(0.04 * 0.04 + variance, 0.25);
-        o.foam = coverage;
-
-        return o;
-
-    }
-
-    vec3 east = frame.waves[0].xyz;
-    vec3 north = frame.waves[1].xyz;
-    vec2 heading = frame.waves[2].xy;
-    float sea = clamp((o.wind - 2.0) / 15.0, 0.0, 1.0);
-    WaveLayout w = LayWaves(plane, o.wind, fetch);
+    WaterSurface s;
 
     vec2 slope = vec2(0.0);
-    float folds = 0.0;
     float lost = 0.0;
-    float height = 0.0;
+    float folds = 0.0;
+    float foam = 0.0;
+    float footprint = sqrt(length(dx) * length(dy));
+    float weightA = w.shareA / (w.shareA + w.shareB);
 
-    for (int c = 0; c < 3; c++) {
+    for (int c = 0; c < WaveCascades; c++) {
 
-        float gain = w.gains[c];
+        float gain = w.gains[c] * depthGains[c];
+
+        if (gain <= 0.0) {
+
+            continue;
+
+        }
 
         // A patch smaller than a pixel leaves only its slope variance, read from its last level.
-        if (metresPerPixel >= WavePatches[c] * 0.5) {
+        if (footprint >= WavePatches[c] * 0.5) {
 
-            lost += texelFetch(oceanWaves, ivec3(0, 0, c), WaveLevels - 1).a * gain * gain;
+            lost += texelFetch(oceanWaves, ivec3(0, 0, SurfaceLayer + c), WaveLevels - 1).a * gain * gain;
 
             continue;
 
         }
 
         // Explicit gradients keep the filter anisotropic along grazing views, and defined inside the loop.
-        vec2 dx = planeDx / WavePatches[c];
-        vec2 dy = planeDy / WavePatches[c];
-        vec4 origin = frame.waves[3 + c];
-        vec2 uvA = origin.xy + w.toA * plane / WavePatches[c];
-        vec2 uvB = origin.zw + w.toB * plane / WavePatches[c];
-        vec4 a = textureGrad(oceanWaves, vec3(uvA, float(c)), w.toA * dx, w.toA * dy);
-        vec4 b = textureGrad(oceanWaves, vec3(uvB, float(c)), w.toB * dx, w.toB * dy);
+        vec2 ddx = dx / WavePatches[c];
+        vec2 ddy = dy / WavePatches[c];
+        vec3 uvA = WaveUvA(w, plane, c);
+        vec3 uvB = WaveUvB(w, plane, c);
+        vec4 a = textureGrad(oceanWaves, uvA, w.toA * ddx, w.toA * ddy);
+        vec4 b = textureGrad(oceanWaves, uvB, w.toB * ddx, w.toB * ddy);
 
-        // Slopes come back from each lookup's turned frame to the plane's.
         slope += (w.shareA * (transpose(w.toA) * a.xy) + w.shareB * (transpose(w.toB) * b.xy)) * gain;
 
         // The filter averaged away the slopes the pixel spans; what it hid comes back as roughness (LEAN mapping).
@@ -231,43 +240,34 @@ OceanSurface Ocean(vec2 plane, vec2 planeDx, vec2 planeDy, vec3 position, vec3 u
 
         lost += hidden * gain * gain;
 
-        if (c < 2) {
+        // Only grown waves long enough to break as whitecaps leave foam; the shortest cascades, and a lake's stunted ones, only crowd their crests.
+        if (c < 3 && gain > 0.5) {
 
-            folds += (w.shareA * (1.0 - a.z) + w.shareB * (1.0 - b.z)) * gain;
+            folds += (weightA * (1.0 - a.z) + (1.0 - weightA) * (1.0 - b.z)) * gain;
 
-            float layer = float(c + WaveCascades);
+            float caps = weightA * textureGrad(oceanWaves, vec3(uvA.xy, uvA.z + float(DisplacementLayer)), w.toA * ddx, w.toA * ddy).w + (1.0 - weightA) * textureGrad(oceanWaves, vec3(uvB.xy, uvB.z + float(DisplacementLayer)), w.toB * ddx, w.toB * ddy).w;
 
-            height += (w.shareA * textureGrad(oceanWaves, vec3(uvA, layer), w.toA * dx, w.toA * dy).r + w.shareB * textureGrad(oceanWaves, vec3(uvB, layer), w.toB * dx, w.toB * dy).r) * gain;
+            foam = 1.0 - (1.0 - foam) * (1.0 - clamp(caps * min(gain, 1.0) * WhitecapShare[c], 0.0, 1.0));
 
         }
 
     }
 
-    vec3 slope3 = east * slope.x + north * slope.y;
+    vec3 slope3 = frame.waves[0].xyz * slope.x + frame.waves[1].xyz * slope.y;
 
     slope3 -= up * dot(slope3, up);
-    o.normal = normalize(up - slope3);
+    s.normal = normalize(up - slope3);
 
     // GGX alpha squared grows by the unresolved slope variance, plus ripples shorter than any cascade; roughness is the square root of alpha.
-    o.roughness = pow(0.04 * 0.04 + lost + 0.5 * (1.0 - ResolvedShare) * variance, 0.25);
+    s.roughness = pow(0.02 * 0.02 + lost + 0.5 * (1.0 - ResolvedShare) * SlopeVariance(wind), 0.25);
 
-    // Whitecaps break where the choppy crests fold over, then trail downwind as streaks that fade.
-    vec3 downwind = east * heading.x + north * heading.y;
-    vec3 crosswind = cross(up, downwind);
-    vec3 streakPosition = position - downwind * (time * 0.6);
-    float streaks = texture(cloudNoise, (crosswind * dot(streakPosition, crosswind) * 3.0 + downwind * dot(streakPosition, downwind) * 0.5 + up * dot(streakPosition, up)) * (1.0 / 23.0)).r;
-    float bubbles = texture(cloudNoise, position * (1.0 / 3.7) + vec3(time * 0.02)).a;
-    float threshold = mix(0.95, 0.55, coverage / 0.35);
-    float breaking = smoothstep(threshold, threshold + 0.3, folds * (0.8 + 0.4 * streaks)) * (0.35 + 0.65 * smoothstep(0.3, 0.7, bubbles));
-    float drawn = 1.0 - smoothstep(4.0, 30.0, metresPerPixel);
+    // Foam already averaged over the pixel holds the coverage; past the last cascade only the whitecap statistics remain.
+    float resolved = 1.0 - smoothstep(WavePatches[2] * 0.2, WavePatches[1] * 0.5, footprint);
 
-    o.foam = mix(coverage, breaking * step(3.5, o.wind), drawn);
-    o.crest = clamp(folds * sea * 1.2, 0.0, 1.0) * drawn;
+    s.foam = mix(WhitecapCoverage(wind) * fetch, foam, resolved);
+    s.crest = clamp(folds * 1.5, 0.0, 1.0) * resolved;
 
-    // Half the significant height of a grown sea, about 0.022 wind squared (Pierson and Moskowitz).
-    o.swell = clamp(height / (0.2 + 0.011 * o.wind * o.wind), -1.0, 1.0);
-
-    return o;
+    return s;
 
 }
 
@@ -297,5 +297,127 @@ vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float 
     float drawn = 1.0 - smoothstep(2.0, 12.0, metresPerPixel);
 
     return vec2(mix(0.3 * zone, max(breakers, swash), drawn), zone);
+
+}
+
+// What lies under a stretch of water and how its light reaches the eye.
+struct WaterVolume {
+
+    // Radiance of the bed along the refracted view, lit as if no water stood over it; or its albedo, for the light to be worked out here.
+    vec3 bed;
+    vec3 bedAlbedo;
+
+    // Metres the refracted view runs through water to the bed, and metres of water standing over the bed, which sunlight crosses on its way down.
+    float path;
+    float depth;
+
+    // 0 for clear blue water to 1 for water clouded with sediment.
+    float turbidity;
+
+    // Light the deep water sends back up per unit of light entering it: the body's deep and shallow water colours.
+    vec3 deepColor;
+    vec3 shallowColor;
+
+};
+
+// Light focused by the waves above onto the bed: two drifting layers of noise whose ridges cross in a moving net, with a mean near one.
+float Caustics(vec3 p, vec3 dx, vec3 dy, float time, float metresPerPixel) {
+
+    float a = textureGrad(cloudNoise, p * (1.0 / 5.3) + vec3(0.0, time * 0.031, 0.17), dx / 5.3, dy / 5.3).g;
+    float b = textureGrad(cloudNoise, p * (1.0 / 3.7) + vec3(time * 0.023, 0.41, 0.0), dx / 3.7, dy / 3.7).b;
+    float ridges = (1.0 - abs(2.0 * a - 1.0)) * (1.0 - abs(2.0 * b - 1.0));
+    float net = pow(ridges, 5.0) * 4.0;
+
+    // Averages out to plain light once a pixel spans the net.
+    return mix(net + 0.7, 1.0, smoothstep(0.1, 0.8, metresPerPixel));
+
+}
+
+// The sea floor at body-fixed plane metres, depth deep: sand near the shore, silt deeper down, with dark patches of seagrass on the flats.
+vec3 Seabed(vec3 sand, float depth, vec2 plane, vec2 dx, vec2 dy) {
+
+    vec3 p = vec3(plane.x, 0.0, plane.y);
+    vec3 px = vec3(dx.x, 0.0, dx.y);
+    vec3 py = vec3(dy.x, 0.0, dy.y);
+    float patches = textureGrad(cloudNoise, p * (1.0 / 1300.0) + vec3(0.37, 0.61, 0.13), px / 1300.0, py / 1300.0).r * 0.6 + textureGrad(cloudNoise, p * (1.0 / 240.0) + vec3(0.83, 0.29, 0.71), px / 240.0, py / 240.0).g * 0.4;
+    float meadow = smoothstep(0.55, 0.7, patches) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
+    vec3 bottom = mix(sand, vec3(0.16, 0.15, 0.12), smoothstep(4.0, 30.0, depth));
+
+    return mix(bottom, vec3(0.035, 0.06, 0.03), meadow * 0.85);
+
+}
+
+// A matt bed lit by the key light and the sky as if no water stood over it; it reflects nothing the water above would not hide.
+vec3 BedLight(vec3 albedo, vec3 p, vec3 n, float shadow, float occlusion) {
+
+    vec3 key = lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
+    vec3 irradiance = AmbientIrradiance(p, n);
+    vec3 sky = vec3(0.0);
+
+    CloudOvercast(p, n, key, irradiance, sky);
+
+    return albedo / PI * (key * max(dot(n, KeyLightDirection()), 0.0) * shadow + irradiance * EclipseSkylight(p) * occlusion);
+
+}
+
+// Light leaving water towards v: the sky, scene and sun reflected by Fresnel's share, the bed seen through the water column with light scattered within it, sunlight shining through thin crests, and foam. shadow is the key light's visibility at the surface.
+vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 v, float shadow) {
+
+    vec3 n = surface.normal;
+    float roughness = clamp(surface.roughness, 0.03, 1.0);
+    float nv = max(dot(n, v), 1e-4);
+    vec3 l = KeyLightDirection();
+    vec3 key = lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
+    vec3 f0 = vec3(WaterF0);
+
+    // Reflections from waves turned away from the eye would see the sea itself; they skim the horizon instead.
+    vec3 r = reflect(-v, n);
+
+    r = normalize(r + up * max(0.02 - dot(r, up), 0.0));
+
+    vec3 irradiance = AmbientIrradiance(p, up);
+    vec3 sky = EnvironmentRadiance(p, r, roughness);
+
+    CloudOvercast(p, up, key, irradiance, sky);
+
+    vec3 eclipse = EclipseSkylight(p);
+
+    irradiance *= eclipse;
+    sky = mix(sky, irradiance / PI, roughness * roughness) * eclipse;
+
+    float fresnel = FresnelSchlickRoughness(nv, f0, roughness).x;
+    // The scene pyramid's coarse levels magnify into boxes under rough water: the scene stays sharp and the sky carries the blur.
+    vec3 reflected = SceneReflection(p, r, min(roughness, 0.12), sky) * fresnel;
+
+    // The sun's glint off every facet the pixel holds.
+    float nl = max(dot(n, l), 0.0);
+    vec3 h = normalize(l + v);
+    vec3 glint = DistributionGgx(max(dot(n, h), 0.0), roughness) * VisibilitySmithGgx(nv, nl, roughness) * FresnelSchlick(max(dot(v, h), 0.0), f0) * nl * key * shadow;
+
+    // Light entering the water: the key light along its refracted path, and the sky's.
+    float sunHeight = max(dot(up, l), 0.0);
+    vec3 entering = (key * sunHeight * shadow + irradiance) * (1.0 - WaterF0);
+    vec3 down = refract(-l, up, 1.0 / WaterIor);
+    float sunSlant = 1.0 / max(-dot(down, up), 0.2);
+
+    vec3 extinction = ClearExtinction + TurbidExtinction * volume.turbidity;
+    vec3 water = mix(volume.deepColor, volume.shallowColor, volume.turbidity);
+
+    // The bed, dimmed by the water above it and along the view; the column glows by its scattering where the bed has faded.
+    vec3 column = exp(-extinction * volume.path);
+    vec3 lit = volume.bed + volume.bedAlbedo / PI * (key * sunHeight * shadow + irradiance);
+    vec3 bed = lit * column * exp(-extinction * volume.depth * sunSlant);
+    vec3 scattered = water / PI * entering * (1.0 - column);
+
+    // Sunlight entering the back of a steep crest leaves its face as a green glow, thinned through a metre or so of water.
+    float through = pow(max(dot(v, -l), 0.0), 3.0) * sunHeight;
+    vec3 glow = key * shadow * (water * 6.0) * exp(-extinction * 1.5) * surface.crest * (0.3 + 4.0 * through) / PI;
+
+    vec3 transmitted = (bed + scattered + glow) * (1.0 - fresnel);
+
+    // Foam scatters like a matt white surface lying on the water.
+    vec3 foam = vec3(0.8) / PI * (key * max(dot(up, l), 0.0) * shadow + irradiance);
+
+    return mix(reflected + glint + transmitted, foam, clamp(surface.foam, 0.0, 1.0));
 
 }

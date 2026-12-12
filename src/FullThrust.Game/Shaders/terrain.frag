@@ -3,7 +3,6 @@
 #include "common.glsl"
 #include "terrain_push.glsl"
 #include "terrain_materials.glsl"
-#include "ocean.glsl"
 
 layout(location = 0) in vec3 vWorldPosition;
 layout(location = 1) in vec3 vNormal;
@@ -383,19 +382,12 @@ vec3 TileRelief(vec3 normal, vec3 coord, int levels, float metresPerUnit, vec3 d
 const float LakeDepth = 4.0;
 const float ShelfDepth = 1.5;
 
-// Blue light lost per metre of water, down and back up; the other channels follow as powers of the blue transmittance.
-const vec3 WaterAbsorption = vec3(0.9, 0.16, 0.08);
-
 // What the cover tiles say about water around a pixel, from the same 3x3 quadratic B-spline as TerrainWater on the CPU.
 struct TileWater {
 
     float water;
     float sea;
     float level;
-
-    // Filtered over the texels rather than taken from one depth, so bank edges fade instead of outlining.
-    float transmittance;
-    float depth;
 
 };
 
@@ -414,7 +406,7 @@ TileWater SampleTileWater(vec3 coord, float heightScale) {
     ivec2 base = ivec2(nearest) - 1;
     int layer = int(coord.z);
 
-    TileWater result = TileWater(0.0, 0.0, 0.0, 0.0, 0.0);
+    TileWater result = TileWater(0.0, 0.0, 0.0);
     float lakeHeight = 0.0;
 
     for (int j = 0; j < 3; j++) {
@@ -427,18 +419,9 @@ TileWater SampleTileWater(vec3 coord, float heightScale) {
 
             if (c == 1u || c == 2u) {
 
-                float h = texelFetch(heightTiles, texel, 0).r * heightScale;
-                float depth = c == 1u ? max(-h, ShelfDepth) : LakeDepth;
-
                 result.water += w;
                 result.sea += c == 1u ? w : 0.0;
-                lakeHeight += c == 2u ? w * h : 0.0;
-                result.transmittance += w * exp(-WaterAbsorption.b * depth);
-                result.depth += w * min(depth, 300.0);
-
-            } else {
-
-                result.transmittance += w;
+                lakeHeight += c == 2u ? w * texelFetch(heightTiles, texel, 0).r * heightScale : 0.0;
 
             }
 
@@ -474,48 +457,6 @@ float SplineHeight(vec3 coord, float heightScale) {
     float d = textureLod(heightTiles, vec3(p1.x, p1.y, coord.z), 0.0).r;
 
     return (g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d)) * heightScale;
-
-}
-
-// Texels from the nearest land within three, as a smooth minimum over round texels, so surf lines bend with the coast instead of stepping with the texels.
-float ShoreDistance(vec3 coord) {
-
-    vec2 t = coord.xy * TileSize - 0.5;
-    ivec2 centre = ivec2(floor(t + 0.5));
-    int layer = int(coord.z);
-    float near = 0.0;
-
-    for (int j = -3; j <= 3; j++) {
-
-        for (int i = -3; i <= 3; i++) {
-
-            ivec2 texel = centre + ivec2(i, j);
-            uint c = texelFetch(coverTiles, ivec3(texel, layer), 0).r;
-
-            if (c != 1u && c != 2u) {
-
-                near += exp(-4.0 * length(t - vec2(texel)));
-
-            }
-
-        }
-
-    }
-
-    return near > 0.0 ? max(-log(near) / 4.0 - 0.5, 0.0) : 1e3;
-
-}
-
-// The deepest bed some reach in texels around, in metres: an open coast shelves away into deep water, a lagoon stays shallow.
-float OpenWaterNearby(vec3 coord, float heightScale, float reach) {
-
-    float e = reach / TileSize;
-    float a = textureLod(heightTiles, coord + vec3(e, 0.0, 0.0), 0.0).r;
-    float b = textureLod(heightTiles, coord - vec3(e, 0.0, 0.0), 0.0).r;
-    float c = textureLod(heightTiles, coord + vec3(0.0, e, 0.0), 0.0).r;
-    float d = textureLod(heightTiles, coord - vec3(0.0, e, 0.0), 0.0).r;
-
-    return min(min(a, b), min(c, d)) * heightScale;
 
 }
 
@@ -618,7 +559,45 @@ void main() {
     float forestShare = 0.0;
     vec3 imageryTone = vec3(0.0);
     float groundShare[8] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    TileWater tileWater = TileWater(0.0, 0.0, 0.0, 1.0, 0.0);
+    TileWater tileWater = TileWater(0.0, 0.0, 0.0);
+
+    // Water comes first: the sea floor needs none of the land's imagery and cover.
+    if (tileLayer >= 0 && ocean) {
+
+        tileWater = SampleTileWater(tileCoord, body.imagery.z);
+
+        // The graded apron is dry land whatever the cover data says.
+        if (body.site.w > 0.0) {
+
+            float apron = smoothstep(0.8 * body.site.w, body.site.w, length(bodyUp - body.site.xyz) * body.streets.x);
+
+            tileWater.water *= apron;
+            tileWater.sea *= apron;
+
+        }
+
+    }
+
+    // Signed metres above the water: per pixel from the tiles near water, shaped as the mesh is, so the shoreline is smooth between texels; else from the vertices.
+    float shore = vHeight;
+
+    if (tileWater.water > 0.0) {
+
+        shore = ShapedShore(SplineHeight(tileCoord, body.imagery.z), tileWater);
+        shore = shore < 0.0 ? min(shore, -0.01) : max(shore, 0.01);
+
+    }
+
+    bool lake = tileWater.water - tileWater.sea > tileWater.sea && shore < 0.0;
+
+    // Under the sea the ground is its floor, which the water pass colours and lights through the water: any water or bed shading here would crowd the land's registers.
+    if (ocean && shore < 0.0 && !lake) {
+
+        outColor = vec4(0.0, 0.0, 0.0, SeaFloorMark);
+
+        return;
+
+    }
 
     if (tileLayer >= 0) {
 
@@ -670,35 +649,16 @@ void main() {
 
         }
 
-        if (ocean) {
-
-            tileWater = SampleTileWater(tileCoord, body.imagery.z);
-
-            // The graded apron is dry land whatever the cover data says.
-            if (body.site.w > 0.0) {
-
-                float apron = smoothstep(0.8 * body.site.w, body.site.w, length(bodyUp - body.site.xyz) * body.streets.x);
-
-                tileWater.water *= apron;
-                tileWater.sea *= apron;
-
-            }
-
-        }
-
     }
 
-    // Signed metres above the water: per pixel from the tiles near water, shaped as the mesh is, so the shoreline is smooth between texels; else from the vertices.
-    float shore = vHeight;
+    // A lake's surface, its shoreline following the signed height so it is smooth between vertices and texels, is left to the water pass with its muddy bed and depth.
+    if (ocean && lake) {
 
-    if (tileWater.water > 0.0) {
+        outColor = vec4(mix(macro, vec3(0.1, 0.08, 0.05), 0.5), LakeMark + LakeMarkSpan * min(-shore / LakeMarkDepth, 1.0));
 
-        shore = ShapedShore(SplineHeight(tileCoord, body.imagery.z), tileWater);
-        shore = shore < 0.0 ? min(shore, -0.01) : max(shore, 0.01);
+        return;
 
     }
-
-    bool lake = tileWater.water - tileWater.sea > tileWater.sea && shore < 0.0;
 
     float weights[8] = float[](vWeights0.x, vWeights0.y, vWeights0.z, vWeights0.w, vWeights1.x, vWeights1.y, vWeights1.z, vWeights1.w);
     int layers[8] = int[](body.layers0.x, body.layers0.y, body.layers0.z, body.layers0.w, body.layers1.x, body.layers1.y, body.layers1.z, body.layers1.w);
@@ -1101,80 +1061,6 @@ void main() {
 
     }
 
-
-    // The shoreline follows the signed height, so coasts are smooth between vertices and texels; lakes are the same water, calmer.
-    if (ocean && shore < 0.0) {
-
-        float depth = -shore;
-        float column = depth;
-        mat3 toWorld = mat3(pc.model);
-        vec3 up = normalize(vUp);
-
-        // The bed shows through the shallows, absorbed red first, under light scattered back by the water column.
-        vec3 transmittance = exp(-depth * WaterAbsorption);
-
-        // Filtered over the cover texels, so banks and drop-offs fade over a texel or two instead of outlining; the shaped depth still clears the water at the waterline.
-        if (tileWater.water > 0.0) {
-
-            transmittance = max(transmittance, pow(vec3(tileWater.transmittance), WaterAbsorption / WaterAbsorption.b));
-            column = tileWater.depth / tileWater.water;
-
-        }
-
-        vec3 scattering = mix(body.shallowWater.rgb, body.deepWater.rgb, smoothstep(0.0, 250.0, column));
-
-        // Body-frame metres from the floating origin, small enough in floats for centimetre ripples.
-        vec3 fromOrigin = transpose(toWorld) * vWorldPosition;
-        vec2 plane = vec2(dot(fromOrigin, frame.waves[0].xyz), dot(fromOrigin, frame.waves[1].xyz));
-
-        // At grazing angles the footprint's long axis would drop ripples that still read across the view.
-        float waveFootprint = sqrt(length(detailDx) * length(detailDy));
-        vec2 planeDx = vec2(dot(detailDx, frame.waves[0].xyz), dot(detailDx, frame.waves[1].xyz));
-        vec2 planeDy = vec2(dot(detailDy, frame.waves[0].xyz), dot(detailDy, frame.waves[1].xyz));
-        OceanSurface water = Ocean(plane, planeDx, planeDy, vDetail, transpose(toWorld) * up, time, waveFootprint, lake ? LakeFetch : 1.0);
-
-        // Whitecaps need open water under them.
-        float foam = water.foam * smoothstep(1.0, 12.0, column);
-
-        // Only the open sea raises surf: lakes and sheltered lagoons lap their shores quietly. Only tiles fine enough that a few texels span the surf zone can place it.
-        float seaShare = tileWater.water > 0.0 ? clamp(tileWater.sea / tileWater.water, 0.0, 1.0) : 0.0;
-
-        if (seaShare > 0.0 && tileTexel < 90.0) {
-
-            float offshore = ShoreDistance(tileCoord) * tileTexel;
-
-            if (offshore < 160.0) {
-
-                float exposure = smoothstep(-4.0, -9.0, OpenWaterNearby(tileCoord, body.imagery.z, clamp(1000.0 / tileTexel, 3.0, 60.0)));
-                vec2 surf = SurfFoam(offshore, depth, exposure, vDetail, time, water.wind, waveFootprint) * seaShare;
-
-                foam = max(foam, surf.x);
-
-                // Breakers stir sand into the shallows.
-                scattering = mix(scattering, vec3(0.05, 0.06, 0.045), 0.5 * surf.y);
-
-            }
-
-        }
-
-        // Sunlight entering the back of a steep crest leaves its face as a green glow.
-        float through = pow(max(dot(v, -frame.sunDirection.xyz), 0.0), 3.0) * max(dot(up, frame.sunDirection.xyz), 0.0);
-
-        scattering *= 1.0 + (0.6 + 5.0 * through) * water.crest;
-
-        // Light scattered up through the water shows most where the crests stand thin above the troughs, and most of all with the sun behind them.
-        scattering *= mix(0.7, 1.4, 0.5 + 0.5 * water.swell) + 1.5 * through * max(water.swell, 0.0);
-
-        s.albedo = mix(s.albedo * transmittance + scattering * (1.0 - transmittance), vec3(0.8), foam);
-        s.metallic = 0.0;
-        s.roughness = mix(water.roughness, 0.8, foam);
-        s.occlusion = 1.0;
-        s.reflectance = 0.02;
-        s.relief = 0.0;
-        n = normalize(toWorld * water.normal);
-
-    }
-
     // Lights come on as the sun sinks through civil twilight at this spot.
     if (body.shallowWater.w > 0.0 && shore > 0.0) {
 
@@ -1205,7 +1091,9 @@ void main() {
     s.occlusion *= ScreenOcclusion(gl_FragCoord.xy, s.albedo);
     s.albedo *= CascadeTint(vWorldPosition);
 
-    outColor = SceneOutput(ShadeSurface(s, vWorldPosition, n, v, SunShadow(vWorldPosition, normalize(vNormal)) * parallaxShadow), vWorldPosition, gl_FragCoord.xy);
-    outColor = AnimatedShading(outColor, ocean && shore < 0.0 ? 1.0 : 0.0);
+    float shadow = SunShadow(vWorldPosition, normalize(vNormal)) * parallaxShadow;
+    vec3 radiance = ShadeSurface(s, vWorldPosition, n, v, shadow);
+
+    outColor = SceneOutput(radiance, vWorldPosition, gl_FragCoord.xy);
 
 }

@@ -83,8 +83,8 @@ layout(set = 0, binding = 0) uniform Frame {
     // xyz: a point fixed to the ground below, in render-local space; maps snap their texels to it.
     vec4 groundAnchor;
 
-    // The nearest sea's wave frame: [0] east and [1] north in the body frame, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..5] each cascade's two lookups' coordinates at the floating origin.
-    vec4 waves[6];
+    // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] each cascade's two lookups at the floating origin; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
+    vec4 waves[10];
 
     // Streamed map imagery, one zoom per clipmap level: first column, first row, zoom, 1 when active; two words of loaded slots per level; gain, saturation, terrain slot, body radius.
     vec4 imageryWindows[6];
@@ -843,7 +843,7 @@ float ScreenOcclusion(vec2 fragCoord, vec3 albedo) {
 
 }
 
-// The overlay can show the raw occlusion in place of the shaded scene. Alpha tells temporal anti-aliasing how far to trust history; see AnimatedShading.
+// The overlay can show the raw occlusion in place of the shaded scene.
 vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
 
     if (frame.aoParams.y > 0.5) {
@@ -856,12 +856,11 @@ vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
 
 }
 
-// Marks scene output whose shading moves without its surface, like waves: motion vectors cannot follow it, so anti-aliasing leans on the new frame.
-vec4 AnimatedShading(vec4 color, float animated) {
-
-    return vec4(color.rgb, 1.0 - clamp(animated, 0.0, 1.0));
-
-}
+// Alpha the terrain writes where the water pass finishes the shading, its rgb then the bed's albedo: under the sea, so dry land below sea level stays dry; under a lake, rising with the lake's depth. Shaded surfaces write 1.
+const float SeaFloorMark = 0.25;
+const float LakeMark = 0.5;
+const float LakeMarkSpan = 0.25;
+const float LakeMarkDepth = 8.0;
 
 vec3 QuaternionRotate(vec4 q, vec3 v) {
 

@@ -1,0 +1,27 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D sceneColor;
+layout(set = 0, binding = 1) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D underlayColor;
+layout(set = 0, binding = 3, r32f) uniform writeonly image2D underlayDepth;
+layout(set = 0, binding = 4) uniform sampler2D sceneVelocity;
+layout(set = 0, binding = 5, rg16f) uniform writeonly image2D underlayVelocity;
+
+// Copies the opaque scene before the sea is drawn over it, so the water can look through to its floor and its reflections can read motion the sea then overwrites.
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(pixel, imageSize(underlayColor)))) {
+
+        return;
+
+    }
+
+    imageStore(underlayColor, pixel, texelFetch(sceneColor, pixel, 0));
+    imageStore(underlayDepth, pixel, vec4(texelFetch(sceneDepth, pixel, 0).r));
+    imageStore(underlayVelocity, pixel, texelFetch(sceneVelocity, pixel, 0));
+
+}

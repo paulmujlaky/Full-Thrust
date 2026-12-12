@@ -9,7 +9,7 @@ public class OceanSpectrumTests {
     private const double Wind = 10;
     private const double Share = 0.75;
 
-    private static readonly double[] Patches = [287.3, 41.71, 6.317];
+    private static readonly double[] Patches = [5471.0, 389.3, 27.83, 1.987];
 
     private static (float4[] Amplitudes, double[] Variances, OceanCascade[] Cascades) Generate(int seed) {
 
@@ -116,6 +116,41 @@ public class OceanSpectrumTests {
             }
 
         }
+
+    }
+
+    [Fact]
+    public void SwellCarriesItsSignificantHeight() {
+
+        const int Grid = 256;
+        const int Seeds = 10;
+
+        var swell = new OceanSwell(1.2, 110, 0.4);
+        var cascades = OceanSpectrum.Cascades(Patches);
+        var count = Grid * Grid;
+        var realised = 0.0;
+
+        for (var seed = 0; seed < Seeds; seed++) {
+
+            var calm = new float4[count * Patches.Length];
+            var swollen = new float4[count * Patches.Length];
+            var variances = new double[Patches.Length];
+
+            OceanSpectrum.Generate(Grid, cascades, Wind, Share, seed, calm, variances);
+            OceanSpectrum.Generate(Grid, cascades, Wind, Share, seed, swollen, variances, swell);
+
+            // Each texel holds h0(k) and conj(h0(-k)), so its square sums to that wave's share of the height variance.
+            for (var i = 0; i < calm.Length; i++) {
+
+                var d = swollen[i] - calm[i];
+
+                realised += (d.X * d.X + d.Y * d.Y + d.Z * d.Z + d.W * d.W) / Seeds;
+
+            }
+
+        }
+
+        Assert.InRange(realised / (swell.Height * swell.Height / 16), 0.8, 1.2);
 
     }
 

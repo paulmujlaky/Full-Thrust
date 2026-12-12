@@ -2,7 +2,6 @@
 
 #include "common.glsl"
 #include "terrain_push.glsl"
-#include "ocean.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -38,7 +37,7 @@ void main() {
 
     float morph = TerrainMorph(inPosition);
     float shore = inHeight + inMorphHeight * morph;
-    vec3 position = HeaveSea(inPosition + inMorphPosition * morph, -shore);
+    vec3 position = inPosition + inMorphPosition * morph;
     vec3 normal = normalize(inNormal + inMorphNormal * morph);
 
     vec4 world = pc.model * vec4(position, 1.0);

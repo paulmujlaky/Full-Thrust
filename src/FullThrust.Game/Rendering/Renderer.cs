@@ -260,6 +260,7 @@ public sealed class Renderer : IDisposable {
         RecordStages(frame, RenderStage.Opaque, RenderStage.Opaque);
         cmd.EndRenderPass();
 
+        RecordOutside(frame, RenderStage.Water);
         RecordOutside(frame, RenderStage.AfterOpaque);
 
         if (AnyEnabled(RenderStage.Transparent)) {

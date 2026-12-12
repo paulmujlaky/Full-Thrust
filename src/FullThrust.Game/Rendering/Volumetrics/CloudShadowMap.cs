@@ -7,8 +7,6 @@ namespace FullThrust.Game.Rendering.Volumetrics;
 // Sunlight left after crossing the nearest cloud layer, marched through its full density on a sun-aligned grid around the camera.
 public sealed class CloudShadowMap : IRenderPass {
 
-    // Covers CloudShadowExtent in common.glsl, where surfaces, haze and the sky look it up.
-    private const int Size = 512;
     private const int GroupSize = 8;
 
     // CloudShadowFadeEnd in common.glsl: from higher up every visible surface takes the weather map instead.
@@ -18,6 +16,9 @@ public sealed class CloudShadowMap : IRenderPass {
     private readonly VolumeNoise _noise;
     private readonly CloudSource _clouds;
 
+    // Covers CloudShadowExtent in common.glsl, where surfaces, haze and the sky look it up.
+    private readonly int _size;
+
     private readonly RenderTexture _texture;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _layout;
@@ -25,13 +26,14 @@ public sealed class CloudShadowMap : IRenderPass {
     private readonly VkDescriptorSet _set;
     private readonly ComputeKernel _kernel;
 
-    public CloudShadowMap(DeviceEx device, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, CloudSource clouds) {
+    public CloudShadowMap(DeviceEx device, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, CloudSource clouds, int size) {
 
         _device = device;
         _noise = noise;
         _clouds = clouds;
+        _size = size;
 
-        _texture = new RenderTexture(device, "CloudShadowMap", VkFormat.R16SFloat, Size, Size, 1);
+        _texture = new RenderTexture(device, "CloudShadowMap", VkFormat.R16SFloat, size, size, 1);
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -93,7 +95,7 @@ public sealed class CloudShadowMap : IRenderPass {
         _noise.Prepare(cmd, frame.FrameSet);
         Barriers.ShadersToCompute(cmd);
 
-        var groups = ComputeKernel.Groups(Size, GroupSize);
+        var groups = ComputeKernel.Groups(_size, GroupSize);
 
         _kernel.Dispatch(cmd, frame.FrameSet, _set, _clouds.Nearest.Push, groups, groups, 1);
         Barriers.ComputeToShaders(cmd);

@@ -83,11 +83,7 @@ void main() {
 
     }
 
-    vec4 shaded = texelFetch(sceneColor, pixel, 0);
-    vec3 now = shaded.rgb;
-
-    // Alpha is how far history can be trusted: shading that moves on its own, like waves, has no motion vectors to follow and would trail.
-    float trust = clamp(shaded.a, 0.0, 1.0);
+    vec3 now = texelFetch(sceneColor, pixel, 0).rgb;
 
     if (pc.params.x >= 1.0) {
 
@@ -159,7 +155,7 @@ void main() {
 
     // Clip towards the mean rather than clamp per channel, which would shift the hue of rejected history.
     vec3 offset = previous - mean;
-    vec3 limit = spread * (pc.params.y * mix(0.5, 1.0, trust)) + 1e-5;
+    vec3 limit = spread * pc.params.y + 1e-5;
     vec3 ratio = abs(offset) / limit;
     float excess = max(ratio.x, max(ratio.y, ratio.z));
 
@@ -173,8 +169,6 @@ void main() {
 
     // Fast motion resamples history between texels each frame, so it is trusted a little less.
     float weight = mix(pc.params.x, 0.25, clamp(length(velocity * vec2(size)) / 40.0, 0.0, 1.0));
-
-    weight = mix(0.5, weight, trust);
 
     vec3 result = Expand(max(FromYCoCg(mix(previous, current, weight)), vec3(0.0)));
 

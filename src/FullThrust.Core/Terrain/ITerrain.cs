@@ -64,6 +64,9 @@ public static class TerrainExtensions {
 
     public static double Ground(in TerrainSample sample) => sample.Water >= 0.5f ? Math.Max(sample.Height, sample.WaterLevel) : sample.Height;
 
+    // What the terrain mesh shows: the floor under open sea, which the ocean surface is drawn over, and the ground or a lake's level surface elsewhere.
+    public static double Mesh(in TerrainSample sample) => sample.Water >= 0.5f && sample.Ocean * 2 >= sample.Water ? sample.Height : Ground(sample);
+
 }
 
 public readonly struct TerrainSite {

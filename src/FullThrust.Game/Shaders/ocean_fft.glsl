@@ -1,10 +1,10 @@
 // Shared by the ocean wave kernels; mirrors OceanWaves.cs.
 
 const int WaveSize = 256;
-const int WaveCascades = 3;
+const int WaveCascades = 4;
 
-// Slopes along x and z, the displacement Jacobian's terms and height: three complex fields per cascade.
-const int WaveFields = 3;
+// Complex fields per cascade, two real fields in each: slopes, horizontal displacement, height with the cross term of the Jacobian, and its stretch terms.
+const int WaveFields = 4;
 
 layout(std430, set = 1, binding = 0) readonly buffer WaveSpectrum {
 
@@ -20,14 +20,14 @@ layout(std430, set = 1, binding = 1) buffer WaveFieldData {
 
 layout(push_constant) uniform WavePush {
 
-    // x: 0 for rows, 1 for columns in the FFT; y: choppiness in thousandths for the Jacobian.
+    // x: 0 for rows, 1 for columns in the FFT.
     ivec4 mode;
 
     // Patch sides in metres.
     vec4 patches;
 
-    // Each cascade's mean square slope at the reference wind.
-    vec4 variances;
+    // x choppiness, y seconds since the last update, z the Jacobian below which crests break, w seconds foam takes to fade to a third.
+    vec4 shape;
 
 } wave;
 

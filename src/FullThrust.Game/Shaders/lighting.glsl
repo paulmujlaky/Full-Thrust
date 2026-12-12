@@ -59,6 +59,11 @@ layout(set = 0, binding = 22) uniform sampler2DArray shadowDepth;
 
 layout(set = 0, binding = 23) uniform sampler2D screenVelocity;
 
+// Passes that draw into the velocity image read their reflections' motion from a copy taken before, named here.
+#ifndef REFLECTION_VELOCITY
+#define REFLECTION_VELOCITY screenVelocity
+#endif
+
 float InterleavedNoise(vec2 pixel) {
 
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -331,7 +336,7 @@ vec4 ScreenReflection(vec3 p, vec3 r, float roughness) {
     }
 
     vec2 uv = (start.xy + delta.xy * t) * frame.viewport.zw;
-    vec2 previous = uv - texture(screenVelocity, uv).rg;
+    vec2 previous = uv - texture(REFLECTION_VELOCITY, uv).rg;
     vec2 edge = smoothstep(vec2(0.0), vec2(0.06), previous) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - previous);
 
     // Glossy rays read the pyramid at the width their lobe has spread to by the hit.

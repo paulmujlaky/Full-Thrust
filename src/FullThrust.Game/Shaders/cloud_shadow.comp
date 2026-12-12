@@ -80,6 +80,13 @@ void main() {
 
         depth += CloudLayer(layer, p).extinction * dt;
 
+        // Under a thousandth of the light is left: the rest of the march cannot change the shadow.
+        if (depth > 7.0) {
+
+            break;
+
+        }
+
     }
 
     imageStore(cloudShadowTarget, texel, vec4(exp(-depth)));

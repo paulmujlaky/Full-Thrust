@@ -18,6 +18,7 @@ using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
 using FullThrust.Game.Rendering.Lighting;
+using FullThrust.Game.Rendering.Ocean;
 using FullThrust.Game.Rendering.Volumetrics;
 using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Scene;
@@ -60,6 +61,12 @@ public sealed class GameOptions {
 
     // low, medium or high: the cost of reflections, soft and contact shadows and lamp beams.
     public string? LightingQuality;
+
+    // low, medium or high: how fine the sea's mesh is and whether it refracts the floor.
+    public string? WaterQuality;
+
+    // low, medium or high: steps through the cloud layer and the cloud shadow map's resolution.
+    public string? CloudQuality;
 
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
@@ -335,7 +342,6 @@ public sealed class GameApp : IDisposable {
 
         _terrain.ShowLevels = _options.DebugView == "levels";
         _renderer.AddPass(_terrain);
-        _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy));
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera);
 
         _renderer.AddPass(_meshPass);
@@ -353,19 +359,24 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_background);
 
         _weather = new WeatherSystem(_bodies, _origin, _options.Weather);
+        _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
+        _renderer.AddPass(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
         _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin);
         _renderer.AddPass(_volumetrics);
         _renderer.AddPass(_volumetrics.CompositePass);
         _renderer.AddPass(new PrecipitationPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
 
+        var cloudQuality = CloudPresets.Parse(_options.CloudQuality);
+
         _clouds = new CloudSource(_bodies, _origin, _weather);
+        CloudPresets.Apply(cloudQuality, _clouds);
         _volumetrics.AddSource(_clouds);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
         _renderer.AddPass(new WeatherRenderer(_vulkan.Device, shaders, _renderer.Frames, _uploader, _volumetrics.Noise, _weather));
 
         // Cloud shadows come first among the preparation passes: the aerial perspective table shades its haze with them.
-        _renderer.AddPass(new CloudShadowMap(_vulkan.Device, shaders, _renderer.Frames, _volumetrics.Noise, _clouds));
+        _renderer.AddPass(new CloudShadowMap(_vulkan.Device, shaders, _renderer.Frames, _volumetrics.Noise, _clouds, CloudPresets.ShadowSize(cloudQuality)));
 
         _atmosphere = new AtmosphereRenderer(_vulkan.Device, shaders, _renderer.Frames, _bodies, _origin);
         _renderer.AddPass(_atmosphere);

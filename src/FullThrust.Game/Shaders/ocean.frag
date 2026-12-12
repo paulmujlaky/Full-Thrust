@@ -1,0 +1,134 @@
+#version 450
+
+// Reflections read the scene's motion from the copy taken before this pass, which draws into the velocity image.
+layout(set = 1, binding = 3) uniform sampler2D underlayVelocity;
+#define REFLECTION_VELOCITY underlayVelocity
+
+#include "common.glsl"
+#include "ocean.glsl"
+#include "ocean_surface.glsl"
+
+layout(location = 0) in vec3 vWorld;
+layout(location = 1) in vec2 vPlane;
+layout(location = 2) in vec3 vUp;
+layout(location = 3) in vec4 vGains;
+layout(location = 4) in vec4 vClip;
+layout(location = 5) in vec4 vPreviousClip;
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec2 outVelocity;
+
+// Refraction shifts the floor by at most this many metres of water, so deep water never reaches across the screen for it.
+const float RefractionReach = 6.0;
+
+void main() {
+
+    vec3 up = normalize(vUp);
+    vec3 toSurface = vWorld - frame.cameraPosition.xyz;
+    float range = length(toSurface);
+    vec3 view = toSurface / range;
+
+    // The footprint is taken on the undisplaced sea along this pixel's own ray: the grid's plane coordinates bend at each triangle's edge, which would band the filtering.
+    vec3 cameraUp = frame.waves[7].xyz;
+    float height = max(frame.waves[7].w, 0.05);
+    float reach = height * (2.0 * frame.waves[8].x + height);
+    float b = (frame.waves[8].x + height) * dot(view, cameraUp);
+    float root = b * b - reach;
+    vec2 calm = root > 0.0 && b < 0.0 ? WavePlane(frame.cameraPosition.xyz + view * (reach / (-b + sqrt(root)))) : vPlane;
+    vec2 dx = dFdx(calm);
+    vec2 dy = dFdy(calm);
+
+    vec3 v = -view;
+    float time = frame.exposure.w;
+    float footprint = sqrt(length(dx) * length(dy));
+
+    // What the opaque scene put under this pixel, and the metres of water standing over it.
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec4 under = texelFetch(underlayColor, pixel, 0);
+    float underDepth = texelFetch(underlayDepth, pixel, 0).r;
+    vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+    float underRange = underDepth > 0.0 ? LinearDepth(underDepth) / max(dot(view, forward), 1e-3) : 1e7;
+    float depth = max(underRange - range, 0.0) * max(-dot(view, up), 1e-3);
+
+    // The floor under this pixel, in body-fixed metres along the sea for its caustics.
+    vec3 bedPoint = frame.cameraPosition.xyz + view * min(underRange, range + 1000.0);
+    vec2 bedPlane = WavePlane(bedPoint) + vec2(frame.waves[0].w, frame.waves[1].w);
+    vec2 bedDx = dFdx(bedPlane);
+    vec2 bedDy = dFdy(bedPlane);
+
+    // The discard below costs the pass its early depth test, so land in front is turned away here before any shading.
+    if (underDepth > gl_FragCoord.z) {
+
+        discard;
+
+    }
+
+    // Land or a lake lying below the sea's level, which the sea must not flood; a wave standing in front of a beach still hides it.
+    if (under.a > SeaFloorMark + 0.125 && underDepth > 0.0) {
+
+        vec3 behind = view * underRange;
+        float along = dot(behind, frame.waves[7].xyz);
+        float altitude = frame.waves[7].w + along + (dot(behind, behind) - along * along) / (2.0 * frame.waves[8].x);
+
+        if (altitude < -0.3) {
+
+            discard;
+
+        }
+
+    }
+
+    vec3 bodyUp = OceanBodyDirection(up);
+    float wind = OceanWind(bodyUp);
+    WaveLayout waves = LayWaves(vPlane, wind, 1.0);
+    WaterSurface surface = SampleWaves(waves, vPlane, dx, dy, vGains, up, wind, 1.0);
+
+    // Whitecaps need open water under them; on an open shore the surf breaks over the shallows instead.
+    vec4 bed = Bathymetry(vPlane);
+    vec2 absolute = vPlane + vec2(frame.waves[0].w, frame.waves[1].w);
+    vec2 surf = SurfFoam(bed.z, depth, bed.w, vec3(absolute.x, 0.0, absolute.y), time, wind, footprint) * step(0.5, bed.y);
+
+    surface.foam = max(surface.foam * smoothstep(1.0, 8.0, min(depth, bed.x)), surf.x);
+
+    // The floor seen through the surface, bent by refraction where the floor there still lies under the water.
+    vec3 refracted = refract(view, surface.normal, 1.0 / WaterIor);
+    float path = depth / max(-dot(refracted, up), 0.05);
+    vec2 seen = gl_FragCoord.xy;
+
+    if (ocean.grid.w > 0.5 && underDepth > 0.0) {
+
+        vec3 shifted = ScreenPoint(vWorld + refracted * min(path, RefractionReach));
+        bool inside = all(greaterThanEqual(shifted.xy, vec2(0.5))) && all(lessThan(shifted.xy, frame.viewport.xy - 0.5));
+
+        if (inside && texelFetch(underlayDepth, ivec2(shifted.xy), 0).r < gl_FragCoord.z) {
+
+            seen = shifted.xy;
+
+        }
+
+    }
+
+    // The terrain left the sea floor to colour and light here, under the caustics; anything else under the water it shaded already. Past a few tens of metres no light comes back from the floor.
+    vec4 floorSeen = texelFetch(underlayColor, ivec2(seen), 0);
+    float shadow = SunShadow(vWorld, up);
+    vec3 floorLight = floorSeen.rgb / frame.exposure.x;
+
+    if (floorSeen.a < SeaFloorMark + 0.125 && depth < 60.0) {
+
+        vec3 floorAlbedo = Seabed(ocean.sand.rgb, depth, bedPlane, bedDx, bedDy);
+        float focus = smoothstep(0.05, 0.6, depth) * exp(-depth / 15.0);
+        float caustics = mix(1.0, Caustics(vec3(bedPlane.x, 0.0, bedPlane.y), vec3(bedDx.x, 0.0, bedDx.y), vec3(bedDy.x, 0.0, bedDy.y), time, length(abs(bedDx) + abs(bedDy))), focus);
+
+        floorLight = BedLight(floorAlbedo, bedPoint, up, shadow * caustics, ScreenOcclusion(seen, floorAlbedo));
+
+    }
+
+    float turbidity = clamp(0.7 * surf.y + 0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w, 0.0, 1.0);
+    WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, ocean.deepColor.rgb, ocean.shallowColor.rgb);
+
+    vec3 radiance = ShadeWater(surface, volume, vWorld, up, v, shadow);
+
+    outColor = SceneOutput(radiance, vWorld, gl_FragCoord.xy);
+    outVelocity = ScreenVelocity(vClip, vPreviousClip);
+
+}

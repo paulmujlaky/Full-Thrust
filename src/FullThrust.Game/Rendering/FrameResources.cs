@@ -5,6 +5,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using FullThrust.Game.Rendering.Lighting;
+using FullThrust.Game.Rendering.Ocean;
 using FullThrust.Game.Terrain;
 
 namespace FullThrust.Game.Rendering;
