@@ -40,6 +40,15 @@
     "water-orbit-glint": "--camera-site 27.0,-75.0,400000 --camera-yaw 100 --camera-pitch -35 --sun 100,35 --frames 240",
     "water-coast-aerial": "--camera-site 28.42,-80.64,700 --camera-yaw 60 --camera-pitch -40 --frames 240",
     "water-lakes-aerial": "--camera-site 28.62,-80.66,700 --camera-yaw 80 --camera-pitch -40 --frames 240",
-    "water-horizon-high": "--camera-site 28.50,-80.60,1500 --camera-yaw 0 --camera-pitch -4 --frames 240"
+    "water-horizon-high": "--camera-site 28.50,-80.60,1500 --camera-yaw 0 --camera-pitch -4 --frames 240",
+
+    "cloud-fair-noon": "--camera-site 28.34,-80.92,60 --camera-yaw 200 --camera-pitch 14 --weather fair --sun 160,62 --frames 150",
+    "cloud-overcast": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 12 --weather overcast --sun 160,45 --frames 150",
+    "cloud-storm": "--camera-site 28.55,-80.45,20 --camera-yaw 60 --camera-pitch 6 --weather storm --weather-seed 3 --sun 200,40 --frames 150",
+    "cloud-golden": "--camera-site 28.34,-80.92,60 --camera-yaw 255 --camera-pitch 8 --weather fair --sun 265,7 --frames 150",
+    "cloud-golden-lit": "--camera-site 28.34,-80.92,60 --camera-yaw 85 --camera-pitch 8 --weather fair --sun 265,7 --frames 150",
+    "cloud-layer": "--camera-site 28.4,-80.9,1500 --camera-yaw 230 --camera-pitch 2 --weather fair --sun 160,50 --frames 150",
+    "cloud-above": "--camera-site 28.4,-80.9,10000 --camera-yaw 230 --camera-pitch -12 --weather fair --sun 200,40 --frames 150",
+    "cloud-orbit": "--camera-site 27.0,-75.0,420000 --camera-yaw 280 --camera-pitch -22 --sun 250,40 --frames 150"
 
 }

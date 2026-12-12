@@ -128,6 +128,9 @@ float cloudMargin = 0.0;
 // Height of the last cloud sample within its own cloud, 0 at the base to 1 at the crown, set by CloudLayer.
 float cloudHeight = 0.0;
 
+// Metres of cloud above the last cloud sample, up to the crown of its column, set by CloudLayer.
+float cloudAbove = 0.0;
+
 // Whether CloudLayer samples its billows: the ground shadow of whole clouds does without them.
 bool cloudBillows = true;
 
@@ -637,6 +640,8 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     float size = smoothstep(0.35, 0.85, meso * 0.5 + towers * 0.5);
     float top = min(mix(0.08, 1.0, depth) * mix(1.0, (0.45 + 0.8 * towers) * mix(0.8, 1.2, size), heaped), 1.0);
 
+    cloudAbove = max(top - h, 0.0) * (v.params1.x - v.params0.w);
+
     // Above the tallest crown the billows could raise, there is nothing to find.
     if (h > top * 1.25 + 0.02) {
 
@@ -645,19 +650,21 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     }
 
     // Billows, and beyond them the heaps, fade out where a pixel spans them; past that the layer is drawn by its average transmittance.
-    float billowWeight = 1.0 - smoothstep(0.08, 0.25, volumeFootprint * v.params2.z);
+    float billowWeight = 1.0 - smoothstep(0.04, 0.15, volumeFootprint * v.params2.z);
     float heapWeight = 1.0 - smoothstep(0.1, 0.3, volumeFootprint * v.params2.z);
     float detailWeight = 1.0 - smoothstep(0.15, 0.5, volumeFootprint * v.params2.w);
     float billows = 0.5;
 
     if (billowWeight > 0.0 && cloudBillows) {
 
-        // Heaped cloud has smaller billows than a deck; a second octave breaks up the first's same-sized lumps.
-        vec3 b = cell * mix(1.0, 1.8, heaped) + 0.35 * (mid.gba - 0.5);
+        // Cumulus billows stay a fifth of the cloud or less so the dome reads; finer octaves make cauliflower.
+        vec3 b = cell * mix(1.0, 2.6, heaped) + 0.35 * (mid.gba - 0.5);
         float large = UniformBillows(texture(shapeNoise, b));
         float small = UniformBillows(texture(shapeNoise, CloudTurnB * b * 2.31 + 0.5));
+        float fineWeight = 1.0 - smoothstep(0.1, 0.3, volumeFootprint * v.params2.z * 5.0);
+        float fine = fineWeight > 0.0 ? mix(0.5, UniformBillows(texture(shapeNoise, CloudTurnA * b * 5.37 + 0.25)), fineWeight) : 0.5;
 
-        billows = mix(0.5, clamp((large * 0.68 + small * 0.32 - 0.5) * 1.4 + 0.5, 0.0, 1.0), billowWeight);
+        billows = mix(0.5, clamp((large * 0.5 + small * 0.3 + fine * 0.2 - 0.5) * 1.5 + 0.5, 0.0, 1.0), billowWeight);
 
     }
 
@@ -689,11 +696,13 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
         float rise = clamp((heap - 1.0 + local + cloudMargin) / max(local, 0.15), -1.0, 1.0);
         float upward = h / max(top, 0.02);
 
-        // A dome over each heap, in units of its own size: flat at the base, round at the crown; billows push its surface into cauliflower lumps.
-        float within = 1.0 - length(vec2(1.0 - rise, upward)) + (billows - 0.5) * 0.55;
+        // Lumps grow from a smooth flat base to the crown.
+        float lumps = (billows - 0.5) * mix(0.1, 0.42, smoothstep(0.0, 0.45, upward));
+        // Straight sides over the lower third, then a dome.
+        float within = 1.0 - length(vec2(1.0 - rise, max(upward - 0.3, 0.0) * 1.5)) + lumps;
 
-        // Density climbs inward from the surface, so thin edges glow and fray while the core stays dense.
-        float cumulus = smoothstep(0.0, 0.3, within) * smoothstep(0.0, 0.015, h);
+        // A thin skin keeps outlines crisp; liquid water rises up the updraught.
+        float cumulus = smoothstep(0.0, 0.1, within) * mix(0.6, 1.0, smoothstep(0.0, 0.5, upward)) * smoothstep(0.0, 0.012, h);
 
         // Decks: a slab that sags and bulges at the base, with cover thinning it into lumps rather than separate clouds.
         float sag = UniformWorley(mid.b) * 0.05;
@@ -718,7 +727,10 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
             }
 
             wisps = mix(wisps, 1.0 - wisps, clamp(cloudHeight * 3.0, 0.0, 1.0));
-            density = clamp(Remap(density, wisps * 0.35 * detailWeight, 1.0, 0.0, 1.0), 0.0, 1.0);
+            // Cumulus crowns stay crisp and their bases flat; decks and the fringes of heaps fray.
+            float erosion = mix(0.35, mix(0.16, 0.26, smoothstep(0.0, 0.3, cloudHeight)), heaped);
+
+            density = clamp(Remap(density, wisps * erosion * detailWeight, 1.0, 0.0, 1.0), 0.0, 1.0);
 
         }
 
@@ -727,10 +739,24 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     // Unresolved clumps: the footprint's mean transmittance through gaps and cloud, not its mean density, sets the extinction.
     float profile = CloudProfile(h, top, heaped);
     float inside = 0.6 * profile * v.medium.w;
+    float fraction = local;
+
+    // Unresolved cumulus still gather into kilometre clusters, which from orbit read as fields rather than a veil.
+    float clusterWeight = heaped * (1.0 - heapWeight) * (1.0 - smoothstep(1500.0, 6000.0, volumeFootprint));
+
+    if (clusterWeight > 0.0) {
+
+        vec3 far = body * (v.params0.w / r) * v.params2.z + weather.shapeDrift.xyz;
+        float clusters = UniformPerlinWorley(texture(shapeNoise, CloudTurnA * far * 0.4 + 0.63).r) * 0.55 + UniformWorley(texture(shapeNoise, CloudTurnB * far * 0.17 + 0.13).g) * 0.45;
+        float soft = clamp(volumeFootprint * v.params2.z * 0.25, 0.06, 0.4);
+
+        fraction = mix(local, smoothstep(1.0 - local - soft, 1.0 - local + soft, clusters), clusterWeight);
+
+    }
 
     // Cloud fills whole columns, so gaps stay clear the full depth of the layer: the averaging path is the cloud's height, not the step.
     float path = max(top * (v.params1.x - v.params0.w), 1.0);
-    float filtered = -log(max(1.0 - local + local * exp(-inside * path), 1e-4)) / path;
+    float filtered = -log(max(1.0 - fraction + fraction * exp(-inside * path), 1e-4)) / path;
 
     if (heapWeight <= 0.0) {
 
@@ -966,7 +992,7 @@ float SunOpticalDepth(VolumePrimitive v, vec3 p, vec3 sunDirection) {
     int steps = v.kind.z;
     float depth = 0.0;
 
-    // Self-shadow is shaped by the billows, not the wisps, so the detail noise is skipped here.
+    // Self-shadow is shaped by the billows more than the wisps, so the march stays coarser than the view.
     float footprint = volumeFootprint;
 
     volumeFootprint = max(volumeFootprint, 250.0);
@@ -982,6 +1008,8 @@ float SunOpticalDepth(VolumePrimitive v, vec3 p, vec3 sunDirection) {
 
             float t = reach * pow((float(i) + 1.0) / float(steps), 2.5);
 
+            // Near samples resolve the billows, so neighbouring lumps shade each other; far ones only say how much light is left.
+            volumeFootprint = max(footprint, max((t - previous) * 0.5, 60.0));
             depth += SampleVolume(v, p + sunDirection * (previous + t) * 0.5).extinction * (t - previous);
             previous = t;
 
@@ -1127,6 +1155,23 @@ vec3 SunScattering(float shadow, vec3 sun, float cosTheta, float g) {
 
 }
 
+// Cloud sunlight: single scattering keeps the phase (silver linings), deeper orders diffuse as through a slab with g = 0.85 (Bohren 1987).
+vec3 CloudScattering(float shadow, float extinction, vec3 sun, float cosTheta, float g) {
+
+    float scattered = exp(-shadow) * mix(HenyeyGreenstein(cosTheta, g), HenyeyGreenstein(cosTheta, -0.25), 0.35);
+
+    // Higher orders diffuse like E T / PI in a slab, but light leaks out between lumps, so the first optical depths fall faster; wisps are too thin to build it.
+    float diffuse = 0.72 * exp(-0.25 * shadow) + 0.28 / (1.0 + 0.1125 * shadow);
+
+    scattered += 0.9 * (1.0 - exp(-80.0 * extinction)) * diffuse / PI;
+
+    // Beer-Powder (Schneider 2015): seen down-sun, thin rims stay darker than the cores behind them.
+    float powder = mix(1.0, 1.0 - exp(-2.0 * shadow - 60.0 * extinction), 0.6 * (0.5 - 0.5 * cosTheta));
+
+    return sun * scattered * powder;
+
+}
+
 // Point lights (engine flames, floodlights, lightning) at a sample, per steradian; local extinction keeps lit smoke from glowing equally on both sides.
 vec3 PointLightScattering(VolumePrimitive v, vec3 p) {
 
@@ -1168,7 +1213,8 @@ void AccumulateSample(VolumeSample s, vec3 light, vec3 albedo, float t, float dt
 // Clouds: long strides through clear air, backing up to fine lit steps at cloud; steps grow with the footprint and what is left to cross.
 void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
 
-    const int MaxIterations = 224;
+    // Quality sets the lit samples; the search gets a few strides more than that.
+    int maxIterations = v.kind.y + 16;
     const float Stride = 4.0;
 
     float pixelAngle = 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
@@ -1183,32 +1229,34 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     // Seen from far off a pixel is wider than the shell is deep, but the steps must still land in it: no step is longer than a share of the crossing.
     float chord = exit - enter;
 
-    // Every pixel and frame starts its strides at a different offset, or neighbouring rays would all skip the same thin edges and band.
-    float t = enter - jitter * min(Stride * max(40.0, enter * pixelAngle * 0.5), chord / 6.0);
+    // Geometric steps reach the far end on budget yet stay short near the camera; an even share made every step kilometres.
+    const float Offset = 2000.0;
+    float growth = pow((exit + Offset) / (enter + Offset), 1.0 / float(maxIterations / 2)) - 1.0;
+    float t = enter;
 
-    for (int i = 0; i < MaxIterations && t < exit && lit < v.kind.y; i++) {
+    for (int i = 0; i < maxIterations && t < exit && lit < v.kind.y; i++) {
 
-        float remaining = float(MaxIterations - i);
-        float fine = max(min(max(40.0, t * pixelAngle * 0.5), chord / 12.0), (exit - t) / remaining);
+        float fine = max(min(max(40.0, t * pixelAngle * 0.5), chord / 12.0), (t + Offset) * growth);
         float dt = min(coarse ? min(fine * Stride, max(chord / 6.0, fine)) : fine, exit - t);
-        float at = max(t + dt * 0.5, 0.0);
 
-        // Toward the horizon one pixel spans kilometres of the layer along the ray, so it averages detail its width alone would keep and alias into dots.
-        float grazing = max(abs(dot(direction, normalize(PlanetRelative(origin + direction * at)))), pixelAngle);
+        // Jittered within every step: fixed midpoints line up across pixels and draw contour bands.
+        float at = t + dt * jitter;
 
-        volumeFootprint = max(at * pixelAngle * max(0.1 / grazing, 1.0), dt * 0.4);
+        volumeFootprint = max(at * pixelAngle, dt * 0.4);
 
         if (coarse) {
 
-            // A stride only looks for cloud; the wisps cannot matter until something is there.
+            // A stride only looks for cloud; the margin covers the most the skipped billows could add.
             float footprint = volumeFootprint;
 
             volumeFootprint = max(volumeFootprint, 250.0);
-            cloudMargin = 0.15;
+            cloudMargin = 0.3;
+            cloudBillows = false;
 
             float found = CloudLayer(v, origin + direction * at).extinction;
 
             cloudMargin = 0.0;
+            cloudBillows = true;
 
             volumeFootprint = footprint;
 
@@ -1247,18 +1295,20 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         vec3 up = normalize(PlanetRelative(p));
         vec3 sun = SunIlluminanceAt(p);
-        // Skylight reaches a cloud through its top: the base sees little of the sky, so it shades dark under a bright crown.
-        vec3 ambient = (AmbientIrradiance(p, up) * mix(0.3, 1.0, cloudHeight) + AmbientIrradiance(p, -up)) / (4.0 * PI) * EclipseSkylight(p);
+        // Skylight diffuses through the cloud above as through a slab, but sides still see open sky, which turns shade blue-grey.
+        float skyThrough = mix(1.0 / (1.0 + 0.1125 * 0.6 * v.medium.w * cloudAbove), 1.0, 0.3);
+        // Each hemisphere of even radiance E / PI scatters E / (2 PI) through an isotropic phase.
+        vec3 ambient = (AmbientIrradiance(p, up) * skyThrough + AmbientIrradiance(p, -up)) / (2.0 * PI) * EclipseSkylight(p);
 
-        // Shadow variation below a volume pixel is unresolved; nearby steps can share it.
-        if (at - shadowAt >= min(volumeFootprint, 650.0)) {
+        // Nearby steps share unresolved shadow; with the sun set there is nothing to shade.
+        if (at - shadowAt >= clamp(volumeFootprint, 40.0, 650.0) && dot(sun, vec3(1.0)) > 1e-6 * dot(frame.sunIlluminance.rgb, vec3(1.0))) {
 
             shadow = SunOpticalDepth(v, p, sunDirection);
             shadowAt = at;
 
         }
 
-        AccumulateSample(s, SunScattering(shadow, sun, cosTheta, v.emission.w) + ambient + PointLightScattering(v, p), v.medium.rgb, at, dt, result);
+        AccumulateSample(s, CloudScattering(shadow, s.extinction, sun, cosTheta, v.emission.w) + ambient + PointLightScattering(v, p), v.medium.rgb, at, dt, result);
 
         if (result.transmittance < 0.005) {
 

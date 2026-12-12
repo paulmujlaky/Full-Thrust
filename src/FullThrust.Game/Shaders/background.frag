@@ -266,7 +266,8 @@ void main() {
 
             if (frame.aerialPerspective.z > 0.5) {
 
-                sky = max(sky - texture(skyShafts, vUv).rgb, vec3(0.0));
+                // Near a low sun the froxels resolve the Mie peak better than the table, so what shadows take can exceed it.
+                sky = max(sky - texture(skyShafts, vUv).rgb, sky * 0.3);
 
             }
 

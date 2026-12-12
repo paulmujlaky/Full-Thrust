@@ -8,7 +8,7 @@ public enum CloudQuality {
 
 }
 
-// The cloud layer's cost by quality: steps along each view ray, steps towards the sun from each, and the cloud shadow map's resolution.
+// The cloud layer's cost by quality: lit samples along each view ray (which also sets its search budget), steps towards the sun from each, and the cloud shadow map's resolution.
 public static class CloudPresets {
 
     public static CloudQuality Parse(string? value) {
