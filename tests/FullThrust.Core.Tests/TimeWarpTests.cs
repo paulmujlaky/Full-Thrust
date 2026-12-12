@@ -1,5 +1,3 @@
-using FullThrust.Core.Craft;
-using FullThrust.Core.Ecs;
 using FullThrust.Core.Simulation;
 
 namespace FullThrust.Core.Tests;
@@ -37,42 +35,34 @@ public class TimeWarpTests {
     }
 
     [Fact]
-    public void ThrustBlocksRailsWarp() {
+    public void ConstraintBlocksRailsWarp() {
 
-        var world = new World();
-        var craft = world.Create();
-
-        world.Add(craft, new CraftControl { Throttle = 0.5f });
-
+        var gate = new Gate { Open = false };
         var warp = new TimeWarpController();
 
-        warp.AddConstraint(new ThrustWarpConstraint(world));
+        warp.AddConstraint(gate);
 
         Assert.False(warp.CanWarp);
         Assert.False(warp.Increase());
         Assert.Equal(1, warp.Rate);
         Assert.NotNull(warp.BlockedReason);
 
-        world.Get<CraftControl>(craft).Throttle = 0;
+        gate.Open = true;
 
         Assert.True(warp.Increase());
 
     }
 
     [Fact]
-    public void ApplyingThrustMidWarpDropsToRealTime() {
+    public void ClosingAConstraintMidWarpDropsToRealTime() {
 
-        var world = new World();
-        var craft = world.Create();
-
-        world.Add(craft, new CraftControl());
-
+        var gate = new Gate { Open = true };
         var warp = new TimeWarpController();
 
-        warp.AddConstraint(new ThrustWarpConstraint(world));
+        warp.AddConstraint(gate);
         warp.SetLevel(6);
 
-        world.Get<CraftControl>(craft).Translation = new Brutal.Numerics.float3(0, 0, 1);
+        gate.Open = false;
         warp.Update();
 
         Assert.Equal(0, warp.Level);
@@ -101,6 +91,20 @@ public class TimeWarpTests {
     public void RejectsTablesThatDoNotStartAtRealTime() {
 
         Assert.Throws<ArgumentException>(() => new TimeWarpController([2, 4]));
+
+    }
+
+    private sealed class Gate : IWarpConstraint {
+
+        public bool Open;
+
+        public bool Allows(TimeWarpMode mode, double rate, out string reason) {
+
+            reason = "gate closed";
+
+            return Open || mode != TimeWarpMode.Rails;
+
+        }
 
     }
 

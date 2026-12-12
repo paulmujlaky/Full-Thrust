@@ -7,22 +7,17 @@
     "florida": "--camera-site 25.6,-79.6,600000 --camera-yaw 0 --camera-pitch -85 --frames 240",
     "haze": "--camera-site 28.30,-80.95,300 --camera-yaw 300 --camera-pitch -2 --frames 240",
 
-    "pad": "--scenario Launchpad --rocket harrier --camera-distance 110 --camera-yaw 65 --camera-pitch 3 --frames 90",
-    "liftoff": "--scenario Launchpad --rocket harrier --camera-distance 135 --camera-yaw 60 --camera-pitch -8 --stage 1 --sas --throttle 1 --frames 280",
-    "capsule": "--scenario Launchpad --rocket harrier --camera-distance 7 --camera-yaw -20 --camera-pitch 0 --frames 90",
-    "engines": "--scenario Launchpad --rocket harrier --camera-part engine-harrier-9 --camera-distance 12 --camera-yaw 58 --camera-pitch -19 --stage 1 --throttle 1 --sas --frames 275",
-    "night-pad": "--scenario Launchpad --rocket harrier --camera-distance 112 --camera-yaw 65 --camera-pitch 3 --sun 70,-16 --frames 180",
-    "staging": "--scenario LowOrbit --rocket harrier --stage 2 --throttle 0.3 --sas --camera-distance 145 --camera-yaw 68 --camera-pitch 12 --frames 285",
-    "earth": "--scenario LunarTransfer --rocket harrier --focus 1 --camera-distance 14500000 --camera-yaw 155 --camera-pitch 18 --frames 120",
-    "moon": "--scenario LunarTransfer --rocket harrier --focus 2 --camera-distance 4100000 --camera-yaw 145 --camera-pitch 4 --frames 120",
-    "reentry": "--scenario Reentry --rocket concord-return --camera-distance 7 --camera-yaw 80 --camera-pitch -8 --frames 350 --time-scale 8",
+    "cape": "--camera-site 28.6083,-80.6041,60 --camera-yaw 65 --camera-pitch -6 --frames 120",
+    "night-cape": "--camera-site 28.6083,-80.6041,60 --camera-yaw 65 --camera-pitch -6 --sun 70,-16 --frames 180",
+    "earth": "--focus 0 --camera-distance 14500000 --camera-yaw 155 --camera-pitch 18 --frames 120",
+    "moon": "--focus 1 --camera-distance 4100000 --camera-yaw 145 --camera-pitch 4 --frames 120",
 
     "weather-clear": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather clear --frames 150",
     "weather-fair": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather fair --frames 150",
     "weather-overcast": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather overcast --frames 150",
     "weather-storm": "--camera-site 28.34,-80.92,60 --camera-yaw 250 --camera-pitch 8 --weather storm --weather-seed 3 --frames 150",
     "weather-fog": "--camera-site 28.499,-80.80,20 --camera-yaw 90 --camera-pitch -2 --weather fog --frames 150",
-    "weather-pad-storm": "--scenario Launchpad --rocket harrier --camera-distance 140 --camera-yaw 60 --camera-pitch 6 --weather storm --frames 150",
+    "weather-cape-storm": "--camera-site 28.6083,-80.6041,60 --camera-yaw 60 --camera-pitch 6 --weather storm --frames 150",
     "weather-cumulus-flight": "--camera-site 28.4,-80.9,2600 --camera-yaw 230 --camera-pitch 2 --weather fair --frames 150",
     "weather-orbit-day": "--camera-site 27.0,-75.0,420000 --camera-yaw 280 --camera-pitch -35 --weather-hours 30 --frames 150",
     "weather-night-sky": "--camera-site 28.34,-80.92,30 --camera-yaw 120 --camera-pitch 22 --sun 70,-25 --weather clear --frames 150",
@@ -34,9 +29,8 @@
     "terrain-surf": "--camera-site 28.37,-80.596,60 --camera-yaw 330 --camera-pitch -35 --frames 240",
 
     "lighting-lake-mirror": "--camera-site 28.34,-80.945,10 --camera-yaw 270 --camera-pitch -4 --frames 240",
-    "lighting-moonlit-pad": "--scenario Launchpad --rocket harrier --camera-distance 160 --camera-yaw 40 --camera-pitch 6 --sun 70,-20 --moon 230,35 --frames 180",
-    "lighting-low-sun-pad": "--scenario Launchpad --rocket harrier --camera-distance 60 --camera-yaw 120 --camera-pitch -6 --sun 250,9 --frames 120",
-    "lighting-moonlit-shore": "--camera-site 28.499,-80.80,30 --camera-yaw 90 --camera-pitch -6 --sun 270,-20 --moon 95,18 --frames 240",
-    "lighting-engines-metal": "--scenario Launchpad --rocket harrier --camera-part engine-harrier-9 --camera-distance 9 --camera-yaw 30 --camera-pitch -12 --frames 120"
+    "lighting-moonlit-cape": "--camera-site 28.6083,-80.6041,80 --camera-yaw 40 --camera-pitch -4 --sun 70,-20 --moon 230,35 --frames 180",
+    "lighting-low-sun-cape": "--camera-site 28.6083,-80.6041,40 --camera-yaw 120 --camera-pitch -6 --sun 250,9 --frames 120",
+    "lighting-moonlit-shore": "--camera-site 28.499,-80.80,30 --camera-yaw 90 --camera-pitch -6 --sun 270,-20 --moon 95,18 --frames 240"
 
 }

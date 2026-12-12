@@ -35,7 +35,7 @@ layout(std430, set = 1, binding = 3) readonly buffer Volumes {
 
 } volumes;
 
-// Mirrors HullPrimitive in Rendering/Volumetrics/HullSet.cs: a capped cone from the aft centre and radius to the fore ones.
+// Mirrors HullPrimitive in Rendering/Volumetrics/HullSource.cs: a capped cone from the aft centre and radius to the fore ones.
 struct HullPrimitive {
 
     vec4 aft;

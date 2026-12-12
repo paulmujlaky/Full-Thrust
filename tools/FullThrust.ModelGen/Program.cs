@@ -1,10 +1,9 @@
 using Brutal.Numerics;
 using System.Text.Json;
 using FullThrust.Assets;
-using FullThrust.Core.Parts;
 using FullThrust.ModelGen;
 
-// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes.json]]  | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
+// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json]]  | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
 var repository = FindRepository();
 var modelsRoot = Path.Combine(repository, "data", "models");
 
@@ -44,31 +43,12 @@ if (args.Length >= 2 && args[0] == "profile") {
 
 }
 
-var recipesPath = args.Length >= 2 && args[0] == "build" ? args[1] : Path.Combine(modelsRoot, "recipes.json");
+var recipesPath = args.Length >= 2 && args[0] == "build" ? args[1] : Path.Combine(modelsRoot, "recipes-scatter.json");
 
 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 var recipes = JsonSerializer.Deserialize<RecipeFile>(File.ReadAllText(recipesPath), options) ?? throw new InvalidDataException("Recipe file is empty.");
-var parts = PartCatalogLoader.LoadFile(Path.Combine(repository, "data", "parts", "parts.json"));
 
 foreach (var recipe in recipes.Models) {
-
-    if (recipe.Part is { } id) {
-
-        var part = parts[id];
-        recipe.Length = recipe.Length > 0 ? recipe.Length : part.Length;
-        recipe.Diameter = recipe.Diameter > 0 ? recipe.Diameter : part.Radius * 2;
-
-        if (recipe.EngineDiameter <= 0 && part.Module<EngineDefinition>()?.Cluster is { } cluster) {
-
-            recipe.EngineDiameter = cluster.Diameter;
-            recipe.EngineLength = cluster.Length;
-            recipe.RingRadius = cluster.RingRadius;
-            recipe.RingEngines = cluster.RingCount;
-            recipe.CenterEngine = cluster.Center;
-
-        }
-
-    }
 
     var model = Generators.Build(recipe, modelsRoot);
     var output = Path.Combine(modelsRoot, recipe.Output);

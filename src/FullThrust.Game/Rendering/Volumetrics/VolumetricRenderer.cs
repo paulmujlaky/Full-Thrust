@@ -205,9 +205,9 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     public floatQuat CraftRotation { get; set; } = floatQuat.Identity;
 
     // Refreshed before sources collect, so they can query it.
-    public HullSet? Hulls { get; set; }
+    public IHullSource? Hulls { get; set; }
 
-    private static ByteSize HullBytes => new((nuint)(HullHeaderBytes + HullSet.Capacity * Marshal.SizeOf<HullPrimitive>() + HullSet.IndexCapacity * sizeof(int)));
+    private static ByteSize HullBytes => new((nuint)(HullHeaderBytes + IHullSource.Capacity * Marshal.SizeOf<HullPrimitive>() + IHullSource.IndexCapacity * sizeof(int)));
 
     // Terrain slot of the body whose ground and air carry the clouds and smoke, or -1 to treat them as fixed in space.
     public int GroundBody { get; set; } = -1;
@@ -387,7 +387,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        var primitiveBytes = HullSet.Capacity * Marshal.SizeOf<HullPrimitive>();
+        var primitiveBytes = IHullSource.Capacity * Marshal.SizeOf<HullPrimitive>();
 
         hulls.Primitives.CopyTo(MemoryMarshal.Cast<byte, HullPrimitive>(bytes.Slice(HullHeaderBytes, primitiveBytes)));
         hulls.Indices.CopyTo(MemoryMarshal.Cast<byte, int>(bytes[(HullHeaderBytes + primitiveBytes)..]));

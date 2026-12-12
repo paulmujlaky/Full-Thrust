@@ -1,13 +1,10 @@
 using Brutal.Numerics;
 using Brutal.TextureApi;
-using FullThrust.Core.Parts;
 using FullThrust.Core.Rendering;
 
 namespace FullThrust.Assets.Tests;
 
 public class GltfTests {
-
-    private static string ModelsRoot => Path.Combine(AppContext.BaseDirectory, "data", "models");
 
     [Fact]
     public void GeneratedModelsSurviveAGlbRoundTrip() {
@@ -101,63 +98,6 @@ public class GltfTests {
         } finally {
 
             TextureLoader.Unload(texture);
-
-        }
-
-    }
-
-    [Fact]
-    public void NasaEngineLoadsWithItsNodeTransform() {
-
-        var model = GltfModelLoader.Load(Path.Combine(ModelsRoot, "nasa", "ssme.glb"));
-
-        Assert.Equal(5686, model.TriangleCount);
-
-        // The 3DS root node turns Z-up into Y-up; the bell axis stays along X.
-        Assert.True(model.BoundsMax.X - model.BoundsMin.X > 100);
-        Assert.Equal(model.BoundsMax.Y - model.BoundsMin.Y, model.BoundsMax.Z - model.BoundsMin.Z, 5);
-
-    }
-
-    [Fact]
-    public void GeminiTexturesUseThePngFallbacks() {
-
-        var model = GltfModelLoader.Load(Path.Combine(ModelsRoot, "parts", "pod-pinnacle.glb"));
-
-        Assert.NotEmpty(model.Textures);
-        Assert.All(model.Textures, texture => Assert.Equal(texture.Width * texture.Height * 4, texture.Pixels.Length));
-
-    }
-
-    // Generated part models are authored in part space, so they must match the part's size without fitting.
-    [Fact]
-    public void GeneratedPartModelsMatchTheirParts() {
-
-        var models = new ModelCatalog();
-        var catalog = PartCatalogLoader.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "parts", "parts.json"), models);
-
-        foreach (var part in catalog.Parts) {
-
-            Assert.NotNull(part.Model);
-
-            Assert.True(File.Exists(Path.Combine(ModelsRoot, part.Model!.File)), $"{part.Id}: missing {part.Model.File}");
-
-            if (part.Model.Fit != ModelFit.None) {
-
-                continue;
-
-            }
-
-            var model = GltfModelLoader.Load(Path.Combine(ModelsRoot, part.Model.File));
-            var size = model.BoundsMax - model.BoundsMin;
-
-            Assert.InRange(size.Y, part.Length * 0.92, part.Length * 1.02);
-            // Radial parts such as RCS blocks are shaped by their mounting, not a stack diameter.
-            if (part.Category != "rcs") {
-
-                Assert.InRange(size.X, part.Radius * 2 * 0.9, part.Radius * 2 * 1.15);
-
-            }
 
         }
 

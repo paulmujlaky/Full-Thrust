@@ -30,15 +30,15 @@ sh run.sh
 
 From Git Bash, use `sh build.sh -c Release` for a Release build. The default build and run configuration is Debug. Pass game flags directly to `sh run.sh`.
 
-By default the game starts in an empty scene: the bodies, a free camera and the debug windows, with no pad or craft. Fly with W/A/S/D, Q/E down and up, the right mouse button to look, the wheel to change speed, Shift to go faster and Ctrl to go slower. Speed scales with height above the ground. Tab cycles the camera through the craft (when there is one), the bodies and the free camera.
+The game is a free camera over the bodies, with the debug windows. Vessels, parts and the launch pad were removed ahead of an asset overhaul; the orbital mechanics, simulation clock and physics interfaces remain for them. Fly with W/A/S/D, Q/E down and up, the right mouse button to look, the wheel to change speed, Shift to go faster and Ctrl to go slower. Speed scales with height above the ground. Tab cycles the camera through the bodies and the free camera.
 
-To bring the launch pad and a rocket back, pass a scenario: `launchpad`, `loworbit`, `lunartransfer` or `reentry`. The launch site is graded for the pad only when a scenario other than the empty one is chosen at startup.
-
-The game can be run with various command line arguments to specify the rocket, scenario, and other parameters. For example:
+For example, a scripted run that captures a frame every 450:
 
 ```sh
-sh run.sh --rocket harrier --scenario launchpad --throttle 1 --stage 1 --sas --auto-stage --time-scale 8 --frames 3600 --capture-every 450 --camera-distance 140
+sh run.sh --camera-site 28.5,-80.6,300 --camera-yaw 60 --weather fair --frames 3600 --capture-every 450
 ```
+
+`--focus <n>` starts orbiting a body (system order) with `--camera-distance`, `--camera-yaw` and `--camera-pitch`. `--weather clear|fair|overcast|storm|fog` with `--weather-seed` and `--weather-hours` fixes the weather, and `--lighting-quality low|medium|high` sets the cost of reflections and soft shadows.
 
 `--camera-site <lat>,<lon>,<height>` pins the camera above a place, and `--camera-speed <m/s>` flies it along `--camera-yaw` at that height above the ground, which streams terrain hard. `--affinity <hex mask>` pins the game to chosen logical processors. On the dev machine's i9-13900K (old microcode), the P-cores corrupt memory under boost, and P-core 0 does it most often. Until the BIOS is updated, use `--affinity FFFF0000` (E-cores only). At 1440p it costs about 0.3 ms a frame.
 
@@ -63,11 +63,11 @@ dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
 
 `-Window 2560x1440`, `-Output captures/before`, `-Tail 8` (last 8 frames, for flicker), `-Overlay` (include the debug UI), `-NoBuild`. Set `FULLTHRUST_AFFINITY=FFFF0000` to pin every capture to the E-cores. Add a view by adding a line to `tools/capture-views.json`.
 
-Useful game flags in a shot: `--camera-part <part>`, `--sun <azimuth>,<elevation>`, `--ev100 <n>`, `--debug-view ao|cascades|levels`, `--disable-pass CloudShadows,ShadowMaps`, `--no-taa`, `--no-scatter`. F12 saves a screenshot in an interactive session.
+Useful game flags in a shot: `--sun <azimuth>,<elevation>`, `--ev100 <n>`, `--debug-view ao|cascades|levels`, `--disable-pass CloudShadows,ShadowMaps`, `--no-taa`, `--no-scatter`. F12 saves a screenshot in an interactive session.
 
 ## Models
 
-To generate models from GLB files, run the following command:
+To regenerate the scatter models (trees, shrubs, grasses, rocks) from `data/models/recipes-scatter.json`, run:
 
 ```sh
 dotnet run --project tools/FullThrust.ModelGen

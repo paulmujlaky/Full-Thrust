@@ -1,34 +1,5 @@
 {
   // Finishes the renderer lays over a model's own materials, matched by model file (relative to data/models) and material name, * matching anything.
   // Later entries override earlier ones field by field. clearCoat, soot, weathering and frost run 0 to 1; anisotropy -1 to 1 along the surface tangent.
-  "finishes": [
-    { "model": "parts/tank-*", "material": "paint", "clearCoat": 0.35, "clearCoatRoughness": 0.12, "weathering": 0.12 },
-    { "model": "parts/tank-*", "material": "accent", "clearCoat": 0.25, "clearCoatRoughness": 0.15, "weathering": 0.1 },
-    { "model": "parts/tank-*", "material": "metal", "anisotropy": 0.55 },
-    { "model": "parts/tank-service.glb", "material": "paint", "clearCoat": 0, "anisotropy": 0.4 },
-
-    // Cryogenic tanks sweat ice where the propellant chills the skin.
-    { "model": "parts/tank-colossus-1.glb", "material": "paint", "frost": 0.35 },
-    { "model": "parts/tank-colossus-2.glb", "material": "paint", "frost": 0.25 },
-    { "model": "parts/tank-harrier-1.glb", "material": "paint", "frost": 0.2 },
-
-    { "model": "parts/decoupler-*", "material": "shell", "weathering": 0.15 },
-    { "model": "parts/interstage.glb", "material": "*", "weathering": 0.2, "soot": 0.15 },
-
-    { "model": "parts/*engine*", "material": "*", "soot": 0.35 },
-    { "model": "parts/*harrier*", "material": "nozzle*", "soot": 0.55, "anisotropy": 0.3 },
-    { "model": "parts/*harrier*", "material": "fired liner", "soot": 0.85 },
-    { "model": "parts/*harrier*", "material": "coolant manifolds", "soot": 0.25, "anisotropy": 0.45 },
-    { "model": "parts/engine-colossus-*", "material": "eng*", "soot": 0.6 },
-    { "model": "parts/*", "material": "heat_shield", "soot": 0.5 },
-    { "model": "parts/rcs-quad.glb", "material": "nozzle", "soot": 0.5 },
-
-    { "model": "parts/pod-pinnacle.glb", "material": "phenolic_ablator", "soot": 0.35, "weathering": 0.2 },
-
-    { "model": "scene/launchpad.glb", "material": "tower_steel", "weathering": 0.45 },
-    { "model": "scene/launchpad.glb", "material": "water_tank", "weathering": 0.3 },
-    { "model": "scene/launchpad.glb", "material": "galvanized_steel", "weathering": 0.25 },
-    { "model": "scene/launchpad.glb", "material": "refractory_lining", "soot": 0.8 },
-    { "model": "scene/launchpad.glb", "material": "floodlight_lens", "clearCoat": 1, "clearCoatRoughness": 0.03 }
-  ]
+  "finishes": []
 }

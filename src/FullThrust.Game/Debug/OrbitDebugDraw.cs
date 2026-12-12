@@ -1,31 +1,19 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
-using FullThrust.Core.Orbits;
 using FullThrust.Core.Simulation;
 using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Debug;
 
-// Draws everything in the root inertial frame, so patch joins at SOI boundaries show up as continuous lines.
+// Draws body orbits and spheres of influence in the root inertial frame.
 public sealed class OrbitDebugDraw {
 
-    private static readonly float4[] PatchColors = [
-
-        new(0.30f, 0.95f, 0.45f, 1),
-        new(1.00f, 0.65f, 0.20f, 1),
-        new(0.75f, 0.45f, 1.00f, 1),
-        new(0.30f, 0.80f, 1.00f, 1),
-
-    ];
-
     private readonly CelestialSystem _system;
-    private readonly TrajectoryPredictor _predictor;
     private readonly DebugLines _lines;
 
-    public OrbitDebugDraw(CelestialSystem system, TrajectoryPredictor predictor, DebugLines lines) {
+    public OrbitDebugDraw(CelestialSystem system, DebugLines lines) {
 
         _system = system;
-        _predictor = predictor;
         _lines = lines;
 
     }
@@ -36,13 +24,11 @@ public sealed class OrbitDebugDraw {
 
     public bool DrawSpheresOfInfluence { get; set; } = true;
 
-    public bool DrawCraftTrajectory { get; set; } = true;
-
     public float DegreesPerSegment { get; set; } = 1.0f;
 
     public int MaxPointsPerPatch { get; set; } = 4000;
 
-    public void Draw(double now) {
+    public void Draw() {
 
         if (!Enabled) {
 
@@ -60,7 +46,6 @@ public sealed class OrbitDebugDraw {
 
             var color = new float4(body.DebugColor * 0.8f, 0.6f);
 
-
             if (DrawBodyOrbits) {
 
                 // Anchor closed rails to their epoch so the polygon edges stay still as time advances.
@@ -73,44 +58,6 @@ public sealed class OrbitDebugDraw {
                 var normal = double3.Cross(body.EpochState.Position, body.EpochState.Velocity);
 
                 _lines.Circle(_system.Position(body.Index), normal, body.SphereOfInfluence, new float4(color.XYZ, 0.35f));
-
-            }
-
-        }
-
-        if (!DrawCraftTrajectory) {
-
-            return;
-
-        }
-
-        var patches = _predictor.Patches;
-
-        for (var i = 0; i < patches.Length; i++) {
-
-            ref readonly var patch = ref patches[i];
-
-            var start = Math.Max(now, patch.StartTime);
-            var mu = _system[patch.Body].GravitationalParameter;
-
-            DrawConic(patch.Body, patch.Epoch, patch.EpochTime, start, patch.EndTime, mu, PatchColors[i % PatchColors.Length]);
-
-            if (patch.EndsInTransition && DrawSpheresOfInfluence) {
-
-                var entering = _system[patch.NextBody].Parent?.Index == patch.Body;
-                var sphere = entering ? _system[patch.NextBody] : _system[patch.Body];
-
-                if (sphere.Parent is null) {
-
-                    continue;
-
-                }
-
-                var center = _system.StateAt(sphere.Index, patch.EndTime).Position;
-                var local = _system.RelativeState(sphere, patch.EndTime);
-
-                // Ghost of the sphere where the crossing will happen.
-                _lines.Circle(center, double3.Cross(local.Position, local.Velocity), sphere.SphereOfInfluence, new float4(1, 1, 1, 0.25f));
 
             }
 

@@ -1,7 +1,6 @@
 ﻿using System.Globalization;
 using Brutal.Logging;
 using FullThrust.Game;
-using FullThrust.Game.Scene;
 using Microsoft.Extensions.Logging;
 
 LogSystem.Initialize(builder => builder.AddConsole().SetMinimumLevel(LogLevel.Information));
@@ -41,7 +40,6 @@ if (Value("--window")?.Split('x') is [var width, var height]) {
 }
 
 options.SmokeWarpRate = Number("--warp", 1);
-options.SmokeThrottle = Number("--throttle", 0);
 options.CaptureEvery = (int)Number("--capture-every", 0);
 options.CaptureLast = args.Contains("--capture-last");
 options.CaptureTail = (int)Number("--capture-tail", 0);
@@ -54,15 +52,11 @@ if (captureFps > 0 && double.IsFinite(captureFps)) {
 }
 options.Focus = (int)Number("--focus", -1);
 options.CameraDistance = Number("--camera-distance", 0);
-options.CameraPart = Value("--camera-part");
 options.CaptureDirectory = Value("--capture-dir") ?? options.CaptureDirectory;
 options.CameraPitch = Number("--camera-pitch", double.NaN);
 options.CameraYaw = Number("--camera-yaw", double.NaN);
 options.TimeScale = Number("--time-scale", 1);
 options.StartTime = Number("--ut", 0);
-options.SmokeStages = (int)Number("--stage", 0);
-options.SmokeAutoStage = args.Contains("--auto-stage");
-options.SmokeSas = args.Contains("--sas");
 options.DebugView = Value("--debug-view");
 options.DisabledPasses = Value("--disable-pass")?.Replace(" ", "").Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
 options.Ev100 = Number("--ev100", double.NaN);
@@ -72,20 +66,7 @@ options.LightingQuality = Value("--lighting-quality");
 options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
 options.CameraSpeed = Number("--camera-speed", 0);
-options.Rocket = Value("--rocket");
 options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather"), Value("--weather-seed"), Value("--weather-hours"));
-
-if (Value("--scenario") is { } scenario) {
-
-    options.Scenario = Enum.Parse<Scenario>(scenario, ignoreCase: true);
-
-}
-
-if (Value("--attitude") is { } attitude) {
-
-    options.Attitude = Enum.Parse<FullThrust.Core.Craft.Attitude>(attitude, ignoreCase: true);
-
-}
 
 using var game = new GameApp(options);
 

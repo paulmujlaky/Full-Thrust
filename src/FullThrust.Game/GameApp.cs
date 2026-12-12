@@ -5,12 +5,9 @@ using Brutal.Logging;
 using Brutal.Numerics;
 using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
-using FullThrust.Core.Craft;
 using FullThrust.Core.Diagnostics;
 using FullThrust.Core.Ecs;
 using FullThrust.Core.Orbits;
-using FullThrust.Core.Parts;
-using FullThrust.Core.Physics;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
@@ -25,7 +22,6 @@ using FullThrust.Game.Rendering.Volumetrics;
 using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Scene;
 using FullThrust.Game.Terrain;
-using FullThrust.Physics.Jolt;
 
 namespace FullThrust.Game;
 
@@ -42,24 +38,12 @@ public sealed class GameOptions {
 
     public string SystemFile = Path.Combine("data", "celestial", "earth-moon.json");
 
-    public string PartsFile = Path.Combine("data", "parts", "parts.json");
-
-    public string RocketsFile = Path.Combine("data", "rockets", "rockets.json");
-
     public string ModelsDirectory = Path.Combine("data", "models");
 
-    public Scenario Scenario = Scenario.Empty;
-
-    // Starting attitude for the orbital scenarios; null keeps each scenario's own.
-    public Attitude? Attitude;
-
-    public string? Rocket;
-
-    // Camera target index; -1 picks the free camera in an empty scene and the craft otherwise.
+    // Camera target index: bodies in system order, then the free camera; -1 picks the free camera.
     public int Focus = -1;
 
     public double CameraDistance;
-    public string? CameraPart;
 
     public double CameraPitch = double.NaN;
 
@@ -109,14 +93,6 @@ public sealed class GameOptions {
 
     public double SmokeWarpRate = 1;
 
-    public double SmokeThrottle;
-
-    public int SmokeStages;
-
-    public bool SmokeAutoStage;
-
-    public bool SmokeSas;
-
     public int CaptureEvery;
 
     // Consecutive frames captured at the end of the run, for spotting flicker between them.
@@ -130,11 +106,8 @@ public sealed class GameApp : IDisposable {
 
     private const double SmokeWarmupSeconds = 3.0;
 
-    // Covers bodies, several multi-stage craft and their debris without growing ECS storage mid-flight.
+    // Covers the bodies and whatever is placed on them without growing ECS storage mid-run.
     private const int ReservedEntities = 1024;
-
-    // Sim seconds to wait after a stage before the smoke script may stage again.
-    private const double AutoStageCooldown = 2.0;
 
     // Metres the orbit camera keeps above the ground.
     private const double CameraClearance = 2.0;
@@ -157,10 +130,8 @@ public sealed class GameApp : IDisposable {
     private BackgroundPass? _background;
     private AtmosphereRenderer? _atmosphere;
     private VolumetricRenderer? _volumetrics;
-    private PlumeSource? _plumes;
     private CloudSource? _clouds;
     private WeatherSystem? _weather;
-    private ReentrySource? _reentry;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
     private TemporalAntiAliasing? _antiAliasing;
@@ -173,31 +144,17 @@ public sealed class GameApp : IDisposable {
     private readonly FloatingOrigin _origin = new();
 
     private readonly CelestialSystem _bodies;
-    private readonly OrbitEvents _orbitEvents = new();
-    private readonly TrajectoryPredictor _predictor;
-
     private readonly ModelCatalog _models = new();
-    private readonly PartCatalog _parts;
-    private readonly RocketCatalog _rockets;
 
-    private readonly JoltRigidBodyWorld _physics;
-    private readonly PhysicsFrame _physicsFrame = new();
-    private readonly FlightFocus _focus = new();
-    private readonly FlightPipeline _flight;
-
-    private readonly DemoScene _scene;
+    private readonly BodyScene _scene;
     private readonly CameraController _camera;
-    private readonly FlightInputSystem _flightInput;
 
     private readonly DebugLines _lines;
     private readonly OrbitDebugDraw _orbitDraw;
-    private readonly CraftDebugDraw _craftDraw;
 
     private readonly FrameStats _stats = new();
     private readonly FrameProfile _profile = new();
 
-    private int _pendingStages;
-    private double _lastStageTime = double.NegativeInfinity;
     private bool _profileAfterCapture;
 
     // Latitude and longitude in degrees and metres above the ground, from --camera-site.
@@ -216,31 +173,16 @@ public sealed class GameApp : IDisposable {
         _clock = new SimulationClock(_warp, options.StartTime) { TimeScale = options.TimeScale };
         _world.Reserve(ReservedEntities);
 
-        var root = AppContext.BaseDirectory;
+        var system = CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, options.SystemFile)));
 
-        var system = CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(root, options.SystemFile)));
+        // Sites are graded for the structures that stand on them; with none placed the ground stays natural.
+        foreach (var definition in system.Bodies) {
 
-        // Sites are graded for the pad that stands on them; without one the ground stays natural.
-        if (options.Scenario == Scenario.Empty) {
-
-            foreach (var definition in system.Bodies) {
-
-                definition.Terrain?.Sites.Clear();
-
-            }
+            definition.Terrain?.Sites.Clear();
 
         }
 
         _bodies = CelestialSystemLoader.Build(system, new KeplerPropagator());
-        _predictor = new TrajectoryPredictor(_bodies, new PatchedConicSolver(_bodies));
-
-        _parts = PartCatalogLoader.LoadFile(Path.Combine(root, options.PartsFile), _models);
-        _rockets = RocketCatalogLoader.LoadFile(Path.Combine(root, options.RocketsFile), _parts);
-
-        var rocket = options.Rocket is null ? _rockets.Rockets[0] : _rockets.Find(options.Rocket) ?? throw new ArgumentException($"Unknown rocket '{options.Rocket}'.");
-
-        _physics = new JoltRigidBodyWorld();
-        _flight = new FlightPipeline(_bodies, _physics, _physicsFrame, _focus, _orbitEvents);
 
         if (!Glfw.Init()) {
 
@@ -286,44 +228,31 @@ public sealed class GameApp : IDisposable {
         _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain) { Visible = options.Overlay };
         _uploader = new GpuUploader(_vulkan);
 
-        _scene = new DemoScene(_bodies, _rockets, _focus, _models) { Attitude = options.Attitude };
-        _scene.Populate(_world, options.Scenario, rocket, _clock.UniversalTime);
+        _scene = new BodyScene(_bodies);
+        _scene.Populate(_world, _clock.UniversalTime);
 
-        _camera = new CameraController(_input, new Camera(), _scene);
-        _flightInput = new FlightInputSystem(_input, _focus);
+        _camera = new CameraController(_input, new Camera(), _bodies);
 
         AddCameraTargets();
 
-        _warp.AddConstraint(new ThrustWarpConstraint(_world));
-        _warp.AddConstraint(new PhysicsWarpConstraint(_world));
-
-        _systems.Add(SystemPhase.Update, _flightInput);
-
-        _flight.AddFixedSystems(_systems)
+        _systems
             .Add(SystemPhase.LateUpdate, new CelestialBodySystem(_bodies))
-            .Add(SystemPhase.LateUpdate, new SurfaceAnchorSystem(_bodies))
-            .Add(SystemPhase.LateUpdate, new OrbitPropagationSystem(_bodies, new PatchedConicSolver(_bodies), _orbitEvents))
-            .Add(SystemPhase.LateUpdate, _flight.PartTransforms);
+            .Add(SystemPhase.LateUpdate, new SurfaceAnchorSystem(_bodies));
 
         _lines = new DebugLines(_origin);
-        _orbitDraw = new OrbitDebugDraw(_bodies, _predictor, _lines);
-        _craftDraw = new CraftDebugDraw(_world, _lines);
+        _orbitDraw = new OrbitDebugDraw(_bodies, _lines);
 
         CreatePasses();
 
         _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer, _vulkan));
-        _debugUi.AddPanel(new ScenarioPanel(ResetScenario, _scene, _orbitDraw, _craftDraw, _camera, _warp, _clock));
-        _debugUi.AddPanel(new OrbitPanel(_world, _bodies, _clock, _scene, _predictor, _orbitEvents));
-        _debugUi.AddPanel(new CraftPanel(_world, _focus, _bodies, _parts, _physicsFrame, _physics, _flight));
+        _debugUi.AddPanel(new WorldPanel(_bodies, _orbitDraw, _camera, _warp, _clock));
         _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
 
-        _origin.ShiftTo(_world.IsAlive(_scene.Craft) ? _world.Get<Transform>(_scene.Craft).Position : _camera.Camera.Position);
+        _origin.ShiftTo(_camera.Camera.Position);
 
     }
 
     private void AddCameraTargets() {
-
-        _camera.AddTarget(new CameraTarget { Label = "Craft", Entity = _scene.Craft, DefaultDistance = CraftDistance(_scene.Rocket), MinDistance = 2 });
 
         foreach (var body in _bodies.Bodies) {
 
@@ -338,18 +267,11 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        // Last, so --focus keeps numbering the craft and bodies as before.
         _camera.AddTarget(new CameraTarget { Label = "Free camera", DefaultDistance = 25, MinDistance = 2, Free = true });
 
         PlaceFlyCamera();
 
-        _camera.Focus(_options.Focus >= 0 ? _options.Focus : _options.Scenario == Scenario.Empty ? _camera.TargetCount - 1 : 0);
-
-        if (_options.CameraPart is { } part) {
-
-            _camera.InspectPart(_world, part);
-
-        }
+        _camera.Focus(_options.Focus >= 0 ? _options.Focus : _camera.TargetCount - 1);
 
         if (_options.CameraDistance > 0) {
 
@@ -371,21 +293,18 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    // Starts over the --camera-site place, or else a few hundred metres above LC-39A looking up the coast.
+    // Starts over the --camera-site place, or else above the home site looking up the coast.
     private void PlaceFlyCamera() {
 
-        var planet = _scene.Moon.Parent!;
         var fly = _camera.Fly;
-        var site = _site ?? new double3(DemoScene.LaunchLatitudeDeg, DemoScene.LaunchLongitudeDeg, 350);
+        var site = _site ?? BodyScene.HomeSite;
 
-        fly.Place(planet, site.X, site.Y, site.Z);
+        fly.Place(_scene.Home, site.X, site.Y, site.Z);
         fly.Heading = double.IsNaN(_options.CameraYaw) ? 0.35 : _options.CameraYaw * Math.PI / 180;
         fly.Pitch = double.IsNaN(_options.CameraPitch) ? -0.2 : _options.CameraPitch * Math.PI / 180;
         fly.Update(_input, _camera.Camera, 0, _clock.UniversalTime);
 
     }
-
-    private static double CraftDistance(RocketPreset rocket) => Math.Max(25, rocket.Height * 1.6);
 
     // Reflections, local ambient and lamp beams; the depth pyramid comes before the occlusion pass, whose shadow mask reads it.
     private void AddLightingPasses(ShaderLibrary shaders) {
@@ -438,15 +357,6 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_volumetrics);
         _renderer.AddPass(_volumetrics.CompositePass);
         _renderer.AddPass(new PrecipitationPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
-
-        var hulls = new HullSet(_world, _origin);
-
-        _volumetrics.Hulls = hulls;
-        _plumes = new PlumeSource(_world, _origin, _volumetrics.Lights, _parts, Path.Combine(AppContext.BaseDirectory, "data", "effects", "plumes.json"), _bodies, hulls);
-        _volumetrics.AddSource(_plumes);
-
-        _reentry = new ReentrySource(_world, _origin, _volumetrics.Lights, hulls);
-        _volumetrics.AddSource(_reentry);
 
         _clouds = new CloudSource(_bodies, _origin, _weather);
         _volumetrics.AddSource(_clouds);
@@ -509,28 +419,6 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    private void ResetScenario(Scenario scenario, RocketPreset rocket) {
-
-        _warp.Stop();
-        _flight.Modes.DestroyAll(_world);
-        _plumes?.ClearSteam();
-
-        var craft = _scene.Spawn(_world, scenario, rocket, _clock.UniversalTime);
-
-        _predictor.Reset();
-        _camera.Retarget(0, craft, CraftDistance(rocket), 2);
-
-        if (_world.IsAlive(craft)) {
-
-            _camera.Focus(0);
-            _origin.ShiftTo(_world.Get<Transform>(craft).Position);
-
-        }
-
-    }
-
-    private string CapturePrefix => _options.Scenario == Scenario.Empty ? "view" : $"{_scene.Rocket.Id}-{_options.Scenario}";
-
     private void CaptureNow() {
 
         _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"capture-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png"));
@@ -562,8 +450,6 @@ public sealed class GameApp : IDisposable {
 
             if (smoke && warmupFrames >= 0) {
 
-                DriveSmokeScript();
-
                 capturing = _renderer.Capture.IsPending;
 
             }
@@ -575,7 +461,7 @@ public sealed class GameApp : IDisposable {
 
                 if (measured == _options.SmokeFrames - 1 || tail || (!_options.CaptureLast && _options.CaptureEvery > 0 && measured % _options.CaptureEvery == 0)) {
 
-                    _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{CapturePrefix}-{measured:D6}.png"));
+                    _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"view-{measured:D6}.png"));
                     capturing = true;
 
                 }
@@ -642,22 +528,6 @@ public sealed class GameApp : IDisposable {
 
         _profile.ResetAllocations();
 
-        if (_world.IsAlive(_scene.Craft)) {
-
-            ref var control = ref _world.Get<CraftControl>(_scene.Craft);
-
-            control.Sas = _options.SmokeSas;
-
-            if (_options.SmokeThrottle > 0) {
-
-                control.Throttle = (float)_options.SmokeThrottle;
-
-            }
-
-        }
-
-        _pendingStages = _options.SmokeStages;
-
         var rates = _warp.RailsRates;
 
         for (var i = 0; i < rates.Length; i++) {
@@ -669,61 +539,6 @@ public sealed class GameApp : IDisposable {
             }
 
         }
-
-    }
-
-    // Issues one stage request at a time, and with auto-staging stages again once every lit engine has burned out.
-    private void DriveSmokeScript() {
-
-        var craft = _scene.Craft;
-
-        if (!_world.IsAlive(craft)) {
-
-            return;
-
-        }
-
-        ref var staging = ref _world.Get<CraftStaging>(craft);
-
-        if (staging.Requested || _clock.UniversalTime - _lastStageTime < AutoStageCooldown) {
-
-            return;
-
-        }
-
-        var stage = _pendingStages > 0;
-
-        if (!stage && _options.SmokeAutoStage && staging.NextStage < staging.StageCount) {
-
-            stage = !AnyEngineBurning(craft);
-
-        }
-
-        if (!stage) {
-
-            return;
-
-        }
-
-        staging.Requested = true;
-        _lastStageTime = _clock.UniversalTime;
-        _pendingStages = Math.Max(0, _pendingStages - 1);
-
-    }
-
-    private bool AnyEngineBurning(Entity craft) {
-
-        foreach (var row in _world.Query<EngineState, Part>()) {
-
-            if (row.C2.Craft == craft && row.C1.IsBurning) {
-
-                return true;
-
-            }
-
-        }
-
-        return false;
 
     }
 
@@ -751,13 +566,6 @@ public sealed class GameApp : IDisposable {
 
         _systems.Run(SystemPhase.LateUpdate, _world, _clock.FrameTime);
 
-        if (_world.IsAlive(_scene.Craft)) {
-
-            _predictor.Update(_world.Get<OrbitState>(_scene.Craft), _clock.UniversalTime);
-
-        }
-
-        _flightInput.Suspended = _camera.IsFree;
         _camera.Update(_world, realDeltaTime, _clock.UniversalTime);
         PlaceCamera();
         _origin.Update(_site is null ? _camera.TargetPosition : _camera.Camera.Position);
@@ -766,8 +574,7 @@ public sealed class GameApp : IDisposable {
 
         if (_debugUi.Visible) {
 
-            _orbitDraw.Draw(_clock.UniversalTime);
-            _craftDraw.Draw();
+            _orbitDraw.Draw();
 
         }
 
@@ -789,10 +596,9 @@ public sealed class GameApp : IDisposable {
 
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
-        CollectSiteLights();
+        _lighting.SiteLights.Clear();
         _weather?.AddLightning(_lighting.SiteLights);
         _renderer.Seconds = _clock.UniversalTime;
-        _plumes!.UniversalTime = _clock.UniversalTime;
         _terrain?.Prepare(_camera.Camera.Position, _clock.UniversalTime);
 
         if (_scatter is not null) {
@@ -810,13 +616,8 @@ public sealed class GameApp : IDisposable {
 
             _volumetrics.GroundBody = _terrain.SlotOf(_bodies.DominantBodyAt(_camera.Camera.Position, _clock.UniversalTime));
 
-            if (_world.IsAlive(_scene.Craft)) {
-
-                _volumetrics.CraftPosition = _origin.ToLocal(_world.Get<Transform>(_scene.Craft).Position);
-
-            }
-
         }
+
         _renderer.Render(size, _camera.Camera.ViewMatrix(_origin), _camera.Camera.ProjectionMatrix(aspect));
         _debugUi.EndFrame();
 
@@ -834,41 +635,6 @@ public sealed class GameApp : IDisposable {
         }
 
         _input.EndFrame();
-
-    }
-
-    private void CollectSiteLights() {
-
-        _lighting.SiteLights.Clear();
-        if (!_world.IsAlive(_scene.LaunchPad)) {
-
-            return;
-
-        }
-
-        ref readonly var pad = ref _world.Get<Transform>(_scene.LaunchPad);
-        if ((_camera.Camera.Position - pad.Position).LengthSquared() > 2500.0 * 2500.0) {
-
-            return;
-
-        }
-
-        var up = SpaceMath.ToFloat(pad.Rotation * double3.UnitY);
-        var power = Math.Clamp((0.06f - float3.Dot(up, _lighting.SunDirection)) / 0.14f, 0, 1);
-
-        if (power <= 0) {
-
-            return;
-
-        }
-
-        foreach (var lamp in LaunchComplex.Floodlights) {
-
-            var position = pad.Position + pad.Rotation * SpaceMath.ToDouble(lamp.Position);
-            var direction = SpaceMath.ToFloat(pad.Rotation * SpaceMath.ToDouble(float3.Normalize(lamp.Aim - lamp.Position)));
-            _lighting.SiteLights.Add(_origin.ToLocal(position), 0.45f, new float3(1.0f, 0.87f, 0.69f) * (power * lamp.Candela), new float4(direction, 0.81f));
-
-        }
 
     }
 
@@ -983,29 +749,13 @@ public sealed class GameApp : IDisposable {
         Log.Info($"Smoke: after {warmupFrames} warmup frames ({SmokeWarmupSeconds} s), {_options.SmokeFrames - captureFrames} measured frames allocated {allocatedAfterWarmup} B on the main thread ({captureFrames} capture and post-capture frames excluded)");
         Log.Info($"Smoke: allocations by section: sim {_profile.SimulationBytes} B, ui {_profile.UiBytes} B, render {_profile.RenderBytes} B");
         Log.Info($"Smoke: UT {_clock.UniversalTime / 86400:F3} d, warp x{_warp.Rate:F0} ({_warp.Mode}), time scale x{_clock.TimeScale:F1}, origin shifts {_origin.ShiftCount}");
-
-        if (_world.IsAlive(_scene.Craft)) {
-
-            LogCraft(_scene.Craft);
-
-        }
-
-        Log.Info($"Smoke: ground patch rebuilds {_flight.Ground.Rebuilds}, last {_flight.Ground.LastRebuildMilliseconds:F1} ms, terrain chunks built {_terrain?.ChunksBuilt}");
-        Log.Info($"Smoke: rigid bodies {_physics.BodyCount}, physics steps {_flight.RigidBodies.Steps}, frame shifts {_physicsFrame.ShiftCount}, stages fired {_flight.Staging.StageCount}, craft removed {_flight.Modes.CraftDestroyed}, SOI transitions {_orbitEvents.TransitionCount}");
-
-        for (var i = _orbitEvents.RecentCount - 1; i >= 0; i--) {
-
-            var e = _orbitEvents.Recent(i);
-
-            Log.Info($"Smoke: transition at UT {e.Time / 86400:F4} d: {_bodies[e.FromBody].Name} -> {_bodies[e.ToBody].Name}");
-
-        }
+        Log.Info($"Smoke: terrain chunks built {_terrain?.ChunksBuilt}");
 
         var profiler = _renderer.Profiler;
         var extent = _renderer.Swapchain.Extent;
 
         Log.Info($"Smoke: GPU {extent.Width}x{extent.Height}, frame {profiler.AverageFrameMs:F2} ms");
-        Log.Info($"Smoke: volumes {_volumetrics?.VolumeCount ?? 0}, reentry glow {_reentry?.Strength ?? 0:F2}");
+        Log.Info($"Smoke: volumes {_volumetrics?.VolumeCount ?? 0}");
 
         for (var i = 0; i < _renderer.Passes.Count && i < GpuProfiler.MaxScopes; i++) {
 
@@ -1022,38 +772,7 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    private void LogCraft(Entity craft) {
-
-        var orbit = _world.Get<OrbitState>(craft);
-        var flight = _world.Get<FlightState>(craft);
-        var mass = _world.Get<CraftMass>(craft);
-        var staging = _world.Get<CraftStaging>(craft);
-        var body = _bodies[orbit.Body];
-        var elements = OrbitalElements.FromState(orbit.Current, body.GravitationalParameter);
-
-        Log.Info($"Smoke: {_scene.Rocket.Name} ({_scene.Scenario}) around {body.Name}, mode {flight.Mode}, stage {staging.NextStage}/{staging.StageCount}, mass {mass.Mass / 1000:F2} t");
-        Log.Info($"Smoke: altitude {flight.Altitude / 1000:F2} km, surface speed {flight.AirVelocity.Length():F1} m/s, inertial speed {orbit.Current.Velocity.Length():F1} m/s, Mach {flight.Mach:F2}, q {flight.DynamicPressure / 1000:F2} kPa, apoapsis {(elements.Apoapsis - body.Radius) / 1000:F1} km");
-
-        foreach (var row in _world.Query<EngineState, Part>()) {
-
-            if (row.C2.Craft != craft) {
-
-                continue;
-
-            }
-
-            var engine = row.C1;
-
-            Log.Info($"Smoke: engine {row.C2.Definition.Name}: {engine.Status} {engine.Fault}, thrust {engine.Thrust / 1000:F1} kN, Isp {engine.Isp:F1} s, ignitions left {engine.IgnitionsRemaining}");
-
-        }
-
-    }
-
     public void Dispose() {
-
-        _flight.Modes.DestroyAll(_world);
-        _physics.Dispose();
 
         _renderer.Dispose();
         _modelLibrary?.Dispose();

@@ -1,6 +1,5 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
-using FullThrust.Core.Craft;
 using FullThrust.Core.Terrain;
 
 namespace FullThrust.Core.Tests;
@@ -126,20 +125,6 @@ public class TerrainTests {
             Assert.Equal(site.Height, terrain.Height(double3.Normalize(site.Direction + offset), 0.25), 1e-6);
 
         }
-
-    }
-
-    [Fact]
-    public void CraftOnThePadStartsOnTheGround() {
-
-        var parts = TestData.Parts();
-        var rocket = TestData.Rockets(parts).Find("pinnacle")!;
-        var site = Earth.Terrain!.Sites[0];
-        var placement = CraftPlacement.OnSurface(System, Earth, site.Latitude, site.Longitude, rocket, 0);
-
-        var bottom = placement.Pose.Position + placement.Pose.Rotation * new double3(0, rocket.Bottom, 0);
-
-        Assert.Equal(0.05, System.SurfaceAltitude(Earth.Index, bottom, 0), 0.01);
 
     }
 
@@ -318,89 +303,6 @@ public class TerrainTests {
             }
 
         }
-
-    }
-
-    // The least sloping of a grid of sites around a point, so resting tests do not depend on where craters fall.
-    private static (double Latitude, double Longitude) FlattestSite(CelestialBody body, double latitude, double longitude) {
-
-        var best = (latitude, longitude);
-        var bestSlope = double.MaxValue;
-        var step = 200.0 / body.Radius;
-
-        for (var i = -5; i <= 5; i++) {
-
-            for (var j = -5; j <= 5; j++) {
-
-                var lat = latitude + i * step;
-                var lon = longitude + j * step;
-                var slope = 0.0;
-
-                foreach (var (dLat, dLon) in (ReadOnlySpan<(double, double)>)[(1, 0), (-1, 0), (0, 1), (0, -1)]) {
-
-                    var around = CelestialSystem.BodyFixedPoint(body, lat + dLat * 5 / body.Radius, lon + dLon * 5 / body.Radius, 0);
-                    var centre = CelestialSystem.BodyFixedPoint(body, lat, lon, 0);
-
-                    slope = Math.Max(slope, Math.Abs(body.GroundHeight(double3.Normalize(around), 0.5) - body.GroundHeight(double3.Normalize(centre), 0.5)));
-
-                }
-
-                if (slope < bestSlope) {
-
-                    best = (lat, lon);
-                    bestSlope = slope;
-
-                }
-
-            }
-
-        }
-
-        return best;
-
-    }
-
-    [Fact]
-    public void RocketRestsOnTheMoonsTerrain() {
-
-        using var harness = new FlightHarness();
-
-        var moon = harness.Moon;
-        var (latitude, longitude) = FlattestSite(moon, 0.2, 0.4);
-        var craft = harness.SpawnOnSurface("pinnacle", moon, latitude, longitude);
-
-        harness.Run(3);
-
-        ref readonly var flight = ref harness.Get<FlightState>(craft);
-        ref readonly var transform = ref harness.Get<Space.Transform>(craft);
-
-        var bottom = transform.Position + transform.Rotation * new double3(0, harness.Rocket("pinnacle").Bottom, 0);
-        var clearance = harness.System.SurfaceAltitude(moon.Index, bottom, harness.Clock.UniversalTime, 0.5);
-
-        Assert.Equal(moon.Index, flight.Body);
-        Assert.Equal(FlightMode.Physics, flight.Mode);
-        Assert.True(clearance > -0.5, $"sank {-clearance:F2} m into the ground");
-        Assert.True(flight.AirVelocity.Length() < 0.5, $"sliding at {flight.AirVelocity.Length():F2} m/s");
-
-    }
-
-    [Fact]
-    public void GroundPatchFollowsTheTerrainUnderTheCraft() {
-
-        using var harness = new FlightHarness();
-
-        var craft = harness.SpawnOnSurface("pinnacle", harness.Moon, -0.3, 1.1);
-
-        harness.Run(1);
-
-        var ground = harness.Flight.Ground;
-        var patch = harness.Get<GroundPatch>(ground.Ground);
-        var bodyFixed = harness.System.WorldToBodyFixed(patch.Body, harness.Get<Space.Transform>(craft).Position, harness.Clock.UniversalTime);
-        var direction = double3.Normalize(bodyFixed);
-        var expected = (harness.Moon.Radius + harness.Moon.GroundHeight(direction, 3)) - harness.Moon.Radius;
-        var surface = direction * (harness.Moon.Radius + expected);
-
-        Assert.Equal(double3.Dot(surface - patch.Anchor, double3.Normalize(patch.Anchor)), ground.PatchHeightAt(patch, surface), 1.5);
 
     }
 

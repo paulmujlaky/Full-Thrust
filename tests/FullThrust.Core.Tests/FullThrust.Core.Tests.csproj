@@ -13,11 +13,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FullThrust.Core\FullThrust.Core.csproj" />
-    <ProjectReference Include="..\..\src\FullThrust.Physics.Jolt\FullThrust.Physics.Jolt.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="historical-rockets.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\data\**\*" Exclude="..\..\data\terrain\**" Link="data\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
