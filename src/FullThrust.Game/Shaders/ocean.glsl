@@ -437,8 +437,10 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
 
     vec3 irradiance = AmbientIrradiance(p, up);
     vec3 sky = EnvironmentRadiance(p, r, roughness);
+    vec3 overcast = sky;
 
-    CloudOvercast(p, up, key, irradiance, sky);
+    // The reflected sky already holds the clouds its own ray meets; only the rough share, which is skylight, greys with the cover overhead.
+    CloudOvercast(p, up, key, irradiance, overcast);
 
     vec3 eclipse = EclipseSkylight(p);
 

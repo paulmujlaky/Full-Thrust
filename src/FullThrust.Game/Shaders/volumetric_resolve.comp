@@ -113,7 +113,8 @@ void main() {
     vec2 ndc = centre * frame.viewport.zw * 2.0 - 1.0;
     float signedDistance = texelFetch(distances, pixel, 0).r;
     float distance = min(abs(signedDistance), 1e7);
-    vec3 position = frame.cameraPosition.xyz + ViewDirection(ndc) * distance;
+    // The jitter is left out, as the final resolve leaves it out: each texel gathers its own jittered rays.
+    vec3 position = frame.cameraPosition.xyz + ViewDirection(ndc + frame.jitter.xy) * distance;
 
     // Where this bit of volume was last frame, in last frame's render-local space.
     if (signedDistance < 0.0) {

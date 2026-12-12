@@ -222,11 +222,19 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
         float far;
         if (length(relative) < frame.cloudShell.w && RaySphere(relative, direction, frame.cloudShell.w, near, far)) {
 
-            vec3 body = QuaternionRotate(frame.cloudRotation, relative + direction * far);
+            vec3 base = p + direction * far;
+            vec3 body = QuaternionRotate(frame.cloudRotation, base - frame.cloudShell.xyz);
             float cloud = CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y);
             float day = max(0.0, dot(up, frame.sunDirection.xyz));
-            float visibility = (1.0 - roughness / 0.36) * smoothstep(horizon, horizon + 0.10, mu);
-            sky = mix(sky, frame.sunIlluminance.rgb * (0.22 * day / PI), smoothstep(0.03, 0.55, cloud) * visibility);
+
+            // A cloud base shows sunlight that came down through the cloud, and the skylight and ground light around it, so a low sun colours it.
+            vec3 lit = (SunIlluminanceAt(base) * mix(0.12, 0.22, day) + AmbientIrradiance(base, -up) + 0.3 * AmbientIrradiance(base, up)) / PI;
+
+            // A ray that skims the horizon crosses many clouds, so their mean cover stands for them, half lost in the air between.
+            float overhead = smoothstep(horizon, horizon + 0.10, mu);
+            float amount = mix(smoothstep(0.03, 0.55, 2.0 * frame.cloudWeather.y), smoothstep(0.03, 0.55, cloud), overhead);
+
+            sky = mix(sky, mix(mix(lit, sky, 0.5), lit, overhead), amount * (1.0 - roughness / 0.36));
 
         }
 
