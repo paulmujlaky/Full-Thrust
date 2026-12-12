@@ -43,12 +43,18 @@ void main() {
     bool lake = LakeMarked(under.a);
     bool sea = abs(under.a - SeaFloorMark) < 0.05;
 
-    vec3 behind = view * range;
-    float along = dot(behind, frame.waves[7].xyz);
-    float altitude = frame.waves[7].w + along + (dot(behind, behind) - along * along) / (2.0 * frame.waves[8].x);
+    float altitude = SeaAltitude(view * range);
 
-    // Floor lying well below the calm surface is under the sea's own draw already; the depth test would turn it away only after the whole shading.
-    if (!(lake || sea) || sceneDepth <= 0.0 || (sea && altitude < -CoveredDepth)) {
+    vec3 centre = frame.cameraPosition.xyz - frame.waves[7].xyz * (frame.waves[8].x + frame.waves[7].w);
+    vec3 up = normalize(p - centre);
+
+    // The sea's grid lays flat chords between its rows, which sag under the curved sea by a chord's length squared over 8R: kilometres long towards the horizon, where shallow floor shows through.
+    float row = 2.0 * (1.0 + OceanGridMargin()) / max(ocean.grid.y - 1.0, 1.0) / abs(frame.projection[1][1]);
+    float chord = range * row / max(-dot(view, up), 1e-3);
+    float sag = chord * chord / (8.0 * frame.waves[8].x);
+
+    // Floor lying well below the drawn surface is under the sea's own draw already; the depth test would turn it away only after the whole shading.
+    if (!(lake || sea) || sceneDepth <= 0.0 || (sea && altitude < -CoveredDepth - sag)) {
 
         discard;
 
@@ -57,8 +63,6 @@ void main() {
     // Tested for equality, so only pixels where nothing in this pass has drawn over the terrain go on.
     gl_FragDepth = sceneDepth;
 
-    vec3 centre = frame.cameraPosition.xyz - frame.waves[7].xyz * (frame.waves[8].x + frame.waves[7].w);
-    vec3 up = normalize(p - centre);
     vec3 v = -view;
     float shadow = SunShadow(p, up);
     vec4 bed = Bathymetry(plane);

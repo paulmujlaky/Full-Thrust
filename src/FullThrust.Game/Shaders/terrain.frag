@@ -56,6 +56,15 @@ float ValueNoise(vec3 p, float period) {
 
 }
 
+// Value noise over the body-fixed detail position at a wavelength in metres, settling to its mean once a pixel spans a quarter to a half of it, where it would only shimmer.
+float DetailNoise(float wavelength, float offset, float metresPerPixel) {
+
+    float fade = smoothstep(0.25 * wavelength, 0.5 * wavelength, metresPerPixel);
+
+    return fade >= 1.0 ? 0.5 : mix(ValueNoise(vDetail / wavelength + offset, DetailPeriod / wavelength), 0.5, fade);
+
+}
+
 // Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel.
 float Detail(vec3 p) {
 
@@ -66,7 +75,7 @@ float Detail(vec3 p) {
 
     for (int octave = 0; octave < 6; octave++) {
 
-        float fade = 1.0 - smoothstep(0.3, 1.0, footprint * scale);
+        float fade = 1.0 - smoothstep(0.25, 0.5, footprint * scale);
 
         // Octaves only get finer, so once one is below a pixel the rest are too.
         if (fade <= 0.0) {
@@ -341,14 +350,39 @@ vec3 CityLights(vec3 direction, vec3 detail, float height, float metresPerPixel,
 
 const int Picks = 3;
 
-// Tile height in metres along the tile's u and v over a central difference of the given half width in texels.
-vec2 TileSlope(vec3 coord, float halfWidth, float metresPerUnit) {
+// Cubic B-spline of the tile heights from four bilinear taps, matching the CPU mesh's own filter.
+float SplineHeight(vec3 coord, float heightScale) {
+
+    vec2 t = coord.xy * TileSize - 0.5;
+    vec2 i = floor(t);
+    vec2 f = t - i;
+    vec2 s = 1.0 - f;
+    vec2 w0 = s * s * s / 6.0;
+    vec2 w1 = (4.0 + 3.0 * f * f * f - 6.0 * f * f) / 6.0;
+    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f * f - 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    vec2 p0 = (i - 0.5 + w1 / g0) / TileSize;
+    vec2 p1 = (i + 1.5 + w3 / g1) / TileSize;
+
+    float a = textureLod(heightTiles, vec3(p0.x, p0.y, coord.z), 0.0).r;
+    float b = textureLod(heightTiles, vec3(p1.x, p0.y, coord.z), 0.0).r;
+    float c = textureLod(heightTiles, vec3(p0.x, p1.y, coord.z), 0.0).r;
+    float d = textureLod(heightTiles, vec3(p1.x, p1.y, coord.z), 0.0).r;
+
+    return (g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d)) * heightScale;
+
+}
+
+// Slope of the tile's spline in metres per unit of u and v, over a central difference of the given half width in texels. A bilinear slope steps at every texel and prints the heights' metre quantisation as terraces.
+vec2 TileSlope(vec3 coord, float halfWidth, float heightScale) {
 
     float e = halfWidth / TileSize;
-    float du = textureLod(heightTiles, coord + vec3(e, 0.0, 0.0), 0.0).r - textureLod(heightTiles, coord - vec3(e, 0.0, 0.0), 0.0).r;
-    float dv = textureLod(heightTiles, coord + vec3(0.0, e, 0.0), 0.0).r - textureLod(heightTiles, coord - vec3(0.0, e, 0.0), 0.0).r;
+    float du = SplineHeight(coord + vec3(e, 0.0, 0.0), heightScale) - SplineHeight(coord - vec3(e, 0.0, 0.0), heightScale);
+    float dv = SplineHeight(coord + vec3(0.0, e, 0.0), heightScale) - SplineHeight(coord - vec3(0.0, e, 0.0), heightScale);
 
-    return vec2(du, dv) * (metresPerUnit / (2.0 * e));
+    return vec2(du, dv) / (2.0 * e);
 
 }
 
@@ -432,31 +466,6 @@ TileWater SampleTileWater(vec3 coord, float heightScale) {
     result.level = result.water > 0.0 ? lakeHeight / result.water : 0.0;
 
     return result;
-
-}
-
-// Cubic B-spline of the tile heights from four bilinear taps, matching the CPU mesh's own filter.
-float SplineHeight(vec3 coord, float heightScale) {
-
-    vec2 t = coord.xy * TileSize - 0.5;
-    vec2 i = floor(t);
-    vec2 f = t - i;
-    vec2 s = 1.0 - f;
-    vec2 w0 = s * s * s / 6.0;
-    vec2 w1 = (4.0 + 3.0 * f * f * f - 6.0 * f * f) / 6.0;
-    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f * f - 3.0 * f * f * f) / 6.0;
-    vec2 w3 = f * f * f / 6.0;
-    vec2 g0 = w0 + w1;
-    vec2 g1 = w2 + w3;
-    vec2 p0 = (i - 0.5 + w1 / g0) / TileSize;
-    vec2 p1 = (i + 1.5 + w3 / g1) / TileSize;
-
-    float a = textureLod(heightTiles, vec3(p0.x, p0.y, coord.z), 0.0).r;
-    float b = textureLod(heightTiles, vec3(p1.x, p0.y, coord.z), 0.0).r;
-    float c = textureLod(heightTiles, vec3(p0.x, p1.y, coord.z), 0.0).r;
-    float d = textureLod(heightTiles, vec3(p1.x, p1.y, coord.z), 0.0).r;
-
-    return (g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d)) * heightScale;
 
 }
 
@@ -588,7 +597,16 @@ void main() {
 
     }
 
-    bool lake = tileWater.water - tileWater.sea > tileWater.sea && shore < 0.0;
+    // Far off, ponds a pixel or two wide flicker in and out as the camera moves: the wider a pixel grows against the tile's texels, the more of them a lake must fill, and what it gives up stays wet ground.
+    float lakeShare = tileWater.water - tileWater.sea;
+    bool lake = lakeShare > tileWater.sea && shore < 0.0;
+
+    if (lake && lakeShare < 0.9 * smoothstep(0.5, 2.0, metresPerPixel / max(tileTexel, 1e-3))) {
+
+        lake = false;
+        shore = 0.01;
+
+    }
 
     // Under the sea the ground is its floor, which the water pass colours and lights through the water: any water or bed shading here would crowd the land's registers.
     if (ocean && shore < 0.0 && !lake) {
@@ -699,7 +717,7 @@ void main() {
     }
 
     // Land cover lays its own ground, such as forest litter, over whatever the channels hold there, leaving patches of them showing through.
-    float patches = ValueNoise(vDetail * (1.0 / 24.0) + 41.0, DetailPeriod / 24.0) * 0.65 + ValueNoise(vDetail * (1.0 / 6.0) + 5.0, DetailPeriod / 6.0) * 0.35;
+    float patches = DetailNoise(24.0, 41.0, metresPerPixel) * 0.65 + DetailNoise(6.0, 5.0, metresPerPixel) * 0.35;
     float laid = mix(0.4, 1.0, smoothstep(0.35, 0.6, patches));
     float groundTotal = 0.0;
 
@@ -877,7 +895,7 @@ void main() {
 
             // Heights sharpen transitions at the fine level only, so the broad copies never print.
             float contrast = 0.45 * TileFade(metresPerPixel, scale);
-            float breakup = (ValueNoise(vDetail * (1.0 / 32.0) + float(pick[i]) * 17.0, DetailPeriod / 32.0) - 0.5) * 0.5;
+            float breakup = (DetailNoise(32.0, float(pick[i]) * 17.0, metresPerPixel) - 0.5) * 0.5;
 
             heightWeight[i] = pickWeight[i] + samples[i].height * contrast + breakup * contrast;
             top = max(top, heightWeight[i]);
@@ -996,7 +1014,7 @@ void main() {
     // Imagery a few hundred metres per texel leaves the ground between its texels and the detail textures flat; broad lighter and darker patches fill that gap.
     if (imagery > 0.0) {
 
-        float patches = ValueNoise(vDetail * (1.0 / 256.0), DetailPeriod / 256.0) * 0.6 + ValueNoise(vDetail * (1.0 / 64.0) + 11.0, DetailPeriod / 64.0) * 0.4 - 0.5;
+        float patches = DetailNoise(256.0, 0.0, metresPerPixel) * 0.6 + DetailNoise(64.0, 11.0, metresPerPixel) * 0.4 - 0.5;
         float coarse = smoothstep(30.0, 250.0, tileTexel) * (1.0 - smoothstep(16.0, 64.0, metresPerPixel)) * (1.0 - fineImagery);
 
         s.albedo *= exp2(patches * 0.6 * coarse);
@@ -1024,7 +1042,7 @@ void main() {
         float canopy = forestShare * beyond;
 
         // Crown-sized lumps, lit on top and dark between, until they shrink below a pixel.
-        float lumps = ValueNoise(vDetail * 0.125, DetailPeriod * 0.125) * 0.6 + ValueNoise(vDetail * 0.25 + 7.0, DetailPeriod * 0.25) * 0.4;
+        float lumps = DetailNoise(8.0, 0.0, metresPerPixel) * 0.6 + DetailNoise(4.0, 7.0, metresPerPixel) * 0.4;
         float resolved = 1.0 - smoothstep(3.0, 12.0, metresPerPixel);
         float shading = mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
 
@@ -1047,7 +1065,7 @@ void main() {
 
         if (outside < 40.0) {
 
-            float ragged = ValueNoise(vDetail * 0.125, DetailPeriod * 0.125) * 0.65 + ValueNoise(vDetail * 0.5 + 3.0, DetailPeriod * 0.5) * 0.35;
+            float ragged = DetailNoise(8.0, 0.0, metresPerPixel) * 0.65 + DetailNoise(2.0, 3.0, metresPerPixel) * 0.35;
             float worn = 1.0 - smoothstep(0.0, 6.0 + 22.0 * ragged, outside + 4.0 * ragged);
             vec3 gravel = vec3(0.2, 0.18, 0.145) * (0.7 + 0.6 * ragged);
 

@@ -41,6 +41,7 @@ struct Medium {
 };
 
 vec4 WeatherSystems(vec3 body);
+float CloudShadow(vec3 worldPosition, float blur);
 float CloudShadow(vec3 worldPosition);
 vec3 QuaternionRotate(vec4 q, vec3 v);
 

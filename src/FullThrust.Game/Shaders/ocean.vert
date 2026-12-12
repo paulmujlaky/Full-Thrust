@@ -19,9 +19,7 @@ void main() {
     float height = max(frame.waves[7].w, 0.05);
     float radius = frame.waves[8].x;
 
-    // Waves near a low camera shove and rear the grid in from the screen's edges, so it reaches further out over a bigger sea (significant height after Pierson and Moskowitz, plus the swell).
-    float sea = 0.022 * frame.waves[8].y * frame.waves[8].y + 1.0;
-    float margin = ocean.grid.z + min(sea / height, 1.0);
+    float margin = OceanGridMargin();
     vec2 ndc = (vec2(vertex) / vec2(cells) * 2.0 - 1.0) * (1.0 + margin);
     vec3 ray = ViewDirection(ndc);
     float mu = dot(ray, up);

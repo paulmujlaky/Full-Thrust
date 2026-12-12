@@ -259,10 +259,22 @@ void main() {
         float r = length(origin);
         bool ground = HitsGround(origin, direction);
 
-        // Inside the atmosphere the sky-view table is accurate enough; from space each pixel is marched.
-        if (r < TopRadius()) {
+        // The same altitude weight that hands the ground's haze from froxels to a per-pixel march hands the sky from its table to one, so sky and haze agree at every height.
+        float marched = frame.aerialPerspective.w;
+
+        if (marched < 1.0) {
 
             sky = SkyViewLuminance(origin, direction, frame.sunDirection.xyz);
+
+        }
+
+        if (marched > 0.0) {
+
+            sky = mix(sky, IntegrateScattering(origin, direction, frame.sunDirection.xyz, 32, 1e12, CameraHaze()).luminance, marched);
+
+        }
+
+        if (r < TopRadius()) {
 
             if (frame.aerialPerspective.z > 0.5) {
 
@@ -278,16 +290,14 @@ void main() {
 
             }
 
-            transmittance = ground ? vec3(0.0) : Transmittance(r, dot(direction, origin / r));
-
-        } else {
-
-            ScatteringResult result = IntegrateScattering(origin, direction, frame.sunDirection.xyz, 32, 1e12, CameraHaze());
-
-            sky = result.luminance;
-            transmittance = ground ? vec3(0.0) : result.transmittance;
-
         }
+
+        // From space a ray grazing the limb crosses the air symmetrically about its lowest point, twice the path from there to the top.
+        float along = dot(origin, direction);
+        float lowest = sqrt(max(r * r - along * along, 0.0));
+        vec3 limb = along < 0.0 ? Transmittance(lowest, 0.0) : vec3(1.0);
+
+        transmittance = ground ? vec3(0.0) : (r < TopRadius() ? Transmittance(r, along / r) : limb * limb);
 
         sky *= frame.sunIlluminance.rgb;
 

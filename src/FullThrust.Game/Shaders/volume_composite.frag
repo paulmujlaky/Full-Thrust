@@ -10,13 +10,6 @@ layout(set = 1, binding = 2) uniform sampler2D sceneDepth;
 
 layout(location = 0) out vec4 outColor;
 
-layout(push_constant) uniform Push {
-
-    // xy: which pixel of each 2x2 block the half-resolution samples sit on this frame.
-    vec4 offset;
-
-} pc;
-
 float ViewDistance(float depth) {
 
     return frame.projection[3][2] / max(depth, 1e-12);
@@ -65,7 +58,8 @@ float DepthSpread(ivec2 pixel, float depth, float distance) {
 void main() {
 
     ivec2 size = textureSize(volumeColor, 0);
-    vec2 position = (gl_FragCoord.xy - 0.5 - pc.offset.xy) * 0.5;
+    // The resolved texels stand for the centres of their 2x2 blocks.
+    vec2 position = (gl_FragCoord.xy - 1.0) * 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 f = position - vec2(base);
 

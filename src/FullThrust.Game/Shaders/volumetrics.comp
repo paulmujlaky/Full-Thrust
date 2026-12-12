@@ -53,6 +53,15 @@ void main() {
 
     // Infinite reverse-Z: depth is near / view distance; sky pixels have no limit.
     float sceneDistance = depth > 0.0 ? frame.projection[3][2] / depth * length(view) : 1e30;
+    float groundNear;
+    float groundFar;
+
+    // Rays below the horizon end at sea level even where nothing wrote depth, rather than marching cloud on the planet's far side.
+    if (AtmosphereEnabled() && RaySphere(PlanetRelative(origin), direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0) {
+
+        sceneDistance = min(sceneDistance, groundNear);
+
+    }
 
     int order[MaxSegments];
     float enters[MaxSegments];

@@ -22,6 +22,26 @@ layout(set = 1, binding = 1) uniform sampler2D underlayDepth;
 // Near and far maps of bed depth, openness (0 enclosed to 1 open sea), metres offshore and exposure to the swell (OceanBathymetry).
 layout(set = 1, binding = 2) uniform sampler2DArray bathymetry;
 
+// How far past the screen's edges the sea's grid reaches, in NDC: waves near a low camera shove and rear it in from the edges, so it reaches further over a bigger sea (significant height after Pierson and Moskowitz, plus the swell).
+float OceanGridMargin() {
+
+    float sea = 0.022 * frame.waves[8].y * frame.waves[8].y + 1.0;
+
+    return ocean.grid.z + min(sea / max(frame.waves[7].w, 0.05), 1.0);
+
+}
+
+// Height above the calm sea of a point at this offset from the camera, exact from a metre away to orbit: r^2 - R^2 is summed without the cancellation that subtracting radii would suffer.
+float SeaAltitude(vec3 offset) {
+
+    float radius = frame.waves[8].x;
+    float height = frame.waves[7].w;
+    float excess = height * (2.0 * radius + height) + 2.0 * (radius + height) * dot(offset, frame.waves[7].xyz) + dot(offset, offset);
+
+    return excess / (sqrt(max(radius * radius + excess, 0.0)) + radius);
+
+}
+
 // Open deep sea, where no map reaches.
 const vec4 OpenSea = vec4(1e4, 1.0, 1e4, 1.0);
 

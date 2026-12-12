@@ -18,9 +18,6 @@ public struct ResolvePush {
     // xyz: how far the craft moved in render-local space since last frame; w: terrain slot of the body the other volumes turn with, or -1.
     public float4 Motion;
 
-    // Which pixel of each 2x2 block was marched: xy this frame, zw last frame.
-    public float4 Offsets;
-
     // Inverse of the craft's rotation since last frame, for history that turns with it.
     public float4 CraftTurn;
 
@@ -79,9 +76,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private double3 _previousOrigin;
     private float3 _previousCraftPosition;
     private floatQuat _previousCraftRotation = floatQuat.Identity;
-
-    // Which pixel of each 2x2 block the last march sampled.
-    private float2 _offset;
 
     public VolumetricRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, FloatingOrigin origin) {
 
@@ -355,14 +349,12 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             PreviousViewProjection = _previousViewProjection,
             OriginShift = new float4(SpaceMath.ToFloat(origin - _previousOrigin), _historyValid ? NewFrameWeight : 1.0f),
             Motion = new float4(_previousCraftPosition - Rotate(turn, CraftPosition), GroundBody),
-            Offsets = new float4(offset.X, offset.Y, _offset.X, _offset.Y),
             CraftTurn = ToFloat4(turn),
 
         };
 
         _previousCraftPosition = CraftPosition;
         _previousCraftRotation = CraftRotation;
-        _offset = offset;
 
         _resolve.Dispatch(cmd, frame.FrameSet, _resolveSets[_written], push, x, y, 1);
         Barriers.ComputeToShaders(cmd);
@@ -466,11 +458,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             _pool = Descriptors.CreatePool(device, 2, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 }]);
             _sets[0] = Descriptors.Allocate(device, _pool, _setLayout);
             _sets[1] = Descriptors.Allocate(device, _pool, _setLayout);
-            _layout = device.CreatePipelineLayout([frameLayout, _setLayout], [
-
-                new VkPushConstantRange { StageFlags = VkShaderStageFlags.FragmentBit, Offset = ByteSize.Zero, Size = ByteSize.Of<float4>() },
-
-            ], null);
+            _layout = device.CreatePipelineLayout([frameLayout, _setLayout], [], null);
 
             // Premultiplied: destination times the volume's transmittance, plus its light.
             var attachment = new VkPipelineColorBlendAttachmentState {
@@ -537,7 +525,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
             cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frame.FrameSet, []);
             cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 1, _sets[_owner._written], []);
-            cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new float4(_owner._offset, 0, 0));
             cmd.Draw(3, 1, 0, 0);
 
         }

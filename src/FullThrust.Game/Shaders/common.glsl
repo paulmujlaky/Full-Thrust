@@ -179,7 +179,8 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
     vec3 origin = PlanetRelative(frame.cameraPosition.xyz);
     float r = length(origin);
 
-    if (weight <= 0.0 || r >= TopRadius()) {
+    // The sky-view table is built at the camera's own height, above the air too, so reflections keep one sky from the ground to orbit.
+    if (weight <= 0.0) {
 
         vec3 toBody = frame.cameraPosition.xyz + frame.occluders[0].xyz - p;
         float distance = length(toBody);
@@ -307,6 +308,7 @@ float BeamWeight(int index, vec3 towardLight) {
 
 }
 
+float CloudShadow(vec3 worldPosition, float blur);
 float CloudShadow(vec3 worldPosition);
 
 // Shadow matrices of the point lights start after the sun's cascades and the horizon map. Mirrors LightShadowMaps.FirstMatrix.
@@ -942,6 +944,13 @@ vec2 CloudShadowUv(vec3 worldPosition) {
 // Sunlight left after crossing the cloud layer above a point: the shadow map near the camera, the weather map beyond it.
 float CloudShadow(vec3 worldPosition) {
 
+    return CloudShadow(worldPosition, 0.0);
+
+}
+
+// blur hands the map over to the smooth weather map, for samples spaced wider than the map's shadows, which would alias as the samples move.
+float CloudShadow(vec3 worldPosition, float blur) {
+
     if (frame.cloudShell.w <= 0.0) {
 
         return 1.0;
@@ -964,9 +973,10 @@ float CloudShadow(vec3 worldPosition) {
     // Far away the map's texels alias against grazing surfaces such as glittering water, so the smooth weather map takes over.
     float distant = smoothstep(CloudShadowFadeStart, CloudShadowFadeEnd, length(worldPosition - frame.cameraPosition.xyz));
     float edge = max(max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0, distant);
+    float share = max(smoothstep(0.8, 1.0, edge), blur);
     float mapped = edge < 1.0 ? texture(cloudShadowMap, uv).r : 1.0;
 
-    if (edge < 0.8) {
+    if (share <= 0.0) {
 
         return mapped;
 
@@ -975,7 +985,7 @@ float CloudShadow(vec3 worldPosition) {
     vec3 body = QuaternionRotate(frame.cloudRotation, relative + frame.sunDirection.xyz * far);
     float coarse = 1.0 - 0.85 * smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
 
-    return mix(mapped, coarse, smoothstep(0.8, 1.0, edge));
+    return mix(mapped, coarse, share);
 
 }
 

@@ -66,11 +66,7 @@ void main() {
     // Land or a lake lying below the sea's level, which the sea must not flood; a wave standing in front of a beach still hides it.
     if (under.a > SeaFloorMark + 0.125 && underDepth > 0.0) {
 
-        vec3 behind = view * underRange;
-        float along = dot(behind, frame.waves[7].xyz);
-        float altitude = frame.waves[7].w + along + (dot(behind, behind) - along * along) / (2.0 * frame.waves[8].x);
-
-        if (altitude < -0.3) {
+        if (SeaAltitude(view * underRange) < -0.3) {
 
             discard;
 

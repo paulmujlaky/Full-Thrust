@@ -650,8 +650,8 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     }
 
     // Billows, and beyond them the heaps, fade out where a pixel spans them; past that the layer is drawn by its average transmittance.
-    float billowWeight = 1.0 - smoothstep(0.04, 0.15, volumeFootprint * v.params2.z);
-    float heapWeight = 1.0 - smoothstep(0.1, 0.3, volumeFootprint * v.params2.z);
+    float billowWeight = 1.0 - smoothstep(0.03, 0.2, volumeFootprint * v.params2.z);
+    float heapWeight = 1.0 - smoothstep(0.1, 0.4, volumeFootprint * v.params2.z);
     float detailWeight = 1.0 - smoothstep(0.15, 0.5, volumeFootprint * v.params2.w);
     float billows = 0.5;
 
@@ -1210,16 +1210,54 @@ void AccumulateSample(VolumeSample s, vec3 light, vec3 albedo, float t, float dt
 
 }
 
-// Clouds: long strides through clear air, backing up to fine lit steps at cloud; steps grow with the footprint and what is left to cross.
+// Fine cloud step at a distance: it grows with distance alone, so the detail a point shows never hangs on the ray's heading or length.
+float CloudStep(VolumePrimitive v, float t) {
+
+    return clamp(t * 3.0 / float(max(v.kind.y, 1)), 40.0, (v.params1.x - v.params0.w) * 0.3);
+
+}
+
+// The detail a cloud sample keeps: the pixel's cone, widened to what the step law at that distance can resolve.
+float CloudFootprint(VolumePrimitive v, float t, float pixelAngle) {
+
+    return max(t * pixelAngle, CloudStep(v, t) * 0.15);
+
+}
+
+// Light a cloud sample scatters towards the eye; shadow and shadowAt carry the sun's optical depth between nearby samples. Call straight after CloudLayer, whose cloudAbove it reads.
+vec3 CloudLight(VolumePrimitive v, vec3 p, float extinction, float at, float cosTheta, inout float shadow, inout float shadowAt) {
+
+    vec3 up = normalize(PlanetRelative(p));
+    vec3 sun = SunIlluminanceAt(p);
+
+    // Skylight diffuses through the cloud above as through a slab, but sides still see open sky, which turns shade blue-grey.
+    float skyThrough = mix(1.0 / (1.0 + 0.1125 * 0.6 * v.medium.w * cloudAbove), 1.0, 0.3);
+
+    // Each hemisphere of even radiance E / PI scatters E / (2 PI) through an isotropic phase.
+    vec3 ambient = (AmbientIrradiance(p, up) * skyThrough + AmbientIrradiance(p, -up)) / (2.0 * PI) * EclipseSkylight(p);
+
+    // Nearby steps share unresolved shadow; with the sun set there is nothing to shade.
+    if (at - shadowAt >= clamp(volumeFootprint, 40.0, 650.0) && dot(sun, vec3(1.0)) > 1e-6 * dot(frame.sunIlluminance.rgb, vec3(1.0))) {
+
+        shadow = SunOpticalDepth(v, p, frame.sunDirection.xyz);
+        shadowAt = at;
+
+    }
+
+    return CloudScattering(shadow, extinction, sun, cosTheta, v.emission.w) + ambient + PointLightScattering(v, p);
+
+}
+
+// Clouds: long strides through clear air, backing up to fine lit steps at cloud; steps grow geometrically so the far side is reached on budget.
 void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
 
     // Quality sets the lit samples; the search gets a few strides more than that.
     int maxIterations = v.kind.y + 16;
     const float Stride = 4.0;
+    const float Offset = 2000.0;
 
     float pixelAngle = 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
-    vec3 sunDirection = frame.sunDirection.xyz;
-    float cosTheta = dot(direction, sunDirection);
+    float cosTheta = dot(direction, frame.sunDirection.xyz);
     int lit = 0;
     int empty = 0;
     bool coarse = true;
@@ -1228,21 +1266,19 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
     // Seen from far off a pixel is wider than the shell is deep, but the steps must still land in it: no step is longer than a share of the crossing.
     float chord = exit - enter;
-
-    // Geometric steps reach the far end on budget yet stay short near the camera; an even share made every step kilometres.
-    const float Offset = 2000.0;
     float growth = pow((exit + Offset) / (enter + Offset), 1.0 / float(maxIterations / 2)) - 1.0;
     float t = enter;
 
+    // The detail kept is set by distance alone (CloudFootprint), never by these steps, so a long ray only samples it more sparsely.
     for (int i = 0; i < maxIterations && t < exit && lit < v.kind.y; i++) {
 
-        float fine = max(min(max(40.0, t * pixelAngle * 0.5), chord / 12.0), (t + Offset) * growth);
+        float fine = max(min(CloudStep(v, t), max(chord / 12.0, 40.0)), (t + Offset) * growth);
         float dt = min(coarse ? min(fine * Stride, max(chord / 6.0, fine)) : fine, exit - t);
 
         // Jittered within every step: fixed midpoints line up across pixels and draw contour bands.
         float at = t + dt * jitter;
 
-        volumeFootprint = max(at * pixelAngle, dt * 0.4);
+        volumeFootprint = CloudFootprint(v, at, pixelAngle);
 
         if (coarse) {
 
@@ -1293,26 +1329,11 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         empty = 0;
         lit++;
 
-        vec3 up = normalize(PlanetRelative(p));
-        vec3 sun = SunIlluminanceAt(p);
-        // Skylight diffuses through the cloud above as through a slab, but sides still see open sky, which turns shade blue-grey.
-        float skyThrough = mix(1.0 / (1.0 + 0.1125 * 0.6 * v.medium.w * cloudAbove), 1.0, 0.3);
-        // Each hemisphere of even radiance E / PI scatters E / (2 PI) through an isotropic phase.
-        vec3 ambient = (AmbientIrradiance(p, up) * skyThrough + AmbientIrradiance(p, -up)) / (2.0 * PI) * EclipseSkylight(p);
-
-        // Nearby steps share unresolved shadow; with the sun set there is nothing to shade.
-        if (at - shadowAt >= clamp(volumeFootprint, 40.0, 650.0) && dot(sun, vec3(1.0)) > 1e-6 * dot(frame.sunIlluminance.rgb, vec3(1.0))) {
-
-            shadow = SunOpticalDepth(v, p, sunDirection);
-            shadowAt = at;
-
-        }
-
-        AccumulateSample(s, CloudScattering(shadow, s.extinction, sun, cosTheta, v.emission.w) + ambient + PointLightScattering(v, p), v.medium.rgb, at, dt, result);
+        AccumulateSample(s, CloudLight(v, p, s.extinction, at, cosTheta, shadow, shadowAt), v.medium.rgb, at, dt, result);
 
         if (result.transmittance < 0.005) {
 
-            break;
+            return;
 
         }
 
@@ -1412,19 +1433,10 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
         vec3 p = origin + direction * t;
         VolumeSample s = SampleVolume(v, p);
 
-        if (s.extinction <= 1e-6 && dot(s.emission, s.emission) <= 0.0) {
-
-            continue;
-
-        }
-
+        // Clear glowing gas only adds its emission.
         if (s.extinction <= 1e-6) {
 
-            vec3 light = result.transmittance * s.emission * dt;
-            float weight = min(dot(light, vec3(0.2126, 0.7152, 0.0722)) * frame.exposure.x, result.transmittance);
-            result.luminance += light;
-            result.depth += weight * t;
-            result.depthWeight += weight;
+            AccumulateSample(s, vec3(0.0), albedo, t, dt, result);
 
             continue;
 
@@ -1440,19 +1452,11 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
 
         }
 
-        vec3 sun = local ? sunCache * VolumeSunShadow(p) : sunCache;
-        vec3 ambient = skyCache;
-
         // Rain hangs below its cloud, which shades it.
-        if (v.kind.x == VolumeRain) {
-
-            sun *= CloudShadow(p);
-
-        }
-
+        vec3 sun = sunCache * (local ? VolumeSunShadow(p) : 1.0) * (v.kind.x == VolumeRain ? CloudShadow(p) : 1.0);
         float shadow = SunOpticalDepth(v, p, sunDirection);
 
-        AccumulateSample(s, SunScattering(shadow, sun, cosTheta, g) + ambient + PointLightScattering(v, p), albedo, t, dt, result);
+        AccumulateSample(s, SunScattering(shadow, sun, cosTheta, g) + skyCache + PointLightScattering(v, p), albedo, t, dt, result);
 
         if (result.transmittance < 0.005) {
 
