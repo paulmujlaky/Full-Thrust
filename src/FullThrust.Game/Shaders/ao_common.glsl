@@ -4,7 +4,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 1, r8) uniform image2D rawOcclusion;
-layout(set = 1, binding = 2, r8) uniform writeonly image2D filteredOcclusion;
+layout(set = 1, binding = 2, rg8) uniform writeonly image2D filteredOcclusion;
 
 layout(push_constant) uniform Push {
 

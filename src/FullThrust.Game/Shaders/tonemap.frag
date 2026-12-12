@@ -4,12 +4,13 @@ layout(location = 0) in vec2 vUv;
 
 layout(set = 0, binding = 0) uniform sampler2D hdr;
 layout(set = 0, binding = 1) uniform sampler2D bloom;
+layout(set = 0, binding = 2) uniform sampler2D glare;
 
 layout(push_constant) uniform Push {
 
     float bloomIntensity;
 
-    // Lens: share of bright light thrown into ghosts and a halo, colour fringing at the corners in pixels, and how far the corners darken.
+    // Lens: share of bright light thrown into ghosts, colour fringing at the corners in pixels, and how far the corners darken.
     float flare;
     float fringe;
     float vignette;
@@ -18,6 +19,10 @@ layout(push_constant) uniform Push {
     float whiteRed;
     float whiteGreen;
     float whiteBlue;
+
+    // Exposure the scene was rendered with, to recover luminance in cd/m2, and 1 for night vision.
+    float exposure;
+    float scotopic;
 
 } pc;
 
@@ -96,16 +101,16 @@ vec3 ResolveEdges(vec2 uv) {
 
 }
 
-// Only light far past white is bright enough for its reflections inside the lens to show.
+// Only light far past white is bright enough for its reflections inside the lens to show; the frame edge fades them, as the lens barrel vignettes them.
 vec3 Glare(vec2 uv) {
 
-    vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+    vec2 inside = smoothstep(vec2(0.0), vec2(0.1), uv) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - uv);
 
-    return min(max(texture(bloom, uv).rgb - 8.0, vec3(0.0)), vec3(60.0)) * inside.x * inside.y;
+    return min(max(texture(glare, uv).rgb - 8.0, vec3(0.0)), vec3(60.0)) * inside.x * inside.y;
 
 }
 
-// Reflections between lens elements: ghosts strung through the image centre opposite each bright source, and a faint ring around it.
+// Reflections between lens elements: out-of-focus ghosts strung through the image centre opposite each bright source.
 vec3 LensFlare(vec2 uv) {
 
     vec2 across = vec2(0.5) - uv;
@@ -123,12 +128,18 @@ vec3 LensFlare(vec2 uv) {
 
     }
 
-    float aspect = float(textureSize(hdr, 0).x) / float(textureSize(hdr, 0).y);
-    vec2 ring = normalize(across * vec2(aspect, 1.0)) * vec2(1.0 / aspect, 1.0) * 0.38;
-
-    flare += Glare(uv + ring) * vec3(0.9, 0.8, 1.0) * 0.35;
-
     return flare;
+
+}
+
+// Purkinje shift: as light fails the rods take over from the cones, from about 3 cd/m2 down to 0.003; reds sink, colour drains and what remains reads cool.
+vec3 NightVision(vec3 color) {
+
+    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722)) / max(pc.exposure, 1e-12);
+    float cones = smoothstep(0.0, 1.0, (log2(max(luminance, 1e-9)) - log2(0.003)) / log2(1000.0));
+    float rods = dot(color, vec3(0.03, 0.45, 0.52));
+
+    return mix(rods * vec3(0.86, 1.0, 1.24), color, cones);
 
 }
 
@@ -156,6 +167,12 @@ void main() {
     if (pc.flare > 0.0) {
 
         color += LensFlare(vUv) * pc.flare;
+
+    }
+
+    if (pc.scotopic > 0.5) {
+
+        color = NightVision(color);
 
     }
 

@@ -1,0 +1,55 @@
+#version 450
+
+// Hierarchical depth for reflections and contact shadows: level 0 copies the prepass, each level after keeps the nearest of the one before.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 1, r32f) uniform readonly image2D source;
+layout(set = 0, binding = 2, r32f) uniform writeonly image2D target;
+
+layout(push_constant) uniform Push {
+
+    // x: 1 copies the depth buffer into level 0, 0 reduces the level before.
+    ivec4 params;
+
+} pc;
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(target);
+
+    if (any(greaterThanEqual(pixel, size))) {
+
+        return;
+
+    }
+
+    if (pc.params.x == 1) {
+
+        imageStore(target, pixel, vec4(texelFetch(sceneDepth, pixel, 0).r));
+
+        return;
+
+    }
+
+    ivec2 sourceSize = imageSize(source);
+
+    // An odd source leaves a last row or column with no texel of its own here; the edge texel takes it in.
+    ivec2 extent = ivec2(2) + ivec2(equal(pixel, size - 1)) * (sourceSize - size * 2);
+    float nearest = 0.0;
+
+    for (int y = 0; y < extent.y; y++) {
+
+        for (int x = 0; x < extent.x; x++) {
+
+            nearest = max(nearest, imageLoad(source, min(pixel * 2 + ivec2(x, y), sourceSize - 1)).r);
+
+        }
+
+    }
+
+    imageStore(target, pixel, vec4(nearest));
+
+}

@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using FullThrust.Core.Space;
+using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
 
@@ -16,6 +17,10 @@ public sealed class LightShadowMaps : IRenderPass {
     public const int FirstMatrix = ShadowMaps.MaxCascades + 1;
 
     public const int Resolution = 512;
+
+    // Spotlights whose beam is narrower than this half-angle get one map along it instead of a cube; the margin keeps the penumbra inside.
+    private const float MaxSpotAngle = 1.1f;
+    private const float SpotMargin = 0.08f;
 
     // Mirrors the face tables in common.glsl.
     private static readonly float3[] Forward = [float3.UnitX, -float3.UnitX, float3.UnitY, -float3.UnitY, float3.UnitZ, -float3.UnitZ];
@@ -35,6 +40,7 @@ public sealed class LightShadowMaps : IRenderPass {
     private readonly bool[] _faceUsed = new bool[MapCount];
 
     private int _lightCount;
+    private bool _cleared;
 
     public unsafe LightShadowMaps(DeviceEx device, VkRenderPass depthOnlyPass) {
 
@@ -100,11 +106,13 @@ public sealed class LightShadowMaps : IRenderPass {
     public void AddCaster(IDepthCaster caster) => _casters.Add(caster);
 
     // Reads the lights already written into the frame uniforms and adds their shadow matrices.
-    public void Fill(ref FrameUniforms uniforms) {
+    public void Fill(ref FrameUniforms uniforms, ref LightingUniforms lighting) {
 
         _lightCount = CastShadows ? Math.Min((int)uniforms.LightCount.X, LightVectors.MaxPointLights) : 0;
 
         var projection = SpaceMath.PerspectiveReverseZ(MathF.PI / 2, 1, NearPlane);
+
+        Array.Clear(_faceUsed);
 
         for (var light = 0; light < _lightCount; light++) {
 
@@ -113,12 +121,33 @@ public sealed class LightShadowMaps : IRenderPass {
             var origin = new float3(position.X, position.Y, position.Z);
             var axis = new float3(beam.X, beam.Y, beam.Z);
 
+            // Mirrors the outer edge of BeamWeight in common.glsl.
+            var outer = beam.W > 0 ? MathF.Acos(Math.Clamp(beam.W - 0.15f, -1, 1)) : MathF.PI;
+            var first = light * Faces;
+
+            lighting.LightShadowModes[light] = float4.Zero;
+
+            if (outer < MaxSpotAngle) {
+
+                // A spotlight's whole beam fits one map along its axis, at a finer texel than a cube face.
+                var side = MathF.Abs(axis.Y) < 0.9f ? float3.UnitY : float3.UnitX;
+                var spot = SpaceMath.PerspectiveReverseZ(2 * outer + SpotMargin, 1, NearPlane);
+
+                _faceUsed[first] = true;
+                _viewProjection[first] = float4x4.CreateLookTo(origin, axis, side) * spot;
+                uniforms.ShadowViewProjection[FirstMatrix + first] = _viewProjection[first];
+                lighting.LightShadowModes[light] = new float4(1, 0, 0, 0);
+
+                continue;
+
+            }
+
             for (var face = 0; face < Faces; face++) {
 
-                var map = light * Faces + face;
+                var map = first + face;
 
                 // A spotlight's beam never reaches the faces behind it; a face spans up to 55 degrees off its axis.
-                _faceUsed[map] = beam.W <= 0 || float3.Dot(axis, Forward[face]) > MathF.Cos(MathF.Acos(Math.Clamp(beam.W - 0.15f, -1, 1)) + 0.96f);
+                _faceUsed[map] = beam.W <= 0 || float3.Dot(axis, Forward[face]) > MathF.Cos(outer + 0.96f);
                 _viewProjection[map] = float4x4.CreateLookTo(origin, Forward[face], Up[face]) * projection;
 
                 uniforms.ShadowViewProjection[FirstMatrix + map] = _viewProjection[map];
@@ -141,6 +170,15 @@ public sealed class LightShadowMaps : IRenderPass {
 
         for (var map = 0; map < MapCount; map++) {
 
+            var used = map < _lightCount * Faces && _faceUsed[map];
+
+            // A map no light uses is never sampled; clearing it once gives it a valid layout.
+            if (!used && _cleared) {
+
+                continue;
+
+            }
+
             cmd.BeginRenderPass(new VkRenderPassBeginInfo {
 
                 RenderPass = _renderPass,
@@ -151,7 +189,7 @@ public sealed class LightShadowMaps : IRenderPass {
 
             }, VkSubpassContents.Inline);
 
-            if (map < _lightCount * Faces && _faceUsed[map]) {
+            if (used) {
 
                 cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = Resolution, Height = Resolution, MinDepth = 0, MaxDepth = 1 }]);
                 cmd.SetScissor(0, [area]);
@@ -177,6 +215,8 @@ public sealed class LightShadowMaps : IRenderPass {
             cmd.EndRenderPass();
 
         }
+
+        _cleared = true;
 
     }
 

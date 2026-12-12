@@ -15,6 +15,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
+    private readonly FrameResources _frames;
 
     private readonly VkSampler _pointSampler;
     private readonly VkSampler _linearSampler;
@@ -37,6 +38,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _device = device;
         _target = target;
+        _frames = frames;
 
         _pointSampler = CreateSampler(device, VkFilter.Nearest);
         _linearSampler = CreateSampler(device, VkFilter.Linear);
@@ -161,6 +163,9 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
         Descriptors.WriteStorageImage(_device, _copySet, 1, _history.View);
 
         _target.SetPost(_resolved.View, VkImageLayout.General);
+
+        // Until this pass writes it again, the resolved image is last frame: what screen-space reflections reflect.
+        _frames.WriteImage(GlobalBindings.PreviousScene, _resolved.View, _linearSampler, VkImageLayout.General);
 
     }
 

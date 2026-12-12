@@ -6,6 +6,10 @@ layout(set = 1, binding = 0) uniform Material {
     vec4 params;
     vec4 flags;
 
+    // Authored finish: x clear coat, y its roughness, z anisotropy, w soot; and x weathering, y frost.
+    vec4 layers;
+    vec4 wear;
+
 } material;
 
 layout(set = 1, binding = 1) uniform sampler2D baseColorMap;

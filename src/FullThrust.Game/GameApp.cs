@@ -20,6 +20,7 @@ using FullThrust.Game.Debug;
 using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Volumetrics;
 using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Scene;
@@ -69,6 +70,12 @@ public sealed class GameOptions {
 
     // "azimuth,elevation" in degrees relative to the local horizon.
     public string? Sun;
+
+    // The same for the brightest moon; its phase follows from where it stands against the sun.
+    public string? Moon;
+
+    // low, medium or high: the cost of reflections, soft and contact shadows and lamp beams.
+    public string? LightingQuality;
 
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
@@ -263,6 +270,12 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        if (options.Moon?.Split(',') is [var moonAzimuth, var moonElevation]) {
+
+            _lighting.MoonAzimuthElevation = new float2(float.Parse(moonAzimuth, CultureInfo.InvariantCulture), float.Parse(moonElevation, CultureInfo.InvariantCulture));
+
+        }
+
         if (!double.IsNaN(options.Ev100)) {
 
             _lighting.Ev100 = (float)options.Ev100;
@@ -374,6 +387,21 @@ public sealed class GameApp : IDisposable {
 
     private static double CraftDistance(RocketPreset rocket) => Math.Max(25, rocket.Height * 1.6);
 
+    // Reflections, local ambient and lamp beams; the depth pyramid comes before the occlusion pass, whose shadow mask reads it.
+    private void AddLightingPasses(ShaderLibrary shaders) {
+
+        var local = new LocalIllumination(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _lighting);
+        var scattering = new LightScattering(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames);
+
+        LightingPresets.Apply(LightingPresets.Parse(_options.LightingQuality), _renderer.Shadows, local, scattering);
+
+        _renderer.AddPass(new HierarchicalDepth(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
+        _renderer.AddPass(local);
+        _renderer.AddPass(scattering);
+        _renderer.AddPass(scattering.CompositePass);
+
+    }
+
     private void CreatePasses() {
 
         var shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
@@ -434,6 +462,7 @@ public sealed class GameApp : IDisposable {
 
         _occlusion = new AmbientOcclusion(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { ShowOcclusion = _options.DebugView == "ao" };
         _renderer.Shadows.ShowCascades = _options.DebugView == "cascades";
+        AddLightingPasses(shaders);
         _renderer.AddPass(_occlusion);
 
         _renderer.Prepass.AddCaster(_terrain);

@@ -1,0 +1,65 @@
+#version 450
+
+#include "common.glsl"
+
+// Key light visibility for every visible surface, once per pixel: contact-hardened cascades, contact shadows and cloud shadow, into the green channel of the occlusion image.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 2, rg8) uniform image2D occlusion;
+
+vec3 WorldPosition(ivec2 pixel) {
+
+    ivec2 size = ivec2(frame.viewport.xy);
+    float depth = texelFetch(sceneDepth, clamp(pixel, ivec2(0), size - 1), 0).r;
+    vec2 ndc = (vec2(pixel) + 0.5) * frame.viewport.zw * 2.0 - 1.0;
+    vec3 direction = ViewDirection(ndc);
+    vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+
+    return frame.cameraPosition.xyz + direction * (LinearDepth(depth) / max(dot(direction, forward), 1e-4));
+
+}
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy)))) {
+
+        return;
+
+    }
+
+    vec4 stored = imageLoad(occlusion, pixel);
+
+    if (texelFetch(sceneDepth, pixel, 0).r <= 0.0) {
+
+        imageStore(occlusion, pixel, vec4(stored.r, 1.0, 0.0, 0.0));
+
+        return;
+
+    }
+
+    vec3 p = WorldPosition(pixel);
+
+    // The normal from whichever neighbours lie on the flatter side, so it does not bend across depth edges.
+    vec3 left = WorldPosition(pixel - ivec2(1, 0));
+    vec3 right = WorldPosition(pixel + ivec2(1, 0));
+    vec3 up = WorldPosition(pixel - ivec2(0, 1));
+    vec3 down = WorldPosition(pixel + ivec2(0, 1));
+
+    vec3 dx = length(right - p) < length(p - left) ? right - p : p - left;
+    vec3 dy = length(down - p) < length(p - up) ? down - p : p - up;
+    vec3 n = normalize(cross(dx, dy));
+    vec3 toCamera = frame.cameraPosition.xyz - p;
+
+    if (dot(n, toCamera) < 0.0) {
+
+        n = -n;
+
+    }
+
+    imageStore(occlusion, pixel, vec4(stored.r, KeyLightShadow(p, n), 0.0, 0.0));
+
+}

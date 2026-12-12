@@ -104,6 +104,9 @@ public sealed class BloomPass : IRenderPass, IResizeListener {
 
     public VkImageView View => _up[0].View;
 
+    // An eighth-size level for lens ghosts: thin bright slivers fade into it rather than being copied sharply across the frame.
+    public VkImageView GlareView => _down[2].View;
+
     public VkSampler Sampler => _sampler;
 
     public void OnResize(VkExtent2D extent) {

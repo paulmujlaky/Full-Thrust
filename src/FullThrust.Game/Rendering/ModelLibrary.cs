@@ -7,6 +7,7 @@ using Brutal.VulkanApi.Abstractions;
 using FullThrust.Assets;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Space;
+using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
 
@@ -24,6 +25,12 @@ public struct MaterialUniforms {
 
     // x alpha mask enabled, y double sided.
     public float4 Flags;
+
+    // Authored finish over the material: x clear coat, y its roughness, z anisotropy, w soot.
+    public float4 Layers;
+
+    // x weathering, y frost.
+    public float4 Wear;
 
 }
 
@@ -75,6 +82,8 @@ public sealed class ModelLibrary : IDisposable {
 
         var files = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var data = new List<ModelData>();
+        var names = new List<string>();
+        var finishes = SurfaceFinishes.Load(Path.Combine(modelsRoot, "surfaces.json"));
 
         _placements = new Placement[catalog.Count];
 
@@ -91,6 +100,7 @@ public sealed class ModelLibrary : IDisposable {
                 index = data.Count;
                 files[definition.File] = index;
                 data.Add(model);
+                names.Add(definition.File.Replace('\\', '/'));
 
             }
 
@@ -128,9 +138,9 @@ public sealed class ModelLibrary : IDisposable {
 
             var bytes = mapped.AsSpan<byte>();
 
-            foreach (var model in data) {
+            for (var i = 0; i < data.Count; i++) {
 
-                _models.Add(Upload(uploader, model, bytes, ref materialBase));
+                _models.Add(Upload(uploader, data[i], finishes, names[i], bytes, ref materialBase));
 
             }
 
@@ -148,7 +158,7 @@ public sealed class ModelLibrary : IDisposable {
 
     public void ResetStats() => DrawCalls = 0;
 
-    private GpuModel Upload(GpuUploader uploader, ModelData model, Span<byte> materialBytes, ref int materialBase) {
+    private GpuModel Upload(GpuUploader uploader, ModelData model, SurfaceFinishes finishes, string file, Span<byte> materialBytes, ref int materialBase) {
 
         var textures = new GpuTexture[model.Textures.Length];
 
@@ -168,6 +178,7 @@ public sealed class ModelLibrary : IDisposable {
 
             var material = model.Materials[i];
             var offset = (materialBase + i) * MaterialStride;
+            var (layers, wear) = finishes.For(file, material.Name);
 
             MemoryMarshal.Write(materialBytes[offset..], new MaterialUniforms {
 
@@ -175,6 +186,8 @@ public sealed class ModelLibrary : IDisposable {
                 Emissive = new float4(material.Emissive, material.NormalScale),
                 Params = new float4(material.Metallic, material.Roughness, material.OcclusionStrength, material.AlphaCutoff),
                 Flags = new float4(material.AlphaMode == AlphaMode.Mask ? 1 : 0, material.DoubleSided ? 1 : 0, 0, 0),
+                Layers = layers,
+                Wear = wear,
 
             });
 

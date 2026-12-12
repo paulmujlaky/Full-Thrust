@@ -1,11 +1,12 @@
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
 
 // Sun cascades bounded by spheres and texel-snapped, so edges hold still as the camera turns and moves.
-public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
+public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUniformsWriter {
 
     public const int MaxCascades = 4;
 
@@ -25,6 +26,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
     private float4x4 _horizonViewProjection;
     private float _horizonTexel;
     private bool _horizonValid;
+    private bool _horizonCleared;
 
     private readonly ImageEx _image;
     private readonly ImageViewEx _arrayView;
@@ -37,7 +39,27 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
     private readonly float[] _splits = new float[MaxCascades];
     private readonly float[] _texel = new float[MaxCascades];
 
+    // Depth a map holds from an earlier frame, moved along with the ground since.
+    private struct CachedMap {
+
+        public bool Valid;
+
+        public float3 Center;
+
+        public float Radius;
+
+        public float3 Light;
+
+    }
+
+    private readonly CachedMap[] _cached = new CachedMap[MaxCascades + 1];
+    private readonly bool[] _render = new bool[MaxCascades + 1];
+
     private float3 _anchor;
+    private float3 _previousAnchor;
+    private bool _previousCast;
+    private long _frame;
+    private float _lightAngularRadius;
 
     public unsafe ShadowMaps(DeviceEx device, int resolution) {
 
@@ -137,6 +159,18 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
         }, null);
 
+        DepthSampler = device.CreateSampler(new VkSamplerCreateInfo {
+
+            MagFilter = VkFilter.Nearest,
+            MinFilter = VkFilter.Nearest,
+            MipmapMode = VkSamplerMipmapMode.Nearest,
+            AddressModeU = VkSamplerAddressMode.ClampToBorder,
+            AddressModeV = VkSamplerAddressMode.ClampToBorder,
+            AddressModeW = VkSamplerAddressMode.ClampToBorder,
+            BorderColor = VkBorderColor.FloatTransparentBlack,
+
+        }, null);
+
     }
 
     public string Name => "Shadow maps";
@@ -156,6 +190,9 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
     public VkImageView View => _arrayView.VkImageView;
 
     public VkSampler Sampler { get; }
+
+    // Raw depth for the blocker search of soft shadows.
+    public VkSampler DepthSampler { get; }
 
     public VkImageView HorizonView => _horizonView.VkImageView;
 
@@ -180,7 +217,25 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
     public float SlopeBias { get; set; } = 1.5f;
 
+    // Penumbrae that widen with the distance from the caster, by the key light's angular size.
+    public bool SoftShadows { get; set; } = true;
+
+    // Screen-space rays towards the light for shadows finer than a cascade texel: reach in metres per metre of distance, and steps (0 off).
+    public float ContactShadowReach { get; set; } = 0.02f;
+
+    public int ContactShadowSteps { get; set; } = 12;
+
     public bool ShowCascades { get; set; }
+
+    // Cascades from this one on are drawn every other frame in turn and kept in between; the horizon map every eighth.
+    public int FirstCachedCascade { get; set; } = 2;
+
+    // A kept map is drawn this much wider than its slice, so it still covers the slice after the camera has moved a little.
+    public float CacheMargin { get; set; } = 0.08f;
+
+    public int CachedCascadePeriod { get; set; } = 2;
+
+    public int HorizonPeriod { get; set; } = 8;
 
     public int DrawCount { get; private set; }
 
@@ -191,15 +246,21 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
     // This frame's projection for a cascade, valid once the frame uniforms are written.
     public float4x4 ViewProjection(int cascade) => _viewProjection[cascade];
 
+    // Whether a cascade, or the horizon map at HorizonIndex, is drawn this frame rather than kept.
+    public bool Renders(int index) => _render[index];
+
     // Cascades drawn this frame; none while shadows are off.
     public int ActiveCascades => Enabled && CastShadows ? Math.Clamp(Cascades, 1, MaxCascades) : 0;
 
     // Fits one map to the part of the nearest body the camera can see: its whole face from afar, the ground out to the horizon when low.
-    private void UpdateHorizon(float3 eye, float4 body, float3 lightX, float3 lightY, float3 lightZ) {
+    private void UpdateHorizon(float3 eye, float4 body, float3 light) {
 
         _horizonValid = HorizonShadows && CastShadows && body.W > 0;
 
         if (!_horizonValid) {
+
+            _cached[HorizonIndex].Valid = false;
+            _render[HorizonIndex] = false;
 
             return;
 
@@ -212,24 +273,32 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
         // The visible cap ends where sight lines graze the sphere; its rim circle bounds it.
         var cosine = body.W / distance;
         var sine = MathF.Sqrt(MathF.Max(1 - cosine * cosine, 0));
-        var radius = MathF.Max(body.W * sine * 1.05f, HorizonMinimumRadius);
+        var need = MathF.Max(body.W * sine * 1.05f, HorizonMinimumRadius);
 
         // Whole steps of radius keep the texel size, and so the shadow edges, still while the camera climbs.
-        radius = MathF.Pow(2, MathF.Ceiling(MathF.Log2(radius) * 8) / 8);
+        var radius = MathF.Pow(2, MathF.Ceiling(MathF.Log2(need * (1 + CacheMargin)) * 8) / 8);
 
-        var texel = 2 * radius / HorizonResolution;
-        var center = Snap(eye + new float3(body.X, body.Y, body.Z) + up * (body.W * cosine), _anchor, texel, lightX, lightY, lightZ);
+        var center = eye + new float3(body.X, body.Y, body.Z) + up * (body.W * cosine);
 
-        var lightView = float4x4.CreateLookTo(center + lightZ * radius, -lightZ, lightY);
+        _horizonViewProjection = Place(HorizonIndex, center, need, radius, light, HorizonResolution, HorizonPeriod);
+        _horizonTexel = 2 * _cached[HorizonIndex].Radius / HorizonResolution;
 
-        _horizonViewProjection = lightView * OrthographicReverseZ(radius, 2 * radius);
-        _horizonTexel = texel;
+    }
+
+    private static (float3 X, float3 Y, float3 Z) LightBasis(float3 light) {
+
+        var z = float3.Normalize(light);
+        var up = MathF.Abs(z.Y) < 0.99f ? float3.UnitY : float3.UnitX;
+        var x = float3.Normalize(float3.Cross(up, z));
+
+        return (x, float3.Cross(z, x), z);
 
     }
 
     // Snaps a map centre to whole texels counted from the ground anchor, so the grid moves with the ground rather than sliding across it.
-    private static float3 Snap(float3 center, float3 anchor, float texel, float3 lightX, float3 lightY, float3 lightZ) {
+    private static float3 Snap(float3 center, float3 anchor, float texel, float3 light) {
 
+        var (lightX, lightY, lightZ) = LightBasis(light);
         var ax = float3.Dot(anchor, lightX);
         var ay = float3.Dot(anchor, lightY);
         var x = MathF.Floor((float3.Dot(center, lightX) - ax) / texel) * texel + ax;
@@ -239,14 +308,56 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
     }
 
+    // Keeps a map's depth unless it is due, the light or its size has changed, or its square no longer holds the sphere of radius need.
+    private float4x4 Place(int index, float3 center, float need, float radius, float3 light, int resolution, int period) {
+
+        ref var map = ref _cached[index];
+
+        var due = period <= 1 || (_frame + index) % period == 0;
+        var same = map.Valid && float3.Cross(map.Light, light).Length() < 8e-4f && MathF.Abs(map.Radius - radius) <= radius * 1e-3f;
+        var covered = (center - map.Center).Length() <= map.Radius - need;
+
+        _render[index] = due || !same || !covered;
+
+        if (_render[index]) {
+
+            map = new CachedMap { Center = Snap(center, _anchor, 2 * radius / resolution, light), Radius = radius, Light = light };
+
+        }
+
+        var (_, lightY, lightZ) = LightBasis(map.Light);
+        var lightView = float4x4.CreateLookTo(map.Center + lightZ * map.Radius, -lightZ, lightY);
+
+        return lightView * OrthographicReverseZ(map.Radius, 2 * map.Radius);
+
+    }
+
     // The anchor is relative to the camera.
-    public void Update(in float4x4 view, in float4x4 projection, float3 sunDirection, float4 nearestBody, float3 anchor) {
+    public void Update(in float4x4 view, in float4x4 projection, float3 sunDirection, float lightAngularRadius, float4 nearestBody, float3 anchor) {
+
+        _lightAngularRadius = lightAngularRadius;
+        _frame++;
 
         float4x4.Invert(view, out var inverseView);
 
         var eye = new float3(inverseView.W.X, inverseView.W.Y, inverseView.W.Z);
 
         _anchor = eye + anchor;
+
+        // Kept maps ride along with the ground; a jump of many kilometres means the anchor itself was re-picked.
+        var shift = _anchor - _previousAnchor;
+        var continuous = shift.Length() < 10000 && CastShadows == _previousCast;
+
+        _previousAnchor = _anchor;
+        _previousCast = CastShadows;
+
+        for (var i = 0; i < _cached.Length; i++) {
+
+            _cached[i].Valid &= continuous;
+            _cached[i].Center += shift;
+
+        }
+
         var back = new float3(inverseView.Z.X, inverseView.Z.Y, inverseView.Z.Z);
 
         var tanX = 1.0f / projection.X.X;
@@ -255,12 +366,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
         var k2 = 1.0f + tanX * tanX + tanY * tanY;
 
-        var lightZ = float3.Normalize(sunDirection);
-        var up = MathF.Abs(lightZ.Y) < 0.99f ? float3.UnitY : float3.UnitX;
-        var lightX = float3.Normalize(float3.Cross(up, lightZ));
-        var lightY = float3.Cross(lightZ, lightX);
-
-        UpdateHorizon(eye, nearestBody, lightX, lightY, lightZ);
+        UpdateHorizon(eye, nearestBody, sunDirection);
 
         var count = Math.Clamp(Cascades, 1, MaxCascades);
         var start = near;
@@ -287,14 +393,12 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
             }
 
-            var texel = 2 * radius / Resolution;
-            var center = Snap(eye - back * centerDistance, _anchor, texel, lightX, lightY, lightZ);
+            var kept = i >= FirstCachedCascade;
+            var size = kept ? radius * (1 + CacheMargin) : radius;
 
-            var lightView = float4x4.CreateLookTo(center + lightZ * radius, -lightZ, lightY);
-
-            _viewProjection[i] = lightView * OrthographicReverseZ(radius, 2 * radius);
+            _viewProjection[i] = Place(i, eye - back * centerDistance, radius, size, sunDirection, Resolution, kept ? CachedCascadePeriod : 1);
             _splits[i] = end;
-            _texel[i] = texel;
+            _texel[i] = 2 * _cached[i].Radius / Resolution;
 
             start = end;
 
@@ -305,6 +409,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
             _viewProjection[i] = _viewProjection[count - 1];
             _splits[i] = _splits[count - 1];
             _texel[i] = _texel[count - 1];
+            _render[i] = false;
 
         }
 
@@ -324,6 +429,14 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
         uniforms.ShadowViewProjection[HorizonIndex] = _horizonViewProjection;
         uniforms.HorizonShadow = new float4(_horizonTexel, _horizonValid ? 1 : 0, 1.0f / HorizonResolution, 0);
+
+    }
+
+    public void Fill(ref LightingUniforms uniforms, bool enabled) {
+
+        var cast = enabled && CastShadows;
+
+        uniforms.ShadowFilter = new float4(cast && SoftShadows ? 1 : 0, MathF.Tan(_lightAngularRadius), ContactShadowReach, cast ? ContactShadowSteps : 0);
 
     }
 
@@ -350,6 +463,14 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
         DrawCount = 0;
 
         for (var i = 0; i < count; i++) {
+
+            if (!_render[i]) {
+
+                continue;
+
+            }
+
+            _cached[i].Valid = true;
 
             cmd.BeginRenderPass(new VkRenderPassBeginInfo {
 
@@ -384,7 +505,18 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
         }
 
-        // Always cleared, so its layout stays valid for the shaders that sample it.
+        // Cleared once while unused, so its layout stays valid for the shaders that bind it.
+        var drawHorizon = _horizonValid && _render[HorizonIndex];
+
+        if (!drawHorizon && (_horizonValid || _horizonCleared)) {
+
+            return;
+
+        }
+
+        _horizonCleared = !drawHorizon;
+        _cached[HorizonIndex].Valid = drawHorizon;
+
         cmd.BeginRenderPass(new VkRenderPassBeginInfo {
 
             RenderPass = RenderPass,
@@ -395,7 +527,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
 
         }, VkSubpassContents.Inline);
 
-        if (_horizonValid) {
+        if (drawHorizon) {
 
             cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = HorizonResolution, Height = HorizonResolution, MinDepth = 0, MaxDepth = 1 }]);
             cmd.SetScissor(0, [new VkRect2D(new VkExtent2D { Width = HorizonResolution, Height = HorizonResolution })]);
@@ -423,6 +555,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter {
     public void Dispose() {
 
         _device.DestroySampler(Sampler, null);
+        _device.DestroySampler(DepthSampler, null);
 
         for (var i = 0; i < MaxCascades; i++) {
 

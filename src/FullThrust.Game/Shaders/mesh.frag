@@ -15,6 +15,45 @@ layout(set = 1, binding = 5) uniform sampler2D emissiveMap;
 
 layout(location = 0) out vec4 outColor;
 
+float WearHash(vec2 cell) {
+
+    return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+
+}
+
+// Value noise that repeats across whole texture tiles, so wear meets itself where a part's skin wraps around.
+float WearNoise(vec2 uv, float frequency) {
+
+    vec2 p = uv * frequency;
+    vec2 cell = floor(p);
+    vec2 f = p - cell;
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 next = cell + 1.0;
+
+    cell.x = mod(cell.x, frequency);
+    next.x = mod(next.x, frequency);
+
+    float a = WearHash(cell);
+    float b = WearHash(vec2(next.x, cell.y));
+    float c = WearHash(vec2(cell.x, next.y));
+    float d = WearHash(next);
+
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+
+}
+
+// Filtered specular (Kaplanyan 2016, as in Filament): widen the lobe by how much the normal turns within a pixel, so highlights shimmer less.
+float FilteredRoughness(vec3 n, float roughness) {
+
+    vec3 du = dFdx(n);
+    vec3 dv = dFdy(n);
+    float variance = 0.15 * (dot(du, du) + dot(dv, dv));
+    float a = roughness * roughness;
+
+    return sqrt(sqrt(clamp(a * a + min(2.0 * variance, 0.2), 0.0, 1.0)));
+
+}
+
 void main() {
 
     vec4 base = material.baseColor * texture(baseColorMap, vUv);
@@ -35,10 +74,13 @@ void main() {
 
     }
 
+    vec3 geometric = n;
+
     // Tangent-space normal map; degenerate tangents fall back to the interpolated normal.
     vec3 t = vTangent.xyz - n * dot(n, vTangent.xyz);
+    bool tangent = dot(t, t) > 1e-8;
 
-    if (dot(t, t) > 1e-8) {
+    if (tangent) {
 
         t = normalize(t);
 
@@ -55,15 +97,46 @@ void main() {
     s.albedo = base.rgb;
     s.metallic = clamp(material.params.x * mr.b, 0.0, 1.0);
     s.roughness = clamp(material.params.y * mr.g, 0.0, 1.0);
-    vec3 variation = fwidth(n);
-    s.roughness = sqrt(min(1.0, s.roughness * s.roughness + min(dot(variation, variation) * 0.35, 0.18)));
     s.occlusion = 1.0 + material.params.z * (texture(occlusionMap, vUv).r - 1.0);
     s.emissive = material.emissive.rgb * texture(emissiveMap, vUv).rgb;
     s.reflectance = 0.04;
 
-    vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
+    SurfaceLayers layers = SurfaceLayers(material.layers.x, material.layers.y, tangent ? material.layers.z : 0.0, t);
 
-    vec3 geometric = gl_FrontFacing ? normalize(vNormal) : -normalize(vNormal);
+    // Soot settles in blotches, grime runs down the part in streaks, frost crusts over in patches; each dulls what lies beneath.
+    float soot = material.layers.w;
+    float weathering = material.wear.x;
+    float frost = material.wear.y;
+
+    if (soot + weathering + frost > 0.0) {
+
+        float blotch = WearNoise(vUv, 6.0) * 0.65 + WearNoise(vUv, 23.0) * 0.35;
+        float streak = WearNoise(vec2(vUv.x, vUv.y * 0.15), 31.0);
+
+        float sooted = clamp(soot * (0.5 + blotch), 0.0, 1.0);
+        float grimed = clamp(weathering * (0.3 + 1.2 * streak * blotch), 0.0, 1.0);
+        float frosted = smoothstep(0.88 - frost, 1.02 - frost, blotch) * step(0.001, frost);
+
+        s.albedo = mix(s.albedo, s.albedo * vec3(0.66, 0.6, 0.52), grimed);
+        s.roughness = mix(s.roughness, max(s.roughness, 0.62), grimed);
+        s.albedo = mix(s.albedo, vec3(0.028, 0.025, 0.022), sooted);
+        s.roughness = mix(s.roughness, 0.88, sooted);
+        s.metallic *= 1.0 - sooted;
+        s.albedo = mix(s.albedo, vec3(0.8, 0.83, 0.86), frosted);
+        s.roughness = mix(s.roughness, 0.78, frosted);
+        s.metallic *= 1.0 - frosted;
+
+        float dull = max(max(sooted, frosted), grimed * 0.5);
+
+        layers.clearCoat *= 1.0 - dull;
+        layers.anisotropy *= 1.0 - dull;
+
+    }
+
+    s.roughness = FilteredRoughness(n, s.roughness);
+    layers.clearCoatRoughness = FilteredRoughness(geometric, layers.clearCoatRoughness);
+
+    vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
 
     s.geometricNormal = geometric;
     s.relief = 0.0;
@@ -72,6 +145,6 @@ void main() {
     s.occlusion *= ScreenOcclusion(gl_FragCoord.xy, s.albedo);
     s.albedo *= CascadeTint(vWorldPosition);
 
-    outColor = SceneOutput(ShadeSurface(s, vWorldPosition, n, v, SunShadow(vWorldPosition, geometric)), vWorldPosition, gl_FragCoord.xy);
+    outColor = SceneOutput(ShadeSurfaceLayered(s, layers, vWorldPosition, n, v, SunShadow(vWorldPosition, geometric)), vWorldPosition, gl_FragCoord.xy);
 
 }
