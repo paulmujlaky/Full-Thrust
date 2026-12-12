@@ -20,6 +20,10 @@ layout(push_constant) uniform Push {
     float whiteGreen;
     float whiteBlue;
 
+    // Exposure the scene was rendered with, to recover luminance in cd/m2, and 1 for night vision.
+    float exposure;
+    float scotopic;
+
 } pc;
 
 layout(location = 0) out vec4 outColor;
@@ -128,6 +132,17 @@ vec3 LensFlare(vec2 uv) {
 
 }
 
+// Purkinje shift: as light fails the rods take over from the cones, from about 3 cd/m2 down to 0.003; reds sink, colour drains and what remains reads cool.
+vec3 NightVision(vec3 color) {
+
+    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722)) / max(pc.exposure, 1e-12);
+    float cones = smoothstep(0.0, 1.0, (log2(max(luminance, 1e-9)) - log2(0.003)) / log2(1000.0));
+    float rods = dot(color, vec3(0.03, 0.45, 0.52));
+
+    return mix(rods * vec3(0.86, 1.0, 1.24), color, cones);
+
+}
+
 void main() {
 
     vec2 centred = vUv - 0.5;
@@ -152,6 +167,12 @@ void main() {
     if (pc.flare > 0.0) {
 
         color += LensFlare(vUv) * pc.flare;
+
+    }
+
+    if (pc.scotopic > 0.5) {
+
+        color = NightVision(color);
 
     }
 

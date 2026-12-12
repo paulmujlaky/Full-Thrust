@@ -120,8 +120,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
     // Seconds for the exposure to close most of the gap to its target.
     public float AdaptationTime { get; set; } = 1.2f;
 
-    // Eyes and cameras stop adapting well before night looks like day.
-    public float MinimumEv { get; set; } = -1.0f;
+    // Eyes and cameras stop adapting well before night looks like day: a full moon still lands a stop or so below middle grey.
+    public float MinimumEv { get; set; } = -4.5f;
 
     public float MaximumEv { get; set; } = 18.0f;
 

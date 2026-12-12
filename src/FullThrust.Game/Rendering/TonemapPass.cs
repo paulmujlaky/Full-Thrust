@@ -22,6 +22,9 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
         public float WhiteGreen;
         public float WhiteBlue;
 
+        public float Exposure;
+        public float Scotopic;
+
     }
 
     private readonly DeviceEx _device;
@@ -96,7 +99,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
     public bool Enabled { get; set; } = true;
 
-    // Share of very bright light that reflects inside the lens into ghosts and a halo; 0 for none.
+    // Share of very bright light that reflects inside the lens into ghosts; 0 for none.
     public float LensFlare { get; set; } = 0.012f;
 
     // Red and blue fringing at the corners, in pixels at 1080p; 0 for none.
@@ -104,6 +107,9 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
     // 0 for an even image, 1 for the full natural falloff of a wide lens towards the corners.
     public float Vignette { get; set; } = 0.35f;
+
+    // Night vision: in dim light colour drains and leans blue, as the eye's rods take over from its cones.
+    public bool Scotopic { get; set; } = true;
 
     public void OnResize(VkExtent2D extent) {
 
@@ -119,7 +125,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, _set, []);
-        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new PushData { BloomIntensity = _bloom.Intensity, Flare = LensFlare, Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f, Vignette = Vignette, WhiteRed = WhiteBalance.X, WhiteGreen = WhiteBalance.Y, WhiteBlue = WhiteBalance.Z });
+        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new PushData { BloomIntensity = _bloom.Intensity, Flare = LensFlare, Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f, Vignette = Vignette, WhiteRed = WhiteBalance.X, WhiteGreen = WhiteBalance.Y, WhiteBlue = WhiteBalance.Z, Exposure = _lighting.Exposure, Scotopic = Scotopic ? 1 : 0 });
         cmd.Draw(3, 1, 0, 0);
 
     }
