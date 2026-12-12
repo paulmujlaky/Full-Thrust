@@ -103,7 +103,7 @@ layout(set = 0, binding = 7) uniform sampler3D aerialPerspective;
 layout(set = 0, binding = 8) uniform sampler3D cloudNoise;
 layout(set = 0, binding = 11) uniform sampler2D weatherMap;
 layout(set = 0, binding = 9) uniform sampler2D skyShafts;
-layout(set = 0, binding = 10) uniform sampler2D cloudShadowMap;
+layout(set = 0, binding = 10) uniform sampler3D cloudShadowMap;
 layout(set = 0, binding = 12) uniform sampler3D aerialTransmittance;
 layout(set = 0, binding = 13) uniform sampler2DShadow horizonShadowMap;
 layout(set = 0, binding = 14) uniform sampler2DArrayShadow lightShadowMap;
@@ -222,11 +222,19 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
         float far;
         if (length(relative) < frame.cloudShell.w && RaySphere(relative, direction, frame.cloudShell.w, near, far)) {
 
-            vec3 body = QuaternionRotate(frame.cloudRotation, relative + direction * far);
+            vec3 base = p + direction * far;
+            vec3 body = QuaternionRotate(frame.cloudRotation, base - frame.cloudShell.xyz);
             float cloud = CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y);
             float day = max(0.0, dot(up, frame.sunDirection.xyz));
-            float visibility = (1.0 - roughness / 0.36) * smoothstep(horizon, horizon + 0.10, mu);
-            sky = mix(sky, frame.sunIlluminance.rgb * (0.22 * day / PI), smoothstep(0.03, 0.55, cloud) * visibility);
+
+            // A cloud base shows sunlight that came down through the cloud, and the skylight and ground light around it, so a low sun colours it.
+            vec3 lit = (SunIlluminanceAt(base) * mix(0.12, 0.22, day) + AmbientIrradiance(base, -up) + 0.3 * AmbientIrradiance(base, up)) / PI;
+
+            // A ray that skims the horizon crosses many clouds, so their mean cover stands for them, half lost in the air between.
+            float overhead = smoothstep(horizon, horizon + 0.10, mu);
+            float amount = mix(smoothstep(0.03, 0.55, 2.0 * frame.cloudWeather.y), smoothstep(0.03, 0.55, cloud), overhead);
+
+            sky = mix(sky, mix(mix(lit, sky, 0.5), lit, overhead), amount * (1.0 - roughness / 0.36));
 
         }
 
@@ -308,7 +316,7 @@ float BeamWeight(int index, vec3 towardLight) {
 
 }
 
-float CloudShadow(vec3 worldPosition, float blur);
+float CloudShadow(vec3 worldPosition, float footprint);
 float CloudShadow(vec3 worldPosition);
 
 // Shadow matrices of the point lights start after the sun's cascades and the horizon map. Mirrors LightShadowMaps.FirstMatrix.
@@ -894,13 +902,18 @@ float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, 
 
 }
 
-// Side of the square the cloud shadow map covers across the sunlight.
-const float CloudShadowExtent = 64000.0;
-const float CloudShadowFadeStart = 20000.0;
-const float CloudShadowFadeEnd = 40000.0;
+// The cloud shadow map is a stack of square grids across the sunlight, each four times the side of the one before and all centred under the camera. Every grid is even and snaps to its own texels, so a shadow is drawn from the same samples wherever the camera goes.
+const int CloudShadowCascades = 4;
+const float CloudShadowExtent = 8000.0;
 
-// Centre of the cloud shadow map with u and v across the sunlight, snapped to whole texels so shadows hold still as the camera moves.
-vec3 CloudShadowCenter(out vec3 u, out vec3 v) {
+float CloudShadowSide(int cascade) {
+
+    return CloudShadowExtent * exp2(2.0 * float(cascade));
+
+}
+
+// Centre of one grid with u and v across the sunlight.
+vec3 CloudShadowCenter(int cascade, out vec3 u, out vec3 v) {
 
     vec3 sun = frame.sunDirection.xyz;
     vec3 side = abs(sun.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -909,47 +922,23 @@ vec3 CloudShadowCenter(out vec3 u, out vec3 v) {
     v = cross(sun, u);
 
     // Counted from a point on the turning ground, not the planet's centre, so the grid neither slides under the clouds nor loses float precision.
-    vec3 camera = frame.cameraPosition.xyz - frame.groundAnchor.xyz;
-    float texel = CloudShadowExtent / float(textureSize(cloudShadowMap, 0).x);
-    vec2 snapped = floor(vec2(dot(camera, u), dot(camera, v)) / texel) * texel;
+    vec3 below = frame.cloudShell.xyz + normalize(frame.cameraPosition.xyz - frame.cloudShell.xyz) * frame.cloudShell.w - frame.groundAnchor.xyz;
+    float texel = CloudShadowSide(cascade) / float(textureSize(cloudShadowMap, 0).x);
+    vec2 snapped = floor(vec2(dot(below, u), dot(below, v)) / texel) * texel;
 
     return frame.groundAnchor.xyz + u * snapped.x + v * snapped.y;
 
 }
 
-// Share of the cloud shadow map's warp that is linear; the rest is quadratic, so texels near the camera are this fraction of a uniform map's.
-const float CloudShadowWarp = 0.1;
-
-// Metres from the map's centre, as a fraction of its half-width, for a texture coordinate in [-1, 1]: fine texels under the camera, coarse ones far out.
-vec2 CloudShadowUnwarp(vec2 s) {
-
-    return s * (CloudShadowWarp + (1.0 - CloudShadowWarp) * abs(s));
-
-}
-
-vec2 CloudShadowUv(vec3 worldPosition) {
-
-    vec3 u;
-    vec3 v;
-    vec3 offset = worldPosition - CloudShadowCenter(u, v);
-    vec2 reach = vec2(dot(offset, u), dot(offset, v)) / (0.5 * CloudShadowExtent);
-
-    // Inverse of CloudShadowUnwarp.
-    vec2 s = (sqrt(CloudShadowWarp * CloudShadowWarp + 4.0 * (1.0 - CloudShadowWarp) * abs(reach)) - CloudShadowWarp) / (2.0 * (1.0 - CloudShadowWarp));
-
-    return sign(reach) * s * 0.5 + 0.5;
-
-}
-
-// Sunlight left after crossing the cloud layer above a point: the shadow map near the camera, the weather map beyond it.
+// Sunlight left after crossing the cloud layer above a point.
 float CloudShadow(vec3 worldPosition) {
 
     return CloudShadow(worldPosition, 0.0);
 
 }
 
-// blur hands the map over to the smooth weather map, for samples spaced wider than the map's shadows, which would alias as the samples move.
-float CloudShadow(vec3 worldPosition, float blur) {
+// footprint is the width in metres the caller's samples stand for: grids finer than it would alias, so coarser ones answer.
+float CloudShadow(vec3 worldPosition, float footprint) {
 
     if (frame.cloudShell.w <= 0.0) {
 
@@ -969,23 +958,31 @@ float CloudShadow(vec3 worldPosition, float blur) {
 
     }
 
-    vec2 uv = CloudShadowUv(worldPosition);
-    // Far away the map's texels alias against grazing surfaces such as glittering water, so the smooth weather map takes over.
-    float distant = smoothstep(CloudShadowFadeStart, CloudShadowFadeEnd, length(worldPosition - frame.cameraPosition.xyz));
-    float edge = max(max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0, distant);
-    float share = max(smoothstep(0.8, 1.0, edge), blur);
-    float mapped = edge < 1.0 ? texture(cloudShadowMap, uv).r : 1.0;
+    float size = float(textureSize(cloudShadowMap, 0).x);
+    float first = clamp(0.5 * log2(max(footprint * size / CloudShadowExtent, 1.0)), 0.0, float(CloudShadowCascades - 1));
+    float shadow = 0.0;
+    float left = 1.0;
 
-    if (share <= 0.0) {
+    // Each grid hands over to the next across its outer fifth, and a footprint between two grids' texels blends them.
+    for (int i = int(first); i < CloudShadowCascades && left > 0.0; i++) {
 
-        return mapped;
+        vec3 u;
+        vec3 v;
+        vec3 offset = worldPosition - CloudShadowCenter(i, u, v);
+        vec2 s = vec2(dot(offset, u), dot(offset, v)) / (0.5 * CloudShadowSide(i));
+        float weight = left * (1.0 - smoothstep(0.8, 1.0, max(abs(s.x), abs(s.y)))) * (i == int(first) ? 1.0 - fract(first) : 1.0);
+
+        if (weight > 0.0) {
+
+            shadow += weight * texture(cloudShadowMap, vec3(s * 0.5 + 0.5, (float(i) + 0.5) / float(CloudShadowCascades))).r;
+            left -= weight;
+
+        }
 
     }
 
-    vec3 body = QuaternionRotate(frame.cloudRotation, relative + frame.sunDirection.xyz * far);
-    float coarse = 1.0 - 0.85 * smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
-
-    return mix(mapped, coarse, share);
+    // Past the last grid the ground is too far for its shadows to read.
+    return shadow + left;
 
 }
 
@@ -1006,6 +1003,9 @@ float KeyLightShadow(vec3 worldPosition, vec3 normal) {
 
 // Key light visibility for a visible surface: the screen-space shadow mask holds it in full, computed once per pixel; anything else takes the plain cascades.
 float SunShadow(vec3 worldPosition, vec3 normal) {
+
+    // Read ahead of the early return below: Mesa's software rasteriser faults on a uniform block read after one.
+    bool moonKey = lighting.moonIlluminance.w > 0.5;
 
     if (lighting.shadowMask.x > 0.5) {
 
@@ -1028,6 +1028,6 @@ float SunShadow(vec3 worldPosition, vec3 normal) {
 
     float shadow = CascadeShadow(worldPosition, normal, false);
 
-    return lighting.moonIlluminance.w > 0.5 ? shadow : shadow * CloudShadow(worldPosition);
+    return moonKey ? shadow : shadow * CloudShadow(worldPosition);
 
 }

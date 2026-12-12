@@ -4,19 +4,18 @@ using Brutal.VulkanApi.Abstractions;
 
 namespace FullThrust.Game.Rendering.Volumetrics;
 
-// Sunlight left after crossing the nearest cloud layer, marched through its full density on a sun-aligned grid around the camera.
+// Sunlight left after crossing the nearest cloud layer, marched through its full density on a stack of sun-aligned grids under the camera.
 public sealed class CloudShadowMap : IRenderPass {
 
     private const int GroupSize = 8;
 
-    // CloudShadowFadeEnd in common.glsl: from higher up every visible surface takes the weather map instead.
-    private const double MaxHeightAbove = 40_000;
+    // CloudShadowCascades in common.glsl.
+    private const int Cascades = 4;
 
     private readonly DeviceEx _device;
     private readonly VolumeNoise _noise;
     private readonly CloudSource _clouds;
 
-    // Covers CloudShadowExtent in common.glsl, where surfaces, haze and the sky look it up.
     private readonly int _size;
 
     private readonly RenderTexture _texture;
@@ -33,7 +32,7 @@ public sealed class CloudShadowMap : IRenderPass {
         _clouds = clouds;
         _size = size;
 
-        _texture = new RenderTexture(device, "CloudShadowMap", VkFormat.R16SFloat, size, size, 1);
+        _texture = new RenderTexture(device, "CloudShadowMap", VkFormat.R16SFloat, size, size, Cascades);
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -86,7 +85,7 @@ public sealed class CloudShadowMap : IRenderPass {
 
         _texture.Prepare(cmd);
 
-        if (!_clouds.Visible || !_clouds.HasLayer || _clouds.HeightAbove > MaxHeightAbove) {
+        if (!_clouds.Visible || !_clouds.HasLayer) {
 
             return;
 
@@ -97,7 +96,7 @@ public sealed class CloudShadowMap : IRenderPass {
 
         var groups = ComputeKernel.Groups(_size, GroupSize);
 
-        _kernel.Dispatch(cmd, frame.FrameSet, _set, _clouds.Nearest.Push, groups, groups, 1);
+        _kernel.Dispatch(cmd, frame.FrameSet, _set, _clouds.Nearest.Push, groups, groups, Cascades);
         Barriers.ComputeToShaders(cmd);
 
     }

@@ -73,6 +73,52 @@ public static class GridSampling {
 
     }
 
+    // Cubic B-spline over 4x4 pixels: C2, so a grid magnified many times shows no creases along its pixel edges. No-data drops out as in Bilinear.
+    public static float Cubic(IGrid grid, double latitude, double longitude, int channel = 0) {
+
+        Locate(grid, latitude, longitude, out var x, out var y);
+
+        var x0 = (int)Math.Floor(x);
+        var y0 = (int)Math.Floor(y);
+
+        Span<float> wx = stackalloc float[4];
+        Span<float> wy = stackalloc float[4];
+
+        Spline((float)(x - x0), wx);
+        Spline((float)(y - y0), wy);
+
+        var sum = 0f;
+        var total = 0f;
+
+        for (var k = 0; k < 16; k++) {
+
+            var value = At(grid, x0 - 1 + (k & 3), y0 - 1 + (k >> 2), channel);
+            var w = wx[k & 3] * wy[k >> 2];
+
+            if (!float.IsNaN(value)) {
+
+                sum += value * w;
+                total += w;
+
+            }
+
+        }
+
+        return total > 1e-6f ? sum / total : float.NaN;
+
+    }
+
+    private static void Spline(float t, Span<float> w) {
+
+        var s = 1 - t;
+
+        w[0] = s * s * s / 6;
+        w[1] = (3 * t * t * t - 6 * t * t + 4) / 6;
+        w[2] = (3 * s * s * s - 6 * s * s + 4) / 6;
+        w[3] = t * t * t / 6;
+
+    }
+
     public static float Nearest(IGrid grid, double latitude, double longitude, int channel = 0) {
 
         Locate(grid, latitude, longitude, out var x, out var y);
@@ -188,12 +234,13 @@ public sealed unsafe class MappedGrid : IGrid, IDisposable {
 
 }
 
-// In-memory float raster, used for downsampled pyramid levels.
+// In-memory raster, used for downsampled pyramid levels. As bytes it holds whole values from 0 to 254 in a quarter of the memory, and no-data reads back as 255.
 public sealed class ArrayGrid : IGrid {
 
-    private readonly float[] _data;
+    private readonly float[]? _data;
+    private readonly byte[]? _bytes;
 
-    public ArrayGrid(int width, int height, int channels, double west, double north, double pixel, bool global) {
+    public ArrayGrid(int width, int height, int channels, double west, double north, double pixel, bool global, bool bytes = false) {
 
         Width = width;
         Height = height;
@@ -203,7 +250,8 @@ public sealed class ArrayGrid : IGrid {
         Pixel = pixel;
         Global = global;
 
-        _data = new float[(long)width * height * channels];
+        _data = bytes ? null : new float[(long)width * height * channels];
+        _bytes = bytes ? new byte[(long)width * height * channels] : null;
 
     }
 
@@ -221,16 +269,30 @@ public sealed class ArrayGrid : IGrid {
 
     public bool Global { get; }
 
-    public float Value(int x, int y, int channel) => _data[((long)y * Width + x) * Channels + channel];
+    public float Value(int x, int y, int channel) => _bytes is null ? _data![((long)y * Width + x) * Channels + channel] : _bytes[((long)y * Width + x) * Channels + channel];
 
-    public void Set(int x, int y, int channel, float value) => _data[((long)y * Width + x) * Channels + channel] = value;
+    public void Set(int x, int y, int channel, float value) {
+
+        var i = ((long)y * Width + x) * Channels + channel;
+
+        if (_bytes is null) {
+
+            _data![i] = value;
+
+        } else {
+
+            _bytes[i] = float.IsNaN(value) ? byte.MaxValue : (byte)Math.Clamp(MathF.Round(value), 0, 255);
+
+        }
+
+    }
 
     // Each output pixel averages a factor x factor block, ignoring NaN (no data); classes take the most common value instead.
-    public static ArrayGrid Reduce(IGrid source, int factor, bool mode) {
+    public static ArrayGrid Reduce(IGrid source, int factor, bool mode, bool bytes = false) {
 
         var width = source.Width / factor;
         var height = source.Height / factor;
-        var grid = new ArrayGrid(width, height, source.Channels, source.West, source.North, source.Pixel * factor, source.Global);
+        var grid = new ArrayGrid(width, height, source.Channels, source.West, source.North, source.Pixel * factor, source.Global, bytes);
 
         Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = Baker.Threads }, y => {
 
@@ -368,7 +430,7 @@ public sealed class GridPyramid {
 
     private readonly List<IGrid> _levels = [];
 
-    public GridPyramid(IGrid source, int levels, bool mode, int firstFactor = 2) {
+    public GridPyramid(IGrid source, int levels, bool mode, int firstFactor = 2, bool bytes = false) {
 
         _levels.Add(source);
 
@@ -378,7 +440,7 @@ public sealed class GridPyramid {
 
             var factor = i == 1 ? firstFactor : 2;
 
-            previous = ArrayGrid.Reduce(previous, factor, mode);
+            previous = ArrayGrid.Reduce(previous, factor, mode, bytes);
             _levels.Add(previous);
 
         }

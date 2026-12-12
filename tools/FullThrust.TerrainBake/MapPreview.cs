@@ -22,7 +22,7 @@ public static class MapPreview {
         var resolution = Math.Max(1, degreesPerPixel * Math.PI / 180 * radius);
         var texel = new byte[TerrainTileFormat.AlbedoBytes];
         var scratch = new byte[TerrainTilePack.ScratchBytes];
-        var heights = new short[TerrainTileFormat.Texels];
+        var heights = new float[TerrainTileFormat.Texels];
         var classes = new byte[TerrainTileFormat.Texels];
         var level = Math.Clamp((int)Math.Floor(Math.Log2(Math.PI / 2 * radius / (TerrainTileFormat.Interior * resolution))), 0, pack.MaxLevel);
         var current = default(TerrainNode);

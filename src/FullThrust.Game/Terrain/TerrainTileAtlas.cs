@@ -15,7 +15,7 @@ public sealed class TerrainTileAtlas : IDisposable {
     private const int Size = TerrainTileFormat.Size;
 
     private static readonly int AlbedoStride = Align(TerrainTileFormat.AlbedoBytes);
-    private static readonly int HeightStride = Align(TerrainTileFormat.Texels * 2);
+    private static readonly int HeightStride = Align(TerrainTileFormat.Texels * sizeof(float));
     private static readonly int CoverStride = Align(TerrainTileFormat.Texels);
     private static readonly int TileStride = AlbedoStride + HeightStride + CoverStride;
 
@@ -58,7 +58,7 @@ public sealed class TerrainTileAtlas : IDisposable {
         Capacity = capacity;
 
         RequireFormat(device, VkFormat.Bc1RGBSRGBBlock, true);
-        RequireFormat(device, VkFormat.R16SNorm, true);
+        RequireFormat(device, VkFormat.R32SFloat, true);
         RequireFormat(device, VkFormat.R8UInt, false);
 
         _layerOf = new Dictionary<ulong, int>(capacity * 2);
@@ -74,7 +74,7 @@ public sealed class TerrainTileAtlas : IDisposable {
         _freeCount = capacity;
 
         _albedo = CreateImage(device, "TerrainTileAlbedo", VkFormat.Bc1RGBSRGBBlock, TerrainTileFormat.AlbedoMips, capacity);
-        _height = CreateImage(device, "TerrainTileHeight", VkFormat.R16SNorm, 1, capacity);
+        _height = CreateImage(device, "TerrainTileHeight", VkFormat.R32SFloat, 1, capacity);
         _cover = CreateImage(device, "TerrainTileCover", VkFormat.R8UInt, 1, capacity);
 
         _albedoView = _albedo.CreateImageView(VkImageViewType._2DArray, _albedo.GetFullRange(VkImageAspectFlags.ColorBit), null);
@@ -170,7 +170,7 @@ public sealed class TerrainTileAtlas : IDisposable {
     }
 
     // Records the copy of a tile read on a worker into a free or stale layer; false if none can be had this frame.
-    public bool Upload(ulong key, bool pinned, ReadOnlySpan<byte> albedo, ReadOnlySpan<short> height, ReadOnlySpan<byte> cover) {
+    public bool Upload(ulong key, bool pinned, ReadOnlySpan<byte> albedo, ReadOnlySpan<float> height, ReadOnlySpan<byte> cover) {
 
         if (_uploads >= UploadsPerFrame) {
 
@@ -192,7 +192,7 @@ public sealed class TerrainTileAtlas : IDisposable {
         var offset = _uploads * TileStride;
 
         albedo.CopyTo(staging.Slice(offset, TerrainTileFormat.AlbedoBytes));
-        MemoryMarshal.AsBytes(height).CopyTo(staging.Slice(offset + AlbedoStride, TerrainTileFormat.Texels * 2));
+        MemoryMarshal.AsBytes(height).CopyTo(staging.Slice(offset + AlbedoStride, TerrainTileFormat.Texels * sizeof(float)));
         cover.CopyTo(staging.Slice(offset + AlbedoStride + HeightStride, TerrainTileFormat.Texels));
 
         var buffer = _staging[_frameIndex].VkBuffer;

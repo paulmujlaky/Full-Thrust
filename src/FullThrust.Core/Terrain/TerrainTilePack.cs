@@ -47,7 +47,7 @@ public static class TerrainTileFormat {
 public sealed class TerrainTilePack : IDisposable {
 
     public const uint Magic = 0x50545446;
-    public const int Version = 1;
+    public const int Version = 2;
 
     private const int HeaderBytes = 64;
     private const int EntryBytes = 28;
@@ -83,14 +83,13 @@ public sealed class TerrainTilePack : IDisposable {
 
         }
 
-        HeightScale = BinaryPrimitives.ReadDoubleLittleEndian(header[16..]);
-        Radius = BinaryPrimitives.ReadDoubleLittleEndian(header[24..]);
+        Radius = BinaryPrimitives.ReadDoubleLittleEndian(header[16..]);
 
-        var count = BinaryPrimitives.ReadInt32LittleEndian(header[32..]);
-        var indexOffset = BinaryPrimitives.ReadInt64LittleEndian(header[40..]);
+        var count = BinaryPrimitives.ReadInt32LittleEndian(header[24..]);
+        var indexOffset = BinaryPrimitives.ReadInt64LittleEndian(header[32..]);
 
-        MinHeight = BinaryPrimitives.ReadInt16LittleEndian(header[48..]) * HeightScale;
-        MaxHeight = BinaryPrimitives.ReadInt16LittleEndian(header[50..]) * HeightScale;
+        MinHeight = BinaryPrimitives.ReadSingleLittleEndian(header[40..]);
+        MaxHeight = BinaryPrimitives.ReadSingleLittleEndian(header[44..]);
 
         var index = new byte[count * EntryBytes];
 
@@ -155,9 +154,6 @@ public sealed class TerrainTilePack : IDisposable {
 
     public string Path { get; }
 
-    // Metres per stored height unit.
-    public double HeightScale { get; }
-
     public double Radius { get; }
 
     public double MinHeight { get; }
@@ -201,8 +197,8 @@ public sealed class TerrainTilePack : IDisposable {
 
     }
 
-    // scratch must hold the largest compressed record; ScratchBytes gives a safe size.
-    public void ReadHeight(int index, Span<short> height, Span<byte> scratch) {
+    // scratch must hold the largest compressed record; ScratchBytes gives a safe size; heights are metres.
+    public void ReadHeight(int index, Span<float> height, Span<byte> scratch) {
 
         var compressed = scratch[.._heightBytes[index]];
 
@@ -221,11 +217,11 @@ public sealed class TerrainTilePack : IDisposable {
     }
 
     // Height and cover together, with lakes the sea takes in already counted as sea, so every reader of a tile agrees on its water.
-    public void ReadWater(int index, Span<short> height, Span<byte> cover, Span<byte> scratch) {
+    public void ReadWater(int index, Span<float> height, Span<byte> cover, Span<byte> scratch) {
 
         ReadHeight(index, height, scratch);
         ReadCover(index, cover, scratch);
-        TerrainWater.JoinSea(cover, height, TerrainTileFormat.Size, HeightScale);
+        TerrainWater.JoinSea(cover, height, TerrainTileFormat.Size);
 
     }
 
@@ -259,8 +255,11 @@ public sealed class TerrainTilePack : IDisposable {
 
 }
 
-// Tile record encodings: heights are MED-predicted residuals split into byte planes, then everything is Brotli.
+// Tile record encodings: heights are whole steps of the tile's own power-of-two size above its lowest, as MED-predicted residuals split into byte planes; then everything is Brotli.
 public static class TerrainTileCodec {
+
+    // The step's exponent and the lowest height in steps come before the planes.
+    private const int HeightHeader = 5;
 
     public static void Decompress(ReadOnlySpan<byte> compressed, Span<byte> output) {
 
@@ -272,53 +271,60 @@ public static class TerrainTileCodec {
 
     }
 
-    // planes needs 2 * Texels bytes.
-    public static void DecodeHeight(ReadOnlySpan<byte> compressed, Span<short> height, Span<byte> planes) {
+    // Heights in metres; planes needs 2 * Texels bytes.
+    public static void DecodeHeight(ReadOnlySpan<byte> compressed, Span<float> height, Span<byte> planes) {
 
+        var step = Math.ScaleB(1.0, (sbyte)compressed[0]);
+        var lowest = BinaryPrimitives.ReadInt32LittleEndian(compressed[1..]);
         var bytes = planes[..(2 * TerrainTileFormat.Texels)];
 
-        Decompress(compressed, bytes);
+        Decompress(compressed[HeightHeader..], bytes);
 
-        const int Side = TerrainTileFormat.Size;
+        for (var i = 0; i < TerrainTileFormat.Texels; i++) {
 
-        for (var y = 0; y < Side; y++) {
+            var zigzag = At(bytes, i);
+            var value = (ushort)(Predict(bytes, i) + ((zigzag >> 1) ^ -(zigzag & 1)));
 
-            for (var x = 0; x < Side; x++) {
-
-                var i = y * Side + x;
-                var zigzag = (ushort)(bytes[i] | (bytes[TerrainTileFormat.Texels + i] << 8));
-                var residual = (zigzag >> 1) ^ -(zigzag & 1);
-
-                height[i] = (short)(Predict(height, x, y) + residual);
-
-            }
+            Set(bytes, i, value);
+            height[i] = (float)((lowest + value) * step);
 
         }
 
     }
 
-    public static int EncodeHeight(ReadOnlySpan<short> height, Span<byte> output, int quality = 9) {
+    // Stores each height to the nearest step of 2^exponent metres; a tile's relief must span fewer than 65536 steps.
+    public static int EncodeHeight(ReadOnlySpan<float> height, int exponent, Span<byte> output, int quality = 9) {
 
-        const int Side = TerrainTileFormat.Size;
+        var step = Math.ScaleB(1.0, exponent);
+        var lowest = double.MaxValue;
 
-        var bytes = new byte[2 * TerrainTileFormat.Texels];
+        foreach (var h in height) {
 
-        for (var y = 0; y < Side; y++) {
-
-            for (var x = 0; x < Side; x++) {
-
-                var i = y * Side + x;
-                var residual = (short)(height[i] - Predict(height, x, y));
-                var zigzag = (ushort)((residual << 1) ^ (residual >> 15));
-
-                bytes[i] = (byte)zigzag;
-                bytes[TerrainTileFormat.Texels + i] = (byte)(zigzag >> 8);
-
-            }
+            lowest = Math.Min(lowest, Math.Round(h / step));
 
         }
 
-        return Compress(bytes, output, quality);
+        var bytes = new byte[2 * TerrainTileFormat.Texels];
+
+        for (var i = 0; i < TerrainTileFormat.Texels; i++) {
+
+            Set(bytes, i, checked((ushort)(Math.Round(height[i] / step) - lowest)));
+
+        }
+
+        // Backwards, so each prediction still reads the heights before it.
+        for (var i = TerrainTileFormat.Texels - 1; i >= 0; i--) {
+
+            var residual = (short)(At(bytes, i) - Predict(bytes, i));
+
+            Set(bytes, i, (ushort)((residual << 1) ^ (residual >> 15)));
+
+        }
+
+        output[0] = (byte)checked((sbyte)exponent);
+        BinaryPrimitives.WriteInt32LittleEndian(output[1..], checked((int)lowest));
+
+        return HeightHeader + Compress(bytes, output[HeightHeader..], quality);
 
     }
 
@@ -334,32 +340,35 @@ public static class TerrainTileCodec {
 
     }
 
+    private static int At(ReadOnlySpan<byte> planes, int i) => planes[i] | (planes[TerrainTileFormat.Texels + i] << 8);
+
+    private static void Set(Span<byte> planes, int i, ushort value) {
+
+        planes[i] = (byte)value;
+        planes[TerrainTileFormat.Texels + i] = (byte)(value >> 8);
+
+    }
+
     // LOCO-I median edge detector: picks the left or upper neighbour across an edge and the plane through three otherwise.
-    private static int Predict(ReadOnlySpan<short> height, int x, int y) {
+    private static int Predict(ReadOnlySpan<byte> planes, int i) {
 
         const int Side = TerrainTileFormat.Size;
 
-        if (x == 0 && y == 0) {
+        if (i < Side) {
 
-            return 0;
-
-        }
-
-        if (y == 0) {
-
-            return height[x - 1];
+            return i == 0 ? 0 : At(planes, i - 1);
 
         }
 
-        if (x == 0) {
+        if (i % Side == 0) {
 
-            return height[(y - 1) * Side];
+            return At(planes, i - Side);
 
         }
 
-        int a = height[y * Side + x - 1];
-        int b = height[(y - 1) * Side + x];
-        int c = height[(y - 1) * Side + x - 1];
+        var a = At(planes, i - 1);
+        var b = At(planes, i - Side);
+        var c = At(planes, i - Side - 1);
 
         if (c >= Math.Max(a, b)) {
 
@@ -385,15 +394,13 @@ public sealed class TerrainTilePackWriter : IDisposable {
     private readonly FileStream _stream;
     private readonly List<(ulong Key, long Offset, int Height, int Cover, int Albedo)> _entries = [];
     private readonly byte[] _buffer = new byte[4 * TerrainTileFormat.Texels + 65536];
-    private readonly double _heightScale;
     private readonly double _radius;
 
-    private short _min = short.MaxValue;
-    private short _max = short.MinValue;
+    private float _min = float.MaxValue;
+    private float _max = float.MinValue;
 
-    public TerrainTilePackWriter(string path, double heightScale, double radius) {
+    public TerrainTilePackWriter(string path, double radius) {
 
-        _heightScale = heightScale;
         _radius = radius;
 
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
@@ -405,7 +412,8 @@ public sealed class TerrainTilePackWriter : IDisposable {
 
     public int Count => _entries.Count;
 
-    public void Add(in TerrainNode node, ReadOnlySpan<short> height, ReadOnlySpan<byte> cover, ReadOnlySpan<byte> albedo) {
+    // Heights in metres, kept to the nearest 2^heightExponent.
+    public void Add(in TerrainNode node, ReadOnlySpan<float> height, int heightExponent, ReadOnlySpan<byte> cover, ReadOnlySpan<byte> albedo) {
 
         if (height.Length != TerrainTileFormat.Texels || cover.Length != TerrainTileFormat.Texels || albedo.Length != TerrainTileFormat.AlbedoBytes) {
 
@@ -421,7 +429,7 @@ public sealed class TerrainTilePackWriter : IDisposable {
         }
 
         var offset = _stream.Position;
-        var heightBytes = TerrainTileCodec.EncodeHeight(height, _buffer);
+        var heightBytes = TerrainTileCodec.EncodeHeight(height, heightExponent, _buffer);
 
         _stream.Write(_buffer, 0, heightBytes);
 
@@ -448,8 +456,8 @@ public sealed class TerrainTilePackWriter : IDisposable {
     // Widens the recorded height range, for raw copies whose heights are not decoded.
     public void Include(double min, double max) {
 
-        _min = Math.Min(_min, (short)Math.Round(min / _heightScale));
-        _max = Math.Max(_max, (short)Math.Round(max / _heightScale));
+        _min = Math.Min(_min, (float)min);
+        _max = Math.Max(_max, (float)max);
 
     }
 
@@ -477,12 +485,11 @@ public sealed class TerrainTilePackWriter : IDisposable {
         BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(4), TerrainTilePack.Version);
         BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(8), TerrainTileFormat.Interior);
         BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(12), TerrainTileFormat.Border);
-        BinaryPrimitives.WriteDoubleLittleEndian(header.AsSpan(16), _heightScale);
-        BinaryPrimitives.WriteDoubleLittleEndian(header.AsSpan(24), _radius);
-        BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(32), _entries.Count);
-        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(40), indexOffset);
-        BinaryPrimitives.WriteInt16LittleEndian(header.AsSpan(48), _entries.Count > 0 ? _min : (short)0);
-        BinaryPrimitives.WriteInt16LittleEndian(header.AsSpan(50), _entries.Count > 0 ? _max : (short)0);
+        BinaryPrimitives.WriteDoubleLittleEndian(header.AsSpan(16), _radius);
+        BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(24), _entries.Count);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(32), indexOffset);
+        BinaryPrimitives.WriteSingleLittleEndian(header.AsSpan(40), _entries.Count > 0 ? _min : 0);
+        BinaryPrimitives.WriteSingleLittleEndian(header.AsSpan(44), _entries.Count > 0 ? _max : 0);
 
         _stream.Position = 0;
         _stream.Write(header);

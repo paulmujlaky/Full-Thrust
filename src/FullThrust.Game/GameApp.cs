@@ -74,6 +74,16 @@ public sealed class GameOptions {
     // Metres per second the site camera travels along its yaw, holding its height above the ground.
     public double CameraSpeed;
 
+    // Each second the site camera multiplies its height by this and turns by these degrees; a scripted run counts seconds in captured frames.
+    public double CameraClimb = 1;
+    public double CameraTurn;
+
+    // Frames each scripted camera pose is held, the last of them captured: above 1 gives settled reference frames for a moving run of the same poses.
+    public int CameraHold = 1;
+
+    // Frames rendered before a scripted run starts, in place of the timed warm-up, so runs repeat exactly.
+    public int WarmupFrames;
+
     // Replaces the shaded scene with a debug view for captures: "ao", "cascades" or "levels".
     public string? DebugView;
 
@@ -166,6 +176,7 @@ public sealed class GameApp : IDisposable {
 
     // Latitude and longitude in degrees and metres above the ground, from --camera-site.
     private readonly double3? _site;
+    private double _scriptSeconds = double.NaN;
 
     public GameApp(GameOptions options) {
 
@@ -402,7 +413,7 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(shapes);
         _renderer.AddPass(new DebugLinePass(_vulkan.Device, _renderer.SceneRenderPass, shaders, _lines));
         // Post effects chain in this order, each reading the one before; exposure, bloom and tonemapping read the last.
-        _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { Active = !_options.NoTaa };
+        _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _volumetrics) { Active = !_options.NoTaa };
         _renderer.Jitter = _antiAliasing;
         _renderer.AddPass(_antiAliasing);
 
@@ -447,6 +458,8 @@ public sealed class GameApp : IDisposable {
         var allocatedAfterWarmup = 0L;
         var captureFrames = 0;
         var afterCapture = false;
+        var pose = 0;
+        var held = 0;
 
         while (!_window.ShouldClose) {
 
@@ -465,17 +478,22 @@ public sealed class GameApp : IDisposable {
 
             }
 
-            if (smoke && warmupFrames >= 0 && (_options.CaptureEvery > 0 || _options.CaptureLast || _options.CaptureTail > 0)) {
+            // A scripted run counts poses: a captured pose is held for CameraHold frames, the last of them the capture.
+            var scripted = smoke && warmupFrames >= 0;
+            var wanted = pose == _options.SmokeFrames - 1 || pose >= _options.SmokeFrames - _options.CaptureTail || (!_options.CaptureLast && _options.CaptureEvery > 0 && pose % _options.CaptureEvery == 0);
+            var captured = scripted && wanted && (_options.CaptureEvery > 0 || _options.CaptureLast || _options.CaptureTail > 0);
+            var settled = held + 1 >= (captured ? Math.Max(_options.CameraHold, 1) : 1);
 
-                var measured = _stats.FrameCount - warmupFrames;
-                var tail = measured >= _options.SmokeFrames - _options.CaptureTail;
+            if (scripted) {
 
-                if (measured == _options.SmokeFrames - 1 || tail || (!_options.CaptureLast && _options.CaptureEvery > 0 && measured % _options.CaptureEvery == 0)) {
+                _scriptSeconds = pose * _options.CaptureFrameSeconds;
 
-                    _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"view-{measured:D6}.png"));
-                    capturing = true;
+            }
 
-                }
+            if (captured && settled) {
+
+                _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"view-{pose:D6}.png"));
+                capturing = true;
 
             }
 
@@ -494,7 +512,7 @@ public sealed class GameApp : IDisposable {
             // Tier-0 JIT code boxes enum HasFlag calls, so only measure once tiering has settled.
             if (warmupFrames < 0) {
 
-                if (Stopwatch.GetElapsedTime(start).TotalSeconds >= SmokeWarmupSeconds) {
+                if (_options.WarmupFrames > 0 ? _stats.FrameCount >= _options.WarmupFrames : Stopwatch.GetElapsedTime(start).TotalSeconds >= SmokeWarmupSeconds) {
 
                     warmupFrames = _stats.FrameCount;
                     _stats.ResetAllocationCounter();
@@ -508,6 +526,9 @@ public sealed class GameApp : IDisposable {
                 continue;
 
             }
+
+            held = settled ? 0 : held + 1;
+            pose += settled ? 1 : 0;
 
             // Captures copy pixels to managed memory on purpose (and spill into the next frame); keep them out of the total.
             var excluded = capturing || afterCapture;
@@ -524,7 +545,7 @@ public sealed class GameApp : IDisposable {
 
             }
 
-            if (_stats.FrameCount - warmupFrames >= _options.SmokeFrames) {
+            if (pose >= _options.SmokeFrames) {
 
                 LogSmokeSummary(warmupFrames, allocatedAfterWarmup, captureFrames);
                 _window.ShouldClose = true;
@@ -663,11 +684,17 @@ public sealed class GameApp : IDisposable {
             var yaw = double.IsNaN(_options.CameraYaw) ? 0 : _options.CameraYaw * Math.PI / 180;
             var pitch = double.IsNaN(_options.CameraPitch) ? 0 : _options.CameraPitch * Math.PI / 180;
 
+            // Scripted runs move by captured frames, so a run repeats exactly whatever the machine's speed.
+            var seconds = double.IsNaN(_scriptSeconds) || _options.CaptureFrameSeconds <= 0 ? time - _options.StartTime : _scriptSeconds;
+            var height = site.Z * Math.Pow(_options.CameraClimb, seconds);
+
+            yaw += _options.CameraTurn * seconds * Math.PI / 180;
+
             if (_options.CameraSpeed != 0) {
 
                 var siteEast = double3.Normalize(double3.Cross(double3.UnitY, direction));
                 var heading = double3.Cross(direction, siteEast) * Math.Cos(yaw) + siteEast * Math.Sin(yaw);
-                var arc = _options.CameraSpeed * (time - _options.StartTime) / body.Radius;
+                var arc = _options.CameraSpeed * seconds / body.Radius;
 
                 direction = direction * Math.Cos(arc) + heading * Math.Sin(arc);
 
@@ -675,7 +702,7 @@ public sealed class GameApp : IDisposable {
 
             var ground = body.Terrain?.GroundHeight(direction) ?? 0;
 
-            camera.Position = _bodies.BodyFixedToWorld(body.Index, direction * (body.Radius + ground + site.Z), time).Position;
+            camera.Position = _bodies.BodyFixedToWorld(body.Index, direction * (body.Radius + ground + height), time).Position;
 
             var up = double3.Normalize(camera.Position - center);
             var axis = body.RotationAt(time) * double3.UnitY;

@@ -13,9 +13,6 @@ public interface IBodySource {
 
     double Radius { get; }
 
-    // Metres per stored height unit.
-    double HeightScale { get; }
-
     // Deepest level baked everywhere.
     int GlobalLevel { get; }
 
@@ -73,9 +70,10 @@ public sealed class EarthSource : IBodySource, IDisposable {
     private readonly TiffGrid _regionalCover;
     private readonly Region _region;
     private readonly Brutal.Numerics.double3 _regionDirection;
-    private readonly ArrayGrid _coarseCover;
+    private readonly ArrayGrid? _coarseCover;
 
-    public EarthSource(string sources, Region region) {
+    // fineOnly skips the reduced copies that only footprints wider than the global level read, which take minutes and gigabytes to build.
+    public EarthSource(string sources, Region region, bool fineOnly = false) {
 
         var prepared = Path.Combine(sources, "prepared");
 
@@ -86,23 +84,21 @@ public sealed class EarthSource : IBodySource, IDisposable {
 
         Console.WriteLine("Building Earth height and imagery pyramids");
 
-        _heights = new GridPyramid(_height, 7, false, 4);
-        _albedos = new GridPyramid(_albedo, 7, false, 4);
+        _heights = new GridPyramid(_height, fineOnly ? 1 : 7, false, 4);
+        _albedos = new GridPyramid(_albedo, fineOnly ? 1 : 7, false, 4, true);
         _cover = new TiffGrid(Path.Combine(sources, "lc100", "PROBAV_LC100_2019_Discrete-Classification-map.tif"));
         _regionalHeight = new TiffGrid(Path.Combine(sources, "regional", "USGS_13_n29w081.tif"));
         _regionalCover = new TiffGrid(Path.Combine(sources, "regional", "ESA_WorldCover_10m_2021_v200_N27W081_Map.tif"));
 
         Console.WriteLine("Reducing land cover for coarse levels");
 
-        _coarseCover = ReduceCover(_cover, 16, 4);
+        _coarseCover = fineOnly ? null : ReduceCover(_cover, 16, 4);
 
     }
 
     public string Name => "Earth";
 
     public double Radius => 6371000;
-
-    public double HeightScale => 1;
 
     public int GlobalLevel => 7;
 
@@ -113,7 +109,8 @@ public sealed class EarthSource : IBodySource, IDisposable {
         var heights = _heights.For(footprint);
         var albedos = _albedos.For(footprint);
 
-        height = GridSampling.Bilinear(heights, latitude, longitude);
+        // Heights magnified past their grid take the smooth spline, or every grid cell lights as its own facet.
+        height = footprint < heights.Pixel / 2 ? GridSampling.Cubic(heights, latitude, longitude) : GridSampling.Bilinear(heights, latitude, longitude);
 
         for (var c = 0; c < 3; c++) {
 
@@ -161,7 +158,7 @@ public sealed class EarthSource : IBodySource, IDisposable {
     }
 
     // 1 well inside the region, easing to 0 at its edge so regional and global data meet without a step.
-    private double RegionWeight(double latitude, double longitude) {
+    public double RegionWeight(double latitude, double longitude) {
 
         // Cheap rejection first: a degree of latitude is 111 km, and every sample passes through here.
         if (Math.Abs(latitude - _region.Latitude) * 111000 > _region.Radius) {
@@ -182,7 +179,7 @@ public sealed class EarthSource : IBodySource, IDisposable {
 
         var cover = TerrainCover.None;
         // Wide footprints read the reduced map: scattered reads of the full one would decode a block per sample.
-        IGrid grid = footprint > _coarseCover.Pixel * 0.5 ? _coarseCover : _cover;
+        IGrid grid = _coarseCover is { } coarse && footprint > coarse.Pixel * 0.5 ? coarse : _cover;
 
         if (GridSampling.Locate(grid, latitude, longitude, out _, out _)) {
 
@@ -208,7 +205,7 @@ public sealed class EarthSource : IBodySource, IDisposable {
 
         var width = source.Width / factor;
         var height = source.Height / factor;
-        var grid = new ArrayGrid(width, height, 1, source.West, source.North, source.Pixel * factor, source.Global);
+        var grid = new ArrayGrid(width, height, 1, source.West, source.North, source.Pixel * factor, source.Global, true);
 
         // Bands of 16 output rows, walked column by column, so each source block is decoded once.
         Parallel.For(0, (height + 15) / 16, new ParallelOptions { MaxDegreeOfParallelism = Baker.Threads }, band => {
@@ -438,8 +435,6 @@ public sealed class MoonSource : IBodySource, IDisposable {
     public string Name => "Moon";
 
     public double Radius => 1737400;
-
-    public double HeightScale => 0.5;
 
     public int GlobalLevel => 6;
 

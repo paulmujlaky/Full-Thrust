@@ -2,6 +2,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Rendering.Volumetrics;
 
 namespace FullThrust.Game.Rendering;
 
@@ -16,6 +17,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
     private readonly FrameResources _frames;
+    private readonly VolumetricRenderer? _volumes;
 
     private readonly VkSampler _pointSampler;
     private readonly VkSampler _linearSampler;
@@ -23,7 +25,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
     private readonly VkDescriptorSetLayout _resolveLayout;
     private readonly VkDescriptorSetLayout _copyLayout;
     private readonly VkDescriptorPool _pool;
-    private readonly VkDescriptorSet _resolveSet;
+    private readonly VkDescriptorSet[] _resolveSets = new VkDescriptorSet[2];
     private readonly VkDescriptorSet _copySet;
 
     private readonly ComputeKernel _resolve;
@@ -32,10 +34,15 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
     private readonly RenderTexture _resolved;
     private readonly RenderTexture _history;
 
+    // Running mean and mean square of how each pixel's samples differ from its history; each frame reads one and writes the other.
+    private readonly RenderTexture[] _moments = new RenderTexture[2];
+    private int _written;
+
     private bool _historyValid;
 
-    public TemporalAntiAliasing(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames) {
+    public TemporalAntiAliasing(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, VolumetricRenderer? volumes = null) {
 
+        _volumes = volumes;
         _device = device;
         _target = target;
         _frames = frames;
@@ -50,6 +57,9 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(4, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(6, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(7, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
 
         ]);
 
@@ -60,14 +70,15 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         ]);
 
-        _pool = Descriptors.CreatePool(device, 2, [
+        _pool = Descriptors.CreatePool(device, 3, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 13 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 5 },
 
         ]);
 
-        _resolveSet = Descriptors.Allocate(device, _pool, _resolveLayout);
+        _resolveSets[0] = Descriptors.Allocate(device, _pool, _resolveLayout);
+        _resolveSets[1] = Descriptors.Allocate(device, _pool, _resolveLayout);
         _copySet = Descriptors.Allocate(device, _pool, _copyLayout);
 
         _resolve = new ComputeKernel(device, shaders, "taa.comp", frames.SetLayout, _resolveLayout, ByteSize.Of<float4>());
@@ -75,6 +86,8 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _resolved = new RenderTexture(device, "TaaResolved", HdrTarget.ColorFormat, target.Extent.Width, target.Extent.Height);
         _history = new RenderTexture(device, "TaaHistory", HdrTarget.ColorFormat, target.Extent.Width, target.Extent.Height);
+        _moments[0] = new RenderTexture(device, "TaaMoments0", VkFormat.R16G16SFloat, target.Extent.Width, target.Extent.Height);
+        _moments[1] = new RenderTexture(device, "TaaMoments1", VkFormat.R16G16SFloat, target.Extent.Width, target.Extent.Height);
 
         WriteDescriptors();
 
@@ -145,6 +158,8 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _resolved.Resize(extent.Width, extent.Height);
         _history.Resize(extent.Width, extent.Height);
+        _moments[0].Resize(extent.Width, extent.Height);
+        _moments[1].Resize(extent.Width, extent.Height);
         _historyValid = false;
 
         WriteDescriptors();
@@ -153,11 +168,18 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
     private void WriteDescriptors() {
 
-        Descriptors.WriteImage(_device, _resolveSet, 0, _target.PostView, _pointSampler, _target.PostLayout);
-        Descriptors.WriteImage(_device, _resolveSet, 1, _target.VelocityView, _pointSampler);
-        Descriptors.WriteImage(_device, _resolveSet, 2, _target.DepthView, _pointSampler, VkImageLayout.DepthStencilReadOnlyOptimal);
-        Descriptors.WriteImage(_device, _resolveSet, 3, _history.View, _linearSampler, VkImageLayout.General);
-        Descriptors.WriteStorageImage(_device, _resolveSet, 4, _resolved.View);
+        for (var i = 0; i < 2; i++) {
+
+            Descriptors.WriteImage(_device, _resolveSets[i], 0, _target.PostView, _pointSampler, _target.PostLayout);
+            Descriptors.WriteImage(_device, _resolveSets[i], 1, _target.VelocityView, _pointSampler);
+            Descriptors.WriteImage(_device, _resolveSets[i], 2, _target.DepthView, _pointSampler, VkImageLayout.DepthStencilReadOnlyOptimal);
+            Descriptors.WriteImage(_device, _resolveSets[i], 3, _history.View, _linearSampler, VkImageLayout.General);
+            Descriptors.WriteStorageImage(_device, _resolveSets[i], 4, _resolved.View);
+            Descriptors.WriteImage(_device, _resolveSets[i], 5, _moments[1 - i].View, _linearSampler, VkImageLayout.General);
+            Descriptors.WriteStorageImage(_device, _resolveSets[i], 6, _moments[i].View);
+            Descriptors.WriteImage(_device, _resolveSets[i], 7, _volumes?.Motion ?? _moments[1 - i].View, _linearSampler, VkImageLayout.General);
+
+        }
 
         Descriptors.WriteImage(_device, _copySet, 0, _resolved.View, _pointSampler, VkImageLayout.General);
         Descriptors.WriteStorageImage(_device, _copySet, 1, _history.View);
@@ -177,11 +199,14 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _resolved.Prepare(cmd);
         _history.Prepare(cmd);
+        _moments[0].Prepare(cmd);
+        _moments[1].Prepare(cmd);
+        _written = 1 - _written;
 
         var weight = Active && _historyValid ? NewFrameWeight : 1.0f;
 
         Barriers.ShadersToCompute(cmd);
-        _resolve.Dispatch(cmd, frame.FrameSet, _resolveSet, new float4(weight, ClipSpread, 0, 0), x, y, 1);
+        _resolve.Dispatch(cmd, frame.FrameSet, _resolveSets[_written], new float4(weight, ClipSpread, _volumes is { MotionValid: true } ? 1 : 0, 0), x, y, 1);
         Barriers.ComputeToShaders(cmd);
 
         if (Active) {
@@ -201,6 +226,8 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
         _copy.Dispose();
         _resolved.Dispose();
         _history.Dispose();
+        _moments[0].Dispose();
+        _moments[1].Dispose();
 
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_resolveLayout, null);

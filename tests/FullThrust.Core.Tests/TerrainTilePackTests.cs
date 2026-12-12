@@ -12,26 +12,29 @@ public class TerrainTilePackTests {
 
     private static CelestialBody Moon => System.Find("Moon")!;
 
-    private static short[] Heights(int seed) {
+    private const int Exponent = -4;
+
+    private static float[] Heights(int seed) {
 
         var random = new Random(seed);
-        var heights = new short[TerrainTileFormat.Texels];
+        var heights = new float[TerrainTileFormat.Texels];
 
         for (var y = 0; y < TerrainTileFormat.Size; y++) {
 
             for (var x = 0; x < TerrainTileFormat.Size; x++) {
 
-                // Smooth relief with noise on top, like real elevation, plus the extremes the codec must survive.
-                var smooth = 3000 * Math.Sin(x * 0.05) * Math.Cos(y * 0.04);
+                // Smooth relief with noise on top, like real elevation, in sixteenths of a metre about a high plateau.
+                var smooth = 1900 * Math.Sin(x * 0.05) * Math.Cos(y * 0.04);
 
-                heights[y * TerrainTileFormat.Size + x] = (short)Math.Clamp(smooth + random.Next(-40, 40), short.MinValue, short.MaxValue);
+                heights[y * TerrainTileFormat.Size + x] = 5000 + (float)Math.Round((smooth + random.NextDouble() * 10 - 5) * 16) / 16;
 
             }
 
         }
 
-        heights[0] = short.MinValue;
-        heights[1] = short.MaxValue;
+        // Close to the most relief a tile can hold at this step.
+        heights[0] = 2960;
+        heights[1] = 7040;
 
         return heights;
 
@@ -43,14 +46,39 @@ public class TerrainTilePackTests {
         var heights = Heights(1);
         var compressed = new byte[TerrainTilePack.ScratchBytes];
         var planes = new byte[TerrainTilePack.ScratchBytes];
-        var decoded = new short[TerrainTileFormat.Texels];
+        var decoded = new float[TerrainTileFormat.Texels];
 
-        var length = TerrainTileCodec.EncodeHeight(heights, compressed);
+        var length = TerrainTileCodec.EncodeHeight(heights, Exponent, compressed);
 
         TerrainTileCodec.DecodeHeight(compressed.AsSpan(0, length), decoded, planes);
 
         Assert.Equal(heights, decoded);
         Assert.True(length < heights.Length * 2, $"{length} bytes is no smaller than raw");
+
+    }
+
+    [Fact]
+    public void HeightCodecRoundsToItsStepAndRefusesReliefItCannotHold() {
+
+        var heights = Heights(2);
+        var compressed = new byte[TerrainTilePack.ScratchBytes];
+        var planes = new byte[TerrainTilePack.ScratchBytes];
+        var decoded = new float[TerrainTileFormat.Texels];
+
+        var length = TerrainTileCodec.EncodeHeight(heights, 2, compressed);
+
+        TerrainTileCodec.DecodeHeight(compressed.AsSpan(0, length), decoded, planes);
+
+        for (var i = 0; i < heights.Length; i++) {
+
+            Assert.Equal(0, decoded[i] % 4);
+            Assert.InRange(decoded[i] - heights[i], -2, 2);
+
+        }
+
+        heights[1] += 100;
+
+        Assert.Throws<OverflowException>(() => TerrainTileCodec.EncodeHeight(heights, Exponent, compressed));
 
     }
 
@@ -74,7 +102,7 @@ public class TerrainTilePackTests {
 
         try {
 
-            using (var writer = new TerrainTilePackWriter(path, 0.5, 1737400)) {
+            using (var writer = new TerrainTilePackWriter(path, 1737400)) {
 
                 for (var i = 0; i < nodes.Count; i++) {
 
@@ -84,7 +112,7 @@ public class TerrainTilePackTests {
                     albedo.AsSpan().Fill((byte)i);
                     cover.AsSpan().Fill((byte)(i % TerrainCovers.Count));
 
-                    writer.Add(nodes[i], Heights(i), cover, albedo);
+                    writer.Add(nodes[i], Heights(i), Exponent, cover, albedo);
                     writer.Include(-100, 200);
 
                 }
@@ -94,12 +122,13 @@ public class TerrainTilePackTests {
             using var pack = new TerrainTilePack(path);
 
             var scratch = new byte[TerrainTilePack.ScratchBytes];
-            var heights = new short[TerrainTileFormat.Texels];
+            var heights = new float[TerrainTileFormat.Texels];
             var covers = new byte[TerrainTileFormat.Texels];
             var albedos = new byte[TerrainTileFormat.AlbedoBytes];
 
             Assert.Equal(nodes.Count, pack.Count);
-            Assert.Equal(0.5, pack.HeightScale);
+            Assert.Equal(-100, pack.MinHeight);
+            Assert.Equal(7040, pack.MaxHeight);
             Assert.Equal(1, pack.MaxLevel);
 
             for (var i = 0; i < nodes.Count; i++) {
@@ -198,7 +227,7 @@ public class TerrainTilePackTests {
         Assert.Equal(node.Y >> (node.Level - tile.Level), tile.Y);
 
         var albedo = new byte[TerrainTileFormat.AlbedoBytes];
-        var height = new short[TerrainTileFormat.Texels];
+        var height = new float[TerrainTileFormat.Texels];
         var cover = new byte[TerrainTileFormat.Texels];
         var scratch = new byte[TerrainTilePack.ScratchBytes];
         var before = GC.GetAllocatedBytesForCurrentThread();
