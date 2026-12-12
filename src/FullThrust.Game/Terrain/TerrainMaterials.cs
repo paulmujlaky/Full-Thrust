@@ -78,6 +78,26 @@ public struct TerrainBodyUniforms {
     // The same for the macro sets.
     public ChannelVectors MacroInverseMean;
 
+    // The channel slot of each land cover's ground material, four covers to a vector; -1 for none.
+    public GroundSlotVectors GroundSlots;
+
+    // ImageryTrust of each channel slot.
+    public float4 Trust0;
+    public float4 Trust1;
+
+    // rgb: linear balance applied to imagery; w: TerrainData.ImageryGround.
+    public float4 Balance;
+
+    // rgb: linear haze taken off imagery before the balance.
+    public float4 Haze;
+
+}
+
+[InlineArray(TerrainMaterials.GroundSlotVectors)]
+public struct GroundSlotVectors {
+
+    private int4 _element;
+
 }
 
 [InlineArray(TerrainMaterials.MaxBodies)]
@@ -91,6 +111,8 @@ public struct TerrainBodyArray {
 public sealed class TerrainMaterials : IDisposable {
 
     public const int CanopyVectors = (ScatterCatalog.CanopyBands * TerrainCovers.Count + 3) / 4;
+
+    public const int GroundSlotVectors = (TerrainCovers.Count + 3) / 4;
 
     public const int MaxBodies = 4;
 
@@ -139,6 +161,16 @@ public sealed class TerrainMaterials : IDisposable {
 
                     flatten.Add(material.Texture);
                     macros.Add(material.Macro);
+
+                }
+
+            }
+
+            foreach (var ground in data.GroundCovers) {
+
+                if (!layers.Contains(ground.Texture)) {
+
+                    layers.Add(ground.Texture);
 
                 }
 
@@ -321,15 +353,29 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
+        var balance = data.AlbedoBalance.Length == 3 ? data.AlbedoBalance : [1, 1, 1];
+
+        result.Balance = new float4((float)balance[0], (float)balance[1], (float)balance[2], (float)Math.Clamp(data.ImageryGround, 0, 1));
+
+        if (data.AlbedoHaze.Length == 3) {
+
+            result.Haze = new float4((float)data.AlbedoHaze[0], (float)data.AlbedoHaze[1], (float)data.AlbedoHaze[2], 0);
+
+        }
+
         Span<int> layerOf = stackalloc int[TerrainWeights.Count];
         Span<float> scaleOf = stackalloc float[TerrainWeights.Count];
         Span<int> macroLayerOf = stackalloc int[TerrainWeights.Count];
         Span<float> macroScaleOf = stackalloc float[TerrainWeights.Count];
+        Span<float> trustOf = stackalloc float[TerrainWeights.Count];
+        Span<int> groundSlotOf = stackalloc int[GroundSlotVectors * 4];
 
         layerOf.Fill(-1);
         scaleOf.Fill(1);
         macroLayerOf.Fill(-1);
         macroScaleOf.Fill(1);
+        trustOf.Fill(1);
+        groundSlotOf.Fill(-1);
 
         foreach (var material in data.Materials) {
 
@@ -347,6 +393,7 @@ public sealed class TerrainMaterials : IDisposable {
 
             layerOf[c] = layer;
             scaleOf[c] = scale;
+            trustOf[c] = (float)Math.Clamp(material.ImageryTrust, 0, 1);
 
             result.Palette[c] = new float4(color, (float)material.Relief);
             result.InverseMean[c] = InverseMean(mean);
@@ -363,6 +410,52 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
+        // Ground covers take the channel slots left without a material, in order.
+        var slot = 0;
+
+        foreach (var ground in data.GroundCovers) {
+
+            while (slot < TerrainWeights.Count && layerOf[slot] >= 0) {
+
+                slot++;
+
+            }
+
+            if (slot == TerrainWeights.Count) {
+
+                throw new InvalidDataException($"No free channel slot for ground cover '{ground.Texture}'.");
+
+            }
+
+            var layer = layers.IndexOf(ground.Texture);
+            var mean = means[layer];
+            var color = ground.Color.Length == 3 ? new float3((float)ground.Color[0], (float)ground.Color[1], (float)ground.Color[2]) : mean.XYZ;
+
+            layerOf[slot] = layer;
+            scaleOf[slot] = (float)(1 / Math.Max(ground.TileSize, 0.01));
+            trustOf[slot] = (float)Math.Clamp(ground.ImageryTrust, 0, 1);
+
+            result.Palette[slot] = new float4(color, (float)ground.Relief);
+            result.InverseMean[slot] = InverseMean(mean);
+
+            foreach (var cover in ground.Covers) {
+
+                groundSlotOf[(int)TerrainCovers.Parse(cover)] = slot;
+
+            }
+
+            slot++;
+
+        }
+
+        for (var v = 0; v < GroundSlotVectors; v++) {
+
+            result.GroundSlots[v] = new int4(groundSlotOf[4 * v], groundSlotOf[4 * v + 1], groundSlotOf[4 * v + 2], groundSlotOf[4 * v + 3]);
+
+        }
+
+        result.Trust0 = new float4(trustOf[0], trustOf[1], trustOf[2], trustOf[3]);
+        result.Trust1 = new float4(trustOf[4], trustOf[5], trustOf[6], trustOf[7]);
         result.Layers0 = new int4(layerOf[0], layerOf[1], layerOf[2], layerOf[3]);
         result.Layers1 = new int4(layerOf[4], layerOf[5], layerOf[6], layerOf[7]);
         result.TileScale0 = new float4(scaleOf[0], scaleOf[1], scaleOf[2], scaleOf[3]);

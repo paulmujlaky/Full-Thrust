@@ -22,6 +22,15 @@ public sealed class TerrainData {
 
     public double AlbedoSaturation { get; set; } = 1;
 
+    // Linear haze taken off baked and streamed imagery: dark-object subtraction lifts a cast off dark ground and leaves bright ground alone.
+    public double[] AlbedoHaze { get; set; } = [0, 0, 0];
+
+    // Linear per-channel gain on baked and streamed imagery after the haze is taken off.
+    public double[] AlbedoBalance { get; set; } = [1, 1, 1];
+
+    // How strongly streamed imagery re-sorts the grass, dry and beach materials by its greenness and brightness, 0 to 1.
+    public double ImageryGround { get; set; }
+
     // Detail material channel for each land cover class, by name; classes left out use TerrainPalette's defaults.
     public Dictionary<string, string> CoverMaterials { get; set; } = [];
 
@@ -78,6 +87,9 @@ public sealed class TerrainData {
     // Detail materials drawn over the palette colours up close, keyed by TerrainChannel name.
     public List<TerrainMaterialData> Materials { get; set; } = [];
 
+    // Detail materials laid by land cover up close, such as forest litter; each takes a channel slot that has no material.
+    public List<GroundCoverData> GroundCovers { get; set; } = [];
+
     public List<SiteData> Sites { get; set; } = [];
 
     // Linear albedo a forest canopy averages to from afar, its shade included; empty leaves forest to the imagery.
@@ -129,6 +141,29 @@ public sealed class TerrainMaterialData {
 
     // Metres between the texture's lowest and highest points, for parallax; 0 leaves it flat.
     public double Relief { get; set; } = 0.04;
+
+    // Share of the colour, in log terms, taken from the imagery over the material's own: 1 for the photographed colour, 0 for the texture's.
+    public double ImageryTrust { get; set; } = 1;
+
+}
+
+public sealed class GroundCoverData {
+
+    // TerrainCover names this material lies on.
+    public List<string> Covers { get; set; } = [];
+
+    // Folder under data/textures/terrain holding the texture set.
+    public string Texture { get; set; } = "";
+
+    public double TileSize { get; set; } = 3;
+
+    public double Relief { get; set; } = 0.03;
+
+    // Linear albedo it averages to; empty takes the texture's own mean.
+    public double[] Color { get; set; } = [];
+
+    // As for TerrainMaterialData; low where the imagery shows a canopy rather than the ground under it.
+    public double ImageryTrust { get; set; }
 
 }
 

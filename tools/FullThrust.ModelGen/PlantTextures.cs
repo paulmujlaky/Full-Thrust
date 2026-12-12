@@ -60,15 +60,15 @@ public static class PlantTextures {
                 break;
 
             case "palm-fan":
-                Fan(canvas, new float3(0.15f, 0.24f, 0.09f), 34, 1.0f);
+                Fan(canvas, new float3(0.1f, 0.15f, 0.06f), 34, 1.0f);
                 break;
 
             case "palm-fan-dead":
-                Fan(canvas, new float3(0.36f, 0.27f, 0.14f), 30, 0.85f);
+                Fan(canvas, new float3(0.26f, 0.19f, 0.1f), 30, 0.85f);
                 break;
 
             case "palmetto":
-                Fan(canvas, new float3(0.17f, 0.26f, 0.12f), 26, 0.95f);
+                Fan(canvas, new float3(0.11f, 0.16f, 0.07f), 26, 0.95f);
                 break;
 
             default:

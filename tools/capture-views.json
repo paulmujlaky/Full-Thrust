@@ -25,6 +25,12 @@
     "weather-pad-storm": "--scenario Launchpad --rocket harrier --camera-distance 140 --camera-yaw 60 --camera-pitch 6 --weather storm --frames 150",
     "weather-cumulus-flight": "--camera-site 28.4,-80.9,2600 --camera-yaw 230 --camera-pitch 2 --weather fair --frames 150",
     "weather-orbit-day": "--camera-site 27.0,-75.0,420000 --camera-yaw 280 --camera-pitch -35 --weather-hours 30 --frames 150",
-    "weather-night-sky": "--camera-site 28.34,-80.92,30 --camera-yaw 120 --camera-pitch 22 --sun 70,-25 --weather clear --frames 150"
+    "weather-night-sky": "--camera-site 28.34,-80.92,30 --camera-yaw 120 --camera-pitch 22 --sun 70,-25 --weather clear --frames 150",
+
+    "terrain-forest-floor": "--camera-site 28.40,-80.80,7 --camera-yaw 200 --camera-pitch -12 --frames 240",
+    "terrain-forest-top": "--camera-site 28.34,-80.92,450 --camera-yaw 270 --camera-pitch -55 --frames 240",
+    "terrain-grass": "--camera-site 28.56,-80.68,10 --camera-yaw 120 --camera-pitch -14 --frames 240",
+    "terrain-beach": "--camera-site 28.37,-80.614,25 --camera-yaw 95 --camera-pitch -20 --frames 240",
+    "terrain-surf": "--camera-site 28.37,-80.596,60 --camera-yaw 330 --camera-pitch -35 --frames 240"
 
 }

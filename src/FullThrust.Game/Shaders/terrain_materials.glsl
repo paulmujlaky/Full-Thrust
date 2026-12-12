@@ -24,8 +24,32 @@ struct TerrainBody {
     vec4 palette[8];
     vec4 inverseMean[8];
     vec4 macroInverseMean[8];
+    ivec4 groundSlots[5];
+    vec4 trust0;
+    vec4 trust1;
+
+    // rgb: linear balance applied to imagery; w: how strongly streamed imagery re-sorts grass, dry and beach.
+    vec4 balance;
+
+    // rgb: linear haze taken off imagery before the balance.
+    vec4 haze;
 
 };
+
+// The channel slot carrying a land cover's ground material, or -1.
+int GroundSlot(TerrainBody body, uint cover) {
+
+    uint c = min(cover, 19u);
+
+    return body.groundSlots[c >> 2u][c & 3u];
+
+}
+
+float ImageryTrust(TerrainBody body, int channel) {
+
+    return channel < 4 ? body.trust0[channel] : body.trust1[channel - 4];
+
+}
 
 layout(set = 1, binding = 0) uniform TerrainBodies {
 
@@ -397,5 +421,12 @@ float MaterialReach(TerrainBody body, int channel, float metresPerPixel) {
     float macroScale = channel < 4 ? body.macroScale0[channel] : body.macroScale1[channel - 4];
 
     return TileFade(metresPerPixel, macroLayer >= 0 ? min(scale, macroScale) : scale);
+
+}
+
+// Imagery as linear albedo: gained, its haze taken off, then balanced.
+vec3 CorrectImagery(TerrainBody body, vec3 color, float gain) {
+
+    return max(color * gain - body.haze.rgb, 0.0) * body.balance.rgb;
 
 }

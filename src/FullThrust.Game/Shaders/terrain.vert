@@ -2,6 +2,7 @@
 
 #include "common.glsl"
 #include "terrain_push.glsl"
+#include "ocean.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -36,7 +37,8 @@ invariant gl_Position;
 void main() {
 
     float morph = TerrainMorph(inPosition);
-    vec3 position = inPosition + inMorphPosition * morph;
+    float shore = inHeight + inMorphHeight * morph;
+    vec3 position = HeaveSea(inPosition + inMorphPosition * morph, -shore);
     vec3 normal = normalize(inNormal + inMorphNormal * morph);
 
     vec4 world = pc.model * vec4(position, 1.0);
@@ -48,7 +50,7 @@ void main() {
     vSurface = unpackUnorm4x8(inColor);
     vDetail = TerrainDetailOrigin() + position;
     vNear = pc.detail.xyz + position;
-    vHeight = inHeight + inMorphHeight * morph;
+    vHeight = shore;
     vBodyNormal = normal;
     vWeights0 = unpackUnorm4x8(inMaterials0);
     vWeights1 = unpackUnorm4x8(inMaterials1);

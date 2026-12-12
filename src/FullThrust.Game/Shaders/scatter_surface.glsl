@@ -28,9 +28,7 @@ float ScatterLuminance(vec3 c) {
 // Varied per instance, then pulled towards the ground: leaves take its hue, rock and wood its colour and brightness with their own detail.
 vec3 ScatterAlbedo(vec3 albedo, ScatterMaterial material) {
 
-    float jitter = (vTint.a - 0.5) * 2.0 * vShading.z;
-
-    albedo *= vec3(1.0 + 0.35 * jitter, 1.0 + 0.2 * jitter, 1.0 - 0.15 * jitter) * (1.0 + 0.25 * jitter);
+    albedo = InstanceVariation(albedo, vTint.a, vShading.z);
 
     if ((material.textures.w & 2) == 0) {
 

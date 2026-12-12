@@ -15,21 +15,28 @@
       "debugColor": [0.18, 0.35, 0.65],
       "terrain": {
         "source": "baked", "path": "earth.ftt", "albedoGain": 0.85, "albedoSaturation": 0.95,
+        // Sentinel-2 cloudless carries a cyan haze over dark ground; taking it off restores the vegetation. Imagery re-sorts grass, soil and sand up close.
+        "albedoHaze": [0.006, 0.008, 0.019], "albedoBalance": [1.06, 1.0, 0.9], "imageryGround": 0.85,
         "type": "continental", "seed": 33, "ocean": true, "cityLights": 3, "orbitalDetailScale": 1.65,
         "continentFrequency": 1.6, "oceanDepth": 4200, "mountainHeight": 5200,
         "detailAmplitude": 320, "detailWavelength": 120000, "roughness": 0.8,
         "colors": {
-          "deepWater": [0.006, 0.02, 0.045], "shallowWater": [0.02, 0.07, 0.09], "beach": [0.55, 0.5, 0.38],
+          "deepWater": [0.006, 0.02, 0.045], "shallowWater": [0.02, 0.07, 0.09], "beach": [0.42, 0.39, 0.33],
           "lowland": [0.07, 0.12, 0.035], "dry": [0.32, 0.26, 0.15], "highland": [0.2, 0.17, 0.12],
           "rock": [0.22, 0.2, 0.18], "snow": [0.85, 0.87, 0.9]
         },
         "materials": [
-          { "channel": "lowland", "texture": "grass_ground", "tileSize": 2.5, "relief": 0.04, "macro": "aerial_grass_rock", "macroTileSize": 15 },
-          { "channel": "dry", "texture": "sandy_gravel_02", "tileSize": 2.5, "relief": 0.03, "macro": "dirt_aerial_02", "macroTileSize": 20 },
+          { "channel": "lowland", "texture": "grass_ground", "tileSize": 2.5, "relief": 0.04, "macro": "aerial_grass_rock", "macroTileSize": 15, "imageryTrust": 0.65 },
+          { "channel": "dry", "texture": "sandy_gravel_02", "tileSize": 2.5, "relief": 0.03, "macro": "dirt_aerial_02", "macroTileSize": 20, "imageryTrust": 0.65 },
           { "channel": "highland", "texture": "rock_ground_02", "tileSize": 3, "relief": 0.05, "macro": "dirt_aerial_03", "macroTileSize": 25 },
-          { "channel": "beach", "texture": "dense_sand", "tileSize": 1.8, "relief": 0.02, "macro": "aerial_beach_01", "macroTileSize": 30 },
+          { "channel": "beach", "texture": "dense_sand", "tileSize": 1.8, "relief": 0.02, "macro": "aerial_beach_01", "macroTileSize": 30, "imageryTrust": 0.7 },
           { "channel": "rock", "texture": "rock_face_03", "tileSize": 2.7, "relief": 0.12, "macro": "aerial_rocks_02", "macroTileSize": 50 },
           { "channel": "snow", "texture": "snow_02", "tileSize": 2, "relief": 0.04, "macro": "snow_field_aerial", "macroTileSize": 80 }
+        ],
+        // Under forest the imagery shows crowns, so the floor between the scatter trees keeps its own colour.
+        "groundCovers": [
+          { "covers": ["NeedleForest", "MixedForest"], "texture": "forrest_sand_01", "tileSize": 3.5, "relief": 0.02, "color": [0.075, 0.065, 0.045], "imageryTrust": 0.25 },
+          { "covers": ["BroadleafForest", "Wetland", "Mangrove"], "texture": "brown_mud_leaves_01", "tileSize": 3, "relief": 0.03, "color": [0.055, 0.047, 0.033], "imageryTrust": 0.25 }
         ],
         "sites": [ {
           "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 60, "radius": 160, "blend": 900, "minimumHeight": 6,

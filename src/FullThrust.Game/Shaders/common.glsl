@@ -107,7 +107,7 @@ layout(set = 0, binding = 10) uniform sampler2D cloudShadowMap;
 layout(set = 0, binding = 12) uniform sampler3D aerialTransmittance;
 layout(set = 0, binding = 13) uniform sampler2DShadow horizonShadowMap;
 layout(set = 0, binding = 14) uniform sampler2DArrayShadow lightShadowMap;
-layout(set = 0, binding = 15) uniform sampler3D oceanWaves;
+layout(set = 0, binding = 15) uniform sampler2DArray oceanWaves;
 
 const float PI = 3.14159265359;
 

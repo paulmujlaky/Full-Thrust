@@ -5,6 +5,7 @@ Each folder is named after its Poly Haven asset id and holds JPG maps at 2k (gro
 `nor_gl` (OpenGL normal), `arm` (ambient occlusion, roughness, metalness) and `disp` (height).
 
 - Earth ground: grass_ground, sandy_gravel_02, rock_ground_02, dense_sand, rock_face_03, snow_02
+- Earth ground covers: forrest_sand_01, brown_mud_leaves_01 (fetch with `tools/Fetch-PolyHavenTextures.ps1`)
 - Earth aerial: aerial_grass_rock, dirt_aerial_02, dirt_aerial_03, aerial_beach_01, aerial_rocks_02, snow_field_aerial
 - Moon ground: moon_01, moon_02, moon_04, rock_boulder_dry
 - Moon broad: moon_meteor_01, moon_meteor_02

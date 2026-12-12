@@ -477,9 +477,60 @@ float SplineHeight(vec3 coord, float heightScale) {
 
 }
 
+// Texels from the nearest land within three, as a smooth minimum over round texels, so surf lines bend with the coast instead of stepping with the texels.
+float ShoreDistance(vec3 coord) {
+
+    vec2 t = coord.xy * TileSize - 0.5;
+    ivec2 centre = ivec2(floor(t + 0.5));
+    int layer = int(coord.z);
+    float near = 0.0;
+
+    for (int j = -3; j <= 3; j++) {
+
+        for (int i = -3; i <= 3; i++) {
+
+            ivec2 texel = centre + ivec2(i, j);
+            uint c = texelFetch(coverTiles, ivec3(texel, layer), 0).r;
+
+            if (c != 1u && c != 2u) {
+
+                near += exp(-4.0 * length(t - vec2(texel)));
+
+            }
+
+        }
+
+    }
+
+    return near > 0.0 ? max(-log(near) / 4.0 - 0.5, 0.0) : 1e3;
+
+}
+
+// The deepest bed some reach in texels around, in metres: an open coast shelves away into deep water, a lagoon stays shallow.
+float OpenWaterNearby(vec3 coord, float heightScale, float reach) {
+
+    float e = reach / TileSize;
+    float a = textureLod(heightTiles, coord + vec3(e, 0.0, 0.0), 0.0).r;
+    float b = textureLod(heightTiles, coord - vec3(e, 0.0, 0.0), 0.0).r;
+    float c = textureLod(heightTiles, coord + vec3(0.0, e, 0.0), 0.0).r;
+    float d = textureLod(heightTiles, coord - vec3(0.0, e, 0.0), 0.0).r;
+
+    return min(min(a, b), min(c, d)) * heightScale;
+
+}
+
 float Smoother(float t) {
 
     return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+
+}
+
+// Must match TerrainWater.DuneHeight and Dune.
+const float DuneHeight = 2.5;
+
+float Dune(float inland, float sea) {
+
+    return DuneHeight * sea * smoothstep(0.12, 0.38, inland) * (1.0 - smoothstep(0.5, 0.9, inland));
 
 }
 
@@ -498,7 +549,9 @@ float ShapedShore(float height, TileWater tw) {
 
     }
 
-    return Smoother(-t) * max(relative, 0.0) + smoothstep(0.8, 1.0, -t) * min(relative, 0.0);
+    float sea = clamp(tw.sea / max(tw.water, 1e-4), 0.0, 1.0);
+
+    return Smoother(-t) * max(relative, 0.0) + smoothstep(0.8, 1.0, -t) * min(relative, 0.0) + Dune(-t, sea);
 
 }
 
@@ -563,13 +616,15 @@ void main() {
     float imagery = 0.0;
     float fineImagery = 0.0;
     float forestShare = 0.0;
+    vec3 imageryTone = vec3(0.0);
+    float groundShare[8] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     TileWater tileWater = TileWater(0.0, 0.0, 0.0, 1.0, 0.0);
 
     if (tileLayer >= 0) {
 
         imagery = 1.0;
 
-        vec3 image = texture(albedoTiles, tileCoord).rgb * body.imagery.x;
+        vec3 image = CorrectImagery(body, texture(albedoTiles, tileCoord).rgb, body.imagery.x);
         float luma = dot(image, vec3(0.2126, 0.7152, 0.0722));
 
         image = max(mix(vec3(luma), image, body.imagery.y), 0.0);
@@ -586,11 +641,12 @@ void main() {
 
             if (fine.a > 0.0) {
 
-                vec3 tone = fine.rgb * frame.imageryParams.x;
+                vec3 tone = CorrectImagery(body, fine.rgb, frame.imageryParams.x);
                 float fineLuma = dot(tone, vec3(0.2126, 0.7152, 0.0722));
 
                 macro = mix(macro, max(mix(vec3(fineLuma), tone, frame.imageryParams.y), 0.0), fine.a);
                 fineImagery = fine.a;
+                imageryTone = tone;
 
             }
 
@@ -601,6 +657,18 @@ void main() {
         vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
 
         forestShare = CanopyShare(classes, w, bodyUp);
+
+        for (int i = 0; i < 4; i++) {
+
+            int slot = GroundSlot(body, classes[i]);
+
+            if (slot >= 0) {
+
+                groundShare[slot] += w[i];
+
+            }
+
+        }
 
         if (ocean) {
 
@@ -634,6 +702,49 @@ void main() {
 
     float weights[8] = float[](vWeights0.x, vWeights0.y, vWeights0.z, vWeights0.w, vWeights1.x, vWeights1.y, vWeights1.z, vWeights1.w);
     int layers[8] = int[](body.layers0.x, body.layers0.y, body.layers0.z, body.layers0.w, body.layers1.x, body.layers1.y, body.layers1.z, body.layers1.w);
+
+    // The imagery tells grass from bare soil and sand finer than the land cover does: its greenness and brightness re-sort those three.
+    float regrade = body.balance.w * fineImagery;
+
+    // The graded apron is laid to mown grass, which the imagery of the real hardstand would turn to sand.
+    if (body.site.w > 0.0) {
+
+        regrade *= mix(0.3, 1.0, smoothstep(0.8 * body.site.w, body.site.w, length(bodyUp - body.site.xyz) * body.streets.x));
+
+    }
+
+    if (regrade > 0.0) {
+
+        float open = weights[0] + weights[1] + weights[3];
+        float greenness = (2.0 * imageryTone.g - imageryTone.r - imageryTone.b) / max(imageryTone.r + imageryTone.g + imageryTone.b, 1e-4);
+
+        // The strip the waves wash is beach whatever the imagery, whose shallows bleed teal onto it.
+        float grass = smoothstep(0.08, 0.22, greenness) * (ocean ? smoothstep(0.4, 1.5, shore) : 1.0);
+        float sand = (1.0 - grass) * smoothstep(0.14, 0.26, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
+
+        weights[0] = mix(weights[0], open * grass, regrade);
+        weights[1] = mix(weights[1], open * (1.0 - grass - sand), regrade);
+        weights[3] = mix(weights[3], open * sand, regrade);
+
+    }
+
+    // Land cover lays its own ground, such as forest litter, over whatever the channels hold there, leaving patches of them showing through.
+    float patches = ValueNoise(vDetail * (1.0 / 24.0) + 41.0, DetailPeriod / 24.0) * 0.65 + ValueNoise(vDetail * (1.0 / 6.0) + 5.0, DetailPeriod / 6.0) * 0.35;
+    float laid = mix(0.4, 1.0, smoothstep(0.35, 0.6, patches));
+    float groundTotal = 0.0;
+
+    for (int c = 0; c < 8; c++) {
+
+        groundShare[c] *= laid;
+        groundTotal += groundShare[c];
+
+    }
+
+    for (int c = 0; c < 8; c++) {
+
+        weights[c] = weights[c] * (1.0 - groundTotal) + groundShare[c];
+
+    }
 
     // The heaviest channels that have a detail material; the rest keep the palette colour.
     int pick[Picks] = int[](-1, -1, -1);
@@ -806,14 +917,19 @@ void main() {
 
         float total = 0.0;
         vec3 expected = vec3(0.0);
+        float trusted = 0.0;
 
+        // Only materials that take the imagery's colour say what colour it is expected to be.
         for (int i = 0; i < Picks; i++) {
 
-            expected += pick[i] < 0 ? vec3(0.0) : body.palette[pick[i]].rgb * pickWeight[i];
+            float weight = pick[i] < 0 ? 0.0 : pickWeight[i] * ImageryTrust(body, pick[i]);
+
+            expected += pick[i] < 0 ? vec3(0.0) : body.palette[pick[i]].rgb * weight;
+            trusted += weight;
 
         }
 
-        expected /= max(covered, 1e-4);
+        vec3 toImagery = trusted > 1e-4 ? clamp(macro / max(expected / trusted, vec3(1e-3)), vec3(0.05), vec3(20.0)) : vec3(1.0);
 
         // Height blending: the material standing proud of the others wins near a transition.
         for (int i = 0; i < Picks; i++) {
@@ -833,17 +949,38 @@ void main() {
 
             float w = heightWeight[i] / total;
             vec3 ratio = samples[i].albedo;
+            float trust = ImageryTrust(body, pick[i]);
 
-            // The texture's brightness over the palette hue, with some of its own colour.
-            albedo += w * body.palette[pick[i]].rgb * mix(vec3(dot(ratio, vec3(0.2126, 0.7152, 0.0722))), ratio, 0.4);
+            // The texture's brightness over the palette hue with some of its own colour, pulled in log terms towards the imagery as far as the material trusts it.
+            vec3 own = body.palette[pick[i]].rgb * mix(vec3(dot(ratio, vec3(0.2126, 0.7152, 0.0722))), ratio, mix(1.0, 0.4, trust));
+
+            albedo += w * own * pow(toImagery, vec3(trust));
             normalOffset += w * samples[i].normal;
             roughness += w * samples[i].roughness;
             occlusion += w * samples[i].occlusion;
 
         }
 
-        // Detail keeps its pattern but averages to the macro colour, so fading it out with distance leaves no visible edge.
-        albedo *= macro / max(expected, vec3(1e-3));
+    }
+
+    // Within the scatter's reach, ground covers keep their own colour after their texture fades, so gaps between trees show floor, not the crowns the imagery photographed.
+    float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
+    float beyond = canopyReach > 0.0 ? smoothstep(0.3 * canopyReach, canopyReach, length(frame.cameraPosition.xyz - vWorldPosition)) : 1.0;
+    vec3 groundColor = vec3(0.0);
+    float groundOwn = 0.0;
+
+    for (int c = 0; c < 8; c++) {
+
+        float own = groundShare[c] * (1.0 - ImageryTrust(body, c));
+
+        groundColor += own * body.palette[c].rgb;
+        groundOwn += own;
+
+    }
+
+    if (groundOwn > 0.0) {
+
+        macro = mix(macro, groundColor / groundOwn, groundOwn * (1.0 - beyond));
 
     }
 
@@ -852,6 +989,16 @@ void main() {
     Surface s;
 
     s.albedo = mix(macro, albedo, detail);
+
+    // Bright imagery, glare off roofs or bare limestone, would turn bare ground to snow: soil and dry sand rarely reflect more than a quarter.
+    float lit = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+
+    if (lit > 0.2) {
+
+        s.albedo *= mix(1.0, (0.2 + 0.35 * (lit - 0.2)) / lit, 1.0 - clamp(weights[5], 0.0, 1.0));
+
+    }
+
     s.metallic = 0.0;
     s.roughness = mix(vSurface.a, roughness, detail);
     s.occlusion = mix(1.0, occlusion, detail);
@@ -902,10 +1049,8 @@ void main() {
     s.albedo *= mix(vec3(1.0), exp2(cover * vec3(0.6, -0.12, -0.45)), vWeights0.x);
 
     // Forest cover takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach.
-    if (body.canopy.w > 0.0 && pc.detail.w <= 0.0 && forestShare > 0.0) {
+    if (canopyReach > 0.0 && forestShare > 0.0) {
 
-        float reach = -pc.detail.w;
-        float beyond = smoothstep(0.3 * reach, reach, length(frame.cameraPosition.xyz - vWorldPosition));
         float canopy = forestShare * beyond;
 
         // Crown-sized lumps, lit on top and dark between, until they shrink below a pixel.
@@ -916,11 +1061,6 @@ void main() {
         // Streamed imagery already has the crowns' colour; it lacks only their relief.
         s.albedo = mix(s.albedo, body.canopy.rgb * shading, canopy * (1.0 - fineImagery));
         s.albedo *= mix(1.0, shading, canopy * fineImagery);
-
-        // Near the camera the imagery photographs crowns the scatter now draws, so the floor between them shows litter and understory.
-        vec3 litter = vec3(0.075, 0.06, 0.035) * (0.75 + 0.5 * lumps);
-
-        s.albedo = mix(s.albedo, litter, 0.75 * forestShare * fineImagery * (1.0 - beyond));
         s.roughness = mix(s.roughness, 0.9, canopy);
 
         // Crowns shade the gaps between them, which a flat surface cannot.
@@ -952,14 +1092,15 @@ void main() {
     }
 
     // Wet ground just above the waterline is darker and glossier, unless trees stand on it; with cover data, only within a texel of mapped water, since low ground inland is dry.
-    if (ocean && shore >= 0.0 && shore < 1.5) {
+    if (ocean && shore >= 0.0 && shore < 0.8) {
 
-        float wet = (1.0 - smoothstep(0.0, 1.5, shore)) * (1.0 - forestShare) * (tileLayer >= 0 ? smoothstep(0.0, 0.25, tileWater.water) : 1.0);
+        float wet = (1.0 - smoothstep(0.0, 0.8, shore)) * (1.0 - forestShare) * (tileLayer >= 0 ? smoothstep(0.0, 0.25, tileWater.water) : 1.0);
 
         s.albedo *= 1.0 - 0.45 * wet;
-        s.roughness = mix(s.roughness, 0.25, wet);
+        s.roughness = mix(s.roughness, 0.4, wet);
 
     }
+
 
     // The shoreline follows the signed height, so coasts are smooth between vertices and texels; lakes are the same water, calmer.
     if (ocean && shore < 0.0) {
@@ -988,15 +1129,41 @@ void main() {
 
         // At grazing angles the footprint's long axis would drop ripples that still read across the view.
         float waveFootprint = sqrt(length(detailDx) * length(detailDy));
-        OceanSurface water = Ocean(plane, vDetail, transpose(toWorld) * up, time, waveFootprint, lake ? LakeFetch : 1.0);
+        vec2 planeDx = vec2(dot(detailDx, frame.waves[0].xyz), dot(detailDx, frame.waves[1].xyz));
+        vec2 planeDy = vec2(dot(detailDy, frame.waves[0].xyz), dot(detailDy, frame.waves[1].xyz));
+        OceanSurface water = Ocean(plane, planeDx, planeDy, vDetail, transpose(toWorld) * up, time, waveFootprint, lake ? LakeFetch : 1.0);
 
         // Whitecaps need open water under them.
         float foam = water.foam * smoothstep(1.0, 12.0, column);
+
+        // Only the open sea raises surf: lakes and sheltered lagoons lap their shores quietly. Only tiles fine enough that a few texels span the surf zone can place it.
+        float seaShare = tileWater.water > 0.0 ? clamp(tileWater.sea / tileWater.water, 0.0, 1.0) : 0.0;
+
+        if (seaShare > 0.0 && tileTexel < 90.0) {
+
+            float offshore = ShoreDistance(tileCoord) * tileTexel;
+
+            if (offshore < 160.0) {
+
+                float exposure = smoothstep(-4.0, -9.0, OpenWaterNearby(tileCoord, body.imagery.z, clamp(1000.0 / tileTexel, 3.0, 60.0)));
+                vec2 surf = SurfFoam(offshore, depth, exposure, vDetail, time, water.wind, waveFootprint) * seaShare;
+
+                foam = max(foam, surf.x);
+
+                // Breakers stir sand into the shallows.
+                scattering = mix(scattering, vec3(0.05, 0.06, 0.045), 0.5 * surf.y);
+
+            }
+
+        }
 
         // Sunlight entering the back of a steep crest leaves its face as a green glow.
         float through = pow(max(dot(v, -frame.sunDirection.xyz), 0.0), 3.0) * max(dot(up, frame.sunDirection.xyz), 0.0);
 
         scattering *= 1.0 + (0.6 + 5.0 * through) * water.crest;
+
+        // Light scattered up through the water shows most where the crests stand thin above the troughs, and most of all with the sun behind them.
+        scattering *= mix(0.7, 1.4, 0.5 + 0.5 * water.swell) + 1.5 * through * max(water.swell, 0.0);
 
         s.albedo = mix(s.albedo * transmittance + scattering * (1.0 - transmittance), vec3(0.8), foam);
         s.metallic = 0.0;

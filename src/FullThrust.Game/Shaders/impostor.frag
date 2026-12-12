@@ -27,9 +27,7 @@ layout(location = 0) out vec4 outColor;
 // Same as ScatterAlbedo, for inputs named alike.
 vec3 ImpostorAlbedo(vec3 albedo) {
 
-    float jitter = (vTint.a - 0.5) * 2.0 * vShading.z;
-
-    albedo *= vec3(1.0 + 0.35 * jitter, 1.0 + 0.2 * jitter, 1.0 - 0.15 * jitter) * (1.0 + 0.25 * jitter);
+    albedo = InstanceVariation(albedo, vTint.a, vShading.z);
 
     float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     vec3 groundHue = vTint.rgb / max(dot(vTint.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
