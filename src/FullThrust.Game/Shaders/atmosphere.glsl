@@ -41,7 +41,7 @@ struct Medium {
 };
 
 vec4 WeatherSystems(vec3 body);
-float CloudShadow(vec3 worldPosition, float blur);
+float CloudShadow(vec3 worldPosition, float footprint);
 float CloudShadow(vec3 worldPosition);
 vec3 QuaternionRotate(vec4 q, vec3 v);
 
@@ -62,38 +62,23 @@ Haze MeanHaze() {
 
 }
 
-// Relative humidity from the weather overhead: cloudy air is moist, clear air between systems dry.
-float Humidity(vec3 worldPosition) {
+// Relative humidity of the air mass round the camera, from the mean cover within tens of kilometres; fog and rain raise it.
+float Humidity() {
 
-    if (frame.cloudShell.w <= 0.0) {
-
-        return 0.7;
-
-    }
-
-    float cover = WeatherSystems(QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz)).a;
-
-    // A map texel averages clear and cloudy air, so it never reaches the saturated humidity of the cloud itself; fog and rain near the camera do.
-    float climate = clamp(0.45 + 0.42 * sqrt(cover), 0.35, 0.85);
-    float near = 1.0 - smoothstep(60000.0, 220000.0, length(worldPosition - frame.cameraPosition.xyz));
-
-    return max(climate, weather.fog.z * near);
+    return frame.cloudShell.w <= 0.0 ? 0.7 : max(clamp(0.45 + 0.42 * sqrt(weather.nearby.y), 0.35, 0.85), weather.fog.z);
 
 }
 
-Haze HazeAt(vec3 worldPosition) {
-
-    // Scattering grows as (1 - RH)^-gamma with gamma near one half, normalised to one at 70 % humidity.
-    float growth = pow((1.0 - Humidity(worldPosition)) / 0.3, -0.5);
-
-    return Haze(growth, 1.0);
-
-}
-
-// The camera's own haze, used along every ray it sees: the sky tables and the ground haze then agree at the horizon.
+// One haze a frame for every table and ray: sky and ground then agree at the horizon, and it drifts only as the camera crosses air masses.
 Haze CameraHaze() {
 
-    return HazeAt(frame.cameraPosition.xyz);
+    // Scattering grows as (1 - RH)^-gamma with gamma near one half, normalised to one at 70 % humidity.
+    float growth = pow((1.0 - Humidity()) / 0.3, -0.5);
+
+    // From above the weather a view takes in many air masses, so the haze goes to its mean.
+    float altitude = length(frame.cameraPosition.xyz - frame.atmosphereCenter.xyz) - frame.atmosphereCenter.w;
+
+    return Haze(mix(growth, 1.0, smoothstep(2.0 * frame.rayleighScattering.w, frame.atmosphereShape.x - frame.atmosphereCenter.w, altitude)), 1.0);
 
 }
 
@@ -366,6 +351,13 @@ ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirect
 
 }
 
+// Zenith angle where the sky starts: straight up inside the air, the atmosphere's limb from outside it, so the table spends no rows on empty space.
+float SkyViewStart(float viewHeight) {
+
+    return viewHeight > TopRadius() ? PI - asin(TopRadius() / viewHeight) : 0.0;
+
+}
+
 // Hillaire's sky-view mapping: latitude packed towards the horizon, azimuth relative to the sun.
 vec2 SkyViewUv(bool groundHit, float viewZenithCos, float lightViewCos, float viewHeight) {
 
@@ -373,12 +365,13 @@ vec2 SkyViewUv(bool groundHit, float viewZenithCos, float lightViewCos, float vi
     float beta = acos(clamp(horizon / viewHeight, -1.0, 1.0));
     float zenithHorizonAngle = PI - beta;
     float zenith = acos(clamp(viewZenithCos, -1.0, 1.0));
+    float start = SkyViewStart(viewHeight);
 
     vec2 uv;
 
     if (!groundHit) {
 
-        float coord = 1.0 - sqrt(max(1.0 - zenith / zenithHorizonAngle, 0.0));
+        float coord = 1.0 - sqrt(clamp(1.0 - (zenith - start) / (zenithHorizonAngle - start), 0.0, 1.0));
 
         uv.y = coord * 0.5;
 
@@ -407,7 +400,7 @@ void SkyViewParams(vec2 uv, float viewHeight, out float viewZenithCos, out float
 
         float coord = 1.0 - uv.y * 2.0;
 
-        zenith = zenithHorizonAngle * (1.0 - coord * coord);
+        zenith = mix(zenithHorizonAngle, SkyViewStart(viewHeight), coord * coord);
 
     } else {
 
@@ -422,7 +415,7 @@ void SkyViewParams(vec2 uv, float viewHeight, out float viewZenithCos, out float
 
 }
 
-// Sky luminance per unit sun illuminance from the sky-view LUT, for a camera inside the atmosphere.
+// Sky luminance per unit sun illuminance from the sky-view LUT, for a camera at any height.
 vec3 SkyViewLuminance(vec3 origin, vec3 direction, vec3 sunDirection) {
 
     float viewHeight = length(origin);
@@ -633,78 +626,40 @@ vec3 EclipseSky(vec3 origin, vec3 direction) {
 
 }
 
-// Light scattered in front of a surface from high above, marched per pixel with steps crowding towards the dense air below.
-ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
+// Froxel slices start where a view ray first dips into the dense air, within two Rayleigh scale heights of the ground, and lengthen geometrically from there: the same slices serve from the ground and from orbit.
+const float AerialCurve = 7.0;
 
-    const int Samples = 24;
-
-    ScatteringResult result;
-
-    result.luminance = vec3(0.0);
-    result.transmittance = vec3(1.0);
+float AerialStart(vec3 origin, vec3 direction) {
 
     float near;
     float far;
+    bool hit = RaySphere(origin, direction, BottomRadius() + 2.0 * frame.rayleighScattering.w, near, far);
 
-    if (!RaySphere(origin, direction, TopRadius(), near, far) || far < 0.0) {
-
-        return result;
-
-    }
-
-    float start = max(near, 0.0);
-    float span = min(distance, far) - start;
-
-    if (span <= 0.0) {
-
-        return result;
-
-    }
-
-    // From high above, the air over the surface below is what hazes it, whatever the weather under the camera.
-    Haze haze = HazeAt(origin + direction * min(distance, far) + frame.atmosphereCenter.xyz);
-    float cosTheta = dot(direction, frame.sunDirection.xyz);
-    float rayleighPhase = RayleighPhase(cosTheta);
-    float miePhase = MiePhase(cosTheta, haze);
-    float previous = 0.0;
-    vec3 lost = vec3(0.0);
-
-    for (int i = 1; i <= Samples; i++) {
-
-        float u = 1.0 - float(Samples - i) / float(Samples);
-        float t = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
-        float dt = (t - previous) * span;
-
-        vec3 p = origin + direction * (start + (previous + t) * 0.5 * span);
-        vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
-
-        ShadowedScatterStep(p, dt, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
-
-        previous = t;
-
-    }
-
-    return result;
+    // A ray that misses the dense air starts at its lowest point, which is where one that grazes it starts too.
+    return max(hit ? near : -dot(origin, direction), 0.0);
 
 }
 
-vec3 FroxelAerialPerspective(vec3 radiance, float distance, vec2 fragCoord, float opacity) {
+// Distance past the start at which slice k of the froxels ends.
+float AerialSliceEnd(float k) {
 
-    float maxDistance = frame.aerialPerspective.x;
+    return frame.aerialPerspective.x * (exp(AerialCurve * k / (frame.aerialPerspective.y - 1.0)) - 1.0) / (exp(AerialCurve) - 1.0);
+
+}
+
+vec3 FroxelAerialPerspective(vec3 radiance, vec3 direction, float distance, vec2 fragCoord, float opacity) {
+
     float slices = frame.aerialPerspective.y;
+    float start = AerialStart(PlanetRelative(frame.cameraPosition.xyz), direction);
+    float past = max(distance - start, 0.0);
+    float k = log(1.0 + past / frame.aerialPerspective.x * (exp(AerialCurve) - 1.0)) / AerialCurve * (slices - 1.0);
+    vec3 coord = vec3(fragCoord * frame.viewport.zw, (k + 0.5) / slices);
 
-    // Slice k ends at maxDistance * ((k + 1) / slices)^2, which puts its texel centre here.
-    float depth = sqrt(distance / maxDistance) - 0.5 / slices;
-    vec3 coord = vec3(fragCoord * frame.viewport.zw, max(depth, 0.5 / slices));
-    vec4 ap = texture(aerialPerspective, coord);
+    // Short of the start only the thin high air lies behind, which the first slice holds.
+    float fade = min(distance / max(start, 1e-3), 1.0);
 
-    // Per channel, so distant ground and cloud redden through the haze instead of greying.
-    vec3 transmittance = texture(aerialTransmittance, coord).rgb;
-
-    float first = maxDistance / (slices * slices);
-    float fade = clamp(distance / first, 0.0, 1.0);
-
-    return radiance * mix(vec3(1.0), transmittance, fade) + ap.rgb * (fade * opacity) * frame.sunIlluminance.rgb;
+    // Transmittance per channel, so distant ground and cloud redden through the haze instead of greying.
+    return radiance * mix(vec3(1.0), texture(aerialTransmittance, coord).rgb, fade) + texture(aerialPerspective, coord).rgb * (fade * opacity) * frame.sunIlluminance.rgb;
 
 }
 
@@ -726,7 +681,7 @@ vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
 
 }
 
-// Aerial perspective between the camera and a surface; radiance is before exposure. aerialPerspective.w picks the method.
+// Aerial perspective between the camera and a surface; radiance is before exposure.
 vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, float opacity) {
 
     if (!AtmosphereEnabled() || frame.aerialPerspective.z < 0.5) {
@@ -737,20 +692,8 @@ vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, f
 
     vec3 offset = worldPosition - frame.cameraPosition.xyz;
     float distance = length(offset);
-    float marched = frame.aerialPerspective.w;
 
-    vec3 froxel = marched < 1.0 ? FroxelAerialPerspective(radiance, distance, fragCoord, opacity) : radiance;
-
-    if (marched <= 0.0) {
-
-        return ApplyFog(froxel, worldPosition, opacity);
-
-    }
-
-    ScatteringResult r = MarchToSurface(PlanetRelative(frame.cameraPosition.xyz), offset / max(distance, 1e-5), distance);
-    vec3 direct = radiance * r.transmittance + r.luminance * opacity * frame.sunIlluminance.rgb;
-
-    return ApplyFog(mix(froxel, direct, marched), worldPosition, opacity);
+    return ApplyFog(FroxelAerialPerspective(radiance, offset / max(distance, 1e-5), distance, fragCoord, opacity), worldPosition, opacity);
 
 }
 

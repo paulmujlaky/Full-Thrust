@@ -259,20 +259,7 @@ void main() {
         float r = length(origin);
         bool ground = HitsGround(origin, direction);
 
-        // The same altitude weight that hands the ground's haze from froxels to a per-pixel march hands the sky from its table to one, so sky and haze agree at every height.
-        float marched = frame.aerialPerspective.w;
-
-        if (marched < 1.0) {
-
-            sky = SkyViewLuminance(origin, direction, frame.sunDirection.xyz);
-
-        }
-
-        if (marched > 0.0) {
-
-            sky = mix(sky, IntegrateScattering(origin, direction, frame.sunDirection.xyz, 32, 1e12, CameraHaze()).luminance, marched);
-
-        }
+        sky = SkyViewLuminance(origin, direction, frame.sunDirection.xyz);
 
         if (r < TopRadius()) {
 

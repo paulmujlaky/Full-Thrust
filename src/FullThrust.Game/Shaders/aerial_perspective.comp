@@ -11,10 +11,6 @@ layout(set = 1, binding = 2, rgba16f) uniform writeonly image3D transmittanceTar
 // Steps no longer than this within a slice: far slices run tens of kilometres, where two steps miss how fast the air thins along a grazing ray and band the sunset haze.
 const float SliceStep = 5000.0;
 
-// Far slices step further than cloud shadows are wide, so their shadow fades out rather than aliasing.
-const float ShadowFadeStart = 40000.0;
-const float ShadowFadeEnd = 120000.0;
-
 // One thread per screen column marches its view ray once, storing in-scattering and mean transmittance at each slice end.
 void main() {
 
@@ -48,12 +44,11 @@ void main() {
 
     }
 
-    float maxDistance = frame.aerialPerspective.x;
-
     float cosTheta = dot(direction, sunDirection);
     float rayleighPhase = RayleighPhase(cosTheta);
     Haze haze = CameraHaze();
     float miePhase = MiePhase(cosTheta, haze);
+    float first = AerialStart(origin, direction);
 
     ScatteringResult result;
 
@@ -63,10 +58,10 @@ void main() {
     vec3 lost = vec3(0.0);
     float start = 0.0;
 
+    // Slice 0 holds the thin air above the first dip into the dense air; the rest lengthen from there.
     for (int k = 0; k < size.z; k++) {
 
-        float s = float(k + 1) / float(size.z);
-        float end = maxDistance * s * s;
+        float end = first + AerialSliceEnd(float(k));
 
         float a = max(start, enter);
         float b = min(end, far);
@@ -81,8 +76,7 @@ void main() {
                 float t = a + (float(i) + 0.5) * dt;
                 vec3 p = origin + direction * t;
                 vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
-                // Steps longer than a cloud shadow is wide would alias it as the slices move with the camera; they take the smooth weather map instead.
-                float visibility = mix(CloudShadow(p + frame.atmosphereCenter.xyz, smoothstep(150.0, 1500.0, dt)), 1.0, smoothstep(ShadowFadeStart, ShadowFadeEnd, t)) * dot(eclipse, vec3(1.0 / 3.0));
+                float visibility = CloudShadow(p + frame.atmosphereCenter.xyz, dt) * dot(eclipse, vec3(1.0 / 3.0));
 
                 ShadowedScatterStep(p, dt, sunDirection, rayleighPhase, miePhase, visibility, eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
 

@@ -26,7 +26,6 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
     private VolumePrimitive _nearest;
     private double _nearestDistance = double.MaxValue;
-    private double _heightAbove;
 
     public CloudSource(CelestialSystem system, FloatingOrigin origin, WeatherSystem weather) {
 
@@ -63,9 +62,6 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
     }
 
     public bool HasLayer => _nearestDistance != double.MaxValue;
-
-    // Camera height above the top of the nearest layer.
-    public double HeightAbove => _heightAbove;
 
     // The layer of the body nearest the camera, as of the last Update.
     public VolumePrimitive Nearest => _nearest;
@@ -131,7 +127,6 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
                 _nearest = primitive;
                 _nearestDistance = distance;
-                _heightAbove = altitude - clouds.BaseAltitude - clouds.Thickness;
 
             }
 

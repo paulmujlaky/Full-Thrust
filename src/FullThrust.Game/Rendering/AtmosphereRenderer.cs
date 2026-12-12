@@ -33,9 +33,6 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private const int AerialHeight = 108;
     private const int AerialSlices = 64;
 
-    private const double MarchFromAltitude = 30_000;
-    private const double MarchBlend = 10_000;
-
     private readonly DeviceEx _device;
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
@@ -56,7 +53,6 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private CelestialBody? _built;
     private float3 _center;
     private float _aerialDistance;
-    private float _marchWeight;
 
     public AtmosphereRenderer(DeviceEx device, ShaderLibrary shaders, FrameResources frames, CelestialSystem system, FloatingOrigin origin) {
 
@@ -132,14 +128,10 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
 
             _center = SpaceMath.ToFloat(_system.StateAt(best.Index, universalTime).Position - _origin.Origin);
 
-            // Far enough to reach the far edge of the atmosphere past the horizon.
-            var r = (camera - _system.StateAt(best.Index, universalTime).Position).Length();
+            // The longest path through the air: a ray grazing the ground from top to top.
             var top = best.Radius + best.Atmosphere!.Scattering!.Height;
 
-            _aerialDistance = (float)(Math.Sqrt(Math.Max(r * r - best.Radius * best.Radius, 0)) + Math.Sqrt(top * top - best.Radius * best.Radius));
-
-            // Froxels lose the steep density gradient along long downward paths, so high cameras march per pixel.
-            _marchWeight = (float)Math.Clamp((r - best.Radius - MarchFromAltitude) / MarchBlend + 0.5, 0, 1);
+            _aerialDistance = (float)(2 * Math.Sqrt(top * top - best.Radius * best.Radius));
 
         }
 
@@ -168,7 +160,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
             MieExtinction = new float4(mieExtinction, mieExtinction, mieExtinction, (float)s.BoundaryLayer),
             OzoneAbsorption = new float4(Vector(s.Ozone), (float)s.OzoneCenter),
             GroundAlbedo = new float4(Vector(s.GroundAlbedo), (float)s.BoundaryLayerHeight),
-            AerialPerspective = new float4(_aerialDistance, AerialSlices, 1, _marchWeight),
+            AerialPerspective = new float4(_aerialDistance, AerialSlices, 1, 0),
 
         };
 

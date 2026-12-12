@@ -5,7 +5,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 7, r16f) uniform writeonly image2D cloudShadowTarget;
+layout(set = 1, binding = 7, r16f) uniform writeonly image3D cloudShadowTarget;
 
 // The first eight fields of VolumePrimitive; push constants stop at 128 bytes.
 layout(push_constant) uniform Push {
@@ -26,11 +26,11 @@ const int Steps = 24;
 // A grazing sun crosses hundreds of kilometres of layer; past this the light is gone anyway.
 const float MaxCrossing = 14000.0;
 
-// Each texel marches its line of sunlight through the layer on the sun side of its base and stores the transmittance.
+// Each texel of each grid marches its line of sunlight through the layer on the sun side of its base and stores the transmittance.
 void main() {
 
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 size = imageSize(cloudShadowTarget);
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(cloudShadowTarget);
 
     if (any(greaterThanEqual(texel, size))) {
 
@@ -42,12 +42,9 @@ void main() {
 
     vec3 u;
     vec3 v;
-    vec3 center = CloudShadowCenter(u, v);
-    vec2 s = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
-    vec2 offset = CloudShadowUnwarp(s) * (0.5 * CloudShadowExtent);
-
-    // Width of this texel on the ground: the warp makes it a tenth of the average under the camera.
-    float texelSize = CloudShadowExtent / float(size.x) * (CloudShadowWarp + 2.0 * (1.0 - CloudShadowWarp) * max(abs(s.x), abs(s.y)));
+    vec3 center = CloudShadowCenter(texel.z, u, v);
+    vec2 offset = ((vec2(texel.xy) + 0.5) / vec2(size.xy) - 0.5) * CloudShadowSide(texel.z);
+    float texelSize = CloudShadowSide(texel.z) / float(size.x);
 
     vec3 sun = frame.sunDirection.xyz;
     vec3 line = center + u * offset.x + v * offset.y - layer.params0.xyz;
@@ -70,8 +67,8 @@ void main() {
     float dt = (end - start) / float(Steps);
     float depth = 0.0;
 
-    // Wisps finer than a texel or a step alias differently each time the map moves under the camera, which shimmers on the ground; the shadow of a whole cloud does not need them.
-    volumeFootprint = max(max(3.0 * texelSize, dt), 250.0);
+    // Detail finer than a texel or a step would alias; the shadow of a whole cloud does not need its wisps.
+    volumeFootprint = max(max(2.0 * texelSize, dt), 250.0);
     cloudBillows = false;
 
     for (int i = 0; i < Steps; i++) {

@@ -8,7 +8,7 @@ public enum CloudQuality {
 
 }
 
-// The cloud layer's cost by quality: lit samples along each view ray (which also sets its search budget), steps towards the sun from each, and the cloud shadow map's resolution.
+// The cloud layer's cost by quality: how finely each view ray strides through it, steps towards the sun from each, and the cloud shadow map's resolution.
 public static class CloudPresets {
 
     public static CloudQuality Parse(string? value) {
@@ -35,9 +35,9 @@ public static class CloudPresets {
 
         return quality switch {
 
-            CloudQuality.High => 512,
-            CloudQuality.Medium => 384,
-            _ => 256,
+            CloudQuality.High => 256,
+            CloudQuality.Medium => 192,
+            _ => 128,
 
         };
 
