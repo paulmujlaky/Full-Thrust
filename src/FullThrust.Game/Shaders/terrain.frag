@@ -678,11 +678,12 @@ void main() {
         float open = weights[0] + weights[1] + weights[3];
         float greenness = (2.0 * imageryTone.g - imageryTone.r - imageryTone.b) / max(imageryTone.r + imageryTone.g + imageryTone.b, 1e-4);
 
-        // The strip the waves wash is beach whatever the imagery, whose shallows bleed teal onto it.
-        float grass = smoothstep(0.08, 0.22, greenness) * (ocean ? smoothstep(0.4, 1.5, shore) : 1.0);
+        // The strip the waves wash is beach whatever the imagery, whose shallows bleed teal onto it; only beside the sea, or every low flat and pond bank would ring with it.
+        float washed = ocean ? smoothstep(0.0, 0.25, tileWater.sea) * (1.0 - smoothstep(0.4, 1.5, shore)) : 0.0;
+        float grass = smoothstep(0.08, 0.22, greenness) * (1.0 - washed);
 
-        // Bright bare ground is sand only on the low coast: inland it is dry soil, which the rippled beach sand would comb into the grass around it.
-        float coastal = ocean ? smoothstep(3.0, 1.5, shore) : 0.0;
+        // Bright bare ground is sand only on the low coast: inland it is dry soil, which the rippled beach sand would comb into the grass around it. Near a lake shore is its height above the lake, not the sea.
+        float coastal = ocean ? smoothstep(3.0, 1.5, shore) * (1.0 - smoothstep(0.0, 0.25, tileWater.water - tileWater.sea)) : 0.0;
         float sand = (1.0 - grass) * coastal * smoothstep(0.14, 0.26, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
 
         weights[0] = mix(weights[0], open * grass, regrade);
