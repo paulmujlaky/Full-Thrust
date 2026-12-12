@@ -11,8 +11,6 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D resolved;
 
 layout(push_constant) uniform Push {
 
-    mat4 previousViewProjection;
-
     // xyz: this frame's floating origin minus the previous one; w: weight of the new frame.
     vec4 originShift;
 
@@ -105,7 +103,7 @@ void main() {
     vec4 mean = sum / 9.0;
     vec4 spread = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * 1.5;
 
-    // History lives on the centres of the 2x2 blocks, whichever pixel was marched: a still camera reads it texel for texel, never resampled.
+    // History lives on the block centres the rays pass through: a still camera reads it texel for texel, never resampled.
     vec2 centre = vec2(pixel) * 2.0 + 1.0;
     vec2 ndc = centre * frame.viewport.zw * 2.0 - 1.0;
     float signedDistance = texelFetch(distances, pixel, 0).r;
@@ -127,7 +125,7 @@ void main() {
 
     }
 
-    vec4 clip = pc.previousViewProjection * vec4(position, 1.0);
+    vec4 clip = frame.previousViewProjection * vec4(position, 1.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
     float weight = pc.originShift.w;

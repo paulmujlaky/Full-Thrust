@@ -10,16 +10,16 @@ layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D volumeColor;
 layout(set = 1, binding = 5, r32f) uniform writeonly image2D volumeDepth;
 layout(set = 1, binding = 6, r32f) uniform writeonly image2D volumeDistance;
 
-// x: this frame's jitter offset, so successive frames sample between each other's steps; yz: which pixel of each 2x2 block is marched this frame.
+// This frame's offset of the march samples, so successive frames sample between each other's steps.
 layout(push_constant) uniform Push {
 
-    vec4 params;
+    float jitter;
 
 } pc;
 
 const int MaxSegments = 8;
 
-// Half resolution: each invocation marches the view ray of one pixel of its 2x2 block, a different one each frame, in front-to-back order of primitives.
+// Half resolution: each invocation marches the view ray through the centre of its 2x2 block, in front-to-back order of primitives.
 void main() {
 
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -30,8 +30,11 @@ void main() {
 
     }
 
-    ivec2 full = min(pixel * 2 + ivec2(pc.params.yz), ivec2(frame.viewport.xy) - 1);
-    float depth = texelFetch(sceneDepth, full, 0).r;
+    // The ray ends at the block's nearest or farthest surface, in a checkerboard: both sides of a silhouette keep samples for the composite to pick from.
+    vec4 depths = textureGather(sceneDepth, (vec2(pixel) + 0.5) * 2.0 * frame.viewport.zw);
+    float nearest = max(max(depths.x, depths.y), max(depths.z, depths.w));
+    float farthest = min(min(depths.x, depths.y), min(depths.z, depths.w));
+    float depth = ((pixel.x + pixel.y) & 1) == 0 ? nearest : farthest;
 
     imageStore(volumeDepth, pixel, vec4(depth));
 
@@ -46,7 +49,8 @@ void main() {
 
     }
 
-    vec2 ndc = (vec2(full) + 0.5) * frame.viewport.zw * 2.0 - 1.0;
+    vec2 centre = vec2(pixel) * 2.0 + 1.0;
+    vec2 ndc = centre * frame.viewport.zw * 2.0 - 1.0;
     vec3 view = vec3((ndc.x - frame.jitter.x) / frame.projection[0][0], (ndc.y - frame.jitter.y) / frame.projection[1][1], -1.0);
     vec3 direction = normalize(transpose(mat3(frame.view)) * view);
     vec3 origin = frame.cameraPosition.xyz;
@@ -110,7 +114,7 @@ void main() {
     float inverseDepth = 0.0;
     float depthWeight = 0.0;
 
-    float jitter = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))) + pc.params.x);
+    float jitter = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))) + pc.jitter);
 
     // What the pixel mostly shows moves with the craft (exhaust, plasma) or with the ground and air (clouds, smoke).
     float craftWeight = 0.0;
@@ -136,7 +140,7 @@ void main() {
         // A cloud kilometres behind the engine must not put the nearby flame behind that much haze.
         float depth = layer.depth / layer.depthWeight;
         vec3 position = origin + direction * depth;
-        luminance += transmission * ApplyAerialPerspective(layer.luminance, position, vec2(full) + 0.5, 1.0 - layer.transmittance);
+        luminance += transmission * ApplyAerialPerspective(layer.luminance, position, centre, 1.0 - layer.transmittance);
         float weight = transmission * layer.depthWeight;
         inverseDepth += weight / max(depth, 0.01);
         depthWeight += weight;

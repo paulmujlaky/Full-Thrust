@@ -10,8 +10,6 @@ namespace FullThrust.Game.Rendering.Volumetrics;
 [StructLayout(LayoutKind.Sequential)]
 public struct ResolvePush {
 
-    public float4x4 PreviousViewProjection;
-
     // xyz: floating origin now minus then; w: weight of the new frame.
     public float4 OriginShift;
 
@@ -72,7 +70,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private int _written;
     private bool _historyValid;
     private long _frameCount;
-    private float4x4 _previousViewProjection;
     private double3 _previousOrigin;
     private float3 _previousCraftPosition;
     private floatQuat _previousCraftRotation = floatQuat.Identity;
@@ -142,7 +139,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        _march = new ComputeKernel(device, shaders, "volumetrics.comp", frames.SetLayout, _setLayout, ByteSize.Of<float4>());
+        _march = new ComputeKernel(device, shaders, "volumetrics.comp", frames.SetLayout, _setLayout, ByteSize.Of<float>());
 
         _resolveLayout = Descriptors.CreateLayout(device, [
 
@@ -316,7 +313,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         WriteHulls(_hullMapped[frame.FrameIndex].AsSpan<byte>());
 
-        var viewProjection = frame.View * frame.Projection;
         var origin = _origin.Origin;
 
         if (_volumes.Count == 0) {
@@ -328,16 +324,13 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         }
 
         // Golden-ratio steps of the march offset, so frames fill in between each other's samples.
-        var jitter = (float)(_frameCount * 0.6180339887 % 1.0);
+        var jitter = (float)(_frameCount++ * 0.6180339887 % 1.0);
 
-        // Each frame marches a different pixel of every 2x2 block, so over four frames every full-resolution pixel is seen.
-        var phase = (int)(_frameCount++ % 4);
-        var offset = new float2(phase is 1 or 2 ? 1 : 0, phase is 1 or 3 ? 1 : 0);
         var x = ComputeKernel.Groups(_color.Width, GroupSize);
         var y = ComputeKernel.Groups(_color.Height, GroupSize);
 
         Barriers.ShadersToCompute(cmd);
-        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], new float4(jitter, offset.X, offset.Y, 0), x, y, 1);
+        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], jitter, x, y, 1);
         Barriers.ComputeToShaders(cmd);
 
         _written = 1 - _written;
@@ -346,7 +339,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         var push = new ResolvePush {
 
-            PreviousViewProjection = _previousViewProjection,
             OriginShift = new float4(SpaceMath.ToFloat(origin - _previousOrigin), _historyValid ? NewFrameWeight : 1.0f),
             Motion = new float4(_previousCraftPosition - Rotate(turn, CraftPosition), GroundBody),
             CraftTurn = ToFloat4(turn),
@@ -359,7 +351,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _resolve.Dispatch(cmd, frame.FrameSet, _resolveSets[_written], push, x, y, 1);
         Barriers.ComputeToShaders(cmd);
 
-        _previousViewProjection = viewProjection;
         _previousOrigin = origin;
         _historyValid = true;
 
