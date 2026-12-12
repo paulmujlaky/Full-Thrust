@@ -54,7 +54,7 @@ public struct FrameUniforms {
     public float4 SkyIrradiance;
     public float4 GroundIrradiance;
 
-    // x exposure, y EV100, z unused, w seconds.
+    // x exposure, y EV100, z seconds since the last frame, w seconds.
     public float4 Exposure;
 
     public CascadeMatrices ShadowViewProjection;

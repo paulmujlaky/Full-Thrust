@@ -126,6 +126,9 @@ public sealed class Renderer : IDisposable {
 
     public double Seconds { get; set; }
 
+    // Seconds at the last frame, for the step animations take between frames.
+    private double _previousSeconds = double.NaN;
+
     public bool VSync {
 
         get => _vsync;
@@ -226,6 +229,7 @@ public sealed class Renderer : IDisposable {
 
         _previousViewProjection = unjittered;
         _previousJitter = jitter;
+        _previousSeconds = Seconds;
 
         var cmd = _commandBuffers[_frame];
 
@@ -382,7 +386,7 @@ public sealed class Renderer : IDisposable {
             SkyIrradiance = new float4(lighting.SkyIrradiance, 0),
             GroundIrradiance = new float4(lighting.GroundIrradiance, 0),
 
-            Exposure = new float4(lighting.Exposure, lighting.Ev100, 0, (float)(Seconds % 3600.0)),
+            Exposure = new float4(lighting.Exposure, lighting.Ev100, (float)Math.Clamp(double.IsNaN(_previousSeconds) ? 0 : Seconds - _previousSeconds, 0, 0.25), (float)(Seconds % 3600.0)),
 
             Viewport = new float4(Swapchain.Extent.Width, Swapchain.Extent.Height, 1.0f / Swapchain.Extent.Width, 1.0f / Swapchain.Extent.Height),
 

@@ -62,8 +62,14 @@ void main() {
     vec3 before = WaveDisplacement(waves, plane, spacing, gains, PreviousLayer);
     vec3 east = frame.waves[0].xyz;
     vec3 north = frame.waves[1].xyz;
-    vec3 position = world + east * shift.x + north * shift.z + local * shift.y;
-    vec3 previous = world + east * before.x + north * before.z + local * before.y;
+    // Breakers lift the shallows of an open shore as their foam runs over them.
+    vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
+    vec3 anchored = vec3(absolute.x, 0.0, absolute.y);
+    float surf = step(0.5, bed.y) * SurfHeight(bed.z, bed.x, bed.w, anchored, frame.exposure.w, wind);
+    float surfBefore = step(0.5, bed.y) * SurfHeight(bed.z, bed.x, bed.w, anchored, frame.exposure.w - frame.exposure.z, wind);
+
+    vec3 position = world + east * shift.x + north * shift.z + local * (shift.y + surf);
+    vec3 previous = world + east * before.x + north * before.z + local * (before.y + surfBefore);
 
     gl_Position = frame.viewProjection * vec4(position, 1.0);
 

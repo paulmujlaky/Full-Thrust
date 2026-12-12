@@ -271,11 +271,57 @@ WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthG
 
 }
 
+// How much swell reaches a shore this exposed in this wind, 0 to 1.
+float SurfSwell(float exposure, float wind) {
+
+    return exposure * mix(0.45, 1.0, smoothstep(3.0, 12.0, wind));
+
+}
+
+// The surf zone's share at offshore metres from the waterline: wider on a shore the swell reaches.
+float SurfZone(float offshore, float swell) {
+
+    return swell * (1.0 - smoothstep(35.0, 60.0 + 50.0 * swell, offshore));
+
+}
+
+// Bends the lines along the shore, so sets arrive unevenly and never as ruled stripes.
+float SurfWarp(vec3 position) {
+
+    return textureLod(cloudNoise, position * (1.0 / 256.0) + vec3(0.13, 0.71, 0.29), 0.0).r * 3.0 + textureLod(cloudNoise, position * (1.0 / 64.0), 0.0).g;
+
+}
+
+// A phase rising with time carries each crest shoreward: 0 at a crest, rising seaward behind it to 1 at the next.
+float SurfPhase(float offshore, float warp, float time) {
+
+    return fract(offshore / 16.0 + warp + time / 9.0);
+
+}
+
+// Metres a breaker lifts the water at a body-fixed position, depth deep: a steep shoreward face and a long seaward back, no higher than the water is deep.
+float SurfHeight(float offshore, float depth, float exposure, vec3 position, float time, float wind) {
+
+    float zone = SurfZone(offshore, SurfSwell(exposure, wind));
+
+    if (zone <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    float f = SurfPhase(offshore, SurfWarp(position), time);
+    float profile = f < 0.85 ? exp(-5.0 * f) : mix(exp(-4.25), 1.0, smoothstep(0.85, 1.0, f));
+
+    return zone * min(0.45 * depth, 1.3) * profile;
+
+}
+
 // Surf on an exposed shore, offshore in metres from the waterline: breakers parallel to the beach march up it, whitewater trailing each, with swash lace at the waterline. x foam, y how stirred the water is.
 vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float time, float wind, float metresPerPixel) {
 
-    float swell = exposure * mix(0.45, 1.0, smoothstep(3.0, 12.0, wind));
-    float zone = swell * (1.0 - smoothstep(35.0, 60.0 + 50.0 * swell, offshore));
+    float swell = SurfSwell(exposure, wind);
+    float zone = SurfZone(offshore, swell);
 
     if (zone <= 0.0) {
 
@@ -283,14 +329,13 @@ vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float 
 
     }
 
-    // Bends the lines along the shore, so sets arrive unevenly and never as ruled stripes.
-    float warp = texture(cloudNoise, position * (1.0 / 256.0) + vec3(0.13, 0.71, 0.29)).r * 3.0 + texture(cloudNoise, position * (1.0 / 64.0)).g;
+    float warp = SurfWarp(position);
     // The fine lace averages out to grey once a pixel spans its holes, rather than sparkling.
     float fine = mix(texture(cloudNoise, position * (1.0 / 12.0) + vec3(0.0, time * 0.01, 0.0)).a, 0.5, smoothstep(0.5, 3.0, metresPerPixel));
     float lace = smoothstep(0.35, 0.75, fine * 0.6 + texture(cloudNoise, position * (1.0 / 40.0)).b * 0.6);
 
-    // A phase rising with time carries each crest shoreward; the bore's foam trails seaward behind it.
-    float f = fract(offshore / 16.0 + warp + time / 9.0);
+    // The bore's foam rides the crest and trails seaward behind it.
+    float f = SurfPhase(offshore, warp, time);
     float whitewater = smoothstep(0.0, 0.02, f) * exp(-6.0 * f);
     float breakers = zone * (whitewater * (0.55 + 0.45 * lace) + 0.2 * lace);
     float swash = swell * (1.0 - smoothstep(0.05, 0.4, depth)) * (0.35 + 0.65 * lace) * (0.65 + 0.35 * sin(time * 0.8 + warp * 4.0));

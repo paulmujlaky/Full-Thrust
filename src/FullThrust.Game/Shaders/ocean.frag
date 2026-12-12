@@ -90,6 +90,22 @@ void main() {
 
     surface.foam = max(surface.foam * smoothstep(1.0, 8.0, min(depth, bed.x)), surf.x);
 
+    // The breakers' faces and backs tilt the surface the vertices lifted, across a step no finer than the pixel.
+    if (surf.y > 0.0) {
+
+        float stride = max(footprint, 0.4);
+        vec3 anchored = vec3(absolute.x, 0.0, absolute.y);
+        vec4 bedEast = Bathymetry(vPlane + vec2(stride, 0.0));
+        vec4 bedNorth = Bathymetry(vPlane + vec2(0.0, stride));
+        float here = SurfHeight(bed.z, bed.x, bed.w, anchored, time, wind);
+        float east = SurfHeight(bedEast.z, bedEast.x, bedEast.w, anchored + vec3(stride, 0.0, 0.0), time, wind);
+        float north = SurfHeight(bedNorth.z, bedNorth.x, bedNorth.w, anchored + vec3(0.0, 0.0, stride), time, wind);
+        vec3 slope = (frame.waves[0].xyz * (east - here) + frame.waves[1].xyz * (north - here)) / stride;
+
+        surface.normal = normalize(surface.normal - (slope - up * dot(slope, up)));
+
+    }
+
     // The floor seen through the surface, bent by refraction where the floor there still lies under the water.
     vec3 refracted = refract(view, surface.normal, 1.0 / WaterIor);
     float path = depth / max(-dot(refracted, up), 0.05);
