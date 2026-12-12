@@ -99,6 +99,7 @@ public sealed class TerrainSites {
             if (grade > 0.35 && sample.Cover != TerrainCover.None) {
 
                 sample.Cover = _covers[i];
+                sample.NeighbourShare *= (float)(1 - grade);
 
             }
 

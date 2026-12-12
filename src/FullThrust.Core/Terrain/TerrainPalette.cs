@@ -152,6 +152,15 @@ public sealed class TerrainPalette {
 
         var albedo = ChannelColor(channel);
 
+        if (sample.NeighbourShare > 0) {
+
+            var neighbour = _coverChannels[(int)sample.Neighbour];
+
+            weights.Lerp(neighbour, sample.NeighbourShare);
+            albedo = float3.Lerp(albedo, ChannelColor(neighbour), sample.NeighbourShare);
+
+        }
+
         if (_cratered) {
 
             var mare = sample.Moisture;

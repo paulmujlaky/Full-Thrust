@@ -312,9 +312,13 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
 
         // Cover takes the nearest texel of a slightly jittered position, so class borders wander instead of following the texel grid.
         var jitter = Jitter(direction);
-        var cx = Math.Clamp((int)Math.Round(tx + jitter.X), 0, Side - 1);
-        var cy = Math.Clamp((int)Math.Round(ty + jitter.Y), 0, Side - 1);
+        var jx = Math.Clamp(tx + jitter.X, 1, Side - 2);
+        var jy = Math.Clamp(ty + jitter.Y, 1, Side - 2);
+        var cx = (int)Math.Round(jx);
+        var cy = (int)Math.Round(jy);
         var cover = (TerrainCover)entry.Cover[cy * Side + cx];
+
+        Neighbour(entry.Cover, Side, jx, jy, cover, out var neighbour, out var neighbourShare);
 
         // Bilinear share of maria.
         var bx = (int)Math.Floor(tx);
@@ -342,6 +346,8 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
             Height = height * HeightScale,
             Moisture = _cratered ? (float)mare : 0.5f,
             Cover = cover,
+            Neighbour = neighbour,
+            NeighbourShare = neighbourShare,
 
         };
 
@@ -353,6 +359,62 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         }
 
         return sample;
+
+    }
+
+    // The land cover with the most quadratic B-spline weight over the 3x3 texels around (x, y) after the centre's own, and its share of the two; water is left to TerrainWater.
+    private static void Neighbour(ReadOnlySpan<byte> covers, int side, double x, double y, TerrainCover centre, out TerrainCover neighbour, out float share) {
+
+        var cx = (int)Math.Round(x);
+        var cy = (int)Math.Round(y);
+
+        Span<double> wx = stackalloc double[3];
+        Span<double> wy = stackalloc double[3];
+        Span<double> shares = stackalloc double[TerrainCovers.Count];
+
+        TerrainWater.Quadratic(x - cx, wx);
+        TerrainWater.Quadratic(y - cy, wy);
+        shares.Clear();
+
+        for (var j = 0; j < 3; j++) {
+
+            for (var i = 0; i < 3; i++) {
+
+                var c = Math.Min((int)covers[(cy - 1 + j) * side + cx - 1 + i], TerrainCovers.Count - 1);
+
+                shares[c] += wx[i] * wy[j];
+
+            }
+
+        }
+
+        neighbour = TerrainCover.None;
+        share = 0;
+
+        var best = 0.0;
+
+        for (var c = 0; c < TerrainCovers.Count; c++) {
+
+            var candidate = (TerrainCover)c;
+
+            if (candidate == centre || candidate == TerrainCover.None || TerrainCovers.IsWater(candidate) || shares[c] <= best) {
+
+                continue;
+
+            }
+
+            best = shares[c];
+            neighbour = candidate;
+
+        }
+
+        if (best > 0) {
+
+            var own = shares[Math.Min((int)centre, TerrainCovers.Count - 1)];
+
+            share = (float)(best / (best + own));
+
+        }
 
     }
 

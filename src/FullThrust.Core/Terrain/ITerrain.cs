@@ -25,6 +25,10 @@ public struct TerrainSample {
     // Land cover from baked data, None where the provider has none and the palette's own rules apply.
     public TerrainCover Cover;
 
+    // The strongest other land cover nearby and its share against Cover, so class borders blend over a texel or so instead of stepping along the texel grid.
+    public TerrainCover Neighbour;
+    public float NeighbourShare;
+
 }
 
 // Height field over a body's surface, sampled by body-fixed unit direction.

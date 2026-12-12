@@ -680,11 +680,20 @@ void main() {
 
         // The strip the waves wash is beach whatever the imagery, whose shallows bleed teal onto it.
         float grass = smoothstep(0.08, 0.22, greenness) * (ocean ? smoothstep(0.4, 1.5, shore) : 1.0);
-        float sand = (1.0 - grass) * smoothstep(0.14, 0.26, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
+
+        // Bright bare ground is sand only on the low coast: inland it is dry soil, which the rippled beach sand would comb into the grass around it.
+        float coastal = ocean ? smoothstep(3.0, 1.5, shore) : 0.0;
+        float sand = (1.0 - grass) * coastal * smoothstep(0.14, 0.26, dot(imageryTone, vec3(0.2126, 0.7152, 0.0722)));
 
         weights[0] = mix(weights[0], open * grass, regrade);
         weights[1] = mix(weights[1], open * (1.0 - grass - sand), regrade);
         weights[3] = mix(weights[3], open * sand, regrade);
+
+        // Built-up and highland cover comes in blocks coarser than the verges and lawns between buildings: where the imagery is green, it is grass.
+        float reclaimed = weights[2] * grass * regrade;
+
+        weights[0] += reclaimed;
+        weights[2] -= reclaimed;
 
     }
 
