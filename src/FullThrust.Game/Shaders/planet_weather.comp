@@ -17,6 +17,31 @@ float Fbm(vec3 p) {
 
 }
 
+// Cubic B-spline filtered cover from four bilinear taps: a 20 km texel magnified to a region never shows its square.
+float SmoothCover(vec2 uv) {
+
+    vec2 size = vec2(textureSize(satellite, 0));
+    vec2 texel = uv * size - 0.5;
+    vec2 f = fract(texel);
+    vec2 base = floor(texel);
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    vec2 h0 = (base - 0.5 + w1 / g0) / size;
+    vec2 h1 = (base + 1.5 + w3 / g1) / size;
+
+    float a = textureLod(satellite, vec2(h0.x, h0.y), 0.0).a;
+    float b = textureLod(satellite, vec2(h1.x, h0.y), 0.0).a;
+    float c = textureLod(satellite, vec2(h0.x, h1.y), 0.0).a;
+    float d = textureLod(satellite, vec2(h1.x, h1.y), 0.0).a;
+
+    return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
+
+}
+
 float Gauss(float x, float width) {
 
     return exp(-(x * x) / (width * width));
@@ -99,7 +124,7 @@ void main() {
     // The NASA composite carries the cloud's real organisation (fronts, comma clouds, convective clusters, decks, clear subtropical highs); a slow warp keeps it alive.
     vec2 swirl = textureLod(cloudNoise, p * 2.7 + 0.41 + vec3(0.0, weather.evolve.x, 0.0), 0).gb - 0.5;
     vec2 seenUv = uv + swirl * vec2(0.005, 0.008);
-    float observed = textureLod(satellite, seenUv, 0.0).a;
+    float observed = SmoothCover(seenUv);
     float organised = textureLod(satellite, seenUv, 3.0).a;
     float speckle = clamp(abs(observed - textureLod(satellite, seenUv, 1.5).a) * 5.0, 0.0, 1.0);
 
