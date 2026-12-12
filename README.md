@@ -50,7 +50,7 @@ Earth and the Moon use real elevation, imagery and land cover baked into tile pa
 dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
 ```
 
-`fetch`, `prepare`, `earth` and `moon` run the steps one at a time. `stats <pack>` summarises a pack, and `map <pack> relief|cover|albedo <prefix> [lat lon span]` renders previews. `--sources` and `--output` move the cache and the packs, `--threads` limits the workers, and `--affinity <hex mask>` pins the bake to chosen cores. Set `FULLTHRUST_TERRAIN` to load packs from another folder. Tests bake small stand-in packs of their own. Data sources and licences are listed in `tools/FullThrust.TerrainBake/NOTICE.md`.
+`fetch`, `prepare`, `earth` and `moon` run the steps one at a time. `stats <pack>` summarises a pack, and `map <pack> relief|cover|albedo <prefix> [lat lon span]` renders previews. `terraces source|<pack> [<prefix>]` measures how far height rounding flattens and creases the ground. `--sources` and `--output` move the cache and the packs, `--threads` limits the workers, and `--affinity <hex mask>` pins the bake to chosen cores. Set `FULLTHRUST_TERRAIN` to load packs from another folder. Tests bake small stand-in packs of their own. Data sources and licences are listed in `tools/FullThrust.TerrainBake/NOTICE.md`.
 
 ## Captures
 
