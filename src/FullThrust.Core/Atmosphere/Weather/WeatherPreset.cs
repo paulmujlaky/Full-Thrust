@@ -43,7 +43,7 @@ public readonly record struct WeatherRegime {
 
     public static WeatherRegime For(WeatherPreset preset) => preset switch {
 
-        WeatherPreset.Clear => new WeatherRegime { Cover = 0.02, Depth = 0.15, Cumuliform = 1.0, Cirrus = 0.12, Humidity = 0.45, Wind = 3 },
+        WeatherPreset.Clear => new WeatherRegime { Cover = 0.02, Depth = 0.15, Cumuliform = 1.0, Cirrus = 0.04, Humidity = 0.45, Wind = 3 },
         WeatherPreset.Fair => new WeatherRegime { Cover = 0.3, Depth = 0.2, Cumuliform = 1.0, Cirrus = 0.3, Humidity = 0.6, Wind = 5 },
         WeatherPreset.Overcast => new WeatherRegime { Cover = 0.97, Depth = 0.3, Cumuliform = 0.15, Cirrus = 0.35, Humidity = 0.85, Wetness = 0.2, Wind = 7 },
         WeatherPreset.Storm => new WeatherRegime { Cover = 0.88, Depth = 1.0, Cumuliform = 0.85, Cirrus = 0.75, Humidity = 0.95, Wetness = 1.0, Wind = 14, Lightning = 12, Fog = 0.0004, FogHeight = 600 },

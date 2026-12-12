@@ -633,7 +633,7 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
 
     // The groups move cover between neighbourhoods without changing its mean, and fade once a pixel spans them.
     float mesoWeight = 1.0 - smoothstep(2000.0, 8000.0, volumeFootprint);
-    float local = clamp(cover + (meso - 0.5) * mix(0.3, 0.4, heaped) * (1.0 - cover * cover) * mesoWeight, 0.0, 1.0);
+    float local = clamp(cover + (meso - 0.5) * mix(0.3, 0.4, heaped) * min(cover * 3.0, 1.0) * (1.0 - cover * cover) * mesoWeight, 0.0, 1.0);
     float size = smoothstep(0.35, 0.85, meso * 0.5 + towers * 0.5);
     float top = min(mix(0.08, 1.0, depth) * mix(1.0, (0.45 + 0.8 * towers) * mix(0.8, 1.2, size), heaped), 1.0);
 
@@ -685,7 +685,8 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
 
         heap = clamp((heap - 0.5) * 1.5 + 0.5, 0.0, 1.0);
 
-        float rise = clamp((heap - 1.0 + local + cloudMargin) / max(local, 0.15), 0.0, 1.0);
+        // Negative outside the heaps, so the billows cannot raise cloud between them.
+        float rise = clamp((heap - 1.0 + local + cloudMargin) / max(local, 0.15), -1.0, 1.0);
         float upward = h / max(top, 0.02);
 
         // A dome over each heap, in units of its own size: flat at the base, round at the crown; billows push its surface into cauliflower lumps.
@@ -870,7 +871,7 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
         vec3 cell = body * v.params1.z;
         vec4 warp = texture(shapeNoise, CloudTurnA * cell * 0.036);
         vec4 systems = WeatherSystems(body);
-        float cover = clamp(systems.g * v.params1.y * (0.4 + 1.2 * UniformWorley(warp.g)), 0.0, 1.0);
+        float cover = clamp(systems.g * v.params1.y * (0.2 + 1.2 * UniformWorley(warp.g)), 0.0, 1.0);
 
         if (cover < 0.01) {
 
@@ -885,7 +886,7 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
         // Fibres a pixel spans average to the sheet's mean.
         fibres = mix(0.5, fibres, 1.0 - smoothstep(400.0, 2000.0, volumeFootprint));
 
-        float density = smoothstep(1.0 - cover, min(1.3 - cover, 1.0), fibres) * (0.5 + 0.5 * cover);
+        float density = smoothstep(1.0 - 0.7 * cover, min(1.3 - 0.7 * cover, 1.0), fibres) * (0.5 + 0.5 * cover);
 
         return VolumeSample(v.medium.w * density, vec3(0.0));
 
