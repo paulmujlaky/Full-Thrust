@@ -65,6 +65,21 @@ dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
 
 Useful game flags in a shot: `--sun <azimuth>,<elevation>`, `--ev100 <n>`, `--debug-view ao|cascades|levels`, `--disable-pass CloudShadows,ShadowMaps`, `--no-taa`, `--no-scatter`. F12 saves a screenshot in an interactive session.
 
+### Measuring motion
+
+A scripted camera makes a run repeatable frame for frame. `--time-scale 0` freezes the world, `--capture-fps <n>` steps the camera by pose instead of by the clock, `--warmup-frames <n>` settles the histories first, `--camera-climb <factor per second>` and `--camera-turn <deg/s>` add a climb and a turn to `--camera-speed`, and `--camera-hold <n>` renders each captured pose n times, so its capture is the settled image of that pose.
+
+`tools/FullThrust.FrameDiff` turns such captures into numbers, in 8-bit levels of luma:
+
+```
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- flicker <dir>           # still camera: what changes without cause
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- compare <moving> <held> # motion: each frame against its settled pose
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- wobble <dir>            # consecutive poses: crawling and flicker
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- steps <dir>             # a sweep: pops
+```
+
+`--rect x0,y0,x1,y1` limits a measure to part of the frame, and `--map <png>` writes it per pixel. The game also runs without a GPU under Mesa's lavapipe (`xvfb-run`), slowly but exactly, which is enough for these.
+
 ## Models
 
 To regenerate the scatter models (trees, shrubs, grasses, rocks) from `data/models/recipes-scatter.json`, run:
