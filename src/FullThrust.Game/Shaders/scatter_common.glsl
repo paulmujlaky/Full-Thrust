@@ -115,11 +115,11 @@ struct ScatterGeneration {
     // Block id, cube face, first cell x and y on the face.
     uvec4 b;
 
-    // Tile layer (-1 none), levels between tile and chunk, clearing count.
-    ivec4 tile;
+    // Clearing count.
+    ivec4 counts;
 
-    // Chunk offset inside the tile, albedo gain, the body radius.
-    vec4 tileOffset;
+    // The body radius in metres.
+    vec4 body;
 
     // Chunk centre in the body-fixed frame; w is 1 when the body has seas.
     vec4 center;
@@ -196,9 +196,6 @@ layout(std430, set = 1, binding = 12) readonly buffer Templates { ivec4 template
 layout(std430, set = 1, binding = 13) SCATTER_RW buffer Visibility { uint visibility[]; };
 
 layout(std430, set = 1, binding = 14) readonly buffer TerrainVertices { float terrainVertices[]; };
-
-layout(set = 1, binding = 15) uniform usampler2DArray scatterCover;
-layout(set = 1, binding = 16) uniform sampler2DArray scatterAlbedo;
 
 layout(std430, set = 1, binding = 17) readonly buffer Materials { ScatterMaterial materials[]; };
 

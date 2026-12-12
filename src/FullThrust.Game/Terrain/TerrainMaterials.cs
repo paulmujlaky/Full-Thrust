@@ -19,13 +19,6 @@ public struct ChannelVectors {
 
 }
 
-[InlineArray(TerrainMaterials.CanopyVectors)]
-public struct CanopyVectors {
-
-    private float4 _element;
-
-}
-
 // Mirrors TerrainBody in Shaders/terrain_materials.glsl (std140).
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainBodyUniforms {
@@ -54,9 +47,6 @@ public struct TerrainBodyUniforms {
     // x: body radius; y, z: street block length and street width in metres; w: farm lattice cells per unit of body direction.
     public float4 Streets;
 
-    // Baked imagery: x albedo gain, y saturation, z metres per unit of normalised tile height, w how much of the hue comes from the palette instead.
-    public float4 Imagery;
-
     // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
     public float4 Site;
 
@@ -65,9 +55,6 @@ public struct TerrainBodyUniforms {
 
     // rgb: linear albedo of distant forest canopy; w: 1 when the body has one.
     public float4 Canopy;
-
-    // ScatterCatalog.CanopyShares, four to a vector.
-    public CanopyVectors CanopyShares;
 
     // rgb: palette colour; w: relief depth of the channel's texture in metres, for parallax.
     public ChannelVectors Palette;
@@ -80,16 +67,6 @@ public struct TerrainBodyUniforms {
 
     // The channel slot of each land cover's ground material, four covers to a vector; -1 for none.
     public GroundSlotVectors GroundSlots;
-
-    // ImageryTrust of each channel slot.
-    public float4 Trust0;
-    public float4 Trust1;
-
-    // rgb: linear balance applied to imagery; w: TerrainData.ImageryGround.
-    public float4 Balance;
-
-    // rgb: linear haze taken off imagery before the balance.
-    public float4 Haze;
 
 }
 
@@ -110,8 +87,6 @@ public struct TerrainBodyArray {
 // Per-body detail texture arrays and uniforms mapping palette channels to layers.
 public sealed class TerrainMaterials : IDisposable {
 
-    public const int CanopyVectors = (ScatterCatalog.CanopyBands * TerrainCovers.Count + 3) / 4;
-
     public const int GroundSlotVectors = (TerrainCovers.Count + 3) / 4;
 
     public const int MaxBodies = 4;
@@ -124,12 +99,9 @@ public sealed class TerrainMaterials : IDisposable {
     private readonly BufferEx _uniforms;
     private TerrainBodyArray _bodyUniforms;
     private readonly VkSampler _sampler;
-    private readonly VkSampler _tileSampler;
-    private readonly VkSampler _coverSampler;
-    private readonly VkSampler _imagerySampler;
     private readonly VkDescriptorPool _pool;
 
-    public TerrainMaterials(DeviceEx device, GpuUploader uploader, float anisotropy, string texturesRoot, TerrainTileAtlas tiles, VkImageView imagery, IReadOnlyList<(TerrainData Data, TerrainPalette Palette, double Radius, ITerrain Terrain)> bodies) {
+    public TerrainMaterials(DeviceEx device, GpuUploader uploader, float anisotropy, string texturesRoot, IReadOnlyList<(TerrainData Data, TerrainPalette Palette, double Radius, ITerrain Terrain)> bodies) {
 
         _device = device;
 
@@ -221,63 +193,18 @@ public sealed class TerrainMaterials : IDisposable {
 
         }, null);
 
-        _tileSampler = device.CreateSampler(new VkSamplerCreateInfo {
-
-            MagFilter = VkFilter.Linear,
-            MinFilter = VkFilter.Linear,
-            MipmapMode = VkSamplerMipmapMode.Linear,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
-            AnisotropyEnable = anisotropy > 1,
-            MaxAnisotropy = Math.Min(anisotropy, 4.0f),
-            MaxLod = TerrainTileFormat.AlbedoMips,
-
-        }, null);
-
-        // Cover classes are integers, which cannot be filtered.
-        _coverSampler = device.CreateSampler(new VkSamplerCreateInfo {
-
-            MagFilter = VkFilter.Nearest,
-            MinFilter = VkFilter.Nearest,
-            MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
-
-        }, null);
-
-        // Clipmap levels wrap toroidally, and the shader picks the level, so one mip suffices.
-        _imagerySampler = device.CreateSampler(new VkSamplerCreateInfo {
-
-            MagFilter = VkFilter.Linear,
-            MinFilter = VkFilter.Linear,
-            MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.Repeat,
-            AddressModeV = VkSamplerAddressMode.Repeat,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
-            AnisotropyEnable = anisotropy > 1,
-            MaxAnisotropy = Math.Min(anisotropy, 4.0f),
-            MaxLod = 0,
-
-        }, null);
-
         SetLayout = Descriptors.CreateLayout(device, [
 
             Descriptors.Binding(0, VkDescriptorType.UniformBuffer, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(6, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, 1, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 1 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 },
 
         ]);
 
@@ -286,31 +213,6 @@ public sealed class TerrainMaterials : IDisposable {
         Descriptors.WriteUniformBuffer(device, Set, 0, _uniforms.VkBuffer, ByteSize.Of<TerrainBodyArray>());
         Descriptors.WriteImage(device, Set, 1, (_albedo ?? _fallback).View, _sampler);
         Descriptors.WriteImage(device, Set, 2, (_surface ?? _fallback).View, _sampler);
-        Descriptors.WriteImage(device, Set, 3, tiles.AlbedoView, _tileSampler);
-        Descriptors.WriteImage(device, Set, 4, tiles.HeightView, _tileSampler);
-        Descriptors.WriteImage(device, Set, 5, tiles.CoverView, _coverSampler);
-        Descriptors.WriteImage(device, Set, 6, imagery, _imagerySampler);
-
-    }
-
-    // Only before the first frame: every terrain draw reads these uniforms.
-    public void SetCanopyShares(GpuUploader uploader, int slot, ReadOnlySpan<float> shares) {
-
-        ref var body = ref _bodyUniforms[slot];
-        Span<float> padded = stackalloc float[CanopyVectors * 4];
-
-        shares[..Math.Min(shares.Length, padded.Length)].CopyTo(padded);
-
-        for (var v = 0; v < CanopyVectors; v++) {
-
-            body.CanopyShares[v] = new float4(padded[4 * v], padded[4 * v + 1], padded[4 * v + 2], padded[4 * v + 3]);
-
-        }
-
-        var staging = uploader.Stage<TerrainBodyArray>([_bodyUniforms]);
-
-        uploader.Commands.CopyBuffer(staging.VkBuffer, _uniforms.VkBuffer, [new VkBufferCopy { Size = ByteSize.Of<TerrainBodyArray>() }]);
-        uploader.Flush();
 
     }
 
@@ -327,8 +229,6 @@ public sealed class TerrainMaterials : IDisposable {
 
             Settlements = new float4((float)(radius / data.TownSpacing), (float)(radius / data.CitySpacing), (float)data.Settled, data.Seed & 0xFFFF),
             Streets = new float4((float)radius, (float)data.BlockLength, (float)data.StreetWidth, (float)(radius / data.FarmSpacing)),
-
-            Imagery = new float4((float)data.AlbedoGain, (float)data.AlbedoSaturation, (float)((terrain as ITerrainTileSource)?.HeightScale * short.MaxValue ?? 0), data.AlbedoSaturation <= 0 ? 1 : 0),
 
         };
 
@@ -353,28 +253,16 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
-        var balance = data.AlbedoBalance.Length == 3 ? data.AlbedoBalance : [1, 1, 1];
-
-        result.Balance = new float4((float)balance[0], (float)balance[1], (float)balance[2], (float)Math.Clamp(data.ImageryGround, 0, 1));
-
-        if (data.AlbedoHaze.Length == 3) {
-
-            result.Haze = new float4((float)data.AlbedoHaze[0], (float)data.AlbedoHaze[1], (float)data.AlbedoHaze[2], 0);
-
-        }
-
         Span<int> layerOf = stackalloc int[TerrainWeights.Count];
         Span<float> scaleOf = stackalloc float[TerrainWeights.Count];
         Span<int> macroLayerOf = stackalloc int[TerrainWeights.Count];
         Span<float> macroScaleOf = stackalloc float[TerrainWeights.Count];
-        Span<float> trustOf = stackalloc float[TerrainWeights.Count];
         Span<int> groundSlotOf = stackalloc int[GroundSlotVectors * 4];
 
         layerOf.Fill(-1);
         scaleOf.Fill(1);
         macroLayerOf.Fill(-1);
         macroScaleOf.Fill(1);
-        trustOf.Fill(1);
         groundSlotOf.Fill(-1);
 
         foreach (var material in data.Materials) {
@@ -393,7 +281,6 @@ public sealed class TerrainMaterials : IDisposable {
 
             layerOf[c] = layer;
             scaleOf[c] = scale;
-            trustOf[c] = (float)Math.Clamp(material.ImageryTrust, 0, 1);
 
             result.Palette[c] = new float4(color, (float)material.Relief);
             result.InverseMean[c] = InverseMean(mean);
@@ -433,7 +320,6 @@ public sealed class TerrainMaterials : IDisposable {
 
             layerOf[slot] = layer;
             scaleOf[slot] = (float)(1 / Math.Max(ground.TileSize, 0.01));
-            trustOf[slot] = (float)Math.Clamp(ground.ImageryTrust, 0, 1);
 
             result.Palette[slot] = new float4(color, (float)ground.Relief);
             result.InverseMean[slot] = InverseMean(mean);
@@ -454,8 +340,6 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
-        result.Trust0 = new float4(trustOf[0], trustOf[1], trustOf[2], trustOf[3]);
-        result.Trust1 = new float4(trustOf[4], trustOf[5], trustOf[6], trustOf[7]);
         result.Layers0 = new int4(layerOf[0], layerOf[1], layerOf[2], layerOf[3]);
         result.Layers1 = new int4(layerOf[4], layerOf[5], layerOf[6], layerOf[7]);
         result.TileScale0 = new float4(scaleOf[0], scaleOf[1], scaleOf[2], scaleOf[3]);
@@ -476,9 +360,6 @@ public sealed class TerrainMaterials : IDisposable {
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(SetLayout, null);
         _device.DestroySampler(_sampler, null);
-        _device.DestroySampler(_tileSampler, null);
-        _device.DestroySampler(_coverSampler, null);
-        _device.DestroySampler(_imagerySampler, null);
 
         _uniforms.Dispose();
         _albedo?.Dispose();

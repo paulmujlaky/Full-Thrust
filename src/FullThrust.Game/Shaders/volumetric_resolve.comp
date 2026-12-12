@@ -101,11 +101,14 @@ void main() {
 
     }
 
-    // Clip history to the neighbourhood's spread rather than its extremes: a jittered march is noisy enough that min-max lets moving history smear.
+    // Clip history to the neighbourhood's spread rather than its extremes: a dithered march is noisy enough that min-max lets moving history smear.
     vec4 mean = sum / 9.0;
     vec4 spread = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * 1.5;
 
-    // History lives on the centres of the 2x2 blocks, whichever pixel was marched: a still camera reads it texel for texel, never resampled.
+    // The march's dither is fixed per pixel, so time cannot average it away; the neighbourhood does instead.
+    now = mix(now, mean, 0.6);
+
+    // History lives on the centres of the 2x2 blocks, where the march casts its rays: a still camera reads it texel for texel, never resampled.
     vec2 centre = vec2(pixel) * 2.0 + 1.0;
     vec2 ndc = centre * frame.viewport.zw * 2.0 - 1.0;
     float signedDistance = texelFetch(distances, pixel, 0).r;
@@ -141,7 +144,7 @@ void main() {
 
     }
 
-    // The clip already rejects history that no longer fits; fast motion only shortens the memory a little, since the jittered march needs many frames to settle.
+    // The clip already rejects history that no longer fits; fast motion only shortens the memory a little.
     vec2 travel = (uv - centre * frame.viewport.zw) * vec2(size);
 
     weight = max(weight, mix(weight, 0.25, smoothstep(2.0, 16.0, length(travel))));

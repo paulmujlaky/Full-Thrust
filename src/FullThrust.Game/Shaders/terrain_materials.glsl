@@ -14,25 +14,13 @@ struct TerrainBody {
     vec4 macroScale1;
     vec4 settlements;
     vec4 streets;
-    vec4 imagery;
     vec4 site;
     vec4 pad;
     vec4 canopy;
-
-    // ScatterCatalog.CanopyShares: CanopyBands latitude bands of CoverCount covers, four to a vector.
-    vec4 canopyShares[41];
     vec4 palette[8];
     vec4 inverseMean[8];
     vec4 macroInverseMean[8];
     ivec4 groundSlots[5];
-    vec4 trust0;
-    vec4 trust1;
-
-    // rgb: linear balance applied to imagery; w: how strongly streamed imagery re-sorts grass, dry and beach.
-    vec4 balance;
-
-    // rgb: linear haze taken off imagery before the balance.
-    vec4 haze;
 
 };
 
@@ -42,12 +30,6 @@ int GroundSlot(TerrainBody body, uint cover) {
     uint c = min(cover, 19u);
 
     return body.groundSlots[c >> 2u][c & 3u];
-
-}
-
-float ImageryTrust(TerrainBody body, int channel) {
-
-    return channel < 4 ? body.trust0[channel] : body.trust1[channel - 4];
 
 }
 
@@ -62,100 +44,6 @@ layout(set = 1, binding = 1) uniform sampler2DArray albedoMaps;
 
 // BC3: a normal x, g normal y, r roughness, b occlusion.
 layout(set = 1, binding = 2) uniform sampler2DArray surfaceMaps;
-
-// Baked tiles, one layer per tile with a border around the node: albedo (sRGB), height normalised to [-1, 1], and TerrainCover classes.
-layout(set = 1, binding = 3) uniform sampler2DArray albedoTiles;
-layout(set = 1, binding = 4) uniform sampler2DArray heightTiles;
-layout(set = 1, binding = 5) uniform usampler2DArray coverTiles;
-
-// Streamed Web Mercator tiles, a toroidal window of ImageryTiles by ImageryTiles per layer, one zoom per layer. Mirrors ImageryStreamer.
-layout(set = 1, binding = 6) uniform sampler2DArray imageryClipmap;
-
-const int ImageryLevels = 6;
-const float ImageryTiles = 8.0;
-
-// Web Mercator position in whole-world units, from a body-fixed direction; y runs south.
-vec2 MercatorOf(vec3 bodyUp) {
-
-    float latitude = asin(clamp(bodyUp.y, -1.0, 1.0));
-    float longitude = atan(-bodyUp.z, bodyUp.x);
-
-    return vec2(longitude * (0.5 / PI) + 0.5, 0.5 - log(tan(0.25 * PI + 0.5 * latitude)) * (0.5 / PI));
-
-}
-
-// Streamed imagery from the finest level that is loaded here and not finer than a pixel, blended up from the coarser ones; a is its coverage.
-vec4 StreamedImagery(vec2 mercator, vec2 mercatorDx, vec2 mercatorDy, float metresPerPixel, float latitudeCos) {
-
-    vec4 result = vec4(0.0);
-
-    if (abs(mercator.y - 0.5) > 0.49) {
-
-        return result;
-
-    }
-
-    // Metres per texel at zoom 0; the zoom whose texel matches a pixel.
-    float zoomZero = 2.0 * PI * frame.imageryParams.w * latitudeCos / 256.0;
-    float sharp = log2(zoomZero / max(metresPerPixel, 1e-3));
-
-    for (int level = ImageryLevels - 1; level >= 0; level--) {
-
-        vec4 window = frame.imageryWindows[level];
-
-        if (window.w < 0.5) {
-
-            continue;
-
-        }
-
-        float tiles = exp2(window.z);
-        vec2 tile = mercator * tiles;
-        vec2 local = vec2(mod(tile.x - window.x, tiles), tile.y - window.y);
-
-        if (any(lessThan(local, vec2(0.0))) || any(greaterThanEqual(local, vec2(ImageryTiles)))) {
-
-            continue;
-
-        }
-
-        ivec2 cell = ivec2(floor(local + window.xy)) & ivec2(int(ImageryTiles) - 1);
-        int slot = cell.y * int(ImageryTiles) + cell.x;
-        ivec4 masks = frame.imageryMasks[level / 2];
-        int word = (level & 1) == 0 ? (slot < 32 ? masks.x : masks.y) : (slot < 32 ? masks.z : masks.w);
-
-        if ((word & (1 << (slot & 31))) == 0) {
-
-            continue;
-
-        }
-
-        // Fades in towards the window's middle and where its texels are at least a pixel wide.
-        vec2 edge = min(local, vec2(ImageryTiles) - local);
-        float weight = clamp(min(edge.x, edge.y) - 0.5, 0.0, 1.0) * clamp(sharp + 0.75 - window.z, 0.0, 1.0);
-
-        if (weight <= 0.0) {
-
-            continue;
-
-        }
-
-        vec2 uv = mod(tile, ImageryTiles) / ImageryTiles;
-        vec3 color = textureGrad(imageryClipmap, vec3(uv, float(level)), mercatorDx * tiles / ImageryTiles, mercatorDy * tiles / ImageryTiles).rgb;
-
-        result.rgb = result.a > 0.0 ? mix(result.rgb, color, weight) : color;
-        result.a = max(result.a, weight);
-
-    }
-
-    return result;
-
-}
-
-// Must match TerrainTileFormat.
-const float TileInterior = 128.0;
-const float TileBorder = 4.0;
-const float TileSize = TileInterior + 2.0 * TileBorder;
 
 struct DetailSample {
 
@@ -421,12 +309,5 @@ float MaterialReach(TerrainBody body, int channel, float metresPerPixel) {
     float macroScale = channel < 4 ? body.macroScale0[channel] : body.macroScale1[channel - 4];
 
     return TileFade(metresPerPixel, macroLayer >= 0 ? min(scale, macroScale) : scale);
-
-}
-
-// Imagery as linear albedo: gained, its haze taken off, then balanced.
-vec3 CorrectImagery(TerrainBody body, vec3 color, float gain) {
-
-    return max(color * gain - body.haze.rgb, 0.0) * body.balance.rgb;
 
 }

@@ -6,26 +6,19 @@ public interface ITerrainFactory {
 
 }
 
-// Baked packs are large and machine-local, so they are found in data/terrain folders rather than copied with the build.
+// Builds each body's terrain from its data; other sources can be registered by name.
 public sealed class TerrainFactory : ITerrainFactory {
 
-    public const string RootVariable = "FULLTHRUST_TERRAIN";
-
     private readonly Dictionary<string, Func<TerrainData, double, ITerrain>> _providers = new(StringComparer.OrdinalIgnoreCase);
-    private readonly IReadOnlyList<string> _roots;
+    private readonly Dictionary<string, Landmass> _landmasses = new(StringComparer.OrdinalIgnoreCase);
 
-    public TerrainFactory(IReadOnlyList<string> roots) {
+    public TerrainFactory() {
 
-        _roots = roots;
-
-        Register("procedural", (data, radius) => new ProceduralTerrain(data, radius));
-        Register("baked", CreateBaked);
+        Register("planet", CreatePlanet);
 
     }
 
-    public static TerrainFactory Default { get; } = new(DefaultRoots());
-
-    public IReadOnlyList<string> Roots => _roots;
+    public static TerrainFactory Default { get; } = new();
 
     public void Register(string source, Func<TerrainData, double, ITerrain> create) => _providers[source] = create;
 
@@ -41,11 +34,12 @@ public sealed class TerrainFactory : ITerrainFactory {
 
     }
 
-    public string? Find(string path) {
+    // data/landmass beside the executable or in a folder above it (the repository root in development).
+    public static string? FindLandmass(string path) {
 
-        foreach (var root in _roots) {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {
 
-            var candidate = Path.Combine(root, path);
+            var candidate = Path.Combine(directory.FullName, "data", "landmass", path);
 
             if (File.Exists(candidate)) {
 
@@ -59,39 +53,25 @@ public sealed class TerrainFactory : ITerrainFactory {
 
     }
 
-    private ITerrain CreateBaked(TerrainData data, double radius) {
+    // A landmass is read once however many systems are built from it, as tests do.
+    private ITerrain CreatePlanet(TerrainData data, double radius) {
 
-        var path = Find(data.Path) ?? throw new FileNotFoundException(
-            $"Baked terrain '{data.Path}' was not found in {string.Join(", ", _roots)}. Bake it with: dotnet run -c Release --project tools/FullThrust.TerrainBake -- all", data.Path);
+        Landmass landmass;
 
-        var pack = new TerrainTilePack(path);
+        lock (_landmasses) {
 
-        ITerrainDetail detail = string.Equals(data.Type, "cratered", StringComparison.OrdinalIgnoreCase)
-            ? new CrateredDetail(radius, data.Seed, data.LargestCrater, data.SmallestCrater, data.CraterDensity)
-            : new ContinentalDetail(radius, data.Seed, data.DetailGain);
+            if (!_landmasses.TryGetValue(data.Landmass, out landmass!)) {
 
-        return new BakedTerrain(data, radius, pack, detail);
+                var path = FindLandmass(data.Landmass) ?? throw new FileNotFoundException($"Landmass '{data.Landmass}' was not found in a data/landmass folder. Regenerate it with: dotnet run -c Release --project tools/FullThrust.Landmass", data.Landmass);
 
-    }
+                landmass = Landmass.Load(path);
+                _landmasses[data.Landmass] = landmass;
 
-    // The FULLTHRUST_TERRAIN folder, then data/terrain beside the executable and in each folder above it (the repository root in development).
-    private static List<string> DefaultRoots() {
-
-        var roots = new List<string>();
-
-        if (Environment.GetEnvironmentVariable(RootVariable) is { Length: > 0 } variable) {
-
-            roots.Add(variable);
+            }
 
         }
 
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {
-
-            roots.Add(Path.Combine(directory.FullName, "data", "terrain"));
-
-        }
-
-        return roots;
+        return new PlanetTerrain(data, radius, landmass);
 
     }
 

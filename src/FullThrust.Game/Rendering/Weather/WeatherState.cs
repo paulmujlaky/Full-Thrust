@@ -12,6 +12,27 @@ public struct CycloneVectors {
 
 }
 
+// Mirrors MapKey in Shaders/planet_weather.comp (std430): the weather at one keyframe of the map.
+[StructLayout(LayoutKind.Sequential)]
+public struct WeatherKey {
+
+    // Advection cycle: x seconds into phase A, y into phase B, z weight of A, w the cycle length.
+    public float4 Flow;
+
+    // Offsets in [0, 1) that move the climate noise through itself, so systems form and decay: synoptic, mesoscale, cells, steering.
+    public float4 Evolve;
+
+    // x map layer, y first row, z rows written by this dispatch.
+    public float4 Build;
+
+    // xyz unit centre in the weather frame, w angular radius.
+    public CycloneVectors Cyclones;
+
+    // x strength, y hemisphere, z seed, w 1 for a tropical storm.
+    public CycloneVectors CycloneInfo;
+
+}
+
 // Mirrors WeatherBlock in Shaders/weather.glsl (std430). The first two vectors come from weather_local.comp; the CPU writes the rest.
 [StructLayout(LayoutKind.Sequential)]
 public struct WeatherState {
@@ -40,14 +61,8 @@ public struct WeatherState {
     // x how strongly the region overrides the climate, y the planet radius, z how strongly the usual local cumulus fill it under the climate preset, w unused.
     public float4 RegionExtra;
 
-    // Advection cycle: x seconds into phase A, y into phase B, z weight of A, w the cycle length.
-    public float4 Flow;
-
-    // Offsets in [0, 1) that move the climate noise through itself, so systems form and decay: synoptic, mesoscale, cells, steering.
-    public float4 Evolve;
-
-    // Weather map rows updated this frame: x first, y count.
-    public float4 Slice;
+    // x: where the weather map is sampled through its ring of keyframes, as a texture coordinate in depth.
+    public float4 Keyframe;
 
     // Offsets in [0, 1) of the cloud billow and wisp noise, carried downwind with the surface flow at the camera.
     public float4 ShapeDrift;
@@ -58,11 +73,5 @@ public struct WeatherState {
 
     // rgb moonlight at the top of the atmosphere in lux.
     public float4 MoonIlluminance;
-
-    // xyz unit centre in the weather frame, w angular radius.
-    public CycloneVectors Cyclones;
-
-    // x strength, y hemisphere, z seed, w 1 for a tropical storm.
-    public CycloneVectors CycloneInfo;
 
 }

@@ -39,7 +39,6 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Renderer.FramesInFlight];
 
-    private readonly VkSampler _nearest;
     private readonly VkSampler _linear;
 
     private readonly BufferEx _instances;
@@ -112,35 +111,31 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         }
 
         var all = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
-        var bindings = new VkDescriptorSetLayoutBinding[SetBindings];
+        var bindings = new List<VkDescriptorSetLayoutBinding>();
 
+        // 15 and 16 held baked land cover and imagery tiles; the terrain vertices carry both now.
         for (var i = 0; i < SetBindings; i++) {
 
-            var sampled = i is 15 or 16 or TextureBinding or 19 or 20;
+            if (i is 15 or 16) {
 
-            bindings[i] = Descriptors.Binding(i, sampled ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer, all, i == TextureBinding ? ScatterLibrary.MaxTextures : 1);
+                continue;
+
+            }
+
+            var sampled = i is TextureBinding or 19 or 20;
+
+            bindings.Add(Descriptors.Binding(i, sampled ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer, all, i == TextureBinding ? ScatterLibrary.MaxTextures : 1));
 
         }
 
-        _setLayout = Descriptors.CreateLayout(device, bindings);
+        _setLayout = Descriptors.CreateLayout(device, bindings.ToArray());
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 16 * Renderer.FramesInFlight },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = (4 + ScatterLibrary.MaxTextures) * Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = (2 + ScatterLibrary.MaxTextures) * Renderer.FramesInFlight },
 
         ]);
-
-        _nearest = device.CreateSampler(new VkSamplerCreateInfo {
-
-            MagFilter = VkFilter.Nearest,
-            MinFilter = VkFilter.Nearest,
-            MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
-
-        }, null);
 
         _linear = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -197,20 +192,6 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         CreatePipelines(shaders, renderer.SceneRenderPass, renderer.DepthRenderPass, renderer.ShadowRenderPass);
         ShadeCanopy();
-
-        foreach (var entry in catalog.Bodies) {
-
-            foreach (var body in terrain.Bodies) {
-
-                if (body.Body.Index == entry.Body) {
-
-                    terrain.SetCanopyShares(uploader, body, catalog.CanopyShares(entry));
-
-                }
-
-            }
-
-        }
 
     }
 
@@ -348,8 +329,6 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     private unsafe void WriteShared(VkDescriptorSet set, ImpostorBaker? impostors) {
 
-        var atlas = _terrain.Atlas;
-
         Storage(set, 0, _instances);
         Storage(set, 1, _visible);
         Storage(set, 2, _blockCounts);
@@ -363,8 +342,6 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         Storage(set, 17, _library.Materials);
 
         Descriptors.WriteStorageBuffer(_device, set, 14, _terrain.VertexBuffer, new ByteSize((nuint)((long)TerrainRenderer.SlotCount * TerrainChunkBuilder.VertexCount * TerrainRenderer.VertexStride)));
-        Descriptors.WriteImage(_device, set, 15, atlas.CoverView, _nearest);
-        Descriptors.WriteImage(_device, set, 16, atlas.AlbedoView, _linear);
 
         var infos = stackalloc VkDescriptorImageInfo[ScatterLibrary.MaxTextures];
 
@@ -555,7 +532,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
                 Node = record.Node,
                 Distance = record.Distance,
                 Visible = visible,
-                Ready = record.TileReady,
+                Ready = true,
 
             };
 
@@ -614,16 +591,14 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     private void WriteGeneration(ref GpuScatterGeneration gpu, in ScatterGeneration generation, in TerrainChunkRecord record) {
 
-        var layer = _library.Catalog.Layers[generation.Layer];
         var cells = generation.CellsPerSide;
         var radius = BodyRadius(record.Body);
-        var warp = record.TileLayer >= 0 ? Math.Max(1, (int)(record.TileTexel / layer.CellSize)) : 1;
 
         gpu.A = new int4(record.Slot * TerrainChunkBuilder.VertexCount, cells, generation.Layer, generation.Offset);
         gpu.B = new int4(generation.Block, record.Node.Face, record.Node.X * cells, record.Node.Y * cells);
         var data = BodyData(record.Body);
 
-        gpu.TileOffset = new float4(record.TileOffset, (float)(data?.AlbedoGain ?? 1), (float)radius);
+        gpu.Body = new float4((float)radius, 0, 0, 0);
         gpu.Center = new float4(SpaceMath.ToFloat(record.Center / radius), data?.Ocean == true ? 1 : 0);
 
         var count = 0;
@@ -654,7 +629,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         }
 
-        gpu.Tile = new int4(record.TileLayer, record.TileLevels, count, warp);
+        gpu.Counts = new int4(count, 0, 0, 0);
 
     }
 
@@ -900,7 +875,6 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         _baker.Dispose();
         _library.Dispose();
 
-        _device.DestroySampler(_nearest, null);
         _device.DestroySampler(_linear, null);
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);

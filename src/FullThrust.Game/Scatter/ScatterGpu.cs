@@ -103,8 +103,8 @@ public struct GpuScatterGeneration {
 
     public int4 A;
     public int4 B;
-    public int4 Tile;
-    public float4 TileOffset;
+    public int4 Counts;
+    public float4 Body;
     public float4 Center;
 
     public ClearingCapsules Clearings;

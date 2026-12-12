@@ -23,8 +23,9 @@ public struct TerrainVertex {
     public float3 MorphNormal;
     public float MorphHeight;
 
-    // Position across the chunk in [0, 1], for looking up its baked tile.
-    public float2 Uv;
+    // 0..1 forest canopy over the ground here, and the TerrainCover class for ground scatter.
+    public float Canopy;
+    public uint Cover;
 
 }
 
@@ -108,7 +109,7 @@ public sealed class TerrainChunkBuilder {
                 var surface = palette.Surface(sample, direction, slope, out var weights);
                 var local = _positions[i] - center;
 
-                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = Pack(surface), Materials0 = weights.Pack(0), Materials1 = weights.Pack(4), Height = (float)Shoreline(sample, ocean), Uv = new float2((float)x / Quads, (float)y / Quads) };
+                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = Pack(surface), Materials0 = weights.Pack(0), Materials1 = weights.Pack(4), Height = (float)Shoreline(sample, ocean), Canopy = sample.Canopy, Cover = (uint)sample.Cover };
 
                 extent = Math.Max(extent, local.Length());
 

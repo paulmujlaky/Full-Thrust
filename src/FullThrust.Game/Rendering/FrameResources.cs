@@ -111,10 +111,8 @@ public struct FrameUniforms {
     // The nearest sea's wave frame: see OceanWaves.Frame.
     public WaveVectors Waves;
 
-    // Streamed map imagery: see ImageryStreamer.Fill.
-    public ImageryWindows ImageryWindow;
-    public ImageryMasks ImageryMask;
-    public float4 ImageryParams;
+    // x: the terrain slot of the body the volumes hang over, or -1; TAA moves cloud with that body's ground.
+    public float4 VolumeBody;
 
 }
 
@@ -171,13 +169,16 @@ public static class GlobalBindings {
     public const int ShadowDepth = 22;
     public const int SceneVelocity = 23;
 
+    // How far the half-resolution volume march saw cloud along each ray, so TAA can move cloud with the ground it hangs over.
+    public const int CloudDistance = 24;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 24;
+    public const int Count = 25;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 24;
+    public const int Weather = 25;
 
 }
 

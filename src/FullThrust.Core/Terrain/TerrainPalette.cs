@@ -76,118 +76,54 @@ public sealed class TerrainPalette {
 
     public float4 Surface(in TerrainSample sample, double3 direction, float slope) => Surface(sample, direction, slope, out _);
 
-    // Ground albedo and roughness plus each channel's share of it; slope is 1 - cos(tilt).
+    // Ground albedo and roughness plus each channel's share of it; slope is 1 - cos(tilt). Every share is a smooth function of the sample, so no class border steps.
     public float4 Surface(in TerrainSample sample, double3 direction, float slope, out TerrainWeights weights) {
-
-        if (sample.Cover != TerrainCover.None) {
-
-            return Covered(sample, direction, slope, out weights);
-
-        }
 
         if (_cratered) {
 
             var mare = sample.Moisture;
             var ejecta = sample.Feature * 0.55f;
-            var rock = Step(0.12f, 0.35f, slope) * 0.5f;
-
-            var albedo = float3.Lerp(_highland, _mare, mare);
-
-            albedo = float3.Lerp(albedo, _ejecta, ejecta);
-            albedo = float3.Lerp(albedo, _rock, rock);
+            var rough = Step(0.12f, 0.35f, slope) * 0.5f;
 
             weights = TerrainWeights.Only(TerrainChannel.Highland);
             weights.Lerp(TerrainChannel.Mare, mare);
             weights.Lerp(TerrainChannel.Ejecta, ejecta);
-            weights.Lerp(TerrainChannel.Rock, rock);
+            weights.Lerp(TerrainChannel.Rock, rough);
 
-            return new float4(albedo, 0.95f);
+            var regolith = float3.Lerp(float3.Lerp(float3.Lerp(_highland, _mare, mare), _ejecta, ejecta), _rock, rough);
+
+            return new float4(regolith, 0.95f);
 
         }
 
         var height = (float)sample.Height;
+        var temperature = sample.Temperature;
+        var wet = sample.Moisture - 0.006f * MathF.Max(temperature - 10, 0);
+        var channel = _coverChannels[(int)sample.Cover];
 
-        var latitude = MathF.Abs((float)Math.Asin(Math.Clamp(direction.Y, -1, 1))) * (180 / MathF.PI);
+        // The cover's channel, eased towards dry ground as rain fails and towards highland as it grows cold.
+        var dry = Step(0.3f, 0.12f, wet);
+        var highland = Step(3, -1, temperature) * (1 - dry * 0.5f);
+        var beach = sample.WaterLevel == 0 && sample.Water < 0.5f ? Step(1.4f, 0.5f, height) : 0;
+        var steep = Math.Clamp(Step(0.16f, 0.38f, slope) + sample.Feature * 0.15f * Step(0.08f, 0.2f, slope), 0, 1);
+        var snow = Step(-3f, -6f, temperature) * (1 - Step(0.45f, 0.7f, slope));
 
-        // Subtropical deserts and wetter mid-latitudes, broken up by the moisture field.
-        var arid = Step(0.62f, 0.15f, sample.Moisture) * (1 - Step(18, 38, MathF.Abs(latitude - 26)) * 0.7f);
-        var dry = Math.Clamp(arid + Step(1200, 2600, height) * 0.4f, 0, 1);
-        var highland = Step(900, 2800, height);
-        var beach = Step(5, 1, height);
-        var steep = Math.Clamp(Step(0.18f, 0.4f, slope) + sample.Feature * 0.35f, 0, 1);
-
-        var snowline = 5200 - 5000 * Step(30, 75, latitude);
-        var snow = Step(snowline - 300, snowline + 300, height) * (1 - Step(0.45f, 0.7f, slope));
-
-        var land = float3.Lerp(_lowland, _dry, dry);
-
-        land = float3.Lerp(land, _highland, highland);
-        land = float3.Lerp(land, _beach, beach);
-        land = float3.Lerp(land, _rock, steep);
-        land = float3.Lerp(land, _snow, snow);
-
-        weights = TerrainWeights.Only(TerrainChannel.Lowland);
-        weights.Lerp(TerrainChannel.Dry, dry);
+        weights = TerrainWeights.Only(channel == TerrainChannel.Beach ? TerrainChannel.Lowland : channel);
+        weights.Lerp(TerrainChannel.Dry, dry * (channel == TerrainChannel.Lowland ? 1 : 0.5f));
         weights.Lerp(TerrainChannel.Highland, highland);
         weights.Lerp(TerrainChannel.Beach, beach);
         weights.Lerp(TerrainChannel.Rock, steep);
         weights.Lerp(TerrainChannel.Snow, snow);
 
-        return new float4(land, 0.92f - 0.4f * snow);
+        var albedo = float3.Zero;
 
-    }
+        for (var i = 0; i < TerrainWeights.Count; i++) {
 
-    // Baked land cover picks the channel; slope, shore and snowline rules refine it below the cover data's resolution.
-    private float4 Covered(in TerrainSample sample, double3 direction, float slope, out TerrainWeights weights) {
-
-        var channel = _coverChannels[(int)sample.Cover];
-        var height = (float)sample.Height;
-        var latitude = MathF.Abs((float)Math.Asin(Math.Clamp(direction.Y, -1, 1))) * (180 / MathF.PI);
-        var steep = Math.Clamp(Step(0.16f, 0.38f, slope) + sample.Feature * 0.35f, 0, 1);
-        var shore = sample.Ocean is > 0.02f and < 0.5f ? Step(6, 1, height) : 0;
-        var snowline = 5600 - 5200 * Step(28, 78, latitude);
-        var snow = Step(snowline - 250, snowline + 350, height) * (1 - Step(0.5f, 0.75f, slope));
-
-        weights = TerrainWeights.Only(channel);
-
-        var albedo = ChannelColor(channel);
-
-        if (sample.NeighbourShare > 0) {
-
-            var neighbour = _coverChannels[(int)sample.Neighbour];
-
-            weights.Lerp(neighbour, sample.NeighbourShare);
-            albedo = float3.Lerp(albedo, ChannelColor(neighbour), sample.NeighbourShare);
+            albedo += ChannelColor((TerrainChannel)i) * weights[i];
 
         }
 
-        if (_cratered) {
-
-            var mare = sample.Moisture;
-            var ejecta = sample.Feature * 0.55f;
-
-            weights = TerrainWeights.Only(TerrainChannel.Highland);
-            weights.Lerp(TerrainChannel.Mare, mare);
-            weights.Lerp(TerrainChannel.Ejecta, ejecta);
-
-            albedo = float3.Lerp(float3.Lerp(_highland, _mare, mare), _ejecta, ejecta);
-            steep *= 0.5f;
-            shore = 0;
-            snow = 0;
-
-        }
-
-        weights.Lerp(TerrainChannel.Beach, shore);
-        weights.Lerp(TerrainChannel.Rock, steep);
-        weights.Lerp(TerrainChannel.Snow, snow);
-
-        albedo = float3.Lerp(albedo, _beach, shore);
-        albedo = float3.Lerp(albedo, _rock, steep);
-        albedo = float3.Lerp(albedo, _snow, snow);
-
-        var wet = TerrainCovers.IsWater(sample.Cover) ? 0.5f : 0;
-
-        return new float4(albedo, (_cratered ? 0.95f : 0.92f) - 0.4f * snow - wet);
+        return new float4(albedo, 0.92f - 0.4f * snow);
 
     }
 

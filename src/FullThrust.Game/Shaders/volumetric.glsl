@@ -1,4 +1,4 @@
-// Participating media shared by every volume: primitives, density by kind, and lighting. Positions are render-local metres.
+﻿// Participating media shared by every volume: primitives, density by kind, and lighting. Positions are render-local metres.
 
 const int VolumeNoiseSphere = 1;
 const int VolumePlume = 2;
@@ -587,6 +587,86 @@ float CloudProfile(float h, float top, float cumuliform) {
 
 }
 
+// What a column of the layer holds, shared by every height in it: the horizontal fields CloudLayer shapes cloud from.
+struct CloudColumn {
+
+    vec3 ground;
+    vec4 mid;
+    float cover;
+    float heaped;
+    float local;
+    float size;
+    float top;
+
+};
+
+// The column over body, a point of the body-fixed frame at radius r; cover below 0.01 leaves the rest unset.
+CloudColumn CloudColumnAt(VolumePrimitive v, vec3 body, float r) {
+
+    CloudColumn c;
+    vec4 systems = WeatherSystems(body);
+
+    c.cover = clamp(systems.a * v.params1.y, 0.0, 1.0);
+
+    if (c.cover < 0.01) {
+
+        return c;
+
+    }
+
+    float depth = systems.r;
+    float cover = c.cover;
+    float heaped = smoothstep(0.15, 0.55, systems.b);
+
+    // Horizontal fields are read on the base sphere, so the whole column above a point shares them.
+    vec3 ground = body * (v.params0.w / r) * v.params2.z + weather.shapeDrift.xyz;
+
+    // Two warped mesoscale octaves at incommensurate scales and rotations gather cloud into groups and lanes with no visible tile.
+    vec3 warp = texture(shapeNoise, CloudTurnA * ground * 0.0113 + vec3(0.13, 0.37, 0.71)).gba - 0.5;
+    vec3 bent = ground + warp * 6.0;
+
+    // The broad octave is drawn out along the mostly zonal low-level flow, lining cumulus up into streets.
+    vec3 east = normalize(vec3(body.z, 0.0, -body.x) + vec3(1e-4, 0.0, 0.0));
+    vec3 streets = bent - east * (dot(bent, east) * 0.65);
+    vec4 broad = texture(shapeNoise, CloudTurnA * streets * 0.071 + 0.37);
+    vec4 mid = texture(shapeNoise, CloudTurnB * bent * 0.19 + 0.71 + 0.5 * (broad.gba - 0.5));
+    float meso = clamp((UniformPerlinWorley(broad.r) * 0.6 + UniformWorley(mid.g) * 0.4 - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    float towers = UniformPerlinWorley(mid.r) * 0.6 + UniformPerlinWorley(broad.r) * 0.4;
+
+    // The groups move cover between neighbourhoods without changing its mean, and fade once a pixel spans them.
+    float mesoWeight = 1.0 - smoothstep(2000.0, 8000.0, volumeFootprint);
+    float local = clamp(cover + (meso - 0.5) * mix(0.3, 0.4, heaped) * min(cover * 3.0, 1.0) * (1.0 - cover * cover) * mesoWeight, 0.0, 1.0);
+    float size = smoothstep(0.35, 0.85, meso * 0.5 + towers * 0.5);
+    c.ground = ground;
+    c.mid = mid;
+    c.heaped = heaped;
+    c.local = local;
+    c.size = size;
+    c.top = min(mix(0.08, 1.0, depth) * mix(1.0, (0.45 + 0.8 * towers) * mix(0.8, 1.2, size), heaped), 1.0);
+
+    return c;
+
+}
+
+// The share of a column's footprint under cloud once its heaps are no longer resolved: unresolved cumulus still gather into kilometre clusters, which from orbit read as fields rather than a veil.
+float CloudFraction(VolumePrimitive v, CloudColumn c, vec3 body, float r, float heapWeight) {
+
+    float clusterWeight = c.heaped * (1.0 - heapWeight) * (1.0 - smoothstep(1500.0, 6000.0, volumeFootprint));
+
+    if (clusterWeight <= 0.0) {
+
+        return c.local;
+
+    }
+
+    vec3 far = body * (v.params0.w / r) * v.params2.z + weather.shapeDrift.xyz;
+    float clusters = UniformPerlinWorley(texture(shapeNoise, CloudTurnA * far * 0.4 + 0.63).r) * 0.55 + UniformWorley(texture(shapeNoise, CloudTurnB * far * 0.17 + 0.13).g) * 0.45;
+    float soft = clamp(volumeFootprint * v.params2.z * 0.25, 0.06, 0.4);
+
+    return mix(c.local, smoothstep(1.0 - c.local - soft, 1.0 - c.local + soft, clusters), clusterWeight);
+
+}
+
 // Clouds after Schneider's Nubis, with cumulus raised as flat-based domes over a field of heaps so each one reads as a separate cloud.
 VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
 
@@ -606,39 +686,21 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     }
 
     vec3 body = QuaternionRotate(v.axis, relative);
-    vec4 systems = WeatherSystems(body);
-    float cover = clamp(systems.a * v.params1.y, 0.0, 1.0);
+    CloudColumn column = CloudColumnAt(v, body, r);
 
-    if (cover < 0.01) {
+    if (column.cover < 0.01) {
 
         return s;
 
     }
 
-    float depth = systems.r;
-    float heaped = smoothstep(0.15, 0.55, systems.b);
-
-    // Horizontal fields are read on the base sphere, so the whole column above a point shares them.
-    vec3 ground = body * (v.params0.w / r) * v.params2.z + weather.shapeDrift.xyz;
+    float heaped = column.heaped;
+    float local = column.local;
+    float size = column.size;
+    float top = column.top;
+    vec4 mid = column.mid;
+    vec3 ground = column.ground;
     vec3 cell = body * v.params2.z + weather.shapeDrift.xyz;
-
-    // Two warped mesoscale octaves at incommensurate scales and rotations gather cloud into groups and lanes with no visible tile.
-    vec3 warp = texture(shapeNoise, CloudTurnA * ground * 0.0113 + vec3(0.13, 0.37, 0.71)).gba - 0.5;
-    vec3 bent = ground + warp * 6.0;
-
-    // The broad octave is drawn out along the mostly zonal low-level flow, lining cumulus up into streets.
-    vec3 east = normalize(vec3(body.z, 0.0, -body.x) + vec3(1e-4, 0.0, 0.0));
-    vec3 streets = bent - east * (dot(bent, east) * 0.65);
-    vec4 broad = texture(shapeNoise, CloudTurnA * streets * 0.071 + 0.37);
-    vec4 mid = texture(shapeNoise, CloudTurnB * bent * 0.19 + 0.71 + 0.5 * (broad.gba - 0.5));
-    float meso = clamp((UniformPerlinWorley(broad.r) * 0.6 + UniformWorley(mid.g) * 0.4 - 0.5) * 1.5 + 0.5, 0.0, 1.0);
-    float towers = UniformPerlinWorley(mid.r) * 0.6 + UniformPerlinWorley(broad.r) * 0.4;
-
-    // The groups move cover between neighbourhoods without changing its mean, and fade once a pixel spans them.
-    float mesoWeight = 1.0 - smoothstep(2000.0, 8000.0, volumeFootprint);
-    float local = clamp(cover + (meso - 0.5) * mix(0.3, 0.4, heaped) * min(cover * 3.0, 1.0) * (1.0 - cover * cover) * mesoWeight, 0.0, 1.0);
-    float size = smoothstep(0.35, 0.85, meso * 0.5 + towers * 0.5);
-    float top = min(mix(0.08, 1.0, depth) * mix(1.0, (0.45 + 0.8 * towers) * mix(0.8, 1.2, size), heaped), 1.0);
 
     cloudAbove = max(top - h, 0.0) * (v.params1.x - v.params0.w);
 
@@ -739,20 +801,7 @@ VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
     // Unresolved clumps: the footprint's mean transmittance through gaps and cloud, not its mean density, sets the extinction.
     float profile = CloudProfile(h, top, heaped);
     float inside = 0.6 * profile * v.medium.w;
-    float fraction = local;
-
-    // Unresolved cumulus still gather into kilometre clusters, which from orbit read as fields rather than a veil.
-    float clusterWeight = heaped * (1.0 - heapWeight) * (1.0 - smoothstep(1500.0, 6000.0, volumeFootprint));
-
-    if (clusterWeight > 0.0) {
-
-        vec3 far = body * (v.params0.w / r) * v.params2.z + weather.shapeDrift.xyz;
-        float clusters = UniformPerlinWorley(texture(shapeNoise, CloudTurnA * far * 0.4 + 0.63).r) * 0.55 + UniformWorley(texture(shapeNoise, CloudTurnB * far * 0.17 + 0.13).g) * 0.45;
-        float soft = clamp(volumeFootprint * v.params2.z * 0.25, 0.06, 0.4);
-
-        fraction = mix(local, smoothstep(1.0 - local - soft, 1.0 - local + soft, clusters), clusterWeight);
-
-    }
+    float fraction = CloudFraction(v, column, body, r, heapWeight);
 
     // Cloud fills whole columns, so gaps stay clear the full depth of the layer: the averaging path is the cloud's height, not the step.
     float path = max(top * (v.params1.x - v.params0.w), 1.0);
@@ -1224,116 +1273,255 @@ float CloudFootprint(VolumePrimitive v, float t, float pixelAngle) {
 
 }
 
-// Light a cloud sample scatters towards the eye; shadow and shadowAt carry the sun's optical depth between nearby samples. Call straight after CloudLayer, whose cloudAbove it reads.
-vec3 CloudLight(VolumePrimitive v, vec3 p, float extinction, float at, float cosTheta, inout float shadow, inout float shadowAt) {
+// Light a cloud sample scatters towards the eye, given the sun's optical depth to it and the cloud above it (CloudLayer's cloudAbove).
+vec3 CloudLight(VolumePrimitive v, vec3 p, float extinction, float sunDepth, float above, float cosTheta) {
 
     vec3 up = normalize(PlanetRelative(p));
     vec3 sun = SunIlluminanceAt(p);
 
     // Skylight diffuses through the cloud above as through a slab, but sides still see open sky, which turns shade blue-grey.
-    float skyThrough = mix(1.0 / (1.0 + 0.1125 * 0.6 * v.medium.w * cloudAbove), 1.0, 0.3);
+    float skyThrough = mix(1.0 / (1.0 + 0.1125 * 0.6 * v.medium.w * above), 1.0, 0.3);
 
     // Each hemisphere of even radiance E / PI scatters E / (2 PI) through an isotropic phase.
     vec3 ambient = (AmbientIrradiance(p, up) * skyThrough + AmbientIrradiance(p, -up)) / (2.0 * PI) * EclipseSkylight(p);
 
-    // Nearby steps share unresolved shadow; with the sun set there is nothing to shade.
-    if (at - shadowAt >= clamp(volumeFootprint, 40.0, 650.0) && dot(sun, vec3(1.0)) > 1e-6 * dot(frame.sunIlluminance.rgb, vec3(1.0))) {
-
-        shadow = SunOpticalDepth(v, p, frame.sunDirection.xyz);
-        shadowAt = at;
-
-    }
-
-    return CloudScattering(shadow, extinction, sun, cosTheta, v.emission.w) + ambient + PointLightScattering(v, p);
+    return CloudScattering(sunDepth, extinction, sun, cosTheta, v.emission.w) + ambient + PointLightScattering(v, p);
 
 }
 
-// Clouds: long strides through clear air, backing up to fine lit steps at cloud; steps grow geometrically so the far side is reached on budget.
+// Cloud steps are max(Growth t, MinimumStep) long: a lattice in distance from the eye, so where a ray samples depends on distance alone.
+const float CloudMinimumStep = 40.0;
+
+float CloudLattice(float t, float growth) {
+
+    float knee = CloudMinimumStep / growth;
+
+    return t < knee ? t / CloudMinimumStep : 1.0 / growth + log(t / knee) / growth;
+
+}
+
+float CloudLatticeDistance(float u, float growth) {
+
+    float knee = CloudMinimumStep / growth;
+
+    return u < 1.0 / growth ? u * CloudMinimumStep : knee * exp((u - 1.0 / growth) * growth);
+
+}
+
+// Sun optical depth, or 0 with the sun set, when there is nothing to shade.
+float CloudSunDepth(VolumePrimitive v, vec3 p) {
+
+    return dot(SunIlluminanceAt(p), vec3(1.0)) > 1e-6 * dot(frame.sunIlluminance.rgb, vec3(1.0)) ? SunOpticalDepth(v, p, frame.sunDirection.xyz) : 0.0;
+
+}
+
+// Whether a block of lattice steps round p could hold cloud; the margin covers the most the skipped billows could add.
+bool CloudNear(VolumePrimitive v, vec3 p, float footprint) {
+
+    volumeFootprint = max(footprint, 250.0);
+    cloudMargin = 0.3;
+    cloudBillows = false;
+
+    float found = CloudLayer(v, p).extinction;
+
+    cloudMargin = 0.0;
+    cloudBillows = true;
+
+    return found > 1e-6;
+
+}
+
+// Where a ray first comes down to radius r inside [enter, exit], or exit when it never does.
+float CloudRadiusCrossing(VolumePrimitive v, vec3 origin, vec3 direction, float r, float enter, float exit) {
+
+    vec3 o = origin - v.params0.xyz;
+    float b = dot(o, direction);
+    float c = dot(o, o) - r * r;
+    float d = b * b - c;
+
+    if (d < 0.0) {
+
+        return exit;
+
+    }
+
+    float near = -b - sqrt(d);
+
+    return near >= enter && near <= exit ? near : (c < 0.0 ? enter : exit);
+
+}
+
+// Seen from far off the layer is a sheet: each column's cover and height give its transmittance in closed form, so there are no samples to dither or band.
+void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float footprint, float cosTheta, inout VolumeResult result) {
+
+    float thickness = v.params1.x - v.params0.w;
+
+    volumeFootprint = footprint;
+
+    // The column where the ray enters the shell guesses the cloud top; the column under that top is the one it meets.
+    vec3 relative = origin + direction * enter - v.params0.xyz;
+    CloudColumn column = CloudColumnAt(v, QuaternionRotate(v.axis, relative), length(relative));
+    float at = column.cover < 0.01 ? enter : CloudRadiusCrossing(v, origin, direction, v.params0.w + column.top * thickness, enter, exit);
+
+    relative = origin + direction * at - v.params0.xyz;
+
+    float r = length(relative);
+    vec3 body = QuaternionRotate(v.axis, relative);
+
+    column = CloudColumnAt(v, body, r);
+
+    if (column.cover < 0.01 || at >= exit) {
+
+        return;
+
+    }
+
+    float fraction = CloudFraction(v, column, body, r, 0.0);
+    float height = max(column.top * thickness, 1.0);
+    float mu = abs(dot(direction, relative / r));
+    float path = min(height / max(mu, 0.02), exit - at);
+
+    // In-cloud extinction averaged up the column's profile; a slanted ray crosses several columns, each with its own gap.
+    float inside = 0.45 * v.medium.w;
+    float crossings = max(1.0, path * sqrt(1.0 - mu * mu) * v.params2.z * 0.5);
+    float transmittance = pow(1.0 - fraction + fraction * exp(-inside * path / crossings), crossings);
+
+    if (transmittance > 0.999) {
+
+        return;
+
+    }
+
+    // Light comes from a mean free path into the tops; the sun reaches it down through the same column, slanting with its elevation.
+    float into = min(1.0 / inside, path * 0.5);
+    float seen = at + into;
+    vec3 p = origin + direction * seen;
+    float sunDepth = inside * into * mu / max(dot(frame.sunDirection.xyz, relative / r), 0.05);
+    vec3 light = CloudLight(v, p, inside * fraction, sunDepth, 0.0, cosTheta);
+    float weight = result.transmittance * (1.0 - transmittance);
+
+    result.luminance += weight * v.medium.rgb * light;
+    result.depth += weight * seen;
+    result.depthWeight += weight;
+    result.transmittance *= transmittance;
+
+}
+
+// Clouds, marched without state: every sample sits at a fixed place on the distance lattice, blocks of four are skipped when clear, and the sun is traced from every second sample.
 void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
 
-    // Quality sets the lit samples; the search gets a few strides more than that.
-    int maxIterations = v.kind.y + 16;
-    const float Stride = 4.0;
-    const float Offset = 2000.0;
+    const int Block = 4;
 
     float pixelAngle = 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
     float cosTheta = dot(direction, frame.sunDirection.xyz);
+    float growth = 3.0 / float(max(v.kind.y, 1));
+    float first = CloudLattice(enter, growth);
+    float last = CloudLattice(exit, growth);
     int lit = 0;
-    int empty = 0;
-    bool coarse = true;
-    float shadow = 0.0;
-    float shadowAt = -1e30;
 
-    // Seen from far off a pixel is wider than the shell is deep, but the steps must still land in it: no step is longer than a share of the crossing.
-    float chord = exit - enter;
-    float growth = pow((exit + Offset) / (enter + Offset), 1.0 / float(maxIterations / 2)) - 1.0;
-    float t = enter;
+    // Seen from far off the shell is crossed in fewer steps than the lattice would give; such a crossing is cut evenly instead.
+    if (last - first < 12.0) {
 
-    // The detail kept is set by distance alone (CloudFootprint), never by these steps, so a long ray only samples it more sparsely.
-    for (int i = 0; i < maxIterations && t < exit && lit < v.kind.y; i++) {
+        float dt = (exit - enter) / 12.0;
+        float sunDepth = 0.0;
 
-        float fine = max(min(CloudStep(v, t), max(chord / 12.0, 40.0)), (t + Offset) * growth);
-        float dt = min(coarse ? min(fine * Stride, max(chord / 6.0, fine)) : fine, exit - t);
+        for (int i = 0; i < 12; i++) {
 
-        // Jittered within every step: fixed midpoints line up across pixels and draw contour bands.
-        float at = t + dt * jitter;
+            float at = enter + (float(i) + jitter) * dt;
+            vec3 p = origin + direction * at;
 
-        volumeFootprint = CloudFootprint(v, at, pixelAngle);
+            volumeFootprint = max(at * pixelAngle, dt * 0.5);
 
-        if (coarse) {
+            VolumeSample s = CloudLayer(v, p);
 
-            // A stride only looks for cloud; the margin covers the most the skipped billows could add.
-            float footprint = volumeFootprint;
-
-            volumeFootprint = max(volumeFootprint, 250.0);
-            cloudMargin = 0.3;
-            cloudBillows = false;
-
-            float found = CloudLayer(v, origin + direction * at).extinction;
-
-            cloudMargin = 0.0;
-            cloudBillows = true;
-
-            volumeFootprint = footprint;
-
-            if (found > 1e-6) {
-
-                // Back up and walk the stride in fine steps.
-                coarse = false;
-                empty = 0;
+            if (s.extinction <= 1e-6) {
 
                 continue;
 
             }
 
-            t += dt;
+            float above = cloudAbove;
+
+            if ((i & 1) == 0 || lit == 0) {
+
+                sunDepth = CloudSunDepth(v, p);
+
+            }
+
+            lit++;
+            AccumulateSample(s, CloudLight(v, p, s.extinction, sunDepth, above, cosTheta), v.medium.rgb, at, dt, result);
+
+            if (result.transmittance < 0.005) {
+
+                return;
+
+            }
+
+        }
+
+        return;
+
+    }
+
+    int firstBlock = int(floor(first / float(Block)));
+    int lastBlock = int(floor(last / float(Block)));
+    int blocks = min(lastBlock - firstBlock + 1, v.kind.y + 16);
+
+    for (int b = 0; b < blocks && lit < v.kind.y; b++) {
+
+        float base = float((firstBlock + b) * Block);
+        float middle = CloudLatticeDistance(base + 0.5 * float(Block), growth);
+
+        if (!CloudNear(v, origin + direction * clamp(middle, enter, exit), CloudFootprint(v, middle, pixelAngle))) {
 
             continue;
 
         }
 
-        vec3 p = origin + direction * at;
-        VolumeSample s = CloudLayer(v, p);
+        float sunDepth = 0.0;
+        bool traced = false;
 
-        t += dt;
+        for (int i = 0; i < Block; i++) {
 
-        if (s.extinction <= 1e-6) {
+            float u = base + float(i) + jitter;
 
-            empty++;
-            coarse = empty > 5;
+            if (u < first || u >= last) {
 
-            continue;
+                continue;
 
-        }
+            }
 
-        empty = 0;
-        lit++;
+            float at = CloudLatticeDistance(u, growth);
+            float dt = min(CloudLatticeDistance(base + float(i + 1), growth), exit) - max(CloudLatticeDistance(base + float(i), growth), enter);
+            vec3 p = origin + direction * at;
 
-        AccumulateSample(s, CloudLight(v, p, s.extinction, at, cosTheta, shadow, shadowAt), v.medium.rgb, at, dt, result);
+            volumeFootprint = CloudFootprint(v, at, pixelAngle);
 
-        if (result.transmittance < 0.005) {
+            VolumeSample s = CloudLayer(v, p);
 
-            return;
+            if (s.extinction <= 1e-6) {
+
+                continue;
+
+            }
+
+            float above = cloudAbove;
+
+            if ((i & 1) == 0 || !traced) {
+
+                sunDepth = CloudSunDepth(v, p);
+                traced = true;
+
+            }
+
+            lit++;
+            AccumulateSample(s, CloudLight(v, p, s.extinction, sunDepth, above, cosTheta), v.medium.rgb, at, dt, result);
+
+            if (result.transmittance < 0.005) {
+
+                return;
+
+            }
 
         }
 
@@ -1354,7 +1542,29 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
 
     if (v.kind.x == VolumeCloudLayer) {
 
-        MarchCloud(v, origin, direction, enter, exit, jitter, result);
+        // Once a pixel spans whole heaps the march only averages them, so far cloud is drawn as a sheet, faded in over a narrow band where both cost.
+        float footprint = enter * 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
+        float sheet = smoothstep(0.25, 0.4, footprint * v.params2.z);
+
+        VolumeResult sheeted = result;
+
+        // One call site each: a second inlined march would cost every pixel its registers.
+        if (sheet < 1.0) {
+
+            MarchCloud(v, origin, direction, enter, exit, jitter, result);
+
+        }
+
+        if (sheet > 0.0) {
+
+            CloudSheet(v, origin, direction, enter, exit, footprint, dot(direction, frame.sunDirection.xyz), sheeted);
+
+            result.luminance = mix(result.luminance, sheeted.luminance, sheet);
+            result.transmittance = mix(result.transmittance, sheeted.transmittance, sheet);
+            result.depth = mix(result.depth, sheeted.depth, sheet);
+            result.depthWeight = mix(result.depthWeight, sheeted.depthWeight, sheet);
+
+        }
 
         return;
 

@@ -1,4 +1,4 @@
-#version 450
+﻿#version 450
 
 #include "common.glsl"
 
@@ -123,17 +123,28 @@ void main() {
     }
 
     vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec2 ndc = uv * 2.0 - 1.0;
+    vec3 direction = ViewDirection(ndc + frame.jitter.xy);
+    vec2 volume = texelFetch(cloudDistance, pixel / 2, 0).rg;
+    float cloud = abs(volume.x);
+    int body = int(frame.volumeBody.x);
     vec2 velocity;
 
-    if (nearest > 0.0) {
+    // Mostly-opaque cloud nearer than the surface behind it moves as cloud: it rides the turning planet where the march found it, with its own parallax.
+    if (cloud < 1e7 && body >= 0 && volume.y < 0.5 && (nearest <= 0.0 || cloud < 0.9 * frame.projection[3][2] / nearest)) {
+
+        vec4 before = frame.previousViewProjection * vec4(PreviousTerrainPosition(body, frame.cameraPosition.xyz + direction * cloud), 1.0);
+
+        velocity = before.w > 0.0 ? (ndc - before.xy / before.w) * 0.5 : vec2(2.0);
+
+    } else if (nearest > 0.0) {
 
         velocity = texelFetch(sceneVelocity, nearestPixel, 0).rg;
 
     } else {
 
         // Sky: nothing wrote velocity, and at infinity only the camera's turning moves it.
-        vec2 ndc = uv * 2.0 - 1.0;
-        vec4 before = frame.previousViewProjection * vec4(ViewDirection(ndc + frame.jitter.xy), 0.0);
+        vec4 before = frame.previousViewProjection * vec4(direction, 0.0);
 
         velocity = before.w > 0.0 ? (ndc - before.xy / before.w) * 0.5 : vec2(2.0);
 

@@ -18,9 +18,6 @@ const uint VertexFloats = 19u;
 const uint Quads = 32u;
 const uint Side = Quads + 1u;
 
-const float TileSize = 136.0;
-const float TileInterior = 128.0;
-
 vec3 Fetch3(uint vertex, uint offset) {
 
     uint i = vertex * VertexFloats + offset;
@@ -138,14 +135,6 @@ float StandFactor(uint kind, vec2 metres) {
 
 }
 
-uint CoverAt(vec2 tileUv, int layer) {
-
-    ivec2 texel = clamp(ivec2(floor(tileUv * TileSize)), ivec2(0), ivec2(int(TileSize) - 1));
-
-    return texelFetch(scatterCover, ivec3(texel, layer), 0).r;
-
-}
-
 void main() {
 
     ScatterGeneration g = generations[pc.generation];
@@ -204,37 +193,22 @@ void main() {
     float cellsPerQuad = float(cells) / float(Quads);
     float cellArea = quadArea / (cellsPerQuad * cellsPerQuad);
 
-    vec3 up = normalize(g.center.xyz + position / g.tileOffset.w);
+    vec3 up = normalize(g.center.xyz + position / g.body.x);
     float slopeCos = dot(normal, up);
     float latitude = degrees(asin(clamp(abs(up.y), 0.0, 1.0)));
 
-    // Land cover, with its texel edges broken up so forest margins do not follow the data's grid.
-    uint cover = 0u;
     // Only bodies with seas have a shoreline at height zero.
     bool ocean = g.center.w > 0.5;
     float shore = ocean ? 1.0 - smoothstep(0.5, 2.5, height) : 0.0;
     vec3 ground = SrgbToLinear(surface.rgb);
 
-    if (g.tile.x >= 0) {
+    // A vertex's cover, picked by its weight against smooth noise so margins between covers wander instead of following the grid.
+    uvec3 covers = uvec3(FetchBits(tri.x, 18u), FetchBits(tri.y, 18u), FetchBits(tri.z, 18u));
+    float margin = FractalNoise(cell, jitter, max(cells / 24u, 1u), 31u);
+    uint cover = margin < w.x ? covers.x : margin < w.x + w.y ? covers.y : covers.z;
+    bvec3 wet = bvec3(covers.x - 1u <= 1u, covers.y - 1u <= 1u, covers.z - 1u <= 1u);
 
-        float scale = exp2(-float(g.tile.y));
-        uint warp = uint(max(g.tile.w, 1));
-        vec2 wobble = vec2(FractalNoise(cell, jitter, warp, 31u), FractalNoise(cell, jitter, warp, 67u)) - 0.5;
-        vec2 tileUv = (4.0 + (g.tileOffset.xy + uv * scale) * TileInterior) / TileSize;
-        vec2 texel = vec2(1.0 / TileSize);
-
-        cover = CoverAt(tileUv + wobble * texel * 1.2, g.tile.x);
-
-        uint east = CoverAt(tileUv + vec2(texel.x, 0.0), g.tile.x);
-        uint west = CoverAt(tileUv - vec2(texel.x, 0.0), g.tile.x);
-        uint north = CoverAt(tileUv + vec2(0.0, texel.y), g.tile.x);
-        uint south = CoverAt(tileUv - vec2(0.0, texel.y), g.tile.x);
-        bool wet = east <= 2u && east >= 1u || west <= 2u && west >= 1u || north <= 2u && north >= 1u || south <= 2u && south >= 1u;
-
-        shore = max(shore, wet ? 1.0 : 0.0);
-        ground = textureLod(scatterAlbedo, vec3(tileUv, float(g.tile.x)), 0.0).rgb * g.tileOffset.z;
-
-    }
+    shore = max(shore, any(wet) ? 1.0 : 0.0);
 
     if (cover == 1u || cover == 2u || ocean && height < 0.05) {
 
@@ -245,7 +219,7 @@ void main() {
     // Clearings fade density in over their blend distance.
     float clear = 1.0;
 
-    for (int i = 0; i < g.tile.z; i++) {
+    for (int i = 0; i < g.counts.x; i++) {
 
         vec4 ca = g.clearings[i * 2];
         vec4 cb = g.clearings[i * 2 + 1];

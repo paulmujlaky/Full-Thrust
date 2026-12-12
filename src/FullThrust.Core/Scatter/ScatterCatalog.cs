@@ -134,9 +134,6 @@ public sealed class ScatterCatalog {
 
     public const int MaxLods = 3;
 
-    // Latitude bands of CanopyShares, equator to pole.
-    public const int CanopyBands = 9;
-
     private static readonly JsonSerializerOptions Options = new() {
 
         PropertyNameCaseInsensitive = true,
@@ -158,67 +155,6 @@ public sealed class ScatterCatalog {
     public IReadOnlyList<ScatterLayer> Layers { get; private init; } = [];
 
     public IReadOnlyList<ScatterRule> Rules { get; private init; } = [];
-
-    // Ground hidden by tree crowns, per latitude band and land cover, for terrain to shade forest past the trees' reach.
-    public float[] CanopyShares(ScatterBody body) {
-
-        var shares = new float[CanopyBands * TerrainCovers.Count];
-        var degrees = 90 / CanopyBands;
-
-        for (var l = body.FirstLayer; l < body.FirstLayer + body.LayerCount; l++) {
-
-            var layer = Layers[l];
-            var area = (float)(layer.CellSize * layer.CellSize);
-
-            // Far layers thin their trees out; the near layer says how much ground the forest covers.
-            if (layer.Start > 0) {
-
-                continue;
-
-            }
-
-            for (var r = layer.FirstRule; r < layer.FirstRule + layer.RuleCount; r++) {
-
-                var rule = Rules[r];
-
-                if (Species[rule.Species].Kind is not (ScatterKind.Tree or ScatterKind.Palm)) {
-
-                    continue;
-
-                }
-
-                for (var band = 0; band < CanopyBands; band++) {
-
-                    var inside = 0;
-
-                    for (var latitude = band * degrees; latitude < (band + 1) * degrees; latitude++) {
-
-                        inside += latitude + 0.5 >= rule.LatitudeMin && latitude + 0.5 <= rule.LatitudeMax ? 1 : 0;
-
-                    }
-
-                    for (var c = 0; c < TerrainCovers.Count; c++) {
-
-                        shares[band * TerrainCovers.Count + c] += rule.CoverDensity[c] * area * inside / degrees;
-
-                    }
-
-                }
-
-            }
-
-        }
-
-        // Crowns wider than their cell and seen at a slant hide far more ground than the share of cells holding one.
-        for (var i = 0; i < shares.Length; i++) {
-
-            shares[i] = 1 - MathF.Exp(-3 * shares[i]);
-
-        }
-
-        return shares;
-
-    }
 
     public static ScatterFile Parse(string json) => JsonSerializer.Deserialize<ScatterFile>(json, Options) ?? throw new InvalidDataException("Scatter file is empty.");
 

@@ -23,10 +23,10 @@ public struct TerrainPush {
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     public float4 Center;
 
-    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; y: baked tile layer, -1 for none; z: levels between the tile and the chunk; w: the tile's texel size in metres, as float bits.
+    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; yzw unused.
     public int4 Body;
 
-    // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z, w: the chunk's offset within its tile, in tile widths.
+    // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z: the body's radius in metres.
     public float4 Morph;
 
 }
@@ -36,7 +36,7 @@ public struct TerrainChunkRecord {
 
     public int Slot;
 
-    // Changes when the slot takes another chunk or the chunk's land cover tile gets finer.
+    // Changes when the slot takes another chunk.
     public long Version;
 
     // The body's index in the system and its slot in the terrain uniforms.
@@ -58,15 +58,6 @@ public struct TerrainChunkRecord {
     public float MorphStart;
     public float MorphEnd;
 
-    // Baked tile bound to the chunk, -1 for none: its layer, the levels between it and the chunk, its texel in metres and the chunk's offset inside it.
-    public int TileLayer;
-    public int TileLevels;
-    public float TileTexel;
-    public float2 TileOffset;
-
-    // True once the chunk's own tile is bound, or when the body has no tiles.
-    public bool TileReady;
-
 }
 
 // Quadtree LOD terrain: chunks built on worker threads live in fixed slots of one vertex buffer, recycled LRU first.
@@ -80,8 +71,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     public const int SlotCount = 2048;
     private const int JobCount = 96;
     private const int UploadsPerFrame = 24;
-    private const int TileCapacity = 1024;
-    private const int TileReadsInFlight = 16;
 
     private static readonly int VertexBytes = Marshal.SizeOf<TerrainVertex>();
 
@@ -92,8 +81,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private readonly BodyTerrain[] _bodies;
     private readonly TerrainWorkers _workers;
     private readonly TerrainMaterials _materials;
-    private readonly TerrainTileAtlas _atlas;
-    private readonly ImageryStreamer _imagery;
 
     private readonly Dictionary<ulong, int> _slotOf = new(SlotCount + JobCount * 2);
     private readonly Slot[] _slots = new Slot[SlotCount];
@@ -116,7 +103,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     private int _freeCount;
     private int _clock;
-    private int _tileReads;
     private long _frame;
     private double _time;
     private double3 _camera;
@@ -127,8 +113,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         public int Body;
         public long LastUsed;
         public TerrainBounds Bounds;
-        public bool HasTile;
-        public TerrainNode Tile;
 
         // Unique per upload, so readers can tell a recycled slot from the chunk they saw before.
         public long Upload;
@@ -154,23 +138,10 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         }
 
         _bodies = bodies.ToArray();
-        _atlas = new TerrainTileAtlas(device, uploader, bodies.Any(b => b.Tiles != null) ? TileCapacity : 1);
-        var imagery = _bodies.FirstOrDefault(b => b.Data.Imagery is not null);
+        _materials = new TerrainMaterials(device, uploader, anisotropy, texturesRoot, bodies.Select(b => (b.Data, b.Palette, b.Body.Radius, b.Terrain)).ToArray());
 
-        _imagery = new ImageryStreamer(device, uploader, imagery?.Data.Imagery, imagery?.Body.Radius ?? 1, imagery?.Slot ?? -1);
-        _materials = new TerrainMaterials(device, uploader, anisotropy, texturesRoot, _atlas, _imagery.View, bodies.Select(b => (b.Data, b.Palette, b.Body.Radius, b.Terrain)).ToArray());
-        _workers = new TerrainWorkers(JobCount, Math.Clamp(Environment.ProcessorCount - 3, 1, 4));
-
-        // The face roots stay resident, so every chunk always has some imagery while its own tile streams in.
-        foreach (var body in _bodies) {
-
-            for (var face = 0; face < 6 && body.Tiles != null; face++) {
-
-                RequestTile(body, new TerrainNode(face, 0, 0, 0), true);
-
-            }
-
-        }
+        // Generation is the costly part of a chunk, so it gets half the cores the process may use, leaving the rest to the frame.
+        _workers = new TerrainWorkers(JobCount, Math.Clamp(Environment.ProcessorCount / 2 - 1, 1, 8));
 
         for (var i = 0; i < SlotCount; i++) {
 
@@ -268,13 +239,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     public int JobsInFlight => _workers.InFlight;
 
-    public int ResidentTiles => _atlas.Resident;
-
-    public int TileUploads => _atlas.Uploads;
-
     public IReadOnlyList<BodyTerrain> Bodies => _bodies;
-
-    public void SetCanopyShares(GpuUploader uploader, BodyTerrain body, ReadOnlySpan<float> shares) => _materials.SetCanopyShares(uploader, body.Slot, shares);
 
     // The body's index in the terrain uniforms, or -1 when it has no terrain.
     public int SlotOf(CelestialBody body) {
@@ -329,12 +294,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             var orbital = Math.Clamp((height - 0.02) / 0.28, 0, 1);
             var detail = double.Lerp(1, Math.Clamp(body.Data.OrbitalDetailScale, 1, 5), orbital);
             body.Quadtree.Update(local, body, detail);
-
-            if (body.Slot == _imagery.BodySlot) {
-
-                _imagery.Prepare(local);
-
-            }
 
         }
 
@@ -413,8 +372,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         var origin = _origin.Origin;
 
-        _imagery.Fill(ref uniforms.ImageryWindow, ref uniforms.ImageryMask, ref uniforms.ImageryParams);
-
         foreach (var body in _bodies) {
 
             if (body.Slot >= TerrainMotions.MaxBodies) {
@@ -460,23 +417,9 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         var staging = _stagingMapped[frame.FrameIndex].AsSpan<TerrainVertex>();
         var uploads = 0;
 
-        _atlas.BeginFrame(_frame, cmd, frame.FrameIndex);
-        _imagery.Upload(cmd, frame.FrameIndex);
-
-        while (uploads < UploadsPerFrame && _atlas.CanUpload && _workers.TryTakeCompleted(out var index)) {
+        while (uploads < UploadsPerFrame && _workers.TryTakeCompleted(out var index)) {
 
             var job = _workers.Job(index);
-
-            if (job.TileRead != null) {
-
-                _atlas.Upload(job.Key, job.Pinned, job.Albedo, job.Height, job.Cover);
-                _tileReads--;
-                _workers.Return(index);
-
-                continue;
-
-            }
-
             var slot = AllocateSlot();
 
             if (slot < 0) {
@@ -499,7 +442,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             ]);
 
-            _slots[slot] = new Slot { Key = job.Key, Body = job.Body, LastUsed = _frame, Bounds = job.Bounds, HasTile = job.HasTile, Tile = job.Tile, Upload = ++_uploadCounter };
+            _slots[slot] = new Slot { Key = job.Key, Body = job.Body, LastUsed = _frame, Bounds = job.Bounds, Upload = ++_uploadCounter };
             _slotOf[job.Key] = slot;
             _workers.Return(index);
 
@@ -508,8 +451,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         }
 
         Uploads = uploads;
-
-        _atlas.EndFrame();
 
         if (uploads > 0) {
 
@@ -575,19 +516,8 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
                     Distance = Math.Max(0, (camera - center).Length() - chunk.Bounds.Radius),
                     MorphStart = (float)morphStart,
                     MorphEnd = (float)morphEnd,
-                    TileLayer = -1,
-                    TileReady = body.Tiles == null,
 
                 };
-
-                if (chunk.HasTile) {
-
-                    BindTile(body, node, chunk.Tile, ref record);
-
-                }
-
-                // Bit-packed so the version moves both when the slot is reused and when a finer tile arrives.
-                record.Version = (chunk.Upload << 6) | (long)(record.TileLayer < 0 ? 0 : TerrainNode.MaxLevel + 1 - record.TileLevels);
 
             }
 
@@ -601,10 +531,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     public VkBuffer VertexBuffer => _vertices.VkBuffer;
 
     public static int VertexStride => VertexBytes;
-
-    public TerrainTileAtlas Atlas => _atlas;
-
-    public ImageryStreamer Imagery => _imagery;
 
     // Free slots first, then the oldest chunk not touched for long enough that no frame in flight can still read it.
     private int AllocateSlot() {
@@ -637,7 +563,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     public void Record(in FrameContext frame) {
 
-        DrawCount = DrawChunks(frame.CommandBuffer, _pipeline, frame.FrameSet, Frustum.FromMatrix(frame.View * frame.Projection), -1, true);
+        DrawCount = DrawChunks(frame.CommandBuffer, _pipeline, frame.FrameSet, Frustum.FromMatrix(frame.View * frame.Projection), -1);
 
     }
 
@@ -651,11 +577,11 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         var pipeline = context.View == DepthView.Camera ? _depthPipeline : _shadowPipeline;
 
-        DrawChunks(context.CommandBuffer, pipeline, context.FrameSet, context.Frustum, context.Cascade, false);
+        DrawChunks(context.CommandBuffer, pipeline, context.FrameSet, context.Frustum, context.Cascade);
 
     }
 
-    private int DrawChunks(CommandBuffer cmd, VkPipeline pipeline, VkDescriptorSet frameSet, in Frustum frustum, int cascade, bool tiles) {
+    private int DrawChunks(CommandBuffer cmd, VkPipeline pipeline, VkDescriptorSet frameSet, in Frustum frustum, int cascade) {
 
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frameSet, []);
@@ -678,15 +604,14 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             var c = record.Center;
             var detail = new double3(Wrap(c.X, NearDetailPeriod), Wrap(c.Y, NearDetailPeriod), Wrap(c.Z, NearDetailPeriod));
             var slot = record.BodySlot | Page(c.X) << 8 | Page(c.Y) << 12 | Page(c.Z) << 16;
-            var tile = tiles && record.TileLayer >= 0;
 
             var push = new TerrainPush {
 
                 Model = record.Model,
                 Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -_bodies[record.BodySlot].CanopyReach),
                 Center = new float4(SpaceMath.ToFloat(c), cascade),
-                Body = tile ? new int4(slot, record.TileLayer, record.TileLevels, BitConverter.SingleToInt32Bits(record.TileTexel)) : new int4(slot, -1, 0, 0),
-                Morph = new float4(record.MorphStart, record.MorphEnd, tile ? record.TileOffset.X : 0, tile ? record.TileOffset.Y : 0),
+                Body = new int4(slot, 0, 0, 0),
+                Morph = new float4(record.MorphStart, record.MorphEnd, (float)_bodies[record.BodySlot].Body.Radius, 0),
 
             };
 
@@ -701,66 +626,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
-    // Points the chunk at its own tile when resident, else at the nearest resident ancestor while its own streams in.
-    private void BindTile(BodyTerrain body, in TerrainNode node, TerrainNode tile, ref TerrainChunkRecord record) {
-
-        var layer = _atlas.Use(Combine(body.Body.Index, tile.Key));
-
-        record.TileReady = layer >= 0;
-
-        if (layer < 0) {
-
-            RequestTile(body, tile, false);
-
-            while (layer < 0 && tile.Level > 0) {
-
-                tile = tile.Parent;
-                layer = _atlas.Use(Combine(body.Body.Index, tile.Key));
-
-            }
-
-            if (layer < 0) {
-
-                return;
-
-            }
-
-        }
-
-        var levels = node.Level - tile.Level;
-        var scale = 1.0 / (1 << levels);
-
-        record.TileLayer = layer;
-        record.TileLevels = levels;
-        record.TileTexel = (float)(CubeSphere.EdgeLength(tile, body.Body.Radius) / TerrainTileFormat.Interior);
-        record.TileOffset = new float2((float)((node.X - (tile.X << levels)) * scale), (float)((node.Y - (tile.Y << levels)) * scale));
-
-    }
-
-    private void RequestTile(BodyTerrain body, in TerrainNode tile, bool pinned) {
-
-        var key = Combine(body.Body.Index, tile.Key);
-
-        if (body.Tiles == null || _atlas.Knows(key) || (!pinned && _tileReads >= TileReadsInFlight) || !_workers.TryRent(out var index)) {
-
-            return;
-
-        }
-
-        var job = _workers.Job(index);
-
-        job.Key = key;
-        job.Body = body.Body.Index;
-        job.Node = tile;
-        job.TileRead = body.Tiles;
-        job.Pinned = pinned;
-
-        _atlas.MarkLoading(key);
-        _tileReads++;
-        _workers.Submit(index);
-
-    }
-
     private static double Wrap(double value, double period) => value - period * Math.Floor(value / period);
 
     private static int Page(double value) => Math.Min((int)(Wrap(value, DetailPeriod) / NearDetailPeriod), 15);
@@ -771,8 +636,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         _workers.Dispose();
         _materials.Dispose();
-        _atlas.Dispose();
-        _imagery.Dispose();
 
         _device.DestroyPipeline(_pipeline, null);
         _device.DestroyPipeline(_depthPipeline, null);
@@ -806,7 +669,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             Body = body;
             Terrain = terrain;
             Palette = palette;
-            Tiles = terrain as ITerrainTileSource;
             Quadtree = new TerrainQuadtree(terrain, body.Radius, TerrainChunkBuilder.Quads);
 
         }
@@ -823,9 +685,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         public ITerrain Terrain { get; }
 
         public TerrainPalette Palette { get; }
-
-        // Baked imagery and relief behind the terrain, if it has any.
-        public ITerrainTileSource? Tiles { get; }
 
         public TerrainQuadtree Quadtree { get; }
 

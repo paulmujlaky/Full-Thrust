@@ -87,39 +87,6 @@ public sealed class VolumeNoise : IDisposable {
 
     }
 
-    // The source's east and west edges do not meet, so its first columns are dropped and cross-faded into its last ones instead.
-    public static byte[] WrapLongitude(ReadOnlySpan<byte> rgba, int width, int height, int band) {
-
-        var outWidth = width - band;
-        var result = new byte[outWidth * height * 4];
-
-        for (var y = 0; y < height; y++) {
-
-            var row = rgba.Slice(y * width * 4, width * 4);
-            var target = result.AsSpan(y * outWidth * 4, outWidth * 4);
-
-            row[(band * 4)..].CopyTo(target);
-
-            for (var i = 0; i < band; i++) {
-
-                var t = (i + 1) / (float)(band + 1);
-                var s = t * t * (3 - 2 * t);
-                var x = outWidth - band + i;
-
-                for (var c = 0; c < 4; c++) {
-
-                    target[x * 4 + c] = (byte)MathF.Round(row[(width - band + i) * 4 + c] * (1 - s) + row[i * 4 + c] * s);
-
-                }
-
-            }
-
-        }
-
-        return result;
-
-    }
-
     public void Dispose() {
 
         _shapeKernel.Dispose();

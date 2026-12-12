@@ -10,7 +10,7 @@ public struct TerrainSample {
     // 0..1 inputs for surface colouring: wetness on continents, maria on cratered bodies.
     public float Moisture;
 
-    // 0..1 local feature strength: mountain cores, crater rims and ejecta.
+    // 0..1 local feature strength: mountain belts on continents, fresh crater rims and rays on cratered bodies.
     public float Feature;
 
     // 0..1 share of open sea here.
@@ -22,12 +22,14 @@ public struct TerrainSample {
     // Metres of the nearest water surface: zero for the sea, the lake's own level inland.
     public double WaterLevel;
 
-    // Land cover from baked data, None where the provider has none and the palette's own rules apply.
-    public TerrainCover Cover;
+    // Mean annual temperature in degrees Celsius, for snow and the palette.
+    public float Temperature;
 
-    // The strongest other land cover nearby and its share against Cover, so class borders blend over a texel or so instead of stepping along the texel grid.
-    public TerrainCover Neighbour;
-    public float NeighbourShare;
+    // 0..1 how much of the ground a forest canopy covers, smooth across forest edges.
+    public float Canopy;
+
+    // The land cover class here, for materials and ground scatter.
+    public TerrainCover Cover;
 
 }
 

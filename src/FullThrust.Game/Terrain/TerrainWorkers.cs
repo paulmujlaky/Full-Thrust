@@ -2,14 +2,10 @@ using FullThrust.Core.Terrain;
 
 namespace FullThrust.Game.Terrain;
 
-// A chunk build or tile read in flight. The main thread fills the request, a worker fills the result.
+// A chunk build in flight. The main thread fills the request, a worker fills the result.
 public sealed class TerrainJob {
 
     public readonly TerrainVertex[] Vertices = new TerrainVertex[TerrainChunkBuilder.VertexCount];
-
-    public readonly byte[] Albedo = new byte[TerrainTileFormat.AlbedoBytes];
-    public readonly short[] Height = new short[TerrainTileFormat.Texels];
-    public readonly byte[] Cover = new byte[TerrainTileFormat.Texels];
 
     public ulong Key;
     public int Body;
@@ -19,15 +15,7 @@ public sealed class TerrainJob {
     public TerrainPalette? Palette;
     public double Radius;
 
-    // Set for a tile read: the worker fills the tile layers instead of building a chunk.
-    public ITerrainTileSource? TileRead;
-    public bool Pinned;
-
     public TerrainBounds Bounds;
-
-    // For a chunk: the deepest baked tile covering it, if the terrain has tiles.
-    public bool HasTile;
-    public TerrainNode Tile;
 
 }
 
@@ -92,7 +80,6 @@ public sealed class TerrainWorkers : IDisposable {
 
         _jobs[job].Terrain = null;
         _jobs[job].Palette = null;
-        _jobs[job].TileRead = null;
         _free.Enqueue(job);
 
     }
@@ -100,7 +87,6 @@ public sealed class TerrainWorkers : IDisposable {
     private void Work() {
 
         var builder = new TerrainChunkBuilder();
-        var scratch = new byte[TerrainTilePack.ScratchBytes];
 
         while (true) {
 
@@ -120,19 +106,9 @@ public sealed class TerrainWorkers : IDisposable {
 
             var job = _jobs[index];
 
-            if (job.TileRead is { } tiles) {
+            job.Bounds = builder.Build(job.Terrain!, job.Palette!, job.Radius, job.Node, job.Vertices);
 
-                tiles.ReadTile(job.Node, job.Albedo, job.Height, job.Cover, scratch);
-
-            } else {
-
-                job.Bounds = builder.Build(job.Terrain!, job.Palette!, job.Radius, job.Node, job.Vertices);
-                job.HasTile = job.Terrain is ITerrainTileSource source && source.TryFindTile(job.Node, out job.Tile);
-
-                Interlocked.Increment(ref _built);
-
-            }
-
+            Interlocked.Increment(ref _built);
             _done.Enqueue(index);
 
         }

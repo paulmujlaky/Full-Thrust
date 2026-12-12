@@ -2,11 +2,33 @@
 
 #include "common.glsl"
 
-// Global weather from the NASA cloud composite, kept evolving by drifting cells and crossed by the model's lows, a band of rows per frame. r: cloud depth, g: cirrus, b: cumuliform share, a: low and middle cover.
+// One keyframe of the global weather: a procedural climatology of cloud regimes, evolving noise systems and the model's travelling lows, a band of rows per dispatch. r: cloud depth, g: cirrus, b: cumuliform share, a: low and middle cover.
 
 layout(local_size_x = 8, local_size_y = 8) in;
-layout(set = 1, binding = 0, rgba8) uniform writeonly image2D target;
-layout(set = 1, binding = 1) uniform sampler2D satellite;
+const int WeatherCyclones = 22;
+
+layout(set = 1, binding = 0, rgba8) uniform writeonly image3D target;
+
+// Mirrors WeatherKey in Rendering/Weather/WeatherState.cs.
+struct MapKey {
+
+    vec4 flow;
+    vec4 evolve;
+    vec4 build;
+    vec4 cyclones[WeatherCyclones];
+    vec4 cycloneInfo[WeatherCyclones];
+
+};
+
+layout(std430, set = 1, binding = 1) readonly buffer Keys { MapKey keys[]; };
+
+layout(push_constant) uniform Push {
+
+    ivec4 index;
+
+} pc;
+
+#define KEY keys[pc.index.x]
 
 // Worley octaves summed, spread from their tight cluster round 0.47 to a nearly uniform 0..1 so the thresholds below mean shares of the globe.
 float Fbm(vec3 p) {
@@ -14,31 +36,6 @@ float Fbm(vec3 p) {
     float sum = textureLod(cloudNoise, p, 0).g * 0.55 + textureLod(cloudNoise, p * 2.03 + 0.37, 0).g * 0.3 + textureLod(cloudNoise, p * 4.11 + 0.71, 0).g * 0.15;
 
     return smoothstep(0.33, 0.61, sum);
-
-}
-
-// Cubic B-spline filtered cover from four bilinear taps: a 20 km texel magnified to a region never shows its square.
-float SmoothCover(vec2 uv) {
-
-    vec2 size = vec2(textureSize(satellite, 0));
-    vec2 texel = uv * size - 0.5;
-    vec2 f = fract(texel);
-    vec2 base = floor(texel);
-    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
-    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-    vec2 w3 = f * f * f / 6.0;
-    vec2 w2 = 1.0 - w0 - w1 - w3;
-    vec2 g0 = w0 + w1;
-    vec2 g1 = w2 + w3;
-    vec2 h0 = (base - 0.5 + w1 / g0) / size;
-    vec2 h1 = (base + 1.5 + w3 / g1) / size;
-
-    float a = textureLod(satellite, vec2(h0.x, h0.y), 0.0).a;
-    float b = textureLod(satellite, vec2(h1.x, h0.y), 0.0).a;
-    float c = textureLod(satellite, vec2(h0.x, h1.y), 0.0).a;
-    float d = textureLod(satellite, vec2(h1.x, h1.y), 0.0).a;
-
-    return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
 
 }
 
@@ -80,12 +77,12 @@ Fields Drifted(float latitude, float longitude, float seconds) {
 
     Fields f;
 
-    f.wind = textureLod(cloudNoise, p * 0.47 + 0.71 + vec3(weather.evolve.w, 0.0, 0.0), 0).gba - 0.5;
+    f.wind = textureLod(cloudNoise, p * 0.47 + 0.71 + vec3(KEY.evolve.w, 0.0, 0.0), 0).gba - 0.5;
 
     vec3 air = normalize(p + 0.16 * f.wind);
 
-    f.meso = Fbm(air * 6.5 + 0.57 + vec3(weather.evolve.y, 0.0, weather.evolve.y));
-    f.cells = Fbm(air * 23.0 + 0.29 + vec3(0.0, 0.0, weather.evolve.z));
+    f.meso = Fbm(air * 6.5 + 0.57 + vec3(KEY.evolve.y, 0.0, KEY.evolve.y));
+    f.cells = Fbm(air * 23.0 + 0.29 + vec3(0.0, 0.0, KEY.evolve.z));
 
     return f;
 
@@ -93,10 +90,10 @@ Fields Drifted(float latitude, float longitude, float seconds) {
 
 void main() {
 
-    ivec2 size = imageSize(target);
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + int(weather.slice.x));
+    ivec2 size = imageSize(target).xy;
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + int(KEY.build.y));
 
-    if (pixel.x >= size.x || pixel.y >= size.y || gl_GlobalInvocationID.y >= uint(weather.slice.y)) {
+    if (pixel.x >= size.x || pixel.y >= size.y || gl_GlobalInvocationID.y >= uint(KEY.build.z)) {
 
         return;
 
@@ -110,9 +107,9 @@ void main() {
     float lat = degrees(latitude);
     float band = abs(lat);
 
-    Fields a = Drifted(latitude, longitude, weather.flow.x);
-    Fields b = Drifted(latitude, longitude, weather.flow.y);
-    float blend = weather.flow.z;
+    Fields a = Drifted(latitude, longitude, KEY.flow.x);
+    Fields b = Drifted(latitude, longitude, KEY.flow.y);
+    float blend = KEY.flow.z;
 
     vec3 wind = mix(b.wind, a.wind, blend);
     vec3 air = normalize(p + 0.16 * wind);
@@ -121,14 +118,18 @@ void main() {
     float meso = clamp((mix(b.meso, a.meso, blend) - 0.5) * 1.3 + 0.5, 0.0, 1.0);
     float cells = clamp((mix(b.cells, a.cells, blend) - 0.5) * 1.3 + 0.5, 0.0, 1.0);
 
-    // The NASA composite carries the cloud's real organisation (fronts, comma clouds, convective clusters, decks, clear subtropical highs); a slow warp keeps it alive.
-    vec2 swirl = textureLod(cloudNoise, p * 2.7 + 0.41 + vec3(0.0, weather.evolve.x, 0.0), 0).gb - 0.5;
-    vec2 seenUv = uv + swirl * vec2(0.005, 0.008);
-    float observed = SmoothCover(seenUv);
-    float organised = textureLod(satellite, seenUv, 3.0).a;
-    float speckle = clamp(abs(observed - textureLod(satellite, seenUv, 1.5).a) * 5.0, 0.0, 1.0);
+    // Climatology: the share of sky usually clouded, from the rising air of the ITCZ to the dry subtropical highs and the stormy fifties.
+    float usualCover = 0.42 + 0.3 * Gauss(lat - 5.0 - 4.0 * sin(longitude * 2.0 + 0.6), 8.0) - 0.2 * Gauss(band - 24.0, 9.0) + 0.3 * Gauss(band - 58.0, 14.0);
 
-    // A 20 km texel averages popcorn cumulus down to a faint alpha, so the low end is lifted; edges grow and dissolve with the drifting cells.
+    // Synoptic systems thousands of kilometres across, slowly turning over, organise the mesoscale and cell noise within them.
+    vec3 swirl = textureLod(cloudNoise, p * 1.3 + 0.41 + vec3(0.0, KEY.evolve.x, 0.0), 0).gba - 0.5;
+    float synoptic = Fbm(normalize(air + 0.45 * swirl) * 1.5 + 0.13 + vec3(KEY.evolve.x, 0.0, KEY.evolve.w));
+    float field = clamp((synoptic * 0.7 + meso * 0.22 + cells * 0.08 - 0.5) * 1.3 + 0.5, 0.0, 1.0);
+    float observed = smoothstep(1.0 - usualCover - 0.16, 1.0 - usualCover + 0.16, field);
+    float organised = smoothstep(1.0 - usualCover - 0.25, 1.0 - usualCover + 0.25, synoptic);
+    float speckle = (1.0 - abs(observed * 2.0 - 1.0)) * smoothstep(0.3, 0.7, cells);
+
+    // Edges grow and dissolve with the drifting cells.
     float seen = clamp(pow(observed, 0.75) * 1.1 - 0.04 + ((meso - 0.5) * 0.3 + (cells - 0.5) * 0.15) * smoothstep(0.02, 0.12, observed), 0.0, 1.0);
 
     // Lows from WeatherModel: comma heads and trailing cold fronts swept round each centre, an ice shield ahead.
@@ -139,7 +140,7 @@ void main() {
 
     for (int i = 0; i < WeatherCyclones; i++) {
 
-        vec4 info = weather.cycloneInfo[i];
+        vec4 info = KEY.cycloneInfo[i];
 
         if (info.x <= 0.0) {
 
@@ -147,8 +148,8 @@ void main() {
 
         }
 
-        vec3 centre = weather.cyclones[i].xyz;
-        float radius = weather.cyclones[i].w;
+        vec3 centre = KEY.cyclones[i].xyz;
+        float radius = KEY.cyclones[i].w;
 
         if (dot(centre, air) < cos(radius * 2.2)) {
 
@@ -196,7 +197,7 @@ void main() {
 
     }
 
-    // Regimes decide what form the cover takes: towers in the ITCZ, popcorn cumulus where the composite is broken, thin decks under subsidence, layered cloud in organised mid-latitude systems.
+    // Regimes decide what form the cover takes: towers in the ITCZ, popcorn cumulus where cover is broken, thin decks under subsidence, layered cloud in organised mid-latitude systems.
     float itcz = Gauss(lat - 5.0 - 4.0 * sin(longitude * 2.0 + 0.6) - 9.0 * wind.x, 6.5);
     float subsidence = Gauss(band - 24.0, 8.0);
     float storms = smoothstep(33.0, 44.0, band) * (1.0 - smoothstep(66.0, 76.0, band));
@@ -205,7 +206,7 @@ void main() {
     float depth = mix(0.22, 0.8, system) * (1.0 - 0.65 * subsidence * (1.0 - itcz)) + itcz * system * 0.3;
     float cumuliform = 0.3 + speckle * 1.2 + (1.0 - system) * 0.45 + itcz * 0.4 - subsidence * system * 0.5 - storms * system * 0.45;
 
-    // The model's travelling lows add their own fronts and hurricanes, so storms cross the composite rather than sit in it.
+    // The model's travelling lows add their own fronts and hurricanes, so storms cross the climatology rather than sit in it.
     float travelling = max(fronts, hurricane);
     float share = travelling / (travelling + seen + 1e-3);
 
@@ -216,15 +217,15 @@ void main() {
 
     // Anvils over deep convection, shields ahead of fronts and over hurricanes, and stray streaks under the jet.
     float jet = Gauss(band - 40.0, 12.0);
-    float cirrus = max(max(itcz * system * 0.85, shield * 0.8), max(hurricane * 0.9, (jet * 0.45 + 0.1) * smoothstep(0.5, 0.8, Fbm(air * 3.1 + 0.83 + vec3(weather.evolve.y)))));
+    float cirrus = max(max(itcz * system * 0.85, shield * 0.8), max(hurricane * 0.9, (jet * 0.45 + 0.1) * smoothstep(0.5, 0.8, Fbm(air * 3.1 + 0.83 + vec3(KEY.evolve.y)))));
 
     // A preset holds its own weather over the region round its site, broken up by the same mesoscale cells.
     float angle = acos(clamp(dot(p, weather.region.xyz), -1.0, 1.0));
     float near = 1.0 - smoothstep(weather.region.w, weather.region.w * 1.8, angle);
     float hold = weather.regionExtra.x * near;
 
-    // The composite is one day's weather; round the site the usual cloudiness of the place returns as fair-weather cumulus, so its sky is never stuck clear.
-    float usual = clamp(max(textureLod(satellite, uv, 5.0).a * 1.5, 0.28) * (0.7 + 0.6 * smoothstep(0.25, 0.75, meso * 0.5 + cells * 0.5)), 0.0, 0.6);
+    // Round the site the usual cloudiness of the place fills in as fair-weather cumulus, so its sky is never stuck clear.
+    float usual = clamp(max(usualCover, 0.28) * (0.7 + 0.6 * smoothstep(0.25, 0.75, meso * 0.5 + cells * 0.5)), 0.0, 0.6);
     float fair = near * weather.regionExtra.z * smoothstep(cover, cover + 0.1, usual);
 
     cover = mix(cover, usual, fair);
@@ -243,6 +244,6 @@ void main() {
 
     }
 
-    imageStore(target, pixel, clamp(vec4(depth, cirrus, cumuliform, cover), 0.0, 1.0));
+    imageStore(target, ivec3(pixel, int(KEY.build.x)), clamp(vec4(depth, cirrus, cumuliform, cover), 0.0, 1.0));
 
 }

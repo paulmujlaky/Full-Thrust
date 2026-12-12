@@ -141,6 +141,23 @@ public class WeatherModelTests {
     }
 
     [Fact]
+    public void LowsAtAnyTimeMatchTheClock() {
+
+        var model = new WeatherModel(7);
+        var ahead = new WeatherModel(7);
+
+        model.Update(5000);
+        ahead.Update(-90000);
+
+        for (var i = 0; i < WeatherModel.Count; i++) {
+
+            Assert.Equal(model.Cyclones[i], ahead.At(i, 5000));
+
+        }
+
+    }
+
+    [Fact]
     public void SettingsParsePresetSeedAndHours() {
 
         var settings = WeatherSettings.Parse("storm", "3", "30.5");

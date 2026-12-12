@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 
-namespace FullThrust.TerrainBake;
+namespace FullThrust.LandmassTool;
 
 // Decoded blocks stay in a small LRU, so row-ordered scans of compressed rasters stay cheap.
 public sealed class GeoTiff : IDisposable {

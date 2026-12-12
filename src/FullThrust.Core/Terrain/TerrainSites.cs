@@ -8,6 +8,9 @@ public sealed class TerrainSites {
     private readonly TerrainSite[] _sites;
     private readonly TerrainCover[] _covers;
     private readonly double _radius;
+    private readonly double[] _land;
+    private readonly double[] _minimum;
+    private readonly double3[] _landEnds;
 
     // natural gives the undisturbed height at a direction; it runs once per site, here.
     public TerrainSites(IReadOnlyList<SiteData> data, double radius, bool ocean, Func<double3, double> natural) {
@@ -15,6 +18,9 @@ public sealed class TerrainSites {
         _radius = radius;
         _sites = new TerrainSite[data.Count];
         _covers = new TerrainCover[data.Count];
+        _land = data.Select(s => s.Land).ToArray();
+        _minimum = data.Select(s => s.MinimumHeight).ToArray();
+        _landEnds = new double3[data.Count];
 
         for (var i = 0; i < _sites.Length; i++) {
 
@@ -32,6 +38,7 @@ public sealed class TerrainSites {
 
             _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height, site.Radius, site.Blend);
             _covers[i] = string.IsNullOrEmpty(site.Cover) ? TerrainCover.Grass : TerrainCovers.Parse(site.Cover);
+            _landEnds[i] = site.LandToward is [var toLatitude, var toLongitude] ? Direction(toLatitude * Math.PI / 180, toLongitude * Math.PI / 180) : direction;
 
         }
 
@@ -75,6 +82,9 @@ public sealed class TerrainSites {
 
     public void Apply(double3 direction, ref TerrainSample sample) {
 
+        Raise(direction, ref sample);
+
+
         for (var i = 0; i < _sites.Length; i++) {
 
             ref readonly var site = ref _sites[i];
@@ -98,12 +108,21 @@ public sealed class TerrainSites {
 
             if (grade > 0.35 && sample.Cover != TerrainCover.None) {
 
+                sample.Canopy *= (float)(1 - grade);
                 sample.Cover = _covers[i];
-                sample.NeighbourShare *= (float)(1 - grade);
 
             }
 
         }
+
+    }
+
+    private static double SegmentDistance(double3 p, double3 a, double3 b) {
+
+        var ab = b - a;
+        var t = Math.Clamp(double3.Dot(p - a, ab) / Math.Max(double3.Dot(ab, ab), 1e-30), 0, 1);
+
+        return (p - (a + ab * t)).Length();
 
     }
 
@@ -112,6 +131,57 @@ public sealed class TerrainSites {
         var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0, 1);
 
         return t * t * (3 - 2 * t);
+
+    }
+
+
+    // A ragged stretch of land around a coastal site, rising from the sea to just above the pad's minimum height.
+    private void Raise(double3 direction, ref TerrainSample sample) {
+
+        for (var i = 0; i < _sites.Length; i++) {
+
+            if (_land[i] <= 0) {
+
+                continue;
+
+            }
+
+            ref readonly var site = ref _sites[i];
+            var distance = SegmentDistance(direction, site.Direction, _landEnds[i]) * _radius;
+
+            if (distance >= _land[i] * 1.4) {
+
+                continue;
+
+            }
+
+            var ragged = 1 + 0.28 * Noise.Fbm(direction * _radius / (_land[i] * 0.45), 0x51735u + (uint)i, 5, 0.55);
+            var t = distance / (_land[i] * ragged);
+            var raise = 1 - Noise.SmoothStep(0.5, 1, t);
+            var target = double.Lerp(sample.Height, _minimum[i] + 1, raise);
+
+            if (target <= sample.Height) {
+
+                continue;
+
+            }
+
+            var wasWater = sample.Water >= 0.5f;
+
+            sample.Height = target;
+
+            var sea = (float)(1 - Noise.SmoothStep(-0.25, 0.25, target));
+
+            sample.Ocean = Math.Min(sample.Ocean, sea);
+            sample.Water = sample.WaterLevel == 0 ? Math.Min(sample.Water, sea) : sample.Water;
+
+            if (wasWater && sample.Water < 0.5f) {
+
+                sample.Cover = _covers[i];
+
+            }
+
+        }
 
     }
 

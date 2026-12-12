@@ -66,12 +66,12 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private readonly RenderTexture _color;
     private readonly RenderTexture _depth;
     private readonly RenderTexture _distance;
+    private readonly FrameResources _frames;
     private readonly RenderTexture[] _history = new RenderTexture[2];
 
     // History texture this frame resolved into, which the composite reads.
     private int _written;
     private bool _historyValid;
-    private long _frameCount;
     private float4x4 _previousViewProjection;
     private double3 _previousOrigin;
     private float3 _previousCraftPosition;
@@ -82,6 +82,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _device = device;
         _target = target;
         _origin = origin;
+        _frames = frames;
 
         _noise = new VolumeNoise(device, shaders, frames.SetLayout);
 
@@ -142,7 +143,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        _march = new ComputeKernel(device, shaders, "volumetrics.comp", frames.SetLayout, _setLayout, ByteSize.Of<float4>());
+        _march = new ComputeKernel(device, shaders, "volumetrics.comp", frames.SetLayout, _setLayout, ByteSize.Zero);
 
         _resolveLayout = Descriptors.CreateLayout(device, [
 
@@ -168,7 +169,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         _color = new RenderTexture(device, "VolumeColor", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
         _depth = new RenderTexture(device, "VolumeDepth", VkFormat.R32SFloat, half.Width, half.Height);
-        _distance = new RenderTexture(device, "VolumeDistance", VkFormat.R32SFloat, half.Width, half.Height);
+        _distance = new RenderTexture(device, "VolumeDistance", VkFormat.R32G32SFloat, half.Width, half.Height);
         _history[0] = new RenderTexture(device, "VolumeHistory0", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
         _history[1] = new RenderTexture(device, "VolumeHistory1", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
 
@@ -214,6 +215,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         Lights.Fill(ref uniforms, enabled);
+        uniforms.VolumeBody = new float4(GroundBody, 0, 0, 0);
 
         foreach (var source in _sources) {
 
@@ -283,6 +285,8 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
+        _frames.WriteImage(GlobalBindings.CloudDistance, _distance.View, _pointSampler, VkImageLayout.General);
+
     }
 
     public void Record(in FrameContext frame) {
@@ -327,17 +331,11 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        // Golden-ratio steps of the march offset, so frames fill in between each other's samples.
-        var jitter = (float)(_frameCount * 0.6180339887 % 1.0);
-
-        // Each frame marches a different pixel of every 2x2 block, so over four frames every full-resolution pixel is seen.
-        var phase = (int)(_frameCount++ % 4);
-        var offset = new float2(phase is 1 or 2 ? 1 : 0, phase is 1 or 3 ? 1 : 0);
         var x = ComputeKernel.Groups(_color.Width, GroupSize);
         var y = ComputeKernel.Groups(_color.Height, GroupSize);
 
         Barriers.ShadersToCompute(cmd);
-        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], new float4(jitter, offset.X, offset.Y, 0), x, y, 1);
+        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], x, y, 1);
         Barriers.ComputeToShaders(cmd);
 
         _written = 1 - _written;

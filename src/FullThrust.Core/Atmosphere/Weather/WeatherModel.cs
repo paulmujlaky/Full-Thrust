@@ -57,11 +57,14 @@ public sealed class WeatherModel {
 
         for (var i = 0; i < Count; i++) {
 
-            _cyclones[i] = i < Extratropical ? Midlatitude(i, time) : Hurricane(i, time);
+            _cyclones[i] = At(i, time);
 
         }
 
     }
+
+    // One low at any time, leaving the current state alone: the weather map builds ahead of the clock.
+    public Cyclone At(int slot, double time) => slot < Extratropical ? Midlatitude(slot, time) : Hurricane(slot, time);
 
     // Prevailing surface flow by latitude, east and north in metres per second: trades, westerlies and polar easterlies.
     public static double2 Prevailing(double latitude) {

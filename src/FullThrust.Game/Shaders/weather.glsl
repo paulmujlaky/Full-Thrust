@@ -1,12 +1,10 @@
 // Weather any shader can read (via atmosphere.glsl): the state round the camera, derived map fields, fog, overcast light and airglow.
 
-const int WeatherCyclones = 22;
-
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 24) buffer WeatherBlock {
+layout(std430, set = 0, binding = 25) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 24) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 25) readonly buffer WeatherBlock {
 #endif
 
     vec4 local;
@@ -20,18 +18,13 @@ layout(std430, set = 0, binding = 24) readonly buffer WeatherBlock {
     vec4 regionWeather;
     vec4 regionExtra;
 
-    vec4 flow;
-    vec4 evolve;
-    vec4 slice;
+    vec4 keyframe;
 
     vec4 shapeDrift;
     vec4 detailDrift;
 
     vec4 moonDirection;
     vec4 moonIlluminance;
-
-    vec4 cyclones[WeatherCyclones];
-    vec4 cycloneInfo[WeatherCyclones];
 
 } weather;
 

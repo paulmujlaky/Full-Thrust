@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Brutal;
 using Brutal.Numerics;
-using Brutal.StbApi;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using FullThrust.Core.Atmosphere.Weather;
@@ -9,74 +8,61 @@ using FullThrust.Game.Rendering.Volumetrics;
 
 namespace FullThrust.Game.Rendering.Weather;
 
-// Keeps the global weather map evolving on the GPU, a band of rows per frame, and publishes the weather state every shader reads.
+// The global weather map as a ring of keyframes: shaders blend one into the next while the one after builds a band of rows per frame, so the map never changes in steps.
 public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
     private const int MapWidth = 2048;
     private const int MapHeight = 1024;
 
-    // The whole map is rebuilt over this many frames; weather changes far too slowly for the band to show.
+    // Keyframes held at once: the two being blended and the one being built.
+    private const int Layers = 3;
+
+    // Weather-clock seconds between keyframes.
+    private const double KeySpacing = 1800;
+
+    // A keyframe is built over this many frames.
     private const int Slices = 16;
 
     // Seconds each advection phase runs before it hands over; the noise drifts at most this long before it restarts.
     private const double FlowCycle = 6 * 3600;
 
-    // Share of the coverage map's width cross-faded to close its dateline seam.
-    private const int WrapBandFraction = 32;
-
     private static readonly ByteSize StateSize = ByteSize.Of<WeatherState>();
+    private static readonly ByteSize KeySize = ByteSize.Of<WeatherKey>();
 
     private readonly DeviceEx _device;
     private readonly WeatherSystem _weather;
     private readonly VolumeNoise _noise;
-
     private readonly RenderTexture _map;
-    private readonly GpuTexture _satellite;
-    private readonly VkSampler _satelliteSampler;
     private readonly VkSampler _mapSampler;
-
     private readonly VkDescriptorSetLayout _mapLayout;
     private readonly VkDescriptorSetLayout _emptyLayout;
     private readonly VkDescriptorPool _pool;
-    private readonly VkDescriptorSet _mapSet;
+    private readonly VkDescriptorSet[] _mapSets = new VkDescriptorSet[Renderer.FramesInFlight];
     private readonly VkDescriptorSet _emptySet;
     private readonly ComputeKernel _mapKernel;
     private readonly ComputeKernel _localKernel;
-
     private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
     private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
+    private readonly BufferEx[] _keyBuffers = new BufferEx[Renderer.FramesInFlight];
+    private readonly MappedMemory[] _keyMapped = new MappedMemory[Renderer.FramesInFlight];
     private readonly bool[] _written = new bool[Renderer.FramesInFlight];
 
-    private int _slice;
-    private bool _built;
-    private double _lastTime = double.NaN;
+    // The keyframe each layer holds once built, or long.MinValue.
+    private readonly long[] _held = [long.MinValue, long.MinValue, long.MinValue];
 
-    public WeatherRenderer(DeviceEx device, ShaderLibrary shaders, FrameResources frames, GpuUploader uploader, VolumeNoise noise, WeatherSystem weather) {
+    private readonly List<(long Key, int FirstRow, int Rows)> _builds = [];
+    private long _building = long.MinValue;
+    private int _slice;
+
+    public WeatherRenderer(DeviceEx device, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, WeatherSystem weather) {
 
         _device = device;
         _weather = weather;
         _noise = noise;
 
-        using var pixels = Stb.Load(Path.Combine(AppContext.BaseDirectory, "data", "textures", "weather", "blue-marble-clouds.png"), 4);
-        var band = Math.Max(1, pixels.Width / WrapBandFraction);
-        var wrapped = VolumeNoise.WrapLongitude(pixels.AsSpan(), pixels.Width, pixels.Height, band);
+        _map = new RenderTexture(device, "WeatherMap", VkFormat.R8G8B8A8UNorm, MapWidth, MapHeight, Layers);
 
-        _satellite = new GpuTexture(uploader, "SatelliteCoverage", wrapped, pixels.Width - band, pixels.Height, srgb: false);
-        _map = new RenderTexture(device, "WeatherMap", VkFormat.R8G8B8A8UNorm, MapWidth, MapHeight);
-        uploader.Flush();
-
-        _satelliteSampler = device.CreateSampler(new VkSamplerCreateInfo {
-
-            MagFilter = VkFilter.Linear,
-            MinFilter = VkFilter.Linear,
-            MipmapMode = VkSamplerMipmapMode.Linear,
-            AddressModeU = VkSamplerAddressMode.Repeat,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
-            MaxLod = 16,
-
-        }, null);
-
+        // Repeating in depth closes the ring, so the blend from the last layer runs on into the first.
         _mapSampler = device.CreateSampler(new VkSamplerCreateInfo {
 
             MagFilter = VkFilter.Linear,
@@ -84,48 +70,41 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
             MipmapMode = VkSamplerMipmapMode.Nearest,
             AddressModeU = VkSamplerAddressMode.Repeat,
             AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            AddressModeW = VkSamplerAddressMode.Repeat,
 
         }, null);
 
         _mapLayout = Descriptors.CreateLayout(device, [
 
             Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
-            Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(1, VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit),
 
         ]);
 
         _emptyLayout = Descriptors.CreateLayout(device, []);
+        _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight + 1, [
 
-        _pool = Descriptors.CreatePool(device, 2, [
-
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 1 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
 
-        _mapSet = Descriptors.Allocate(device, _pool, _mapLayout);
         _emptySet = Descriptors.Allocate(device, _pool, _emptyLayout);
-        Descriptors.WriteStorageImage(device, _mapSet, 0, _map.View);
-        Descriptors.WriteImage(device, _mapSet, 1, _satellite.View, _satelliteSampler);
-
-        _mapKernel = new ComputeKernel(device, shaders, "planet_weather.comp", frames.SetLayout, _mapLayout, ByteSize.Zero);
+        _mapKernel = new ComputeKernel(device, shaders, "planet_weather.comp", frames.SetLayout, _mapLayout, ByteSize.Of<int4>());
         _localKernel = new ComputeKernel(device, shaders, "weather_local.comp", frames.SetLayout, _emptyLayout, ByteSize.Zero);
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            _buffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
-
-                Name = "WeatherState",
-                BufferSize = StateSize,
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
-                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-
-            });
-
+            _buffers[i] = HostBuffer("WeatherState", StateSize);
             _mapped[i] = _buffers[i].Map();
             _mapped[i].AsSpan<WeatherState>()[0] = default;
             frames.WriteStorageBuffer(i, GlobalBindings.Weather, _buffers[i].VkBuffer, StateSize);
+
+            _keyBuffers[i] = HostBuffer("WeatherKeys", KeySize * Layers);
+            _keyMapped[i] = _keyBuffers[i].Map();
+            _mapSets[i] = Descriptors.Allocate(device, _pool, _mapLayout);
+            Descriptors.WriteStorageImage(device, _mapSets[i], 0, _map.View);
+            Descriptors.WriteStorageBuffer(device, _mapSets[i], 1, _keyBuffers[i].VkBuffer, KeySize * Layers);
 
         }
 
@@ -165,34 +144,26 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         state.RegionWeather = new float4((float)regime.Cover, (float)regime.Depth, (float)regime.Cumuliform, (float)regime.Cirrus);
         state.RegionExtra = new float4((float)_weather.RegionStrength, (float)(body?.Radius ?? 6.371e6), (float)_weather.ClimateRegion, 0);
 
-        // Two phases of the same drift half a cycle apart, each weighted by a triangle so neither is seen as it restarts.
-        var phase = time / FlowCycle;
-        var a = Fraction(phase);
-        var b = Fraction(phase + 0.5);
+        PlanBuilds(time);
 
-        state.Flow = new float4((float)(a * FlowCycle), (float)(b * FlowCycle), (float)(1 - Math.Abs(2 * a - 1)), (float)FlowCycle);
+        var keys = _keyMapped[frame.FrameIndex].AsSpan<WeatherKey>();
 
-        // Synoptic patterns renew over days, mesoscale ones over hours, cells within the hour.
-        state.Evolve = new float4((float)Fraction(time / (9 * 86400.0)), (float)Fraction(time / (30 * 3600.0)), (float)Fraction(time / (4 * 3600.0)), (float)Fraction(time / (20 * 86400.0)));
+        for (var i = 0; i < _builds.Count; i++) {
 
-        state.Slice = new float4(_slice * (MapHeight / Slices), _built ? MapHeight / Slices : MapHeight, 0, 0);
+            WriteKey(ref keys[i], _builds[i]);
+
+        }
+
+        // Layer centres sit at (layer + 0.5) / Layers; between keyframes k and k + 1 the coordinate runs from one centre to the next.
+        var position = time / KeySpacing;
+        var key = (long)Math.Floor(position);
+
+        state.Keyframe = new float4((float)((Ring(key) + (position - key) + 0.5) / Layers), 0, 0, 0);
 
         WriteDrift(ref state, body);
 
         state.MoonDirection = new float4(_weather.MoonDirection, 0.99999f);
         state.MoonIlluminance = new float4(_weather.MoonIlluminance, 0);
-
-        var cyclones = _weather.Model.Cyclones;
-
-        for (var i = 0; i < WeatherModel.Count; i++) {
-
-            var cyclone = cyclones[i];
-            var centre = WeatherModel.Direction(cyclone.Latitude, cyclone.Longitude);
-
-            state.Cyclones[i] = new float4((float)centre.X, (float)centre.Y, (float)centre.Z, (float)cyclone.Radius);
-            state.CycloneInfo[i] = new float4((float)cyclone.Strength, Math.Sign(cyclone.Latitude), (float)(cyclone.Seed % 1000), cyclone.Tropical ? 1 : 0);
-
-        }
 
         _written[frame.FrameIndex] = true;
 
@@ -205,24 +176,98 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         _noise.Prepare(cmd, frame.FrameSet);
         _map.Prepare(cmd);
 
-        // Frozen weather (a paused clock) needs no rebuilding once the map is whole.
-        var time = _weather.Time;
-        var rows = _built ? MapHeight / Slices : MapHeight;
-
-        if (!_built || time != _lastTime) {
+        if (_builds.Count > 0) {
 
             Barriers.ShadersToCompute(cmd);
-            _mapKernel.Dispatch(cmd, frame.FrameSet, _mapSet, ComputeKernel.Groups(MapWidth, 8), ComputeKernel.Groups(rows, 8), 1);
-            Barriers.ComputeToShaders(cmd);
 
-            _slice = _built ? (_slice + 1) % Slices : 0;
-            _built = true;
-            _lastTime = time;
+            for (var i = 0; i < _builds.Count; i++) {
+
+                _mapKernel.Dispatch(cmd, frame.FrameSet, _mapSets[frame.FrameIndex], new int4(i, 0, 0, 0), ComputeKernel.Groups(MapWidth, 8), ComputeKernel.Groups(_builds[i].Rows, 8), 1);
+
+            }
+
+            Barriers.ComputeToShaders(cmd);
 
         }
 
         _localKernel.Dispatch(cmd, frame.FrameSet, _emptySet, 1, 1, 1);
         Barriers.ComputeToShaders(cmd);
+
+    }
+
+    private static int Ring(long key) => (int)(((key % Layers) + Layers) % Layers);
+
+    // The two keyframes in use must be whole; a jump in time rebuilds them at once. The next one builds a band at a time.
+    private void PlanBuilds(double time) {
+
+        _builds.Clear();
+
+        var key = (long)Math.Floor(time / KeySpacing);
+
+        for (var k = key; k <= key + 1; k++) {
+
+            if (_held[Ring(k)] != k) {
+
+                _builds.Add((k, 0, MapHeight));
+                _held[Ring(k)] = k;
+
+            }
+
+        }
+
+        var next = key + 2;
+
+        if (_held[Ring(next)] == next) {
+
+            return;
+
+        }
+
+        if (_building != next) {
+
+            _building = next;
+            _slice = 0;
+
+        }
+
+        var rows = MapHeight / Slices;
+
+        _builds.Add((next, _slice * rows, rows));
+        _slice++;
+
+        if (_slice == Slices) {
+
+            _held[Ring(next)] = next;
+            _building = long.MinValue;
+
+        }
+
+    }
+
+    private void WriteKey(ref WeatherKey key, (long Key, int FirstRow, int Rows) build) {
+
+        var time = build.Key * KeySpacing;
+
+        // Two phases of the same drift half a cycle apart, each weighted by a triangle so neither is seen as it restarts.
+        var phase = time / FlowCycle;
+        var a = Fraction(phase);
+        var b = Fraction(phase + 0.5);
+
+        key.Flow = new float4((float)(a * FlowCycle), (float)(b * FlowCycle), (float)(1 - Math.Abs(2 * a - 1)), (float)FlowCycle);
+
+        // Synoptic patterns renew over days, mesoscale ones over hours, cells within the hour.
+        key.Evolve = new float4((float)Fraction(time / (9 * 86400.0)), (float)Fraction(time / (30 * 3600.0)), (float)Fraction(time / (4 * 3600.0)), (float)Fraction(time / (20 * 86400.0)));
+        key.Build = new float4(Ring(build.Key), build.FirstRow, build.Rows, 0);
+
+        for (var i = 0; i < WeatherModel.Count; i++) {
+
+            var cyclone = _weather.Model.At(i, time);
+            var centre = WeatherModel.Direction(cyclone.Latitude, cyclone.Longitude);
+
+            key.Cyclones[i] = new float4((float)centre.X, (float)centre.Y, (float)centre.Z, (float)cyclone.Radius);
+            key.CycloneInfo[i] = new float4((float)cyclone.Strength, Math.Sign(cyclone.Latitude), (float)(cyclone.Seed % 1000), cyclone.Tropical ? 1 : 0);
+
+        }
 
     }
 
@@ -247,6 +292,15 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
     }
 
+    private BufferEx HostBuffer(string name, ByteSize size) => _device.CreateBuffer(new BufferEx.CreateInfo {
+
+        Name = name,
+        BufferSize = size,
+        BufferUsage = VkBufferUsageFlags.StorageBufferBit,
+        AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+
+    });
+
     private static double Fraction(double x) => x - Math.Floor(x);
 
     public void Dispose() {
@@ -254,16 +308,16 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         _mapKernel.Dispose();
         _localKernel.Dispose();
         _map.Dispose();
-        _satellite.Dispose();
 
         for (var i = 0; i < _buffers.Length; i++) {
 
             _mapped[i].Dispose();
             _buffers[i].Dispose();
+            _keyMapped[i].Dispose();
+            _keyBuffers[i].Dispose();
 
         }
 
-        _device.DestroySampler(_satelliteSampler, null);
         _device.DestroySampler(_mapSampler, null);
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_mapLayout, null);

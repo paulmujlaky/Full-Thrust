@@ -86,10 +86,8 @@ layout(set = 0, binding = 0) uniform Frame {
     // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] each cascade's two lookups at the floating origin; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
     vec4 waves[10];
 
-    // Streamed map imagery, one zoom per clipmap level: first column, first row, zoom, 1 when active; two words of loaded slots per level; gain, saturation, terrain slot, body radius.
-    vec4 imageryWindows[6];
-    ivec4 imageryMasks[3];
-    vec4 imageryParams;
+    // x: the terrain slot of the body the volumes hang over, or -1.
+    vec4 volumeBody;
 
 } frame;
 
@@ -101,7 +99,7 @@ layout(set = 0, binding = 5) uniform sampler2D skyViewLut;
 layout(set = 0, binding = 6) uniform sampler2D irradianceLut;
 layout(set = 0, binding = 7) uniform sampler3D aerialPerspective;
 layout(set = 0, binding = 8) uniform sampler3D cloudNoise;
-layout(set = 0, binding = 11) uniform sampler2D weatherMap;
+layout(set = 0, binding = 11) uniform sampler3D weatherMap;
 layout(set = 0, binding = 9) uniform sampler2D skyShafts;
 layout(set = 0, binding = 10) uniform sampler2D cloudShadowMap;
 layout(set = 0, binding = 12) uniform sampler3D aerialTransmittance;
@@ -872,15 +870,30 @@ vec3 QuaternionRotate(vec4 q, vec3 v) {
 
 }
 
-// Weather at a body-fixed point, from planet_weather.comp: r cloud depth, g cirrus cover, b cumuliform share, a low and middle cloud cover.
+// Weather at a body-fixed point, from planet_weather.comp: r cloud depth, g cirrus cover, b cumuliform share, a low and middle cloud cover. Filtering in depth blends one keyframe into the next.
 vec4 WeatherSystems(vec3 body) {
 
     vec3 p = normalize(body);
     vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
-    float pole = 0.5 / float(textureSize(weatherMap, 0).y);
-    uv.y = clamp(uv.y, pole, 1.0 - pole);
+    vec2 size = vec2(textureSize(weatherMap, 0).xy);
 
-    return textureLod(weatherMap, uv, 0.0);
+    uv.y = clamp(uv.y, 0.5 / size.y, 1.0 - 0.5 / size.y);
+
+    // Cubic B-spline from four bilinear taps: a 20 km texel seen from orbit never shows its square.
+    vec2 texel = uv * size - 0.5;
+    vec2 f = fract(texel);
+    vec2 base = floor(texel);
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = 1.0 - g0;
+    vec2 h0 = (base - 0.5 + w1 / g0) / size;
+    vec2 h1 = (base + 1.5 + w3 / g1) / size;
+    float w = weather.keyframe.x;
+
+    return g0.y * (g0.x * textureLod(weatherMap, vec3(h0.x, h0.y, w), 0.0) + g1.x * textureLod(weatherMap, vec3(h1.x, h0.y, w), 0.0))
+        + g1.y * (g0.x * textureLod(weatherMap, vec3(h0.x, h1.y, w), 0.0) + g1.x * textureLod(weatherMap, vec3(h1.x, h1.y, w), 0.0));
 
 }
 
@@ -949,6 +962,26 @@ float CloudShadow(vec3 worldPosition) {
 }
 
 // blur hands the map over to the smooth weather map, for samples spaced wider than the map's shadows, which would alias as the samples move.
+// The shadow map through a cubic B-spline: cloud shadows are nearly black or white, and linear filtering would draw each texel's staircase.
+float CloudShadowTexels(vec2 uv) {
+
+    vec2 size = vec2(textureSize(cloudShadowMap, 0));
+    vec2 texel = uv * size - 0.5;
+    vec2 f = fract(texel);
+    vec2 base = floor(texel);
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = 1.0 - g0;
+    vec2 h0 = (base - 0.5 + w1 / g0) / size;
+    vec2 h1 = (base + 1.5 + w3 / g1) / size;
+
+    return g0.y * (g0.x * textureLod(cloudShadowMap, h0, 0.0).r + g1.x * textureLod(cloudShadowMap, vec2(h1.x, h0.y), 0.0).r)
+        + g1.y * (g0.x * textureLod(cloudShadowMap, vec2(h0.x, h1.y), 0.0).r + g1.x * textureLod(cloudShadowMap, h1, 0.0).r);
+
+}
+
 float CloudShadow(vec3 worldPosition, float blur) {
 
     if (frame.cloudShell.w <= 0.0) {
@@ -974,7 +1007,7 @@ float CloudShadow(vec3 worldPosition, float blur) {
     float distant = smoothstep(CloudShadowFadeStart, CloudShadowFadeEnd, length(worldPosition - frame.cameraPosition.xyz));
     float edge = max(max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0, distant);
     float share = max(smoothstep(0.8, 1.0, edge), blur);
-    float mapped = edge < 1.0 ? texture(cloudShadowMap, uv).r : 1.0;
+    float mapped = edge < 1.0 ? CloudShadowTexels(uv) : 1.0;
 
     if (share <= 0.0) {
 

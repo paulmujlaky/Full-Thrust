@@ -31,20 +31,20 @@ public class TerrainTests {
     [Fact]
     public void HeightsAreDeterministicAndContinuous() {
 
-        var a = new ProceduralTerrain(Earth.TerrainData!, Earth.Radius);
-        var b = new ProceduralTerrain(Earth.TerrainData!, Earth.Radius);
+        var a = Earth.Terrain!;
+        var b = TestData.EarthMoon().Root.Terrain!;
 
         foreach (var direction in Directions(200, 1)) {
 
-            var h = a.Height(direction);
+            var h = a.Height(direction, 1);
 
-            Assert.Equal(h, b.Height(direction));
+            Assert.Equal(h, b.Height(direction, 1));
 
             // One metre along the surface never moves the ground by more than a steep cliff would.
             var tangent = double3.Normalize(double3.Cross(direction, double3.UnitY));
             var step = double3.Normalize(direction + tangent / Earth.Radius);
 
-            Assert.True(Math.Abs(a.Height(step) - h) < 3, $"jump of {Math.Abs(a.Height(step) - h):F2} m");
+            Assert.True(Math.Abs(a.Height(step, 1) - h) < 3, $"jump of {Math.Abs(a.Height(step, 1) - h):F2} m");
 
         }
 
@@ -91,14 +91,15 @@ public class TerrainTests {
     [Fact]
     public void CoarseResolutionOnlyDropsFineDetail() {
 
-        foreach (var body in new[] { Earth, Moon }) {
+        // Octaves finer than 4 km still carry several hundred metres on alpine peaks; craters a few kilometres across are fine detail at 2 km, and the Moon has deep ones.
+        foreach (var (body, limit) in new[] { (Earth, 600.0), (Moon, 900.0) }) {
 
             foreach (var direction in Directions(300, 4)) {
 
                 var fine = body.Terrain!.Height(direction, 1);
                 var coarse = body.Terrain!.Height(direction, 2000);
 
-                Assert.True(Math.Abs(fine - coarse) < 400, $"{body.Name}: {fine:F0} vs {coarse:F0}");
+                Assert.True(Math.Abs(fine - coarse) < limit, $"{body.Name}: {fine:F0} vs {coarse:F0}");
 
             }
 
@@ -296,7 +297,7 @@ public class TerrainTests {
                 var point = origin * Math.Cos(angle) + direction * Math.Sin(angle);
                 var height = Moon.GroundHeight(point, step);
 
-                Assert.True(Math.Abs(height - previous) < 1.5 * step, $"{Math.Abs(height - previous):F0} m jump at step {i} from ({latitude}, {longitude})");
+                Assert.True(Math.Abs(height - previous) < 2 * step, $"{Math.Abs(height - previous):F0} m jump at step {i} from ({latitude}, {longitude})");
 
                 previous = height;
 

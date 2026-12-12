@@ -42,15 +42,22 @@ sh run.sh --camera-site 28.5,-80.6,300 --camera-yaw 60 --weather fair --frames 3
 
 `--camera-site <lat>,<lon>,<height>` pins the camera above a place, and `--camera-speed <m/s>` flies it along `--camera-yaw` at that height above the ground, which streams terrain hard. `--affinity <hex mask>` pins the game to chosen logical processors. On the dev machine's i9-13900K (old microcode), the P-cores corrupt memory under boost, and P-core 0 does it most often. Until the BIOS is updated, use `--affinity FFFF0000` (E-cores only). At 1440p it costs about 0.3 ms a frame.
 
-## Terrain data
+## Terrain
 
-Earth and the Moon use real elevation, imagery and land cover baked into tile packs under `data/terrain` (about 2.5 GB, not in the repository). The game will not start without them. Bake them once. Downloads and prepared rasters take about 31 GB in `%LOCALAPPDATA%\FullThrust\terrain-sources` and can be deleted afterwards. Finished faces are kept if a bake is interrupted.
+Terrain is generated as it streams in. Only the broad shapes are real: continents, coastlines and the general lie of the land come from small smoothed grids in `data/landmass` (about 12 MB, in the repository). Mountains, valleys, lakes, craters, climate and land cover are procedural layers on top. Each body lists its layers and their settings under `terrain.layers` in `data/celestial/earth-moon.json`. Register a new layer type in `TerrainLayers.Factories`.
+
+The grids only need remaking to change their smoothing or resolution. `tools/FullThrust.Landmass` builds them from ETOPO 2022 (15 arc-second tiles, under `etopo15s`) and LOLA `LDEM_128.IMG` (under `lola`). Both are read from `%LOCALAPPDATA%\FullThrust\terrain-sources`, or from the folder given by `--sources`.
 
 ```sh
-dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
+dotnet run -c Release --project tools/FullThrust.Landmass -- earth moon
+dotnet run -c Release --project tools/FullThrust.Landmass -- preview earth 46.3 8.5 400 alps
 ```
 
-`fetch`, `prepare`, `earth` and `moon` run the steps one at a time. `stats <pack>` summarises a pack, and `map <pack> relief|cover|albedo <prefix> [lat lon span]` renders previews. `--sources` and `--output` move the cache and the packs, `--threads` limits the workers, and `--affinity <hex mask>` pins the bake to chosen cores. Set `FULLTHRUST_TERRAIN` to load packs from another folder. Tests bake small stand-in packs of their own. Data sources and licences are listed in `tools/FullThrust.TerrainBake/NOTICE.md`.
+`preview <body> <lat> <lon> <span km> [name]` draws the generated terrain and its land cover to `captures/landmass`, and reports what one sample costs. `profile <body> <lat> <lon> <span km> <resolution m>` times each layer, and `scan <body> <south> <north> <west> <east> <rows> <cols>` prints a text map of sea, lakes, beaches and cover, useful for placing capture views. Sources and licences are listed in `data/landmass/NOTICE.md`.
+
+## Clouds
+
+Clouds are procedural. The weather map is a ring of keyframes in a 3D texture, half an hour apart, with the next one built a few frames at a time. Close up, the layer is ray-marched at half resolution on a fixed distance lattice, so a still camera sees still clouds. Once a pixel spans whole cumulus heaps (about 1 km), the march gives way to a sheet: each column's cover and height give its transmittance in closed form, so orbit views have no samples to dither. TAA moves cloud pixels with the planet at the distance the march found them, rather than as sky at infinity.
 
 ## Captures
 
@@ -64,6 +71,21 @@ dotnet run -c Release --project tools/FullThrust.TerrainBake -- all
 `-Window 2560x1440`, `-Output captures/before`, `-Tail 8` (last 8 frames, for flicker), `-Overlay` (include the debug UI), `-NoBuild`. Set `FULLTHRUST_AFFINITY=FFFF0000` to pin every capture to the E-cores. Add a view by adding a line to `tools/capture-views.json`.
 
 Useful game flags in a shot: `--sun <azimuth>,<elevation>`, `--ev100 <n>`, `--debug-view ao|cascades|levels`, `--disable-pass CloudShadows,ShadowMaps`, `--no-taa`, `--no-scatter`. F12 saves a screenshot in an interactive session.
+
+### Measuring motion
+
+A scripted camera makes a run repeatable frame for frame. `--time-scale 0` freezes the world, `--capture-fps <n>` steps the camera by pose instead of by the clock, `--warmup-frames <n>` settles the histories first, `--camera-climb <factor per second>` and `--camera-turn <deg/s>` add a climb and a turn to `--camera-speed`, and `--camera-hold <n>` renders each captured pose n times, so its capture is the settled image of that pose.
+
+`tools/FullThrust.FrameDiff` turns such captures into numbers, in 8-bit levels of luma:
+
+```
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- flicker <dir>           # still camera: what changes without cause
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- compare <moving> <held> # motion: each frame against its settled pose
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- wobble <dir>            # consecutive poses: crawling and flicker
+dotnet run -c Release --project tools/FullThrust.FrameDiff -- steps <dir>             # a sweep: pops
+```
+
+`--rect x0,y0,x1,y1` limits a measure to part of the frame, and `--map <png>` writes it per pixel. The game also runs without a GPU under Mesa's lavapipe (`xvfb-run`), slowly but exactly, which is enough for these.
 
 ## Models
 
