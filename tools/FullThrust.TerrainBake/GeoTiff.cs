@@ -17,6 +17,9 @@ public sealed class GeoTiff : IDisposable {
     private readonly Dictionary<int, (float[] Data, long Used)> _blocks = [];
     private readonly int _blockCapacity;
 
+    // Decoded samples one cache may hold: every baking thread keeps its own of each raster, and a block can be a million samples.
+    private const int CacheSamples = 16 << 20;
+
     private long _clock;
 
     public GeoTiff(string path, int blockCapacity = 256) {
@@ -229,7 +232,7 @@ public sealed class GeoTiff : IDisposable {
 
         }
 
-        if (_blocks.Count >= _blockCapacity) {
+        if (_blocks.Count >= Math.Clamp(CacheSamples / (BlockWidth * BlockHeight), 4, _blockCapacity)) {
 
             var oldest = _blocks.MinBy(pair => pair.Value.Used).Key;
 
