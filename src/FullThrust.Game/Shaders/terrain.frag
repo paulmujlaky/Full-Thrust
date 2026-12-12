@@ -1039,5 +1039,6 @@ void main() {
     s.albedo *= CascadeTint(vWorldPosition);
 
     outColor = SceneOutput(ShadeSurface(s, vWorldPosition, n, v, SunShadow(vWorldPosition, normalize(vNormal)) * parallaxShadow), vWorldPosition, gl_FragCoord.xy);
+    outColor = AnimatedShading(outColor, ocean && shore < 0.0 ? 1.0 : 0.0);
 
 }

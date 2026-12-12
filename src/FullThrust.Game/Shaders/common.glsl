@@ -843,7 +843,7 @@ float ScreenOcclusion(vec2 fragCoord, vec3 albedo) {
 
 }
 
-// The overlay can show the raw occlusion in place of the shaded scene.
+// The overlay can show the raw occlusion in place of the shaded scene. Alpha tells temporal anti-aliasing how far to trust history; see AnimatedShading.
 vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
 
     if (frame.aoParams.y > 0.5) {
@@ -853,6 +853,13 @@ vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
     }
 
     return vec4(Expose(ApplyAerialPerspective(radiance, worldPosition, fragCoord)), 1.0);
+
+}
+
+// Marks scene output whose shading moves without its surface, like waves: motion vectors cannot follow it, so anti-aliasing leans on the new frame.
+vec4 AnimatedShading(vec4 color, float animated) {
+
+    return vec4(color.rgb, 1.0 - clamp(animated, 0.0, 1.0));
 
 }
 
