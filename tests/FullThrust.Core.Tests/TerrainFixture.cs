@@ -65,7 +65,7 @@ internal static class TerrainFixture {
 
         }
 
-        var heights = new short[nodes.Count][];
+        var heights = new float[nodes.Count][];
         var covers = new byte[nodes.Count][];
         var albedo = new byte[TerrainTileFormat.AlbedoBytes];
         var min = new double[nodes.Count];
@@ -75,7 +75,7 @@ internal static class TerrainFixture {
 
             var node = nodes[i];
             var texel = node.Size / TerrainTileFormat.Interior;
-            var height = new short[TerrainTileFormat.Texels];
+            var height = new float[TerrainTileFormat.Texels];
             var cover = new byte[TerrainTileFormat.Texels];
             var resolution = texel * radius;
 
@@ -89,9 +89,9 @@ internal static class TerrainFixture {
                     var u = node.U0 + (tx - TerrainTileFormat.Border + 0.5) * texel;
                     var v = node.V0 + (ty - TerrainTileFormat.Border + 0.5) * texel;
                     var sample = terrain.Sample(CubeSphere.Direction(node.Face, u, v), resolution);
-                    var h = Math.Clamp(Math.Round(sample.Height), short.MinValue, short.MaxValue);
+                    var h = (float)sample.Height;
 
-                    height[ty * TerrainTileFormat.Size + tx] = (short)h;
+                    height[ty * TerrainTileFormat.Size + tx] = h;
                     cover[ty * TerrainTileFormat.Size + tx] = (byte)(terrain.HasOcean ? (sample.Height < 0 ? TerrainCover.Ocean : TerrainCover.Grass) : sample.Moisture > 0.5 ? TerrainCover.Mare : TerrainCover.Highland);
                     min[i] = Math.Min(min[i], h);
                     max[i] = Math.Max(max[i], h);
@@ -105,11 +105,12 @@ internal static class TerrainFixture {
 
         });
 
-        using var writer = new TerrainTilePackWriter(path, 1, radius);
+        using var writer = new TerrainTilePackWriter(path, radius);
 
         for (var i = 0; i < nodes.Count; i++) {
 
-            writer.Add(nodes[i], heights[i], covers[i], albedo);
+            // Sixteenths of a metre, or the finest step a tile's relief fits.
+            writer.Add(nodes[i], heights[i], Math.Max(-4, (int)Math.Ceiling(Math.Log2((max[i] - min[i] + 1) / 60000))), covers[i], albedo);
             writer.Include(min[i], max[i]);
 
         }

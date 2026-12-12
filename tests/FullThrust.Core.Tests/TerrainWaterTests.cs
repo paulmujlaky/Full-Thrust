@@ -10,10 +10,10 @@ public class TerrainWaterTests {
     private static double Coast(double x) => x / 3 + 8;
 
     // Water below the coast line.
-    private static (byte[] Cover, short[] Heights) Staircase(TerrainCover water, short level) {
+    private static (byte[] Cover, float[] Heights) Staircase(TerrainCover water, float level) {
 
         var cover = new byte[Side * Side];
-        var heights = new short[Side * Side];
+        var heights = new float[Side * Side];
 
         for (var y = 0; y < Side; y++) {
 
@@ -22,7 +22,7 @@ public class TerrainWaterTests {
                 var wet = y < Coast(x);
 
                 cover[y * Side + x] = (byte)(wet ? water : TerrainCover.Grass);
-                heights[y * Side + x] = wet ? level : (short)(level + 3 + (x * 7 + y * 13) % 5);
+                heights[y * Side + x] = wet ? level : level + 3 + (x * 7 + y * 13) % 5;
 
             }
 
@@ -32,11 +32,11 @@ public class TerrainWaterTests {
 
     }
 
-    private static TerrainSample Filtered(byte[] cover, short[] heights, double tx, double ty) {
+    private static TerrainSample Filtered(byte[] cover, float[] heights, double tx, double ty) {
 
         var sample = new TerrainSample();
 
-        TerrainWater.Filter(cover, heights, Side, tx, ty, 1, ref sample);
+        TerrainWater.Filter(cover, heights, Side, tx, ty, ref sample);
 
         return sample;
 
@@ -134,7 +134,7 @@ public class TerrainWaterTests {
     public void LoneWaterTexelsSurvive() {
 
         var cover = new byte[Side * Side];
-        var heights = new short[Side * Side];
+        var heights = new float[Side * Side];
 
         cover[10 * Side + 10] = (byte)TerrainCover.Water;
 
@@ -145,7 +145,7 @@ public class TerrainWaterTests {
     [Fact]
     public void LakesAreFlatAtTheirOwnLevel() {
 
-        const short Level = 312;
+        const float Level = 312;
 
         var (cover, heights) = Staircase(TerrainCover.Water, Level);
         var random = new Random(4);
@@ -239,9 +239,9 @@ public class TerrainWaterTests {
     public void LakesTheSeaTakesInBecomeSeaWhileInlandLakesStay() {
 
         var cover = new byte[Side * Side];
-        var heights = new short[Side * Side];
+        var heights = new float[Side * Side];
 
-        void Fill(int x0, int x1, int y0, int y1, TerrainCover kind, short height) {
+        void Fill(int x0, int x1, int y0, int y1, TerrainCover kind, float height) {
 
             for (var y = y0; y < y1; y++) {
 
@@ -265,7 +265,7 @@ public class TerrainWaterTests {
         Fill(24, 28, 4, 8, TerrainCover.Water, 3);
         Fill(8, 12, 20, 24, TerrainCover.Water, 8);
 
-        TerrainWater.JoinSea(cover, heights, Side, 1.0);
+        TerrainWater.JoinSea(cover, heights, Side);
 
         Assert.Equal((byte)TerrainCover.Ocean, cover[5 * Side + 9]);
         Assert.Equal((byte)TerrainCover.Ocean, cover[5 * Side + 18]);

@@ -54,7 +54,7 @@ public struct TerrainBodyUniforms {
     // x: body radius; y, z: street block length and street width in metres; w: farm lattice cells per unit of body direction.
     public float4 Streets;
 
-    // Baked imagery: x albedo gain, y saturation, z metres per unit of normalised tile height, w how much of the hue comes from the palette instead.
+    // Baked imagery: x albedo gain, y saturation, z 1 with baked tiles, whose heights are metres, w how much of the hue comes from the palette instead.
     public float4 Imagery;
 
     // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
@@ -328,7 +328,7 @@ public sealed class TerrainMaterials : IDisposable {
             Settlements = new float4((float)(radius / data.TownSpacing), (float)(radius / data.CitySpacing), (float)data.Settled, data.Seed & 0xFFFF),
             Streets = new float4((float)radius, (float)data.BlockLength, (float)data.StreetWidth, (float)(radius / data.FarmSpacing)),
 
-            Imagery = new float4((float)data.AlbedoGain, (float)data.AlbedoSaturation, (float)((terrain as ITerrainTileSource)?.HeightScale * short.MaxValue ?? 0), data.AlbedoSaturation <= 0 ? 1 : 0),
+            Imagery = new float4((float)data.AlbedoGain, (float)data.AlbedoSaturation, terrain is ITerrainTileSource ? 1 : 0, data.AlbedoSaturation <= 0 ? 1 : 0),
 
         };
 

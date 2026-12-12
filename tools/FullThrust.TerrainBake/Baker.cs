@@ -13,6 +13,9 @@ public sealed class Baker {
 
     private const int Subsamples = 2;
 
+    // Height steps as a share of a texel: slope steps under a ninth of a degree, and at the global level the metre ETOPO itself keeps.
+    public const double StepShare = 0.002;
+
     private readonly IBodySource _source;
     private readonly int _globalLevel;
     private readonly bool _regions;
@@ -80,17 +83,20 @@ public sealed class Baker {
         var clock = Stopwatch.StartNew();
         var done = 0;
 
-        using (var writer = new TerrainTilePackWriter(temporary, _source.HeightScale, _source.Radius)) {
+        using (var writer = new TerrainTilePackWriter(temporary, _source.Radius)) {
 
             var gate = new Lock();
 
             Parallel.ForEach(nodes, new ParallelOptions { MaxDegreeOfParallelism = Threads }, () => new TileBuffers(), (node, _, buffers) => {
 
-                BakeTile(node, buffers);
+                Sample(node, buffers);
+                EncodeAlbedo(buffers);
+
+                var exponent = Quantise(CubeSphere.EdgeLength(node, _source.Radius) / TerrainTileFormat.Interior, buffers.Height, buffers.Cover);
 
                 lock (gate) {
 
-                    writer.Add(node, buffers.Height, buffers.Cover, buffers.Albedo);
+                    writer.Add(node, buffers.Height, exponent, buffers.Cover, buffers.Albedo);
 
                     if (++done % 2000 == 0) {
 
@@ -113,9 +119,9 @@ public sealed class Baker {
 
     }
 
-    private sealed class TileBuffers {
+    public sealed class TileBuffers {
 
-        public readonly short[] Height = new short[TerrainTileFormat.Texels];
+        public readonly float[] Height = new float[TerrainTileFormat.Texels];
         public readonly byte[] Cover = new byte[TerrainTileFormat.Texels];
         public readonly byte[] Albedo = new byte[TerrainTileFormat.AlbedoBytes];
         public readonly float[] Linear = new float[TerrainTileFormat.Texels * 3];
@@ -124,7 +130,8 @@ public sealed class Baker {
 
     }
 
-    private void BakeTile(TerrainNode node, TileBuffers buffers) {
+    // Heights in metres as sampled, majority cover and linear colour of a tile.
+    public void Sample(TerrainNode node, TileBuffers buffers) {
 
         const int Side = TerrainTileFormat.Size;
 
@@ -134,10 +141,6 @@ public sealed class Baker {
 
         Span<float> rgb = stackalloc float[3];
         Span<int> votes = stackalloc int[TerrainCovers.Count];
-
-        // Height steps of at most a quarter percent of a texel: below what lighting can show, and coarse tiles compress much better for it.
-        var texelMetres = CubeSphere.EdgeLength(node, _source.Radius) / TerrainTileFormat.Interior;
-        var quantum = Math.Max(1, Math.Pow(2, Math.Floor(Math.Log2(texelMetres * 0.004 / _source.HeightScale))));
 
         for (var ty = 0; ty < Side; ty++) {
 
@@ -188,18 +191,7 @@ public sealed class Baker {
 
                 }
 
-                var stored = height / Count / _source.HeightScale;
-                // The deep sea bed is only ever seen through kilometres of water, so it keeps coarser steps.
-                var step = winner == (int)TerrainCover.Ocean && stored * _source.HeightScale < -60 ? Math.Max(quantum, 8 / _source.HeightScale) : quantum;
-
-                // Sea texels stay below sea level, so the shore lies where the cover puts it.
-                if (winner == (int)TerrainCover.Ocean) {
-
-                    stored = Math.Min(stored, -1);
-
-                }
-
-                buffers.Height[i] = (short)Math.Clamp(Math.Round(stored / step) * step, short.MinValue, short.MaxValue);
+                buffers.Height[i] = (float)(height / Count);
                 buffers.Cover[i] = (byte)winner;
                 buffers.Linear[i * 3] = (float)(r / Count);
                 buffers.Linear[i * 3 + 1] = (float)(g / Count);
@@ -209,7 +201,44 @@ public sealed class Baker {
 
         }
 
-        EncodeAlbedo(buffers);
+    }
+
+    // Rounds a tile's heights to whole steps of a power of two no wider than the share of a texel, and returns its exponent.
+    public static int Quantise(double texelMetres, Span<float> height, ReadOnlySpan<byte> cover, double share = StepShare) {
+
+        var exponent = (int)Math.Floor(Math.Log2(texelMetres * share));
+        var min = float.MaxValue;
+        var max = float.MinValue;
+
+        foreach (var h in height) {
+
+            min = Math.Min(min, h);
+            max = Math.Max(max, h);
+
+        }
+
+        // The codec holds 65536 steps of relief in a tile.
+        while ((max - min) / Math.ScaleB(1.0, exponent) > 60000) {
+
+            exponent++;
+
+        }
+
+        var step = Math.ScaleB(1.0, exponent);
+
+        for (var i = 0; i < height.Length; i++) {
+
+            var ocean = cover[i] == (byte)TerrainCover.Ocean;
+            // Sea texels stay below sea level, so the shore lies where the cover puts it.
+            var h = ocean ? Math.Min(height[i], -1) : height[i];
+            // The deep sea bed is only ever seen through kilometres of water, so it keeps coarser steps.
+            var s = ocean && h < -60 ? Math.Max(step, 8) : step;
+
+            height[i] = (float)(Math.Round(h / s) * s);
+
+        }
+
+        return exponent;
 
     }
 
@@ -330,7 +359,7 @@ public sealed class Baker {
         var first = new TerrainTilePack(parts[0], false);
         var record = new byte[TerrainTilePack.ScratchBytes * 2];
 
-        using (var writer = new TerrainTilePackWriter(temporary, first.HeightScale, first.Radius)) {
+        using (var writer = new TerrainTilePackWriter(temporary, first.Radius)) {
 
             first.Dispose();
 

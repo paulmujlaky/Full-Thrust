@@ -8,7 +8,7 @@ public sealed class TerrainJob {
     public readonly TerrainVertex[] Vertices = new TerrainVertex[TerrainChunkBuilder.VertexCount];
 
     public readonly byte[] Albedo = new byte[TerrainTileFormat.AlbedoBytes];
-    public readonly short[] Height = new short[TerrainTileFormat.Texels];
+    public readonly float[] Height = new float[TerrainTileFormat.Texels];
     public readonly byte[] Cover = new byte[TerrainTileFormat.Texels];
 
     public ulong Key;

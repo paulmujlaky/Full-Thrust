@@ -5,14 +5,11 @@ namespace FullThrust.Core.Terrain;
 // Gives the renderer the baked tiles behind a terrain, so surface imagery and per-pixel relief can follow the mesh.
 public interface ITerrainTileSource {
 
-    // Metres per stored height unit in tile height data.
-    double HeightScale { get; }
-
     // The deepest tile containing the node and no deeper than it; false only if the pack lacks the face root.
     bool TryFindTile(in TerrainNode node, out TerrainNode tile);
 
-    // Raw tile layers in TerrainTileFormat layout; scratch needs TerrainTilePack.ScratchBytes. Allocation-free and thread-safe.
-    void ReadTile(in TerrainNode tile, Span<byte> albedo, Span<short> height, Span<byte> cover, Span<byte> scratch);
+    // Raw tile layers in TerrainTileFormat layout, heights in metres; scratch needs TerrainTilePack.ScratchBytes. Allocation-free and thread-safe.
+    void ReadTile(in TerrainNode tile, Span<byte> albedo, Span<float> height, Span<byte> cover, Span<byte> scratch);
 
 }
 
@@ -75,8 +72,6 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
 
     public IReadOnlyList<TerrainSite> Sites => _sites.Sites;
 
-    public double HeightScale => _pack.HeightScale;
-
     public TerrainTilePack Pack => _pack;
 
     public long TileLoads => _cache.Loads;
@@ -106,7 +101,7 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
 
     }
 
-    public void ReadTile(in TerrainNode tile, Span<byte> albedo, Span<short> height, Span<byte> cover, Span<byte> scratch) {
+    public void ReadTile(in TerrainNode tile, Span<byte> albedo, Span<float> height, Span<byte> cover, Span<byte> scratch) {
 
         var index = _pack.Find(tile);
 
@@ -252,7 +247,7 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         var sv = texelFace * _radius;
         var lu = tu.LengthSquared() * su;
         var lv = tv.LengthSquared() * sv;
-        var gradient = tu * (du * HeightScale / lu) + tv * (dv * HeightScale / lv);
+        var gradient = tu * (du / lu) + tv * (dv / lv);
         // The nominal texel, the same on both sides of a face edge, so the detail's wavelengths line up there.
         var texel = _faceArc / ((1 << found.Level) * TerrainTileFormat.Interior);
 
@@ -342,7 +337,7 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
 
         var sample = new TerrainSample {
 
-            Height = height * HeightScale,
+            Height = height,
             Moisture = _cratered ? (float)mare : 0.5f,
             Cover = cover,
             Neighbour = neighbour,
@@ -353,7 +348,7 @@ public sealed class BakedTerrain : ITerrain, ITerrainTileSource, IDisposable {
         // B-spline filtered water, so the shoreline never follows the texel grid.
         if (HasOcean) {
 
-            TerrainWater.Filter(entry.Cover, entry.Height, Side, tx, ty, HeightScale, ref sample);
+            TerrainWater.Filter(entry.Cover, entry.Height, Side, tx, ty, ref sample);
 
         }
 

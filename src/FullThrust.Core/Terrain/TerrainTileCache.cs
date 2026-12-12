@@ -5,7 +5,7 @@ public sealed class TerrainTileCache {
 
     public sealed class Entry {
 
-        public readonly short[] Height = new short[TerrainTileFormat.Texels];
+        public readonly float[] Height = new float[TerrainTileFormat.Texels];
         public readonly byte[] Cover = new byte[TerrainTileFormat.Texels];
 
         // Pack index of the tile held, -1 when empty.

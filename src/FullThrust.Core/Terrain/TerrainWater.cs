@@ -21,14 +21,14 @@ public static class TerrainWater {
     public const double SeaJoinHeight = 5;
 
     // Water the cover calls a lake but which lies at the sea's level, or joins the sea low enough, becomes sea: lagoons, tidal marsh and the wet strand behind a beach, which would otherwise stand apart from it as lakes.
-    public static void JoinSea(Span<byte> cover, ReadOnlySpan<short> heights, int side, double heightScale) {
+    public static void JoinSea(Span<byte> cover, ReadOnlySpan<float> heights, int side) {
 
         var pending = ArrayPool<int>.Shared.Rent(cover.Length);
         var count = 0;
 
         for (var i = 0; i < cover.Length; i++) {
 
-            if (cover[i] == (byte)TerrainCover.Water && heights[i] * heightScale < SeaLevelLake) {
+            if (cover[i] == (byte)TerrainCover.Water && heights[i] < SeaLevelLake) {
 
                 cover[i] = (byte)TerrainCover.Ocean;
 
@@ -49,18 +49,18 @@ public static class TerrainWater {
 
             if (x > 0) {
 
-                Join(cover, heights, heightScale, i - 1, pending, ref count);
+                Join(cover, heights, i - 1, pending, ref count);
 
             }
 
             if (x < side - 1) {
 
-                Join(cover, heights, heightScale, i + 1, pending, ref count);
+                Join(cover, heights, i + 1, pending, ref count);
 
             }
 
-            Join(cover, heights, heightScale, i - side, pending, ref count);
-            Join(cover, heights, heightScale, i + side, pending, ref count);
+            Join(cover, heights, i - side, pending, ref count);
+            Join(cover, heights, i + side, pending, ref count);
 
         }
 
@@ -68,9 +68,9 @@ public static class TerrainWater {
 
     }
 
-    private static void Join(Span<byte> cover, ReadOnlySpan<short> heights, double heightScale, int i, int[] pending, ref int count) {
+    private static void Join(Span<byte> cover, ReadOnlySpan<float> heights, int i, int[] pending, ref int count) {
 
-        if (i < 0 || i >= cover.Length || cover[i] != (byte)TerrainCover.Water || heights[i] * heightScale >= SeaJoinHeight) {
+        if (i < 0 || i >= cover.Length || cover[i] != (byte)TerrainCover.Water || heights[i] >= SeaJoinHeight) {
 
             return;
 
@@ -91,7 +91,7 @@ public static class TerrainWater {
     }
 
     // Water shares over the 3x3 cover texels nearest (tx, ty) in a side-wide grid with texel centres at whole numbers; a lake's level is the mean of its own texels' heights.
-    public static void Filter(ReadOnlySpan<byte> cover, ReadOnlySpan<short> heights, int side, double tx, double ty, double heightScale, ref TerrainSample sample) {
+    public static void Filter(ReadOnlySpan<byte> cover, ReadOnlySpan<float> heights, int side, double tx, double ty, ref TerrainSample sample) {
 
         var cx = (int)Math.Round(tx);
         var cy = (int)Math.Round(ty);
@@ -134,7 +134,7 @@ public static class TerrainWater {
 
         sample.Ocean = (float)sea;
         sample.Water = (float)water;
-        sample.WaterLevel = water > 0 ? lakeHeight * heightScale / water : 0;
+        sample.WaterLevel = water > 0 ? lakeHeight / water : 0;
 
     }
 

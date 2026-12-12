@@ -1,9 +1,10 @@
 using FullThrust.TerrainBake;
 
-// dotnet run -c Release --project tools/FullThrust.TerrainBake -- [fetch | prepare | earth | moon | all | inspect <tif>...] [--sources <dir>] [--output <dir>] [--threads <n>] [--affinity <hex mask>] [--level <preview depth>]
+// dotnet run -c Release --project tools/FullThrust.TerrainBake -- [fetch | prepare | earth | moon | all | inspect <tif>... | terraces (source | <pack>) [<image prefix>]] [--sources <dir>] [--output <dir>] [--threads <n>] [--affinity <hex mask>] [--level <preview depth>]
 var sources = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FullThrust", "terrain-sources");
 var output = Path.Combine(FindRepository(), "data", "terrain");
 var commands = new List<string>();
+var cape = new Region("cape", 28.6083, -80.6041, 35000, 12);
 int? level = null;
 
 for (var i = 0; i < args.Length; i++) {
@@ -63,6 +64,24 @@ if (commands is ["map", var mapPack, var mapType, var mapPrefix, .. var view]) {
 
 }
 
+if (commands is ["terraces", var terracesPack, .. var terracesImages]) {
+
+    if (terracesPack == "source") {
+
+        using var earth = new EarthSource(sources, cape, true);
+
+        Terraces.Source(earth, terracesImages.FirstOrDefault());
+
+    } else {
+
+        Terraces.Pack(terracesPack, terracesImages.FirstOrDefault());
+
+    }
+
+    return;
+
+}
+
 if (commands is ["stats", var packPath]) {
 
     using var pack = new FullThrust.Core.Terrain.TerrainTilePack(packPath, false);
@@ -113,7 +132,7 @@ if (all || commands.Contains("prepare") || commands.Contains("earth")) {
 
 if (all || commands.Contains("earth")) {
 
-    using var earth = new EarthSource(sources, new Region("cape", 28.6083, -80.6041, 35000, 12));
+    using var earth = new EarthSource(sources, cape);
 
     new Baker(earth, level, level is null).Bake(Path.Combine(output, "earth.ftt"));
 
