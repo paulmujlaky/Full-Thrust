@@ -42,7 +42,7 @@
             { "points": [[60, -17], [1500, -17]], "radius": 9, "blend": 8 }
           ]
         } ],
-        "canopyAlbedo": [0.03, 0.042, 0.018],
+        "canopyAlbedo": [0.042, 0.068, 0.026],
         "scatter": "earth.json",
         // Generator stages in order (Core/Terrain/TerrainLayers.cs); the smoothed real landmass only sets continents, coasts and broad heights.
         "layers": [

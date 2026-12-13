@@ -14,7 +14,7 @@ layout(push_constant) uniform Push {
 } pc;
 
 // Mirrors TerrainVertex in FullThrust.Core/Terrain/TerrainChunkBuilder.cs, read as floats.
-const uint VertexFloats = 19u;
+const uint VertexFloats = 23u;
 const uint Quads = 32u;
 const uint Side = Quads + 1u;
 

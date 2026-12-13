@@ -105,8 +105,8 @@ void main() {
     vec4 mean = sum / 9.0;
     vec4 spread = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * 1.5;
 
-    // The march's dither is fixed per pixel, so time cannot average it away; the neighbourhood does instead.
-    now = mix(now, mean, 0.6);
+    // Time averages the march's dither; a little of the neighbourhood steadies what the first frames of new ground show.
+    now = mix(now, mean, 0.4);
 
     // History lives on the centres of the 2x2 blocks, where the march casts its rays: a still camera reads it texel for texel, never resampled.
     vec2 centre = vec2(pixel) * 2.0 + 1.0;

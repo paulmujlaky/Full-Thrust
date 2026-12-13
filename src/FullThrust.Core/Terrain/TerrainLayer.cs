@@ -32,9 +32,12 @@ public struct TerrainPoint {
     public double Mare;
     public double Ejecta;
 
-    // 0..1 share of a lake here, and the level of its surface in metres.
+    // 1 under a lake, and the level of its surface in metres.
     public double Lake;
     public double LakeLevel;
+
+    // Above zero on a lake's graded banks, rising towards the water: LakeLevel is the nearest lake's there.
+    public double LakeZone;
 
 }
 

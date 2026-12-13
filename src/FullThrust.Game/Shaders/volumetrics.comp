@@ -104,8 +104,8 @@ void main() {
     float inverseDepth = 0.0;
     float depthWeight = 0.0;
 
-    // The same offset every frame: a still view marches the same samples and so cannot flicker.
-    float jitter = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+    // Each pixel starts its steps at its own offset, moved on every frame along the antialiasing sequence: the resolve then averages the steps away, where a fixed offset left their pattern standing on the screen while the clouds moved through it.
+    float jitter = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))) + frame.jitter.x * frame.viewport.x * 0.5 + 0.5);
 
     // What the pixel mostly shows moves with the craft (exhaust, plasma) or with the ground and air (clouds, smoke).
     float craftWeight = 0.0;

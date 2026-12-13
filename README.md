@@ -44,7 +44,7 @@ sh run.sh --camera-site 28.5,-80.6,300 --camera-yaw 60 --weather fair --frames 3
 
 ## Terrain
 
-Terrain is generated as it streams in. Only the broad shapes are real: continents, coastlines and the general lie of the land come from small smoothed grids in `data/landmass` (about 12 MB, in the repository). Mountains, valleys, lakes, craters, climate and land cover are procedural layers on top. Each body lists its layers and their settings under `terrain.layers` in `data/celestial/earth-moon.json`. Register a new layer type in `TerrainLayers.Factories`.
+Terrain is generated as it streams in. Only the broad shapes are real: continents, coastlines and the general lie of the land come from smoothed grids in `data/landmass` (about 32 MB, in the repository). Mountains, valleys, lakes, craters, climate and land cover are procedural layers on top. Each body lists its layers and their settings under `terrain.layers` in `data/celestial/earth-moon.json`. Register a new layer type in `TerrainLayers.Factories`.
 
 The grids only need remaking to change their smoothing or resolution. `tools/FullThrust.Landmass` builds them from ETOPO 2022 (15 arc-second tiles, under `etopo15s`) and LOLA `LDEM_128.IMG` (under `lola`). Both are read from `%LOCALAPPDATA%\FullThrust\terrain-sources`, or from the folder given by `--sources`.
 
@@ -57,7 +57,7 @@ dotnet run -c Release --project tools/FullThrust.Landmass -- preview earth 46.3 
 
 ## Clouds
 
-Clouds are procedural. The weather map is a ring of keyframes in a 3D texture, half an hour apart, with the next one built a few frames at a time. Close up, the layer is ray-marched at half resolution on a fixed distance lattice, so a still camera sees still clouds. Once a pixel spans whole cumulus heaps (about 1 km), the march gives way to a sheet: each column's cover and height give its transmittance in closed form, so orbit views have no samples to dither. TAA moves cloud pixels with the planet at the distance the march found them, rather than as sky at infinity.
+Clouds are procedural. The weather map is a ring of keyframes in a 3D texture, half an hour apart, with the next one built a few frames at a time. Every cloud field is a function of place on the body and of time alone: the layer turns east round the axis with its wind, so no cloud changes shape because the camera moved. Close up, the layer is ray-marched at half resolution: strides skip clear air, fine steps take over inside cloud, and the step offset changes every frame so the temporal resolve averages the steps away. Once a pixel spans whole cumulus heaps (about 1 km), the march gives way to a sheet built from the same heap field: each column's share of cloud and height give its transmittance in closed form, so orbit views have no samples to dither. TAA moves cloud pixels with the planet at the distance the march found them, rather than as sky at infinity.
 
 ## Captures
 

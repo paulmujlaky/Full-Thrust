@@ -159,12 +159,12 @@ public static class Noise {
 
     };
 
-    // Fractal sum normalised to roughly [-1, 1]; octaves shorter than cutoff (in units of p) fade out instead of aliasing.
+    // Fractal sum normalised to roughly [-1, 1] over all its octaves, so its size never changes with the cutoff; octaves shorter than cutoff (in units of p) fade out instead of aliasing.
     public static double Fbm(double3 p, uint seed, int octaves, double gain = 0.5, double cutoff = 0) {
 
         var sum = 0.0;
         var amplitude = 1.0;
-        var total = 0.0;
+        var total = gain == 1 ? octaves : (1 - Math.Pow(gain, octaves)) / (1 - gain);
         var wavelength = 1.0;
 
         for (var i = 0; i < octaves; i++) {
@@ -178,7 +178,6 @@ public static class Noise {
             }
 
             sum += amplitude * fade * Gradient(p, seed + (uint)i * 0x9E3779B9u);
-            total += amplitude;
             amplitude *= gain;
             wavelength *= 0.5;
             p = Rotate(p) * 2;
@@ -208,7 +207,7 @@ public static class Noise {
 
     }
 
-    // 1 for wavelengths well above twice the cutoff, 0 below it: the share of an octave a sample spacing of cutoff can carry.
+    // 1 for wavelengths of six sample spacings, 0 at three: a triangle mesh draws anything shorter as sawteeth along its diagonals.
     public static double Band(double wavelength, double cutoff) {
 
         if (cutoff <= 0) {
@@ -217,9 +216,93 @@ public static class Noise {
 
         }
 
-        var t = Math.Clamp((wavelength / cutoff - 2) / 2, 0, 1);
+        var t = Math.Clamp((wavelength / cutoff - 3) / 3, 0, 1);
 
         return t * t * (3 - 2 * t);
+
+    }
+
+    // Waves running along axis, in cycles per unit of p, with a hashed phase at each lattice corner: stripes that branch and merge where the phases disagree. Returns the wave in [-1, 1] and its quadrature, which times axis and tau is its gradient.
+    public static double Phasor(double3 p, double3 axis, uint seed, out double quadrature) {
+
+        var fx = Math.Floor(p.X);
+        var fy = Math.Floor(p.Y);
+        var fz = Math.Floor(p.Z);
+
+        var x = p.X - fx;
+        var y = p.Y - fy;
+        var z = p.Z - fz;
+
+        var ux = Fade(x);
+        var uy = Fade(y);
+        var uz = Fade(z);
+
+        // One sine for the cell and one per axis: stepping to a corner turns the wave back by that axis's share of a cycle.
+        var (s0, c0) = Math.SinCos(Math.Tau * (x * axis.X + y * axis.Y + z * axis.Z));
+        var (sx, cx) = Math.SinCos(Math.Tau * axis.X);
+        var (sy, cy) = Math.SinCos(Math.Tau * axis.Y);
+        var (sz, cz) = Math.SinCos(Math.Tau * axis.Z);
+
+        var cosine = 0.0;
+        var sine = 0.0;
+
+        for (var corner = 0; corner < 8; corner++) {
+
+            var ox = corner & 1;
+            var oy = (corner >> 1) & 1;
+            var oz = corner >> 2;
+
+            var c = c0;
+            var s = s0;
+
+            if (ox != 0) {
+
+                (c, s) = (c * cx + s * sx, s * cx - c * sx);
+
+            }
+
+            if (oy != 0) {
+
+                (c, s) = (c * cy + s * sy, s * cy - c * sy);
+
+            }
+
+            if (oz != 0) {
+
+                (c, s) = (c * cz + s * sz, s * cz - c * sz);
+
+            }
+
+            var phase = (int)(Mix((long)fx + ox, (long)fy + oy, (long)fz + oz, seed) >> 56) * 2;
+            var pc = Phases[phase];
+            var ps = Phases[phase + 1];
+            var weight = (ox == 0 ? 1 - ux : ux) * (oy == 0 ? 1 - uy : uy) * (oz == 0 ? 1 - uz : uz);
+
+            cosine += weight * (c * pc - s * ps);
+            sine += weight * (s * pc + c * ps);
+
+        }
+
+        quadrature = -sine;
+
+        return cosine;
+
+    }
+
+    // Cosine and sine of 256 evenly spaced phases.
+    private static readonly double[] Phases = BuildPhases();
+
+    private static double[] BuildPhases() {
+
+        var table = new double[512];
+
+        for (var i = 0; i < 256; i++) {
+
+            (table[2 * i + 1], table[2 * i]) = Math.SinCos(Math.Tau * i / 256);
+
+        }
+
+        return table;
 
     }
 

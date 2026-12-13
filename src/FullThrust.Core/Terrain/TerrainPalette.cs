@@ -105,7 +105,7 @@ public sealed class TerrainPalette {
         var dry = Step(0.3f, 0.12f, wet);
         var highland = Step(3, -1, temperature) * (1 - dry * 0.5f);
         var beach = sample.WaterLevel == 0 && sample.Water < 0.5f ? Step(1.4f, 0.5f, height) : 0;
-        var steep = Math.Clamp(Step(0.16f, 0.38f, slope) + sample.Feature * 0.15f * Step(0.08f, 0.2f, slope), 0, 1);
+        var steep = Math.Clamp(Step(0.14f, 0.6f, slope) + sample.Feature * 0.15f * Step(0.08f, 0.2f, slope), 0, 1);
         var snow = Step(-3f, -6f, temperature) * (1 - Step(0.45f, 0.7f, slope));
 
         weights = TerrainWeights.Only(channel == TerrainChannel.Beach ? TerrainChannel.Lowland : channel);

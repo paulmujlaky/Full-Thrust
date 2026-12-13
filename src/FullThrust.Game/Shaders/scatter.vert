@@ -48,7 +48,8 @@ void main() {
 
     if (kind == KindGrass) {
 
-        scale *= mix(1.0, 0.15, smoothstep(0.6 * range, range, distanceToCamera));
+        // A far layer's tussocks rise out of the ground where the near blades among them begin to sink.
+        scale *= mix(1.0, 0.15, smoothstep(0.6 * range, range, distanceToCamera)) * mix(0.15, 1.0, LayerFadeIn(layer, distanceToCamera));
         fade.y = 1.0;
 
     }

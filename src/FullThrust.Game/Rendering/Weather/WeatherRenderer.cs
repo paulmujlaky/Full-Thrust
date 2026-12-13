@@ -271,8 +271,10 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
     }
 
-    // The billows and wisps move with the wind round the camera; offsets wrap at the noise's tile so precision holds for any time.
+    // The layer turns east round the body's axis at its wind speed and its billows overturn slowly: both run on time alone, so nothing in a cloud depends on where the camera is.
     private void WriteDrift(ref WeatherState state, Core.Bodies.CelestialBody? body) {
+
+        state.ShapeDrift = new float4(0, 0, 0, 1);
 
         if (body?.Clouds is not { } clouds) {
 
@@ -280,15 +282,12 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         }
 
-        var wind = _weather.WeatherFrame * new double3(_weather.Wind.X, _weather.Wind.Y, _weather.Wind.Z);
-
         // Cloud level winds run faster than the surface flow.
-        var travel = wind * (_weather.Time * 1.6);
-        var shape = -travel / clouds.ShapeScale;
-        var detail = -travel / clouds.DetailScale;
+        var (sine, cosine) = Math.SinCos(clouds.WindSpeed * 1.6 * _weather.Time / body.Radius % Math.Tau);
+        var rising = _weather.Time * 0.6;
 
-        state.ShapeDrift = new float4((float)Fraction(shape.X), (float)Fraction(shape.Y), (float)Fraction(shape.Z), 0);
-        state.DetailDrift = new float4((float)Fraction(detail.X), (float)Fraction(detail.Y), (float)Fraction(detail.Z), 0);
+        state.ShapeDrift = new float4(0, (float)Fraction(rising / clouds.ShapeScale), 0, (float)cosine);
+        state.DetailDrift = new float4((float)Fraction(rising * 0.7 / clouds.DetailScale), (float)Fraction(rising * 1.6 / clouds.DetailScale), (float)Fraction(rising * 0.4 / clouds.DetailScale), (float)sine);
 
     }
 

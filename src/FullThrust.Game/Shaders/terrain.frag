@@ -17,6 +17,7 @@ layout(location = 9) in float vCanopy;
 layout(location = 12) in vec3 vNear;
 layout(location = 13) flat in uint vCover;
 layout(location = 14) in float vAltitude;
+layout(location = 15) in float vMorph;
 
 layout(location = 0) out vec4 outColor;
 
@@ -68,11 +69,11 @@ float DetailNoise(float wavelength, float offset, float metresPerPixel) {
 
 }
 
-// Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel.
-float Detail(vec3 p) {
+// Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel. x: soft variation about zero; y: the same octaves creased into ridges, in metres, each as steep as the last, which is what broken rock looks like at any range.
+vec2 Detail(vec3 p) {
 
     float footprint = length(fwidth(p));
-    float sum = 0.0;
+    vec2 sum = vec2(0.0);
     float amplitude = 0.5;
     float scale = 1.0 / 128.0;
 
@@ -87,9 +88,35 @@ float Detail(vec3 p) {
 
         }
 
-        sum += (ValueNoise(p * scale, DetailPeriod * scale) - 0.5) * amplitude * fade;
+        float noise = ValueNoise(p * scale, DetailPeriod * scale) - 0.5;
+
+        sum += vec2(noise * amplitude, (0.25 - abs(noise)) / scale) * fade;
         amplitude *= 0.75;
         scale *= 2.0;
+
+    }
+
+    return sum;
+
+}
+
+// Relief between what the mesh carries and what Detail adds, in metres per unit of slope: a chunk's vertices drop everything shorter than a few of their spacings, and towards its far edge a few of its parent's.
+float Relief(vec3 p, float spacing, float metresPerPixel) {
+
+    float sum = 0.0;
+    float wavelength = 4096.0;
+
+    for (int octave = 0; octave < 5; octave++) {
+
+        float carried = (1.0 - smoothstep(3.0, 6.0, wavelength / spacing)) * (1.0 - smoothstep(0.25, 0.5, metresPerPixel / wavelength));
+
+        if (carried > 0.0) {
+
+            sum += (ValueNoise(p / wavelength + 7.0 * float(octave), DetailPeriod / wavelength) - 0.5) * wavelength * carried;
+
+        }
+
+        wavelength *= 0.5;
 
     }
 
@@ -369,8 +396,21 @@ void main() {
     float radiansPerPixel = length(fwidth(bodyUp));
     bool ocean = body.deepWater.w > 0.5;
 
+    // Relief the mesh is too coarse to carry, as a height whose screen slope tilts the shading normal.
+    vec2 variation = Detail(vDetail);
+    float d = variation.x;
+    vec2 reliefSlope = vec2(dFdx(d), dFdy(d));
+    vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y));
+    float broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
+    vec2 broadSlope = vec2(dFdx(broad), dFdy(broad));
+    vec3 worldDx = dFdx(vWorldPosition);
+    vec3 worldDy = dFdy(vWorldPosition);
+
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
     float shore = vHeight;
+
+    // Metres of ground between here and the waterline, from how fast the shore height falls towards it.
+    float shoreReach = max(shore, 0.0) * metresPerPixel / max(length(vec2(dFdx(vHeight), dFdy(vHeight))), 1e-5);
 
     // A lake's mesh is its level surface, above the sea; under the sea the mesh is the floor.
     bool lake = ocean && shore < 0.0 && vAltitude > 1.5;
@@ -414,6 +454,41 @@ void main() {
         weights[groundSlot] += laid;
 
     }
+
+    float mottled = 0.0;
+
+    for (int c = 0; c < 8; c++) {
+
+        mottled += weights[c];
+
+    }
+
+    // Rock and broken ground stand metres proud; turf and sand lie nearly smooth.
+    vec3 geometric = normalize(vNormal);
+    float steep = smoothstep(0.2, 0.55, 1.0 - dot(geometric, normalize(vUp)));
+    float rocky = clamp(max((weights[4] * 1.5 + weights[2] * 0.5 + weights[1] * 0.2 + weights[6] * 0.4 + weights[7] * 0.6) / max(mottled, 1e-4), steep), 0.0, 1.0);
+    float reliefMetres = mix(0.35, 3.5, rocky) * (1.0 - 0.8 * forestShare);
+    vec3 r1 = cross(worldDy, geometric);
+    vec3 r2 = cross(geometric, worldDx);
+    float area = dot(worldDx, r1);
+    float broadMetres = (0.015 + 0.1 * rocky) * (1.0 - 0.5 * forestShare);
+    // Any sloping open ground is broken, not only what the palette calls rock: level fields stay smooth.
+    float broken = max(rocky, smoothstep(0.03, 0.2, 1.0 - dot(geometric, normalize(vUp)))) * (1.0 - 0.8 * forestShare);
+    vec2 creases = ruggedSlope * (0.3 * broken);
+    vec2 slopes = reliefSlope * reliefMetres + creases + broadSlope * broadMetres;
+    float tangentScale = sign(area) / max(abs(area), 1e-9);
+    vec3 reliefGradient = (r1 * slopes.x + r2 * slopes.y) * tangentScale;
+
+    // Where the ground stands steep the soil and snow slide off and leave crag. The slope is the mesh's own: the shading relief would lay the rock down in blotches.
+    float crag = layers[4] >= 0 && body.deepWater.w > -0.5 ? smoothstep(0.2, 0.6, 1.0 - dot(geometric, normalize(vUp)) + 0.15 * d) * (1.0 - 0.7 * forestShare) : 0.0;
+
+    for (int c = 0; c < 8; c++) {
+
+        weights[c] = weights[c] / max(mottled, 1e-4) * (1.0 - crag) + (c == 4 ? crag : 0.0);
+
+    }
+
+    macro = mix(macro, body.palette[4].rgb, crag);
 
     // The heaviest channels that have a detail material; the rest keep the palette colour.
     int pick[Picks] = int[](-1, -1, -1);
@@ -624,7 +699,7 @@ void main() {
 
     }
 
-    float d = Detail(vDetail);
+    n = normalize(n - reliefGradient);
 
     s.albedo *= 1.0 + 0.6 * d;
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
@@ -660,7 +735,7 @@ void main() {
         s.roughness = mix(s.roughness, 0.9, canopy);
 
         // Crowns shade the gaps between them, which a flat surface cannot.
-        s.occlusion *= mix(1.0, 0.5, canopy);
+        s.occlusion *= mix(1.0, 0.7, canopy);
 
     }
 
@@ -690,7 +765,8 @@ void main() {
     // Wet ground just above the waterline is darker and glossier, unless trees stand on it.
     if (ocean && shore >= 0.0 && shore < 0.8) {
 
-        float wet = (1.0 - smoothstep(0.0, 0.8, shore)) * (1.0 - forestShare);
+        // Only the strip the water reaches: low flats far from it are dry ground, and a strip thinner than a pixel is no mirror.
+        float wet = (1.0 - smoothstep(0.0, 0.8, shore)) * (1.0 - smoothstep(4.0, 12.0, shoreReach)) * (1.0 - smoothstep(2.0, 8.0, metresPerPixel)) * (1.0 - forestShare);
 
         s.albedo *= 1.0 - 0.45 * wet;
         s.roughness = mix(s.roughness, 0.4, wet);
@@ -718,6 +794,9 @@ void main() {
         s.albedo = 0.5 + 0.5 * cos(6.2831 * (level / 7.0 + vec3(0.0, 0.33, 0.67)));
 
     }
+
+    // From far off ground holds no mirror: leaves, grains and stones scatter every glint a smooth distant surface would throw.
+    s.roughness = mix(s.roughness, max(s.roughness, 0.92), smoothstep(0.5, 6.0, metresPerPixel));
 
     // Specular anti-aliasing: normals that vary within a pixel widen its highlight instead of sparkling.
     vec3 normalChange = fwidth(n);

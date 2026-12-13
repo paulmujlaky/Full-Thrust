@@ -26,7 +26,7 @@ public struct TerrainPush {
     // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; yzw unused.
     public int4 Body;
 
-    // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z: the body's radius in metres.
+    // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z: the body's radius in metres; w: metres between the chunk's vertices.
     public float4 Morph;
 
 }
@@ -611,7 +611,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
                 Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -_bodies[record.BodySlot].CanopyReach),
                 Center = new float4(SpaceMath.ToFloat(c), cascade),
                 Body = new int4(slot, 0, 0, 0),
-                Morph = new float4(record.MorphStart, record.MorphEnd, (float)_bodies[record.BodySlot].Body.Radius, 0),
+                Morph = new float4(record.MorphStart, record.MorphEnd, (float)_bodies[record.BodySlot].Body.Radius, (float)(CubeSphere.EdgeLength(record.Node, _bodies[record.BodySlot].Body.Radius) / TerrainChunkBuilder.Quads)),
 
             };
 

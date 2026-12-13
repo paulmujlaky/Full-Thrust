@@ -19,7 +19,7 @@ public struct TerrainSample {
     // 0..1 share of any water, sea or lake: where it passes one half the water surface at WaterLevel is the ground, even over land below it.
     public float Water;
 
-    // Metres of the nearest water surface: zero for the sea, the lake's own level inland.
+    // Metres of the nearest water surface: zero for the sea, a lake's own level under it and on its banks.
     public double WaterLevel;
 
     // Mean annual temperature in degrees Celsius, for snow and the palette.

@@ -94,7 +94,7 @@ public sealed class PlanetTerrain : ITerrain {
 
                 sample.Ocean = sea;
                 sample.Water = Math.Max(sea, (float)point.Lake);
-                sample.WaterLevel = point.Lake > sea ? point.LakeLevel : 0;
+                sample.WaterLevel = point.Lake > sea || (point.LakeZone > 0 && sea < 0.5f) ? point.LakeLevel : 0;
 
             }
 

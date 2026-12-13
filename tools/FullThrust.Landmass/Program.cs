@@ -315,10 +315,10 @@ namespace FullThrust.LandmassTool {
 
     public static class Builder {
 
-        // ETOPO 15 arc-second tiles averaged into 4 arc-minute cells (16 x 16 pixels each).
+        // ETOPO 15 arc-second tiles averaged into 2 arc-minute cells (8 x 8 pixels each).
         public static Landmass Earth(string sources) {
 
-            var grid = new Grid(5400, 2700, -180);
+            var grid = new Grid(10800, 5400, -180);
             var folder = Path.Combine(sources, "etopo15s");
             var tiles = Directory.GetFiles(folder, "ETOPO_2022_v1_15s_*_surface.tif");
 
@@ -379,7 +379,7 @@ namespace FullThrust.LandmassTool {
 
             });
 
-            return Faces(grid, 1024, 6_371_000, 14_000);
+            return Faces(grid, 2048, 6_371_000, 7_000, 14_000);
 
         }
 
@@ -439,7 +439,7 @@ namespace FullThrust.LandmassTool {
 
             });
 
-            return Faces(grid, 512, 1_737_400, 6_000);
+            return Faces(grid, 512, 1_737_400, 6_000, 6_000);
 
         }
 
@@ -455,25 +455,28 @@ namespace FullThrust.LandmassTool {
         }
 
         // Each texel is a Gaussian-weighted disk of the grid around its direction, so faces need no seam handling of their own.
-        private static Landmass Faces(Grid grid, int faceSize, double radius, double sigma) {
+        // Heights are smoothed over sigma; relief is the spread of land heights over the wider reliefSigma, which the mountain layers are tuned to.
+        private static Landmass Faces(Grid grid, int faceSize, double radius, double sigma, double reliefSigma) {
 
-            const int Taps = 96;
+            var taps = (int)Math.Round(96 * reliefSigma * reliefSigma / (sigma * sigma));
 
             var side = faceSize + 2 * Landmass.Border;
             var height = new float[6 * side * side];
             var relief = new float[6 * side * side];
             var probe = new Landmass(faceSize, [height, relief]);
 
-            var offsets = new double2[Taps];
-            var weights = new double[Taps];
+            var offsets = new double2[taps];
+            var weights = new double[taps];
+            var reliefWeights = new double[taps];
             var golden = Math.PI * (3 - Math.Sqrt(5));
 
-            for (var k = 0; k < Taps; k++) {
+            for (var k = 0; k < taps; k++) {
 
-                var r = 2.5 * sigma * Math.Sqrt((k + 0.5) / Taps);
+                var r = 2.5 * reliefSigma * Math.Sqrt((k + 0.5) / taps);
 
                 offsets[k] = new double2(Math.Cos(k * golden), Math.Sin(k * golden)) * r;
                 weights[k] = Math.Exp(-r * r / (2 * sigma * sigma));
+                reliefWeights[k] = Math.Exp(-r * r / (2 * reliefSigma * reliefSigma));
 
             }
 
@@ -492,27 +495,28 @@ namespace FullThrust.LandmassTool {
                     east = east.LengthSquared() < 1e-12 ? double3.UnitX : double3.Normalize(east);
 
                     var north = double3.Cross(direction, east);
-                    double sum = 0, landSum = 0, squaredSum = 0, landShare = 0, total = 0;
+                    double sum = 0, landSum = 0, squaredSum = 0, landShare = 0, total = 0, reliefTotal = 0;
 
-                    for (var k = 0; k < Taps; k++) {
+                    for (var k = 0; k < taps; k++) {
 
                         var angle = offsets[k] / radius;
                         var d = double3.Normalize(direction + east * Math.Tan(angle.X) + north * Math.Tan(angle.Y));
                         var sample = grid.Bilinear(Math.Asin(Math.Clamp(d.Y, -1, 1)) * 180 / Math.PI, Math.Atan2(-d.Z, d.X) * 180 / Math.PI);
 
                         sum += weights[k] * sample.X;
-                        landSum += weights[k] * sample.Y;
-                        squaredSum += weights[k] * sample.Z;
+                        landSum += reliefWeights[k] * sample.Y;
+                        squaredSum += reliefWeights[k] * sample.Z;
+                        reliefTotal += reliefWeights[k];
                         landShare += weights[k] * sample.W;
                         total += weights[k];
 
                     }
 
-                    var mean = landSum / total;
+                    var mean = landSum / reliefTotal;
                     var i = (face * side + y) * side + x;
 
                     height[i] = (float)Coast(sum / total, landShare / total);
-                    relief[i] = (float)Math.Sqrt(Math.Max(squaredSum / total - mean * mean, 0));
+                    relief[i] = (float)Math.Sqrt(Math.Max(squaredSum / reliefTotal - mean * mean, 0));
 
                 }
 

@@ -33,8 +33,8 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private const int AerialHeight = 108;
     private const int AerialSlices = 64;
 
-    private const double MarchFromAltitude = 30_000;
-    private const double MarchBlend = 10_000;
+    private const double MarchFromAltitude = 12_000;
+    private const double MarchBlend = 8_000;
 
     private readonly DeviceEx _device;
     private readonly CelestialSystem _system;

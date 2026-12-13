@@ -6,6 +6,11 @@
     "open-water": "--camera-site 28.60,-80.45,25 --camera-yaw 60 --camera-pitch -12 --frames 240",
     "florida": "--camera-site 25.6,-79.6,600000 --camera-yaw 0 --camera-pitch -85 --frames 240",
     "haze": "--camera-site 28.30,-80.95,300 --camera-yaw 300 --camera-pitch -2 --frames 240",
+    "alps": "--camera-site 46.3,8.5,5200 --camera-yaw 40 --camera-pitch -18 --weather clear --frames 240",
+    "alps-ground": "--camera-site 46.3,8.5,30 --camera-yaw 40 --camera-pitch 2 --weather clear --frames 240",
+    "canyon": "--camera-site 36.2,-112.2,3500 --camera-yaw 20 --camera-pitch -20 --weather clear --frames 240",
+    "meadow": "--camera-site 28.34,-80.92,3 --camera-yaw 250 --camera-pitch -4 --weather clear --frames 240",
+    "lake-high": "--camera-site 28.398,-80.822,700 --camera-yaw 0 --camera-pitch -40 --weather clear --frames 240",
 
     "cape": "--camera-site 28.6083,-80.6041,60 --camera-yaw 65 --camera-pitch -6 --frames 120",
     "night-cape": "--camera-site 28.6083,-80.6041,60 --camera-yaw 65 --camera-pitch -6 --sun 70,-16 --frames 180",

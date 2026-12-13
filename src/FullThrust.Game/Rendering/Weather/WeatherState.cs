@@ -64,7 +64,7 @@ public struct WeatherState {
     // x: where the weather map is sampled through its ring of keyframes, as a texture coordinate in depth.
     public float4 Keyframe;
 
-    // Offsets in [0, 1) of the cloud billow and wisp noise, carried downwind with the surface flow at the camera.
+    // xyz: offsets in [0, 1) of the cloud billow and wisp noise as they overturn; w: cosine (shape) and sine (detail) of the layer's turn east round the body's axis.
     public float4 ShapeDrift;
     public float4 DetailDrift;
 

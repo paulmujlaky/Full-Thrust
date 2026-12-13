@@ -12,7 +12,7 @@ layout(push_constant) uniform Push {
     // x: the body's slot in the terrain material uniforms, with the detail page in bits 8-19; y: baked tile layer, -1 for none; z: levels between the tile and the chunk; w: the tile's texel size in metres, as float bits.
     ivec4 body;
 
-    // x, y: camera distances between which a vertex slides from its own level's surface onto its parent's; z: the body's radius in metres.
+    // x, y: camera distances between which a vertex slides from its own level's surface onto its parent's; z: the body's radius in metres; w: metres between the chunk's vertices.
     vec4 morph;
 
 } pc;

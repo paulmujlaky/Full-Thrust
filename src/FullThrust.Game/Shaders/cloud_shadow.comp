@@ -74,11 +74,15 @@ void main() {
     volumeFootprint = max(max(3.0 * texelSize, dt), 250.0);
     cloudBillows = false;
 
+    // One column for the whole line: it crosses a few kilometres of fields that span sixteen and more.
+    vec3 middle = line + sun * (0.5 * (start + end));
+    CloudColumn column = CloudColumnAt(layer, QuaternionRotate(layer.axis, middle), length(middle));
+
     for (int i = 0; i < Steps; i++) {
 
         vec3 p = layer.params0.xyz + line + sun * (start + (float(i) + 0.5) * dt);
 
-        depth += CloudLayer(layer, p).extinction * dt;
+        depth += CloudDensity(layer, column, p).extinction * dt;
 
         // Under a thousandth of the light is left: the rest of the march cannot change the shadow.
         if (depth > 7.0) {

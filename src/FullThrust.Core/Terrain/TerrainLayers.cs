@@ -86,20 +86,32 @@ public sealed class CoastLayer(TerrainLayerData data, uint seed) : ITerrainLayer
 
 }
 
-// Ridged, domain-warped mountain belts where the real ground was rugged; fine octaves fade on steep ground, as erosion smooths slopes and keeps detail in valleys.
+// Mountain belts where the real ground was rugged: a ridged, warped massif, then gullies that run down its slopes and branch like drainage, then rock roughness that grows with the slope.
 public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLayer {
+
+    private const int MassifOctaves = 5;
+    private const int GullyOctaves = 6;
+
+    // How far a gully turns the slope the finer ones follow: at full strength they chase each other into whorls.
+    private const double Turning = 0.3;
+    private const int RoughOctaves = 9;
+
+    // Gullies per lattice cell of their octave.
+    private const double Stripes = 1.6;
 
     private readonly double _scale = data.Get("scale", 4.0);
     private readonly double _start = data.Get("reliefStart", 110);
     private readonly double _full = data.Get("reliefFull", 650);
     private readonly double _wavelength = data.Get("wavelength", 16_000);
     private readonly double _warp = data.Get("warp", 14_000);
-    private readonly double _erosion = data.Get("erosion", 1.4);
+    private readonly double _gullies = data.Get("gullies", 0.13);
+    private readonly double _gullyCell = data.Get("gullyCell", 7_000);
+    private readonly double _rough = data.Get("roughness", 1.0);
     private readonly double _limit = data.Get("maxAmplitude", 4_600);
 
-    public double Lowest => -0.4 * _limit;
+    public double Lowest => -0.8 * _limit;
 
-    public double Highest => _limit;
+    public double Highest => 1.5 * _limit;
 
     public void Apply(ref TerrainPoint point) {
 
@@ -126,52 +138,90 @@ public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLa
         var sum = 0.0;
         var a = amplitude;
         var wavelength = _wavelength;
-        var turns = 0;
 
-        for (var i = 0; i < 20; i++) {
+        for (var i = 0; i < MassifOctaves; i++) {
 
             var band = Noise.Band(wavelength, point.Resolution);
 
-            if (band <= 0 || a < 0.02) {
+            if (band <= 0) {
 
                 break;
 
             }
 
             var n = Noise.Gradient(q, seed + 211 + (uint)i * 0x9E3779B9u, out var g);
-            double value;
-            double3 gradient;
 
-            if (i < 6) {
+            // A crest rounded to what the sample spacing can draw: a sharp one aliases into sawteeth along the mesh.
+            var soft = Math.Clamp(point.Resolution * 1.5 / wavelength, 0.06, 0.3);
+            var round = Math.Sqrt(n * n + soft * soft);
+            var ridge = 1 + soft - round;
+            // Only the great ranges crest; below them a crease along every zero line of the noise reads as welts across the slopes, and the gullies carve the ridges there instead.
+            var plain = Noise.SmoothStep(0.5, 2.5, i);
+            var value = double.Lerp((ridge * ridge - 0.42) * weight, 0.6 * n, plain);
+            var gradient = Noise.RotateBack(double.Lerp(-2 * ridge * (n / round) * weight, 0.6, plain) * g, i) / wavelength;
 
-                // A soft crease, rounded more as the octave nears the sample spacing: a sharp one would alias into sawtooth crests on the mesh.
-                var soft = Math.Clamp(point.Resolution * 2 / wavelength, 0.02, 0.3);
-                var round = Math.Sqrt(n * n + soft * soft);
-                var ridge = 1 + soft - round;
+            sum += a * band * value;
+            slope += a * band * (gradient - up * double3.Dot(gradient, up));
 
-                value = ridge * ridge * weight - 0.42 * weight;
-                gradient = -2 * ridge * (n / round) * weight * g;
-                weight = Math.Clamp(ridge * ridge * 1.7, 0.15, 1);
+            weight = double.Lerp(Math.Clamp(ridge * ridge * 1.7, 0.15, 1), 1, plain);
+            a *= 0.47;
+            wavelength *= 0.5;
+            q = Noise.Rotate(q) * 2;
 
-            } else {
+        }
 
-                value = 0.6 * n;
-                gradient = 0.6 * g;
+        var roughStart = a;
+        var roughWavelength = wavelength;
+        var cell = _gullyCell;
+        var depth = amplitude * _gullies;
+
+        for (var i = 0; i < GullyOctaves; i++) {
+
+            var band = Noise.Band(cell / Stripes, point.Resolution);
+
+            if (band <= 0 || depth < 0.05) {
+
+                break;
 
             }
 
-            gradient = Noise.RotateBack(gradient, turns) / wavelength;
-            gradient -= up * double3.Dot(gradient, up);
+            var steepness = slope.Length();
 
-            var damp = 1 / (1 + _erosion * slope.LengthSquared());
+            if (steepness > 1e-4) {
 
-            sum += a * band * damp * value;
-            slope += a * band * damp * gradient;
+                // Water runs straight down the slope, so the waves cross it; each octave's gullies turn the slope the next one follows, which is what makes them branch.
+                var across = double3.Cross(up, slope) / steepness;
+                var strength = band * depth * Noise.SmoothStep(0.03, 0.3, steepness);
+                var wave = Noise.Phasor(point.Position / cell + new double3(17.3 * i), across * Stripes, seed + 307 + (uint)i * 0x9E3779B9u, out var quadrature);
 
-            a *= i < 6 ? 0.47 : 0.42;
-            wavelength *= 0.5;
+                sum += strength * wave;
+                slope += across * (Turning * strength * quadrature * Math.Tau * Stripes / cell);
+
+            }
+
+            depth *= 0.45;
+            cell *= 0.5;
+
+        }
+
+        // Bare rock is rough where it is steep; valley floors and gentle shoulders fill with scree and soil.
+        var rugged = _rough * (0.35 + Noise.SmoothStep(0.15, 0.8, slope.Length()));
+
+        for (var i = 0; i < RoughOctaves; i++) {
+
+            var band = Noise.Band(roughWavelength, point.Resolution);
+
+            if (band <= 0 || roughStart < 0.02) {
+
+                break;
+
+            }
+
+            sum += roughStart * band * rugged * 0.6 * Noise.Gradient(q, seed + 401 + (uint)i * 0x9E3779B9u);
+
+            roughStart *= 0.44;
+            roughWavelength *= 0.5;
             q = Noise.Rotate(q) * 2;
-            turns++;
 
         }
 
@@ -198,28 +248,44 @@ public sealed class HillLayer(TerrainLayerData data, uint seed) : ITerrainLayer 
 
         var land = Noise.SmoothStep(-20, 40, point.Base);
         var amplitude = land * (_flat + _scale * Math.Min(point.Relief, 3000)) + (1 - land) * Math.Min(_seaFloor, 0.04 * Math.Max(-point.Base, 0));
-        var n = Noise.Fbm(point.Position / _wavelength, seed + 401, 13, 0.5, point.Resolution / _wavelength);
-
-        point.Height += amplitude * n;
+        var delta = amplitude * Noise.Fbm(point.Position / _wavelength, seed + 401, 13, 0.5, point.Resolution / _wavelength);
 
         // Ground roughness below the hills' range: hummocks and hollows of a metre or less.
-        if (point.Resolution < 8) {
+        if (point.Resolution < 3) {
 
-            point.Height += _ground * land * Noise.Fbm(point.Position / 9, seed + 433, 4, 0.5, point.Resolution / 9);
+            delta += _ground * land * Noise.Fbm(point.Position / 9, seed + 433, 4, 0.5, point.Resolution / 9);
 
         }
+
+        point.Height += Held(point.Height, delta);
+
+    }
+
+    // The change eased so it never crosses sea level: the coast stays where the layers before drew it at every sample spacing, rather than ponds and shoals coming and going with distance.
+    private static double Held(double height, double delta) {
+
+        if (height * delta >= 0) {
+
+            return delta;
+
+        }
+
+        var room = 0.7 * Math.Abs(height);
+
+        return room * Math.Tanh(delta / room);
 
     }
 
 }
 
-// Winding valleys along the zero lines of warped noise, cut where the ground is rugged: deep troughs in mountains, shallow vales in hill country, none on plains.
+// Winding valleys along the zero lines of warped noise, cut where the ground is rugged: deep troughs in mountains, shallow vales in hill country, flat-floored canyons where it is dry, none on plains.
 public sealed class ValleyLayer(TerrainLayerData data, uint seed) : ITerrainLayer {
 
     private readonly double _depth = data.Get("depth", 40);
     private readonly double _reliefDepth = data.Get("reliefDepth", 1.6);
     private readonly double _wavelength = data.Get("wavelength", 42_000);
     private readonly double _width = data.Get("width", 0.2);
+    private readonly double _canyon = data.Get("canyon", 1.0);
 
     public double Lowest => -(_depth + _reliefDepth * 3000) * 1.45;
 
@@ -240,23 +306,34 @@ public sealed class ValleyLayer(TerrainLayerData data, uint seed) : ITerrainLaye
         var main = Math.Abs(Noise.Fbm(p + warp * 0.7, seed + 511, 3, 0.3));
         var side = Math.Abs(Noise.Fbm(p * 4.3 + warp * 2.1, seed + 521, 3, 0.3));
 
-        var carve = Math.Max(Profile(main, _width), 0.45 * Profile(side, _width * 0.8));
+        // Dry plateaus keep their rims: the walls stand steep over a flat floor instead of easing into a vale.
+        var canyon = _canyon * (1 - Noise.SmoothStep(0.1, 0.26, point.Moisture)) * (1 - point.Mountain);
+        var a = Profile(main, _width, canyon);
+        var b = 0.45 * Profile(side, _width * 0.8, canyon);
+
+        // The deeper of the two, rounded where they meet: a plain maximum leaves a crease along every junction.
+        var meet = Math.Max(0.12 - Math.Abs(a - b), 0) / 0.12;
+        var carve = (Math.Max(a, b) + meet * meet * 0.03 - 0.03) / 0.97;
         var depth = rugged * (_depth + _reliefDepth * Math.Min(point.Relief, 3000)) * carve;
 
         // A valley floor stays above the sea, so hill country does not flood into inlets; only coastal mountains are cut into fjords.
         var fjord = point.Mountain * (1 - Noise.SmoothStep(100, 400, point.Base));
-        var allowed = double.Lerp(Math.Max(point.Height - 2, 0), depth, fjord);
+        var room = Math.Max(point.Height - 2, 0);
 
-        point.Height -= Math.Clamp(Math.Min(depth, allowed), 0, depth);
+        // Eased onto the deepest cut the ground has room for: stopping dead at it left a kink round every floor.
+        var held = room > 1e-6 ? room * (1 - Math.Exp(-depth / room)) : 0;
+
+        point.Height -= double.Lerp(held, depth, fjord);
 
     }
 
-    // Broad, round-floored troughs: 1 on the line, easing to 0 at width.
-    private static double Profile(double distance, double width) {
+    // 1 on the line easing to 0 at width, level at both ends so neither the floor nor the rim creases.
+    private static double Profile(double distance, double width, double canyon) {
 
         var t = 1 - Math.Clamp(distance / width, 0, 1);
+        var steep = Math.Clamp((t - 0.3) / 0.4, 0, 1);
 
-        return t * t * (2 - t);
+        return double.Lerp(t * t * (3 - 2 * t), steep * steep * (3 - 2 * steep), canyon);
 
     }
 
@@ -385,8 +462,14 @@ public sealed class LakeLayer : ITerrainLayer {
 
     private void Carve(in Basin basin, ref TerrainPoint point) {
 
-        var offset = point.Position - basin.Centre;
-        var distance = offset.Length();
+        // Ground already under an earlier lake stays that lake's bed.
+        if (point.Lake > 0) {
+
+            return;
+
+        }
+
+        var distance = (point.Position - basin.Centre).Length();
 
         if (distance > basin.Radius * 2.6) {
 
@@ -405,30 +488,38 @@ public sealed class LakeLayer : ITerrainLayer {
         }
 
         var level = basin.Level;
-        var shore = Math.Max(point.Resolution, 1) / basin.Radius;
+        var bank = level + 0.4;
 
         if (s < 1) {
 
-            var floor = double.Lerp(level - basin.Depth, level + 0.4, s * s);
+            // The bed alone, level where it meets the bank: keeping lower ground that was there left a wall along the rim.
+            var u = 1 - s * s;
 
-            point.Height = Math.Min(point.Height, floor);
+            point.Height = bank - (basin.Depth + 0.4) * u * u;
 
         } else {
 
-            var t = (s - 1) / 1;
-            var grade = t * t * t * (t * (t * 6 - 15) + 10);
-            var bank = level + 0.4;
+            var t = s - 1;
 
-            point.Height = point.Height > bank ? bank + (point.Height - bank) * grade : double.Lerp(bank, point.Height, grade);
+            point.Height = bank + (point.Height - bank) * (t * t * t * (t * (t * 6 - 15) + 10));
 
         }
 
-        var wet = 1 - Noise.SmoothStep(1 - shore, 1 + shore, s);
+        // Water lies wherever the bed is under the level, whatever the sample spacing, so every distance draws the same shore.
+        if (s < 1 && point.Height < level) {
 
-        if (wet > point.Lake) {
-
-            point.Lake = wet;
+            point.Lake = 1;
             point.LakeLevel = level;
+            point.LakeZone = 2;
+
+            return;
+
+        }
+
+        if (2 - s > point.LakeZone) {
+
+            point.LakeLevel = level;
+            point.LakeZone = 2 - s;
 
         }
 

@@ -175,7 +175,7 @@ void main() {
     // Thinning: the quality setting everywhere, and grass also with distance, keeping a stable subset.
     float keep = views.wind.w;
 
-    if (kind == KindGrass) {
+    if (kind == KindGrass && layer.params.z <= 0.0) {
 
         keep *= mix(1.0, 0.35, smoothstep(0.25 * range, range, distanceToCamera));
 

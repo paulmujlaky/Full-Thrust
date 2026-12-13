@@ -14,6 +14,10 @@ layout(location = 7) in vec3 inMorphNormal;
 layout(location = 8) in float inMorphHeight;
 layout(location = 9) in float inCanopy;
 layout(location = 10) in uint inCover;
+layout(location = 11) in uint inMorphColor;
+layout(location = 12) in uint inMorphMaterials0;
+layout(location = 13) in uint inMorphMaterials1;
+layout(location = 14) in float inMorphCanopy;
 
 layout(location = 0) out vec3 vWorldPosition;
 layout(location = 1) out vec3 vNormal;
@@ -36,6 +40,8 @@ layout(location = 13) flat out uint vCover;
 // Metres above the body's reference radius, good to a fraction of a metre: enough to tell a lake's level surface from the sea floor.
 layout(location = 14) out float vAltitude;
 
+layout(location = 15) out float vMorph;
+
 // The depth prepass runs this shader too, and the opaque pass must reproduce its depth exactly.
 invariant gl_Position;
 
@@ -52,15 +58,16 @@ void main() {
 
     vWorldPosition = world.xyz;
     vNormal = mat3(pc.model) * normal;
-    vSurface = unpackUnorm4x8(inColor);
+    vSurface = mix(unpackUnorm4x8(inColor), unpackUnorm4x8(inMorphColor), morph);
     vDetail = TerrainDetailOrigin() + position;
     vNear = pc.detail.xyz + position;
     vHeight = shore;
     vBodyNormal = normal;
-    vWeights0 = unpackUnorm4x8(inMaterials0);
-    vWeights1 = unpackUnorm4x8(inMaterials1);
-    vCanopy = inCanopy;
+    vWeights0 = mix(unpackUnorm4x8(inMaterials0), unpackUnorm4x8(inMorphMaterials0), morph);
+    vWeights1 = mix(unpackUnorm4x8(inMaterials1), unpackUnorm4x8(inMorphMaterials1), morph);
+    vCanopy = mix(inCanopy, inMorphCanopy, morph);
     vCover = inCover;
+    vMorph = morph;
 
     // Radial direction from the body centre: water is flat however the ground under it slopes.
     vec3 fromCentre = pc.center.xyz + position;
