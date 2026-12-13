@@ -240,6 +240,10 @@ public sealed class HillLayer(TerrainLayerData data, uint seed) : ITerrainLayer 
     private readonly double _seaFloor = data.Get("seaFloor", 25);
     private readonly double _ground = data.Get("ground", 0.25);
 
+    // Metres above or below the sea over which hills, and then hummocks, grow in from the coast.
+    private readonly double _coastRise = data.Get("coastRise", 4);
+    private readonly double _groundRise = data.Get("groundRise", 0.6);
+
     public double Lowest => -(_flat + _scale * 3000 + _seaFloor);
 
     public double Highest => _flat + _scale * 3000;
@@ -248,12 +252,15 @@ public sealed class HillLayer(TerrainLayerData data, uint seed) : ITerrainLayer 
 
         var land = Noise.SmoothStep(-20, 40, point.Base);
         var amplitude = land * (_flat + _scale * Math.Min(point.Relief, 3000)) + (1 - land) * Math.Min(_seaFloor, 0.04 * Math.Max(-point.Base, 0));
-        var delta = amplitude * Noise.Fbm(point.Position / _wavelength, seed + 401, 13, 0.5, point.Resolution / _wavelength);
+
+        // Faded out towards the coast the layers before drew, so the shore leaves the water as their slope does: added in full, a hill stood as a cliff its own height along the waterline, stepping round the mesh's triangles.
+        var coast = Math.Abs(point.Height);
+        var delta = amplitude * Noise.Fbm(point.Position / _wavelength, seed + 401, 13, 0.5, point.Resolution / _wavelength) * Noise.SmoothStep(0, _coastRise, coast);
 
         // Ground roughness below the hills' range: hummocks and hollows of a metre or less.
         if (point.Resolution < 3) {
 
-            delta += _ground * land * Noise.Fbm(point.Position / 9, seed + 433, 4, 0.5, point.Resolution / 9);
+            delta += _ground * land * Noise.Fbm(point.Position / 9, seed + 433, 4, 0.5, point.Resolution / 9) * Noise.SmoothStep(0, _groundRise, coast);
 
         }
 

@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Space;
 using FullThrust.Game.Rendering.Weather;
@@ -106,6 +107,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
                 cirrus.Kind = new int4((int)VolumeKind.Cirrus, 3, 0, 0);
                 cirrus.Params0.W = (float)(body.Radius + clouds.CirrusAltitude);
                 cirrus.Params1.X = cirrus.Params0.W + 650;
+                cirrus.Params2.X = 0;
                 cirrus.Position.W = cirrus.Params1.X;
                 cirrus.Medium.W = 0.00055f;
                 cirrus.Emission.W = 0.62f;
@@ -167,7 +169,9 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
             Emission = new float4(0, 0, 0, 0.8f),
             Params0 = new float4(_origin.ToLocal(center), inner),
             Params1 = new float4(outer, (float)Math.Clamp(clouds.Coverage * CoverageScale, 0, 1), (float)(1 / clouds.WeatherScale), 0),
-            Params2 = new float4(0, 0, (float)(1 / clouds.ShapeScale), (float)(1 / clouds.DetailScale)),
+
+            // x: room above the nominal top for a base lifted over high or dry ground (the cloud floor map).
+            Params2 = new float4(body.Terrain is not null ? (float)CloudFloorMap.MaxLift : 0, 0, (float)(1 / clouds.ShapeScale), (float)(1 / clouds.DetailScale)),
 
         };
 

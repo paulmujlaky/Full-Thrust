@@ -409,8 +409,9 @@ void main() {
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
     float shore = vHeight;
 
-    // Metres of ground between here and the waterline, from how fast the shore height falls towards it.
-    float shoreReach = max(shore, 0.0) * metresPerPixel / max(length(vec2(dFdx(vHeight), dFdy(vHeight))), 1e-5);
+    // Metres of ground between here and the waterline, from how steeply the ground falls towards it: read from the interpolated normal, since the height's own screen slope is constant over each triangle and flipped whole triangles in and out of the wet strip.
+    float upright = dot(n, normalize(vUp));
+    float shoreReach = max(shore, 0.0) * max(upright, 0.05) / max(sqrt(max(1.0 - upright * upright, 0.0)), 1e-3);
 
     // A lake's mesh is its level surface, above the sea; under the sea the mesh is the floor.
     bool lake = ocean && shore < 0.0 && vAltitude > 1.5;

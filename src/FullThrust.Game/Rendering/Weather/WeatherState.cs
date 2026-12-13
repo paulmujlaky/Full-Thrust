@@ -58,7 +58,7 @@ public struct WeatherState {
     // What the region holds: cover, depth, cumuliform share, cirrus.
     public float4 RegionWeather;
 
-    // x how strongly the region overrides the climate, y the planet radius, z how strongly the usual local cumulus fill it under the climate preset, w unused.
+    // x how strongly the region overrides the climate, y the planet radius, zw unused.
     public float4 RegionExtra;
 
     // x: where the weather map is sampled through its ring of keyframes, as a texture coordinate in depth.

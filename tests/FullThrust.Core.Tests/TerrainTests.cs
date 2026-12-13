@@ -331,6 +331,93 @@ public class TerrainTests {
 
     }
 
+    [Fact]
+    public void ShorelineKeepsTrueHeightsBesideTheWaterline() {
+
+        // A coast millimetres high: vertices either side keep their heights, so the waterline between them lands where the ground crosses sea level.
+        var land = new TerrainSample { Height = 0.003, Water = 0 };
+        var sea = new TerrainSample { Height = -0.001, Water = 1, Ocean = 1 };
+
+        Assert.Equal(0.003, TerrainChunkBuilder.Shoreline(land, true), 9);
+        Assert.Equal(-0.001, TerrainChunkBuilder.Shoreline(sea, true), 9);
+
+        // Only the sign is forced where the height and the water disagree.
+        var flooded = new TerrainSample { Height = 0.002, Water = 1, Ocean = 1 };
+
+        Assert.True(TerrainChunkBuilder.Shoreline(flooded, true) < 0);
+        Assert.True(TerrainChunkBuilder.Shoreline(flooded, true) > -0.001);
+
+    }
+
+    [Fact]
+    public void CoastsRiseOutOfTheSeaWithoutACliff() {
+
+        const double resolution = 0.5;
+        const double reach = 3;
+        const double step = 0.1;
+
+        var terrain = Earth.Terrain!;
+        var random = new Random(7);
+        var crossings = 0;
+
+        foreach (var a in Directions(1500, 8)) {
+
+            var heading = double3.Normalize(double3.Cross(a, new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)));
+            var b = double3.Normalize(a + heading * (60_000 / Earth.Radius));
+            var ha = terrain.Height(a, resolution);
+
+            if (ha * terrain.Height(b, resolution) >= 0) {
+
+                continue;
+
+            }
+
+            // Narrowed onto a point where the ground crosses sea level.
+            var low = 0.0;
+            var high = 1.0;
+
+            for (var i = 0; i < 48; i++) {
+
+                var middle = (low + high) * 0.5;
+
+                if (terrain.Height(double3.Normalize(double3.Lerp(a, b, middle)), resolution) * ha > 0) {
+
+                    low = middle;
+
+                } else {
+
+                    high = middle;
+
+                }
+
+            }
+
+            var metres = (b - a).Length() * Earth.Radius;
+            var crossing = (low + high) * 0.5;
+            var previous = terrain.Height(double3.Normalize(double3.Lerp(a, b, crossing - reach / metres)), resolution);
+
+            for (var x = -reach + step; x <= reach; x += step) {
+
+                var height = terrain.Height(double3.Normalize(double3.Lerp(a, b, crossing + x / metres)), resolution);
+
+                Assert.True(Math.Abs(height - previous) < 0.4, $"{Math.Abs(height - previous):F2} m step {x:F1} m from the waterline");
+
+                previous = height;
+
+            }
+
+            if (++crossings == 16) {
+
+                break;
+
+            }
+
+        }
+
+        Assert.True(crossings >= 8, $"only {crossings} coasts crossed");
+
+    }
+
     private sealed class RootsOnly : ITerrainChunkSource {
 
         public int Requests { get; private set; }

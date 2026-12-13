@@ -4,6 +4,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using FullThrust.Core.Atmosphere.Weather;
+using FullThrust.Core.Bodies;
 using FullThrust.Game.Rendering.Volumetrics;
 
 namespace FullThrust.Game.Rendering.Weather;
@@ -32,6 +33,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
     private readonly DeviceEx _device;
     private readonly WeatherSystem _weather;
     private readonly VolumeNoise _noise;
+    private readonly CloudFloor _floor;
     private readonly RenderTexture _map;
     private readonly VkSampler _mapSampler;
     private readonly VkDescriptorSetLayout _mapLayout;
@@ -54,11 +56,14 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
     private long _building = long.MinValue;
     private int _slice;
 
-    public WeatherRenderer(DeviceEx device, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, WeatherSystem weather) {
+    public WeatherRenderer(GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, WeatherSystem weather, CelestialSystem system) {
+
+        var device = uploader.Device;
 
         _device = device;
         _weather = weather;
         _noise = noise;
+        _floor = new CloudFloor(uploader, system);
 
         _map = new RenderTexture(device, "WeatherMap", VkFormat.R8G8B8A8UNorm, MapWidth, MapHeight, Layers);
 
@@ -109,6 +114,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         }
 
         frames.WriteImage(GlobalBindings.WeatherMap, _map.View, _mapSampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.CloudFloor, _floor.View, _mapSampler);
 
     }
 
@@ -133,6 +139,8 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         var body = _weather.Body;
         var time = _weather.Time;
 
+        _floor.Update(body);
+
         state.Wind = new float4(_weather.Wind, _weather.Gustiness);
         state.Fog = new float4(_weather.FogExtinction, _weather.FogHeight, _weather.Humidity, _weather.Wetness);
         state.Lightning = new float4(_weather.LightningPosition, _weather.LightningFlash);
@@ -142,7 +150,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         state.Region = new float4((float)region.X, (float)region.Y, (float)region.Z, (float)_weather.Settings.RegionRadius);
         state.RegionWeather = new float4((float)regime.Cover, (float)regime.Depth, (float)regime.Cumuliform, (float)regime.Cirrus);
-        state.RegionExtra = new float4((float)_weather.RegionStrength, (float)(body?.Radius ?? 6.371e6), (float)_weather.ClimateRegion, 0);
+        state.RegionExtra = new float4((float)_weather.RegionStrength, (float)(body?.Radius ?? 6.371e6), 0, 0);
 
         PlanBuilds(time);
 
@@ -174,6 +182,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         var cmd = frame.CommandBuffer;
 
         _noise.Prepare(cmd, frame.FrameSet);
+        _floor.Upload(cmd);
         _map.Prepare(cmd);
 
         if (_builds.Count > 0) {
@@ -307,6 +316,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         _mapKernel.Dispose();
         _localKernel.Dispose();
         _map.Dispose();
+        _floor.Dispose();
 
         for (var i = 0; i < _buffers.Length; i++) {
 

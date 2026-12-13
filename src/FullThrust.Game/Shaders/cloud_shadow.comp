@@ -57,7 +57,7 @@ void main() {
     float innerNear;
     float innerFar;
 
-    if (!RaySphere(line, sun, layer.params1.x, outerNear, outerFar)) {
+    if (!RaySphere(line, sun, CloudOuter(layer), outerNear, outerFar)) {
 
         imageStore(cloudShadowTarget, texel, vec4(1.0));
 

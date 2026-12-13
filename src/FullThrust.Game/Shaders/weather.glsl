@@ -2,9 +2,9 @@
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 25) buffer WeatherBlock {
+layout(std430, set = 0, binding = 26) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 25) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 26) readonly buffer WeatherBlock {
 #endif
 
     vec4 local;

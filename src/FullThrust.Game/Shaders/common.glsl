@@ -107,6 +107,9 @@ layout(set = 0, binding = 13) uniform sampler2DShadow horizonShadowMap;
 layout(set = 0, binding = 14) uniform sampler2DArrayShadow lightShadowMap;
 layout(set = 0, binding = 15) uniform sampler2DArray oceanWaves;
 
+// What the ground does to the weather above it, on the weather map's grid (Rendering/Weather/CloudFloor.cs).
+layout(set = 0, binding = 25) uniform sampler2D cloudFloor;
+
 const float PI = 3.14159265359;
 
 #include "remap.glsl"
@@ -894,6 +897,16 @@ vec4 WeatherSystems(vec3 body) {
 
     return g0.y * (g0.x * textureLod(weatherMap, vec3(h0.x, h0.y, w), 0.0) + g1.x * textureLod(weatherMap, vec3(h1.x, h0.y, w), 0.0))
         + g1.y * (g0.x * textureLod(weatherMap, vec3(h0.x, h1.y, w), 0.0) + g1.x * textureLod(weatherMap, vec3(h1.x, h1.y, w), 0.0));
+
+}
+
+// The ground under the weather at a point of the weather frame, smooth over a hundred kilometres: r metres the cloud base rises over high or dry ground, g land share, b how moist the air is, a how strongly a cold sea off a western coast lays a stratocumulus deck.
+vec4 CloudFloor(vec3 body) {
+
+    vec3 p = normalize(body);
+    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
+
+    return textureLod(cloudFloor, uv, 0.0);
 
 }
 

@@ -6,38 +6,62 @@ public class OceanShoreTests {
 
     private const int Side = 48;
 
-    [Fact]
-    public void OffshoreMeasuresMetresToTheNearestLand() {
+    // Land west of column 10, sea east of it, heights falling evenly by drop per texel with the waterline at the given column.
+    private static float[] Offshore(double waterline, float drop, out float[] sea) {
 
-        var sea = new float[Side * Side];
+        sea = new float[Side * Side];
+
+        var height = new float[Side * Side];
         var offshore = new float[Side * Side];
 
-        // Land west of column 10, sea east of it.
         for (var y = 0; y < Side; y++) {
 
             for (var x = 0; x < Side; x++) {
 
                 sea[y * Side + x] = x >= 10 ? 1 : 0;
+                height[y * Side + x] = (float)((waterline - x) * drop);
 
             }
 
         }
 
-        OceanShore.Offshore(sea, Side, 8, 1000, offshore);
+        OceanShore.Offshore(sea, height, Side, 8, 1000, offshore);
 
-        Assert.Equal(0f, offshore[20 * Side + 5]);
+        return offshore;
+
+    }
+
+    [Fact]
+    public void OffshoreMeasuresSignedMetresToTheWaterline() {
+
+        var offshore = Offshore(9.5, 0.01f, out _);
+
+        Assert.Equal(-36f, offshore[20 * Side + 5], 3);
         Assert.Equal(4f, offshore[20 * Side + 10], 3);
         Assert.Equal(84f, offshore[20 * Side + 20], 3);
+
+    }
+
+    [Fact]
+    public void OffshorePlacesTheWaterlineBetweenTexelsByHeight() {
+
+        // A coast a few millimetres high over the texels beside it, its waterline a fifth of the way from the last land texel.
+        var offshore = Offshore(9.2, 0.004f, out _);
+
+        Assert.Equal(-1.6f, offshore[20 * Side + 9], 3);
+        Assert.Equal(6.4f, offshore[20 * Side + 10], 3);
 
     }
 
     private static IEnumerable<float> Capped() {
 
         var sea = Enumerable.Repeat(1f, Side * Side).ToArray();
+        var height = Enumerable.Repeat(-5f, Side * Side).ToArray();
         var offshore = new float[Side * Side];
 
         sea[0] = 0;
-        OceanShore.Offshore(sea, Side, 100, 1000, offshore);
+        height[0] = 5;
+        OceanShore.Offshore(sea, height, Side, 100, 1000, offshore);
 
         return offshore;
 
@@ -46,7 +70,7 @@ public class OceanShoreTests {
     [Fact]
     public void OffshoreNeverPassesItsCap() {
 
-        Assert.All(Capped(), d => Assert.InRange(d, 0f, 1000f));
+        Assert.All(Capped(), d => Assert.InRange(d, -1000f, 1000f));
         Assert.Contains(1000f, Capped());
 
     }

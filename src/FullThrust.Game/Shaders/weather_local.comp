@@ -66,9 +66,11 @@ void main() {
 
     vec4 here = samples[0];
     float shell = frame.cloudWeather.x - frame.cloudShell.w;
-    float ground = frame.cloudShell.w - frame.atmosphereCenter.w;
+
+    // The base rises over high and dry ground as the layer does.
+    float base = frame.cloudShell.w - frame.atmosphereCenter.w + CloudFloor(QuaternionRotate(frame.cloudRotation, relative)).r;
 
     weather.local = vec4(here.a, here.b, here.r, rain[0]);
-    weather.nearby = vec4(heaviest, mean.a, ground, ground + shell * mix(0.08, 1.0, here.r));
+    weather.nearby = vec4(heaviest, mean.a, base, base + shell * mix(0.08, 1.0, here.r));
 
 }

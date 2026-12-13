@@ -94,7 +94,11 @@ public sealed class PlanetTerrain : ITerrain {
 
                 sample.Ocean = sea;
                 sample.Water = Math.Max(sea, (float)point.Lake);
-                sample.WaterLevel = point.Lake > sea || (point.LakeZone > 0 && sea < 0.5f) ? point.LakeLevel : 0;
+
+                // A bank that sinks below the lake's level outside its rim is dry ground held apart from it, measured from the sea: measured from the lake it read as a waterline the rim never lets the water reach.
+                var bank = point.LakeZone > 0 && sea < 0.5f && point.Height >= point.LakeLevel;
+
+                sample.WaterLevel = point.Lake > sea || bank ? point.LakeLevel : 0;
 
             }
 

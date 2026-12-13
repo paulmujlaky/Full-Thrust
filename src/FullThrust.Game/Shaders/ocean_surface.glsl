@@ -19,7 +19,7 @@ layout(push_constant) uniform OceanPush {
 layout(set = 1, binding = 0) uniform sampler2D underlayColor;
 layout(set = 1, binding = 1) uniform sampler2D underlayDepth;
 
-// Near and far maps of bed depth, openness (0 enclosed to 1 open sea), metres offshore and exposure to the swell (OceanBathymetry).
+// Near and far maps of bed depth, openness (0 enclosed to 1 open sea), signed metres offshore (negative inland) and exposure to the swell (OceanBathymetry).
 layout(set = 1, binding = 2) uniform sampler2DArray bathymetry;
 
 // How far past the screen's edges the sea's grid reaches, in NDC: waves near a low camera shove and rear it in from the edges, so it reaches further over a bigger sea (significant height after Pierson and Moskowitz, plus the swell).
@@ -73,10 +73,10 @@ vec4 Bathymetry(vec2 plane) {
 
 }
 
-// 1 where the map holds sea, 0 on land: past half the near map's first texel offshore, the midpoint between that texel and the land beside it.
+// 1 where the map holds sea, 0 on land: offshore is signed, its zero the waterline the terrain's heights put between texels, so this edge follows the coast rather than the texel grid.
 float BathymetrySea(vec4 bed) {
 
-    return step(2.0, bed.z);
+    return smoothstep(0.0, 1.5, bed.z);
 
 }
 
@@ -84,6 +84,17 @@ float BathymetrySea(vec4 bed) {
 float BathymetryLagoon(vec4 bed) {
 
     return 1.0 - clamp(bed.y, 0.0, 1.0);
+
+}
+
+// The shallows depth metres deep over the bed at plane: x the surf's foam, y how far the surf zone stirs the water, z its turbidity from stirred silt and swamp water. Shared by the sea and by the floor it leaves undrawn, so both read as the same water.
+vec3 SeaShallows(vec4 bed, vec2 plane, float depth, float time, float wind, float footprint) {
+
+    vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
+    vec2 surf = SurfFoam(bed.z, depth, bed.w, vec3(absolute.x, 0.0, absolute.y), time, wind, footprint) * BathymetrySea(bed);
+    float turbidity = clamp(0.7 * surf.y + 0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.4 * BathymetryLagoon(bed), 0.0, 1.0);
+
+    return vec3(surf, turbidity);
 
 }
 

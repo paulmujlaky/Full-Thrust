@@ -12,14 +12,17 @@ public static class OceanShore {
     private const float Straight = 1;
     private const float Diagonal = 1.41421356f;
 
-    // Metres from each sea texel to the nearest land texel's edge, capped; zero on land. A two-pass chamfer transform, so a map costs two sweeps.
-    public static void Offshore(ReadOnlySpan<float> sea, int side, double texel, double cap, Span<float> offshore) {
+    // Least magnitude a texel's height is pushed to, so its sign agrees with its sea share.
+    private const float LevelEpsilon = 1e-5f;
+
+    // Signed metres from each texel to the waterline, capped: positive at sea, negative inland. Between a sea texel and a land texel the line lies where their heights cross sea level, so it follows the coast rather than the texel grid. A two-pass chamfer transform from those crossings, so a map costs two sweeps.
+    public static void Offshore(ReadOnlySpan<float> sea, ReadOnlySpan<float> height, int side, double texel, double cap, Span<float> offshore) {
 
         var steps = new float[side * side];
 
         for (var i = 0; i < steps.Length; i++) {
 
-            steps[i] = sea[i] >= 0.5f ? float.MaxValue : 0;
+            steps[i] = float.MaxValue;
 
         }
 
@@ -28,13 +31,67 @@ public static class OceanShore {
             for (var x = 0; x < side; x++) {
 
                 var i = y * side + x;
-                var d = steps[i];
 
-                if (d == 0) {
+                if (x + 1 < side) {
 
-                    continue;
+                    Cross(sea, height, i, i + 1, steps);
 
                 }
+
+                if (y + 1 < side) {
+
+                    Cross(sea, height, i, i + side, steps);
+
+                }
+
+            }
+
+        }
+
+        Sweep(steps, side);
+
+        for (var i = 0; i < steps.Length; i++) {
+
+            var metres = (float)Math.Min(steps[i] * texel, cap);
+
+            offshore[i] = sea[i] >= 0.5f ? metres : -metres;
+
+        }
+
+    }
+
+    // Where the waterline crosses the edge between two neighbouring texels, as a share of a texel from each, if it does.
+    private static void Cross(ReadOnlySpan<float> sea, ReadOnlySpan<float> height, int a, int b, float[] steps) {
+
+        var wetA = sea[a] >= 0.5f;
+        var wetB = sea[b] >= 0.5f;
+
+        if (wetA == wetB) {
+
+            return;
+
+        }
+
+        var levelA = Level(height[a], wetA);
+        var levelB = Level(height[b], wetB);
+        var share = levelA / (levelA - levelB);
+
+        steps[a] = Math.Min(steps[a], share);
+        steps[b] = Math.Min(steps[b], 1 - share);
+
+    }
+
+    private static float Level(float height, bool wet) => wet ? Math.Min(height, -LevelEpsilon) : Math.Max(height, LevelEpsilon);
+
+    // Two chamfer sweeps carry the distances out from wherever they are known.
+    private static void Sweep(float[] steps, int side) {
+
+        for (var y = 0; y < side; y++) {
+
+            for (var x = 0; x < side; x++) {
+
+                var i = y * side + x;
+                var d = steps[i];
 
                 d = x > 0 ? Math.Min(d, steps[i - 1] + Straight) : d;
                 d = y > 0 ? Math.Min(d, steps[i - side] + Straight) : d;
@@ -54,12 +111,6 @@ public static class OceanShore {
                 var i = y * side + x;
                 var d = steps[i];
 
-                if (d == 0) {
-
-                    continue;
-
-                }
-
                 d = x + 1 < side ? Math.Min(d, steps[i + 1] + Straight) : d;
                 d = y + 1 < side ? Math.Min(d, steps[i + side] + Straight) : d;
                 d = x + 1 < side && y + 1 < side ? Math.Min(d, steps[i + side + 1] + Diagonal) : d;
@@ -68,12 +119,6 @@ public static class OceanShore {
                 steps[i] = d;
 
             }
-
-        }
-
-        for (var i = 0; i < steps.Length; i++) {
-
-            offshore[i] = steps[i] == 0 ? 0 : (float)Math.Min(Math.Max(steps[i] - 0.5, 0) * texel, cap);
 
         }
 

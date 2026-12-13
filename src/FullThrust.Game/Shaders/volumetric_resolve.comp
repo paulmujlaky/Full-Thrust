@@ -161,8 +161,8 @@ void main() {
     vec2 historyUv = uv * frame.viewport.xy / (2.0 * vec2(size));
     vec4 previous = ClipTowards(HistorySample(historyUv, vec2(size)), mean, spread);
 
-    // Cloud uncovered from behind a ridge or a hull has no history worth keeping.
-    weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a)) * 0.6);
+    // Cloud uncovered from behind a ridge or a hull has no history worth keeping; a change no larger than the dither's own spread is only noise, and resetting on it flickers thin cloud.
+    weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a) - spread.a) * 0.6);
 
     imageStore(resolved, pixel, mix(previous, now, weight));
 

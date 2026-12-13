@@ -82,7 +82,8 @@ void main() {
     // Whitecaps need open water under them; on an open shore the surf breaks over the shallows instead.
     vec4 bed = Bathymetry(vPlane);
     vec2 absolute = vPlane + vec2(frame.waves[0].w, frame.waves[1].w);
-    vec2 surf = SurfFoam(bed.z, depth, bed.w, vec3(absolute.x, 0.0, absolute.y), time, wind, footprint) * BathymetrySea(bed);
+    vec3 shallows = SeaShallows(bed, vPlane, depth, time, wind, footprint);
+    vec2 surf = shallows.xy;
 
     surface.foam = max(surface.foam * smoothstep(1.0, 8.0, min(depth, bed.x)), surf.x);
 
@@ -131,14 +132,18 @@ void main() {
     if (floorSeen.a < SeaFloorMark + 0.125 && depth < 60.0) {
 
         vec3 floorAlbedo = Seabed(mix(ocean.sand.rgb, Mud, lagoon), depth, bedPlane, bedDx, bedDy);
-        float focus = smoothstep(0.05, 0.6, depth) * exp(-depth / 15.0);
-        float caustics = mix(1.0, Caustics(vec3(bedPlane.x, 0.0, bedPlane.y), vec3(bedDx.x, 0.0, bedDx.y), vec3(bedDy.x, 0.0, bedDy.y), time, length(abs(bedDx) + abs(bedDy))), focus);
+
+        // The waves that focus light here are those the sun's ray crossed on its way down to the bed; scattering in the water softens their net with depth.
+        vec3 down = refract(-KeyLightDirection(), up, 1.0 / WaterIor);
+        float slant = 1.0 / max(-dot(down, up), 0.2);
+        vec2 entry = WavePlane(bedPoint) - WavePlane(down) * depth * slant;
+        float caustics = mix(1.0, Caustics(waves, entry, vGains, depth, slant, length(abs(bedDx) + abs(bedDy))), exp(-depth / 15.0));
 
         floorLight = BedLight(floorAlbedo, bedPoint, up, shadow * caustics, ScreenOcclusion(seen, floorAlbedo));
 
     }
 
-    float turbidity = clamp(0.7 * surf.y + 0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.4 * lagoon, 0.0, 1.0);
+    float turbidity = shallows.z;
     vec3 deep = mix(ocean.deepColor.rgb, TanninDeep, lagoon);
     vec3 shallow = mix(ocean.shallowColor.rgb, TanninShallow, lagoon);
     WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, TanninStain * 0.5 * lagoon, deep, shallow);

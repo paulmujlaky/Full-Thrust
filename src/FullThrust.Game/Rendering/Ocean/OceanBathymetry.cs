@@ -6,7 +6,7 @@ using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering.Ocean;
 
-// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread: bed depth, how open the water lies to the swell (carried onto the land beside it, so a shore never blends toward enclosed), metres offshore and exposure to the swell, so waves shoal, sheltered water stays calm and surf finds the beach.
+// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread: bed depth, how open the water lies to the swell (carried onto the land beside it, so a shore never blends toward enclosed), signed metres offshore and exposure to the swell, so waves shoal, sheltered water stays calm and surf finds the beach.
 public sealed class OceanBathymetry : IDisposable {
 
     public const int Side = 512;
@@ -139,6 +139,7 @@ public sealed class OceanBathymetry : IDisposable {
     private static Half[] Build(Core.Terrain.ITerrain terrain, double3 anchor, double3 east, double3 north, double2 centre, double extent, int reach) {
 
         var texel = extent / Side;
+        var height = new float[Side * Side];
         var depth = new float[Side * Side];
         var sea = new float[Side * Side];
         var offshore = new float[Side * Side];
@@ -152,6 +153,7 @@ public sealed class OceanBathymetry : IDisposable {
                 var direction = double3.Normalize(anchor + east * plane.X + north * plane.Y);
                 var sample = terrain.Sample(direction, texel);
 
+                height[y * Side + x] = (float)sample.Height;
                 depth[y * Side + x] = (float)Math.Max(-sample.Height, 0);
                 sea[y * Side + x] = sample.Ocean;
 
@@ -159,7 +161,7 @@ public sealed class OceanBathymetry : IDisposable {
 
         });
 
-        OceanShore.Offshore(sea, Side, texel, OffshoreCap, offshore);
+        OceanShore.Offshore(sea, height, Side, texel, OffshoreCap, offshore);
         OceanShore.Exposure(depth, sea, Side, reach, exposure);
 
         // Openness is read on a coarser grid reaching past the map, so water near its edge still finds the land enclosing it.

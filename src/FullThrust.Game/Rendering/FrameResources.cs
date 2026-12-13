@@ -172,13 +172,16 @@ public static class GlobalBindings {
     // How far the half-resolution volume march saw cloud along each ray, so TAA can move cloud with the ground it hangs over.
     public const int CloudDistance = 24;
 
+    // What the ground does to the weather above it: Rendering/Weather/CloudFloor.cs.
+    public const int CloudFloor = 25;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 25;
+    public const int Count = 26;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 25;
+    public const int Weather = 26;
 
 }
 

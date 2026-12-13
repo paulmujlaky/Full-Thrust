@@ -44,6 +44,84 @@ int OceanSlot() {
 
 }
 
+// Integer hash of a lattice point (pcg3d): the sea's fine patterns come from it rather than from the tiling noise volume, whose period of a few metres prints a grid across the water.
+uvec3 SeaHash(ivec3 cell) {
+
+    uvec3 v = uvec3(cell) * 1664525u + 1013904223u;
+
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+
+    return v;
+
+}
+
+// Gradient noise about 0.5 at p in lattice cells, never repeating.
+float SeaNoise(vec3 p) {
+
+    ivec3 i = ivec3(floor(p));
+    vec3 f = p - vec3(i);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float result = 0.0;
+
+    for (int z = 0; z < 2; z++) {
+
+        for (int y = 0; y < 2; y++) {
+
+            for (int x = 0; x < 2; x++) {
+
+                ivec3 corner = ivec3(x, y, z);
+                vec3 gradient = vec3(SeaHash(i + corner) & 0xFFFFu) / 32767.5 - 1.0;
+                vec3 w = mix(1.0 - u, u, vec3(corner));
+
+                result += dot(gradient, f - vec3(corner)) * w.x * w.y * w.z;
+
+            }
+
+        }
+
+    }
+
+    return clamp(0.5 + 0.7 * result, 0.0, 1.0);
+
+}
+
+// A net of drifting cells, p in cells: how far p lies inside its cell from the nearest edge (F2 - F1), so the edges draw thin lines.
+float SeaCells(vec2 p, float time) {
+
+    ivec2 cell = ivec2(floor(p));
+    vec2 f = p - vec2(cell);
+    float first = 8.0;
+    float second = 8.0;
+
+    for (int y = -1; y <= 1; y++) {
+
+        for (int x = -1; x <= 1; x++) {
+
+            ivec2 offset = ivec2(x, y);
+            vec3 h = vec3(SeaHash(ivec3(cell + offset, 7)) & 0xFFFFu) / 65535.0;
+
+            // Each point circles its own centre, so the net writhes rather than slides.
+            float phase = time * (0.7 + 0.6 * h.z);
+            vec2 point = vec2(offset) + 0.5 + 0.32 * vec2(cos(phase + 6.2832 * h.x), sin(phase * 0.9 + 6.2832 * h.y));
+            float d = length(point - f);
+
+            second = d < first ? first : min(second, d);
+            first = min(first, d);
+
+        }
+
+    }
+
+    return second - first;
+
+}
+
 // A render-local direction in the sea's body frame.
 vec3 OceanBodyDirection(vec3 world) {
 
@@ -118,8 +196,10 @@ WaveLayout LayWaves(vec2 plane, float wind, float fetch) {
     vec2 heading = frame.waves[2].xy;
     vec2 turned = vec2(heading.x * cos(WaveCopyTurn) - heading.y * sin(WaveCopyTurn), heading.y * cos(WaveCopyTurn) + heading.x * sin(WaveCopyTurn));
     vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
-    vec2 field = textureLod(cloudNoise, vec3(absolute * (1.0 / 1700.0), 0.37), 0.0).rg;
-    float shareA = smoothstep(0.25, 0.75, field.x);
+
+    // Neither lookup ever stands alone: a single copy shows its patch's period as a grid, worst near a shore where only the short cascades are left.
+    float shareA = clamp(0.5 + (SeaNoise(vec3(absolute * (1.0 / 1700.0), 0.37)) - 0.5) * 1.6, 0.2, 0.8);
+    float groups = SeaNoise(vec3(absolute * (1.0 / 2300.0), 5.81));
     float keep = inversesqrt(shareA * shareA + (1.0 - shareA) * (1.0 - shareA));
 
     w.toA = mat2(heading.x, -heading.y, heading.y, heading.x);
@@ -128,7 +208,7 @@ WaveLayout LayWaves(vec2 plane, float wind, float fetch) {
     w.shareB = (1.0 - shareA) * keep;
 
     // Wave groups: the swell rises and fades over a few kilometres.
-    w.gains = amplitude * grown * vec4(0.7 + 0.6 * field.y, 1.0, 1.0, 1.0);
+    w.gains = amplitude * grown * vec4(0.7 + 0.6 * groups, 1.0, 1.0, 1.0);
 
     return w;
 
@@ -294,7 +374,7 @@ float SurfZone(float offshore, float swell) {
 // Bends the lines along the shore, so sets arrive unevenly and never as ruled stripes.
 float SurfWarp(vec3 position) {
 
-    return textureLod(cloudNoise, position * (1.0 / 256.0) + vec3(0.13, 0.71, 0.29), 0.0).r * 3.0 + textureLod(cloudNoise, position * (1.0 / 64.0), 0.0).g;
+    return SeaNoise(vec3(position.xz * (1.0 / 256.0), 0.29)) + 0.5 * SeaNoise(vec3(position.xz * (1.0 / 64.0), 0.71));
 
 }
 
@@ -336,9 +416,13 @@ vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float 
     }
 
     float warp = SurfWarp(position);
-    // The fine lace averages out to grey once a pixel spans its holes, rather than sparkling.
-    float fine = mix(texture(cloudNoise, position * (1.0 / 12.0) + vec3(0.0, time * 0.01, 0.0)).a, 0.5, smoothstep(0.5, 3.0, metresPerPixel));
-    float lace = smoothstep(0.35, 0.75, fine * 0.6 + texture(cloudNoise, position * (1.0 / 40.0)).b * 0.6);
+
+    // Spent foam lies in strands along a drifting net, in patches; the strands average out to grey once a pixel spans their holes, rather than sparkling. A warp finer than the net's cells bends its straight edges into the curling strands real foam leaves.
+    vec2 cells = position.xz * (1.0 / 2.2);
+    vec2 curl = vec2(SeaNoise(vec3(cells * 1.7, time * 0.07)), SeaNoise(vec3(cells * 1.7 + 23.1, time * 0.07 + 5.3))) - 0.5;
+    float strands = exp(-7.0 * SeaCells(cells + curl * 0.9, time * 0.6));
+    float fine = mix(strands, 0.2, smoothstep(0.5, 3.0, metresPerPixel));
+    float lace = smoothstep(0.3, 0.75, fine * 0.7 + SeaNoise(vec3(position.xz * (1.0 / 40.0), time * 0.02)) * 0.6);
 
     // The bore's foam rides the crest and trails seaward behind it.
     float f = SurfPhase(offshore, warp, time);
@@ -374,32 +458,68 @@ struct WaterVolume {
 
 };
 
-// Light focused by the waves above onto the bed: two drifting layers of noise whose ridges cross in a moving net, with a mean near one.
-float Caustics(vec3 p, vec3 dx, vec3 dy, float time, float metresPerPixel) {
+// How a cascade's slope changes over stride metres east and north, from one lookup turned by to: the columns of the surface's curvature, read at the mip level that blurs the waves as much as the step.
+mat2 SlopeChange(mat2 to, vec3 uv, float stride, float size, float level) {
 
-    float a = textureGrad(cloudNoise, p * (1.0 / 5.3) + vec3(0.0, time * 0.031, 0.17), dx / 5.3, dy / 5.3).g;
-    float b = textureGrad(cloudNoise, p * (1.0 / 3.7) + vec3(time * 0.023, 0.41, 0.0), dx / 3.7, dy / 3.7).b;
-    float ridges = (1.0 - abs(2.0 * a - 1.0)) * (1.0 - abs(2.0 * b - 1.0));
-    float net = pow(ridges, 5.0) * 4.0;
+    vec2 across = to * vec2(stride / size, 0.0);
+    vec2 along = to * vec2(0.0, stride / size);
+    vec2 here = textureLod(oceanWaves, uv, level).xy;
+    vec2 east = textureLod(oceanWaves, vec3(uv.xy + across, uv.z), level).xy;
+    vec2 north = textureLod(oceanWaves, vec3(uv.xy + along, uv.z), level).xy;
+    mat2 back = transpose(to);
 
-    // Averages out to plain light once a pixel spans the net.
-    return mix(net + 0.7, 1.0, smoothstep(0.1, 0.8, metresPerPixel));
+    return mat2(back * (east - here), back * (north - here)) / stride;
+
+}
+
+// Sunlight focused onto the bed by the waves themselves: each ray bends by the slope where it enters, so the surface above is a lens and the bed sees its curvature. Where a crest focuses at this depth the light crowds into the bright curved net real caustics draw, and spreads thin between. plane is where the sun's ray entered, depth the metres of water and slant the ray's length per metre of depth. The sun's disc and the pixel's footprint blur the lens through the mip level its slopes are read at, so the net fades to plain light rather than sparkling.
+float Caustics(WaveLayout w, vec2 plane, vec4 depthGains, float depth, float slant, float metresPerPixel) {
+
+    // Metres a ray shifts sideways per unit of slope on its way down.
+    float reach = depth * slant * (1.0 - 1.0 / WaterIor);
+
+    // The sun's disc, half a degree across and narrowed by refraction, smears each focus over this much of the bed.
+    float blur = max(depth * slant * 0.007, metresPerPixel);
+
+    mat2 curvature = mat2(0.0);
+
+    // The longest swell bends too gently to focus anything.
+    for (int c = 1; c < WaveCascades; c++) {
+
+        float gain = w.gains[c] * depthGains[c];
+        float texel = WavePatches[c] / float(WaveSize);
+        float level = log2(max(blur / texel, 1.0));
+
+        if (gain <= 0.0 || level >= float(WaveLevels - 1)) {
+
+            continue;
+
+        }
+
+        float stride = texel * exp2(level);
+
+        curvature += (w.shareA * SlopeChange(w.toA, WaveUvA(w, plane, c), stride, WavePatches[c], level) + w.shareB * SlopeChange(w.toB, WaveUvB(w, plane, c), stride, WavePatches[c], level)) * gain;
+
+    }
+
+    // The bed's patch of light over the surface's patch that sent it: under a crest at its focal depth it shrinks to a line.
+    float spread = determinant(mat2(1.0) + reach * curvature);
+
+    // The sun's disc keeps a focus finite; past it a caustic is as bright as a few times the plain light.
+    return 1.0 / max(abs(spread), 0.15);
 
 }
 
 // The sea floor at body-fixed plane metres, depth deep: sand near the shore, silt deeper down, with dark patches of seagrass on the flats.
 vec3 Seabed(vec3 sand, float depth, vec2 plane, vec2 dx, vec2 dy) {
 
-    vec3 p = vec3(plane.x, 0.0, plane.y);
-    vec3 px = vec3(dx.x, 0.0, dx.y);
-    vec3 py = vec3(dy.x, 0.0, dy.y);
+    float footprint = length(abs(dx) + abs(dy));
 
-    // A broad warp bends the finer octave, read on a slanted slice of the noise, so its cells never line up into a lattice across the bay.
-    vec2 warp = textureGrad(cloudNoise, p * (1.0 / 3100.0) + vec3(0.11, 0.47, 0.89), px / 3100.0, py / 3100.0).rg - 0.5;
-    vec3 q = p + vec3(warp.x, 0.0, warp.y) * 900.0;
-    vec3 slant = vec3(q.x, 0.37 * q.z, q.z);
-    float broad = textureGrad(cloudNoise, q * (1.0 / 1300.0) + vec3(0.37, 0.61, 0.13), px / 1300.0, py / 1300.0).r;
-    float fine = textureGrad(cloudNoise, slant * (1.0 / 410.0) + vec3(0.83, 0.29, 0.71), px / 410.0, py / 410.0).g;
+    // A broad warp bends the finer octave, so the patches wander like real meadows and never line up across the bay.
+    vec2 warp = vec2(SeaNoise(vec3(plane * (1.0 / 3100.0), 0.11)), SeaNoise(vec3(plane * (1.0 / 3100.0), 0.89))) - 0.5;
+    vec2 q = plane + warp * 900.0;
+    float broad = SeaNoise(vec3(q * (1.0 / 1300.0), 0.37));
+    float fine = mix(SeaNoise(vec3(q * (1.0 / 410.0), 0.83)), 0.5, smoothstep(60.0, 250.0, footprint));
     float meadow = smoothstep(0.58, 0.75, broad * 0.7 + fine * 0.3) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
     vec3 bottom = mix(sand, vec3(0.16, 0.15, 0.12), smoothstep(4.0, 30.0, depth));
 

@@ -300,8 +300,11 @@ public sealed class TerrainChunkBuilder {
 
     }
 
-    // Signed height above the nearest water for drawing the shore: below zero exactly where water covers the ground, so land below its level stays dry.
-    private static double Shoreline(in TerrainSample sample, bool ocean) {
+    // Least magnitude a vertex's shore height is pushed to, so its sign always says wet or dry.
+    private const double ShoreEpsilon = 1e-5;
+
+    // Signed height above the nearest water for drawing the shore: below zero exactly where water covers the ground, so land below its level stays dry. Only the sign is forced: a coast a few centimetres high over hundreds of metres must keep its true heights, or every vertex reads the same and the waterline steps along the grid.
+    public static double Shoreline(in TerrainSample sample, bool ocean) {
 
         if (!ocean) {
 
@@ -309,9 +312,9 @@ public sealed class TerrainChunkBuilder {
 
         }
 
-        var level = sample.WaterLevel;
+        var height = sample.Height - sample.WaterLevel;
 
-        return sample.Water >= 0.5f ? Math.Min(sample.Height - level, -0.02) : Math.Max(sample.Height - level, 0.02);
+        return sample.Water >= 0.5f ? Math.Min(height, -ShoreEpsilon) : Math.Max(height, ShoreEpsilon);
 
     }
 

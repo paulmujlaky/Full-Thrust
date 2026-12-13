@@ -12,11 +12,8 @@ layout(location = 0) in vec2 vUv;
 
 layout(location = 0) out vec4 outColor;
 
-// Water the sea leaves undrawn over a floor marked for it, where a trough dips below a shallow bed or the grid ends short of the horizon.
-const float StrandedDepth = 0.3;
-
-// Metres offshore within which undrawn floor is a shallow standing proud rather than a gap in the grid.
-const float StrandedReach = 150.0;
+// Least water the sea leaves undrawn over a floor marked for it, where a trough dips below a shallow bed or the grid ends short of the horizon: the film a wave's backwash leaves.
+const float StrandedDepth = 0.03;
 
 // Metres below the calm sea past which no trough over shoaling water reaches down to the floor.
 const float CoveredDepth = 1.5;
@@ -74,19 +71,25 @@ void main() {
     // Swell kilometres long never rises on a lake.
     WaterSurface surface = SampleWaves(waves, plane, dx, dy, sea ? DepthGains(bed.x, bed.w) : vec4(0.0, 1.0, 1.0, 1.0), up, wind, fetch);
 
-    // Floor the sea left undrawn near a shore stands proud of a trough, under barely any water; out at sea it is a gap in the grid over the real depth.
-    float depth = lake ? (under.a - LakeMark) / LakeMarkSpan * LakeMarkDepth : (bed.z < StrandedReach ? StrandedDepth : clamp(bed.x, StrandedDepth, 60.0));
+    // Floor the sea left undrawn stands proud of a trough near a shore, or lies under a gap in the grid out at sea: either way the calm sea's height over it is the water there.
+    float depth = lake ? (under.a - LakeMark) / LakeMarkSpan * LakeMarkDepth : clamp(-altitude, StrandedDepth, 60.0);
     float path = depth / max(-dot(refract(view, up, 1.0 / WaterIor), up), 0.2);
 
     WaterVolume volume = WaterVolume(vec3(0.0), under.rgb, path, depth, 0.6, TanninStain, TanninDeep, TanninShallow);
 
+    // Shaded as the sea's own pass shades its shallows, so the floor it missed never shows as a patch of other water.
     if (sea) {
 
         vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
         float lagoon = BathymetryLagoon(bed);
         vec3 floorAlbedo = Seabed(mix(ocean.sand.rgb, Mud, lagoon), depth, absolute, dx, dy);
+        vec3 shallows = SeaShallows(bed, plane, depth, frame.exposure.w, wind, sqrt(length(dx) * length(dy)));
+        vec3 down = refract(-KeyLightDirection(), up, 1.0 / WaterIor);
+        float slant = 1.0 / max(-dot(down, up), 0.2);
+        float caustics = mix(1.0, Caustics(waves, plane - WavePlane(down) * depth * slant, DepthGains(bed.x, bed.w), depth, slant, length(abs(dx) + abs(dy))), exp(-depth / 15.0));
 
-        volume = WaterVolume(BedLight(floorAlbedo, p, up, shadow, 1.0), vec3(0.0), path, depth, 0.35 + 0.4 * lagoon, TanninStain * 0.5 * lagoon, mix(ocean.deepColor.rgb, TanninDeep, lagoon), mix(ocean.shallowColor.rgb, TanninShallow, lagoon));
+        surface.foam = max(surface.foam * smoothstep(1.0, 8.0, min(depth, bed.x)), shallows.x);
+        volume = WaterVolume(BedLight(floorAlbedo, p, up, shadow * caustics, 1.0), vec3(0.0), path, depth, shallows.z, TanninStain * 0.5 * lagoon, mix(ocean.deepColor.rgb, TanninDeep, lagoon), mix(ocean.shallowColor.rgb, TanninShallow, lagoon));
 
     }
 

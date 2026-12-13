@@ -112,7 +112,7 @@ void main() {
 
     for (int s = 0; s < segments && transmission > 0.005; s++) {
 
-        VolumeResult layer = VolumeResult(vec3(0.0), 1.0, 0.0, 0.0);
+        VolumeResult layer = VolumeResult(vec3(0.0), 1.0, 0.0, 0.0, 0.0);
         MarchVolume(volumes.items[order[s]], origin, direction, enters[s], exits[s], jitter, layer);
         if (layer.depthWeight <= 1e-6) {
 
@@ -128,12 +128,14 @@ void main() {
 
         }
 
-        // A cloud kilometres behind the engine must not put the nearby flame behind that much haze.
+        // A cloud kilometres behind the engine must not put the nearby flame behind that much haze; haze goes with the mean distance of what the layer shows.
         float depth = layer.depth / layer.depthWeight;
         vec3 position = origin + direction * depth;
         luminance += transmission * ApplyAerialPerspective(layer.luminance, position, vec2(full) + 0.5, 1.0 - layer.transmittance);
         float weight = transmission * layer.depthWeight;
-        inverseDepth += weight / max(depth, 0.01);
+
+        // Parallax goes with reciprocal distance, so the resolve moves thin near cloud with itself rather than with the bank behind it.
+        inverseDepth += transmission * max(layer.nearness, 1e-12);
         depthWeight += weight;
         transmission *= layer.transmittance;
 
