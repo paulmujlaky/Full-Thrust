@@ -22,6 +22,9 @@ const vec4 WhitecapShare = vec4(1.0, 0.9, 0.3, 0.0);
 // A lake's short fetch and sheltered shores raise only short, low waves.
 const float LakeFetch = 0.35;
 
+// Metres above the calm sea the wash leaves the sand wet, which the terrain darkens.
+const float WetRise = 0.6;
+
 // Florida's lakes and lagoons drain swamps: tannins stain them dark tea over a bed of mud, the bed gone within a metre or two.
 const vec3 TanninStain = vec3(0.45, 0.85, 1.7);
 const vec3 TanninDeep = vec3(0.010, 0.012, 0.006);
@@ -132,6 +135,13 @@ vec3 OceanBodyDirection(vec3 world) {
 vec2 WavePlane(vec3 world) {
 
     return vec2(dot(world, frame.waves[0].xyz), dot(world, frame.waves[1].xyz));
+
+}
+
+// Plane metres counted from the wave frame's anchor rather than the floating origin, so patterns hold still on the body.
+vec2 AnchoredPlane(vec2 plane) {
+
+    return plane + vec2(frame.waves[0].w, frame.waves[1].w);
 
 }
 
@@ -356,94 +366,6 @@ WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthG
 
 }
 
-// How much swell reaches a shore this exposed in this wind, 0 to 1.
-float SurfSwell(float exposure, float wind) {
-
-    return exposure * mix(0.45, 1.0, smoothstep(3.0, 12.0, wind));
-
-}
-
-// The surf zone's share at offshore metres from the waterline: wider on a shore the swell reaches.
-float SurfZone(float offshore, float swell) {
-
-    return swell * (1.0 - smoothstep(35.0, 60.0 + 50.0 * swell, offshore));
-
-}
-
-// Bends the lines along the shore, so sets arrive unevenly and never as ruled stripes.
-float SurfWarp(vec3 position) {
-
-    return SeaNoise(vec3(position.xz * (1.0 / 256.0), 0.29)) + 0.5 * SeaNoise(vec3(position.xz * (1.0 / 64.0), 0.71));
-
-}
-
-// A phase rising with time carries each crest shoreward: 0 at a crest, rising seaward behind it to 1 at the next.
-float SurfPhase(float offshore, float warp, float time) {
-
-    return fract(offshore / 16.0 + warp + time / 9.0);
-
-}
-
-// Metres a breaker lifts the water at a body-fixed position, depth deep: a steep shoreward face and a long seaward back, no higher than the water is deep.
-float SurfHeight(float offshore, float depth, float exposure, vec3 position, float time, float wind) {
-
-    float zone = SurfZone(offshore, SurfSwell(exposure, wind));
-
-    if (zone <= 0.0) {
-
-        return 0.0;
-
-    }
-
-    float f = SurfPhase(offshore, SurfWarp(position), time);
-    float profile = f < 0.85 ? exp(-5.0 * f) : mix(exp(-4.25), 1.0, smoothstep(0.85, 1.0, f));
-
-    return zone * min(0.45 * depth, 1.3) * profile;
-
-}
-
-// The swash front runs over water up to this many metres deep, its foam a line this many metres of depth wide; the breakers cover about this share of the surf zone on average.
-const float SwashDepth = 0.3;
-const float SwashEdge = 0.03;
-const float SurfMeanFoam = 0.18;
-
-// Surf on an exposed shore, offshore in metres from the waterline: breakers parallel to the beach march up it, whitewater trailing each, with swash lace at the waterline. x foam, y how stirred the water is.
-vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float time, float wind, float metresPerPixel) {
-
-    float swell = SurfSwell(exposure, wind);
-    float zone = SurfZone(offshore, swell);
-
-    if (zone <= 0.0) {
-
-        return vec2(0.0);
-
-    }
-
-    float warp = SurfWarp(position);
-
-    // Spent foam lies in strands along a drifting net, in patches; the strands average out to grey once a pixel spans their holes, rather than sparkling. A warp finer than the net's cells bends its straight edges into the curling strands real foam leaves.
-    vec2 cells = position.xz * (1.0 / 2.2);
-    vec2 curl = vec2(SeaNoise(vec3(cells * 1.7, time * 0.07)), SeaNoise(vec3(cells * 1.7 + 23.1, time * 0.07 + 5.3))) - 0.5;
-    float strands = exp(-7.0 * SeaCells(cells + curl * 0.9, time * 0.6));
-    float fine = mix(strands, 0.2, smoothstep(0.5, 3.0, metresPerPixel));
-    float lace = smoothstep(0.3, 0.75, fine * 0.7 + SeaNoise(vec3(position.xz * (1.0 / 40.0), time * 0.02)) * 0.6);
-
-    // The bore's foam rides the crest and trails seaward behind it.
-    float f = SurfPhase(offshore, warp, time);
-    float whitewater = smoothstep(0.0, 0.02, f) * exp(-6.0 * f);
-    float breakers = zone * (whitewater * (0.55 + 0.45 * lace) + 0.2 * lace);
-
-    // Each spent bore runs up the last decimetres of water as a thin sheet and drains back, its foam a lace along the sheet's leading edge only; behind the edge the sheet is clear over the sand. Foam over the whole film read from any distance as a grey slab.
-    float front = SwashDepth * (0.5 + 0.5 * sin(time * 0.8 + warp * 4.0));
-    float swash = swell * exp(-abs(depth - front) / SwashEdge) * (0.3 + 0.7 * lace) * (1.0 - smoothstep(SwashDepth, 2.0 * SwashDepth, depth));
-
-    // Once a pixel spans the strands, the zone keeps their mean coverage, so it reads the same near and far.
-    float drawn = 1.0 - smoothstep(2.0, 12.0, metresPerPixel);
-
-    return vec2(mix(SurfMeanFoam * zone, max(breakers, swash), drawn), zone);
-
-}
-
 // What lies under a stretch of water and how its light reaches the eye.
 struct WaterVolume {
 
@@ -595,5 +517,18 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     vec3 foam = vec3(0.8) / PI * (overhead + irradiance);
 
     return mix(reflected + glint + transmitted, foam, clamp(surface.foam, 0.0, 1.0));
+
+}
+
+// A lake's level surface at p, depth metres over a bed of this albedo: short wind waves over tannin-stained water. plane and its derivatives come from the caller, taken where every pixel runs.
+vec3 ShadeLake(vec2 plane, vec2 dx, vec2 dy, float depth, vec3 bedAlbedo, vec3 p, vec3 up, vec3 v) {
+
+    float wind = OceanWind(OceanBodyDirection(up)) * mix(0.6, 1.0, LakeFetch);
+    WaveLayout waves = LayWaves(plane, wind, LakeFetch);
+    WaterSurface surface = SampleWaves(waves, plane, dx, dy, vec4(0.0, 1.0, 1.0, 1.0), up, wind, LakeFetch);
+    float path = depth / max(-dot(refract(-v, up, 1.0 / WaterIor), up), 0.2);
+    WaterVolume volume = WaterVolume(vec3(0.0), bedAlbedo, path, depth, 0.6, TanninStain, TanninDeep, TanninShallow);
+
+    return ShadeWater(surface, volume, p, up, v, SunShadow(p, up));
 
 }

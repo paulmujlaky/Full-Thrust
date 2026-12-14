@@ -33,7 +33,7 @@ public struct OceanPush {
 
 }
 
-// The sea as its own surface (after Bruneton et al. 2010 and Scatterer): a grid of about one vertex per few pixels projected from the screen onto the sea-level sphere out to the horizon and displaced by every wave it can resolve, drawn over the opaque scene, whose sea floor it sees through and lights; then the lakes the terrain marked.
+// The sea as its own surface (after Bruneton et al. 2010 and Scatterer): a grid of about one vertex per few pixels projected from the screen onto the sea-level sphere out to the horizon and displaced by every wave it can resolve, depth-tested against the opaque scene, whose ground behind it sets the water's depth and shows through. Lakes are the terrain's own.
 public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener {
 
     // Of the screen, the grid reaches this far past each edge, so waves displaced in from outside it are drawn.
@@ -62,7 +62,6 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
     private readonly VkRenderPass _renderPass;
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
-    private readonly VkPipeline _lakePipeline;
 
     private VkFramebuffer _framebuffer;
 
@@ -182,21 +181,6 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
                 Cull = VkCullModeFlags.None,
                 Blend = &blend,
                 Depth = DepthMode.TestWrite,
-
-            });
-
-            // Lakes keep the depth and motion the terrain wrote for them.
-            attachments[1].ColorWriteMask = 0;
-
-            _lakePipeline = Pipelines.Create(device, shaders, new PipelineDesc {
-
-                RenderPass = _renderPass,
-                Layout = _layout,
-                VertexShader = "fullscreen.vert",
-                FragmentShader = "lake.frag",
-                Cull = VkCullModeFlags.None,
-                Blend = &blend,
-                Depth = DepthMode.Equal,
 
             });
 
@@ -403,8 +387,6 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
         cmd.BindIndexBuffer(_indices.VkBuffer, ByteSize.Zero, VkIndexType.UInt32);
         cmd.DrawIndexed((_across - 1) * (_down - 1) * 6, 1, 0, 0, 0);
 
-        cmd.BindPipeline(VkPipelineBindPoint.Graphics, _lakePipeline);
-        cmd.Draw(3, 1, 0, 0);
         cmd.EndRenderPass();
 
     }
@@ -412,7 +394,6 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
     public void Dispose() {
 
         _device.DestroyPipeline(_pipeline, null);
-        _device.DestroyPipeline(_lakePipeline, null);
         _device.DestroyPipelineLayout(_layout, null);
         _device.DestroyRenderPass(_renderPass, null);
         _device.DestroyFramebuffer(_framebuffer, null);

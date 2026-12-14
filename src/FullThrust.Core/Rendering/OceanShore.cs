@@ -184,7 +184,7 @@ public static class OceanShore {
     private const double ClosedOpenness = 0.12;
     private const double OpenOpenness = 0.3;
 
-    // Texels inland that take the openness of the water beside them.
+    // Texels inland that take the value of the water beside them.
     private const int ShoreSpread = 3;
 
     // Texels either side that each water texel's openness is averaged over.
@@ -249,9 +249,16 @@ public static class OceanShore {
 
         });
 
-        result = BlurWater(result, mask, side);
+        BlurWater(result, mask, side).CopyTo(openness);
+        SpreadOntoLand(openness, mask, side);
 
-        // Land takes its neighbouring water's openness, so a shoreline sampled between texels reads its own sea rather than the land behind.
+    }
+
+    // Land takes its neighbouring water's value, so a shoreline sampled between texels reads its own sea rather than the land behind.
+    public static void SpreadOntoLand(Span<float> values, ReadOnlySpan<float> sea, int side) {
+
+        var result = values.ToArray();
+
         for (var pass = 0; pass < ShoreSpread; pass++) {
 
             var spread = (float[])result.Clone();
@@ -262,7 +269,7 @@ public static class OceanShore {
 
                     var i = y * side + x;
 
-                    if (mask[i] >= 0.5f) {
+                    if (sea[i] >= 0.5f) {
 
                         continue;
 
@@ -286,23 +293,36 @@ public static class OceanShore {
 
         }
 
-        result.CopyTo(openness);
+        result.CopyTo(values);
+
+    }
+
+    // A coarser grid sharing a map's centre, read bilinearly at each of the map's texels.
+    public static void Resample(int side, double texel, ReadOnlySpan<float> grid, int gridSide, double gridTexel, Span<float> result) {
+
+        for (var y = 0; y < side; y++) {
+
+            for (var x = 0; x < side; x++) {
+
+                var u = (x + 0.5 - side * 0.5) * texel / gridTexel + gridSide * 0.5 - 0.5;
+                var v = (y + 0.5 - side * 0.5) * texel / gridTexel + gridSide * 0.5 - 0.5;
+
+                result[y * side + x] = (float)Bilinear(grid, gridSide, u, v);
+
+            }
+
+        }
 
     }
 
     // How open each texel of a map lies to the swell, 0 for enclosed water such as a lagoon or pond however deep, 1 for an open coast; from an openness grid sharing its centre.
     public static void Shelter(int side, double texel, ReadOnlySpan<float> openness, int opennessSide, double opennessTexel, Span<float> open) {
 
-        for (var y = 0; y < side; y++) {
+        Resample(side, texel, openness, opennessSide, opennessTexel, open);
 
-            for (var x = 0; x < side; x++) {
+        for (var i = 0; i < side * side; i++) {
 
-                var u = (x + 0.5 - side * 0.5) * texel / opennessTexel + opennessSide * 0.5 - 0.5;
-                var v = (y + 0.5 - side * 0.5) * texel / opennessTexel + opennessSide * 0.5 - 0.5;
-
-                open[y * side + x] = (float)SmoothStep(ClosedOpenness, OpenOpenness, Bilinear(openness, opennessSide, u, v));
-
-            }
+            open[i] = (float)SmoothStep(ClosedOpenness, OpenOpenness, open[i]);
 
         }
 
@@ -320,6 +340,7 @@ public static class OceanShore {
         return (h & 0xffff) / 65536.0;
 
     }
+
 
     // Averages each water texel with the water around it, so neighbours' different bearings settle into one smooth openness; land neither gives nor takes.
     private static float[] BlurWater(float[] values, float[] mask, int side) {

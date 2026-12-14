@@ -927,14 +927,8 @@ vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
 
 }
 
-// Alpha the terrain writes where the water pass finishes the shading: under the sea, its rgb the floor lit as if dry and without haze, so dry land below sea level stays dry; under a lake, its rgb the bed's albedo and the mark rising with the lake's depth. Shaded surfaces write 1.
-const float SeaFloorMark = 0.25;
-
 // Metres of water past which the sea floor sends no light back up, and is left unlit.
 const float SeaFloorSeen = 60.0;
-const float LakeMark = 0.5;
-const float LakeMarkSpan = 0.25;
-const float LakeMarkDepth = 8.0;
 
 // Metres a lake's level surface stands over its own bed's shore value at least; on the sea floor the two agree.
 const float LakeRise = 1.0;

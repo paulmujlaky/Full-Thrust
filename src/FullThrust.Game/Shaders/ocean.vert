@@ -10,20 +10,14 @@ layout(location = 2) out vec3 vUp;
 layout(location = 4) out vec4 vClip;
 layout(location = 5) out vec4 vPreviousClip;
 
-void main() {
+// A vertex is raised no more than this share of its range to meet the curved sea between rows, so the lift stays under a pixel.
+const float SagShare = 5e-4;
 
-    ivec2 cells = ivec2(ocean.grid.xy) - 1;
-    ivec2 vertex = ivec2(gl_VertexIndex % (cells.x + 1), gl_VertexIndex / (cells.x + 1));
-    vec3 up = frame.waves[7].xyz;
-    float height = max(frame.waves[7].w, 0.05);
-    float radius = frame.waves[8].x;
+// Where the grid's ray through ndc meets the sea-level sphere, relative to the camera: rays at or above the horizon stop where it lies in their azimuth.
+vec3 SeaOffset(vec2 ndc, vec3 up, float height, float radius) {
 
-    float margin = OceanGridMargin();
-    vec2 ndc = (vec2(vertex) / vec2(cells) * 2.0 - 1.0) * (1.0 + margin);
     vec3 ray = ViewDirection(ndc);
     float mu = dot(ray, up);
-
-    // The view dips to the horizon by this cosine; rays at or above it stop where the horizon lies in their azimuth.
     float reach = height * (2.0 * radius + height);
     float dip = -sqrt(reach) / (radius + height);
 
@@ -37,17 +31,40 @@ void main() {
 
     }
 
-    // The nearer root of the ray against the sea-level sphere, in a form that keeps its precision a metre above the sea or from orbit.
+    // The nearer root, in a form that keeps its precision a metre above the sea or from orbit.
     float b = (radius + height) * mu;
-    float range = reach / max(-b + sqrt(max(b * b - reach, 0.0)), 1e-6);
-    vec3 offset = ray * range;
+
+    return ray * (reach / max(-b + sqrt(max(b * b - reach, 0.0)), 1e-6));
+
+}
+
+void main() {
+
+    ivec2 cells = ivec2(ocean.grid.xy) - 1;
+    ivec2 vertex = ivec2(gl_VertexIndex % (cells.x + 1), gl_VertexIndex / (cells.x + 1));
+    vec3 up = frame.waves[7].xyz;
+    float height = max(frame.waves[7].w, 0.05);
+    float radius = frame.waves[8].x;
+
+    float margin = OceanGridMargin();
+    vec2 step = 2.0 * (1.0 + margin) / vec2(cells);
+    vec2 ndc = (vec2(vertex) / vec2(cells) * 2.0 - 1.0) * (1.0 + margin);
+    vec3 offset = SeaOffset(ndc, up, height, radius);
+    float range = length(offset);
+    vec3 ray = offset / range;
     vec3 local = normalize(offset + up * (radius + height));
     vec3 world = frame.cameraPosition.xyz + offset;
     vec2 plane = WavePlane(world);
 
-    // Metres between grid vertices here: across the view, and stretched along it as it grazes the sea.
-    float across = range * 2.0 * (1.0 + margin) / float(cells.x) / frame.projection[0][0];
+    // Metres between grid vertices here: across the view, and along it as it grazes the sea.
+    float across = range * step.x / frame.projection[0][0];
     float spacing = across * inversesqrt(max(-dot(ray, local), 0.02));
+
+    // Flat chords between rows sag under the curved sea by a chord squared over 8R, tens of metres where rows near the horizon lie kilometres apart. Raised by the longer of its two chords' sag, every chord's middle meets the sea and no floor shows through.
+    float below = distance(offset, SeaOffset(ndc - vec2(0.0, step.y), up, height, radius));
+    float above = distance(offset, SeaOffset(ndc + vec2(0.0, step.y), up, height, radius));
+    float chord = max(below, above);
+    float sag = min(chord * chord / (8.0 * radius), range * SagShare);
 
     vec3 bodyUp = OceanBodyDirection(local);
     float wind = OceanWind(bodyUp);
@@ -57,16 +74,14 @@ void main() {
 
     vec3 shift = WaveDisplacement(waves, plane, spacing, gains, DisplacementLayer);
     vec3 before = WaveDisplacement(waves, plane, spacing, gains, PreviousLayer);
+
+    float lift = shift.y + sag;
+    float lifted = before.y + sag;
+
     vec3 east = frame.waves[0].xyz;
     vec3 north = frame.waves[1].xyz;
-    // Breakers lift the shallows of an open shore as their foam runs over them.
-    vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
-    vec3 anchored = vec3(absolute.x, 0.0, absolute.y);
-    float surf = BathymetrySea(bed) * SurfHeight(bed.z, bed.x, bed.w, anchored, frame.exposure.w, wind);
-    float surfBefore = BathymetrySea(bed) * SurfHeight(bed.z, bed.x, bed.w, anchored, frame.exposure.w - frame.exposure.z, wind);
-
-    vec3 position = world + east * shift.x + north * shift.z + local * (shift.y + surf);
-    vec3 previous = world + east * before.x + north * before.z + local * (before.y + surfBefore);
+    vec3 position = world + east * shift.x + north * shift.z + local * lift;
+    vec3 previous = world + east * before.x + north * before.z + local * lifted;
 
     gl_Position = frame.viewProjection * vec4(position, 1.0);
 

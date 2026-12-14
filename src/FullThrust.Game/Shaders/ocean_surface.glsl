@@ -35,19 +35,26 @@ float OceanGridMargin() {
 
 }
 
-// Height above the calm sea of a point at this offset from the camera, exact from a metre away to orbit: r^2 - R^2 is summed without the cancellation that subtracting radii would suffer.
-float SeaAltitude(vec3 offset) {
-
-    float radius = frame.waves[8].x;
-    float height = frame.waves[7].w;
-    float excess = height * (2.0 * radius + height) + 2.0 * (radius + height) * dot(offset, frame.waves[7].xyz) + dot(offset, offset);
-
-    return excess / (sqrt(max(radius * radius + excess, 0.0)) + radius);
-
-}
-
 // Open deep sea, where no map reaches.
 const vec4 OpenSea = vec4(1e4, 1.0, 1e4, 1.0);
+
+// Bilinear at full precision: the filter hardware weighs texels in 8-bit steps, which print as fine stripes in the surf's slopes.
+vec4 FilterMap(vec2 uv, float layer) {
+
+    ivec2 size = textureSize(bathymetry, 0).xy;
+    vec2 texel = uv * vec2(size) - 0.5;
+    ivec2 corner = ivec2(floor(texel));
+    vec2 f = texel - vec2(corner);
+    ivec2 a = clamp(corner, ivec2(0), size - 1);
+    ivec2 b = clamp(corner + 1, ivec2(0), size - 1);
+    int l = int(layer);
+
+    vec4 bottom = mix(texelFetch(bathymetry, ivec3(a.x, a.y, l), 0), texelFetch(bathymetry, ivec3(b.x, a.y, l), 0), f.x);
+    vec4 top = mix(texelFetch(bathymetry, ivec3(a.x, b.y, l), 0), texelFetch(bathymetry, ivec3(b.x, b.y, l), 0), f.x);
+
+    return mix(bottom, top, f.y);
+
+}
 
 vec4 SampleMap(vec4 map, float layer, vec2 plane, vec4 outside) {
 
@@ -66,7 +73,7 @@ vec4 SampleMap(vec4 map, float layer, vec2 plane, vec4 outside) {
 
     }
 
-    return mix(textureLod(bathymetry, vec3(uv, layer), 0.0), outside, smoothstep(0.8, 1.0, edge));
+    return mix(FilterMap(uv, layer), outside, smoothstep(0.8, 1.0, edge));
 
 }
 
@@ -77,22 +84,6 @@ vec4 Bathymetry(vec2 plane) {
 
 }
 
-// 1 where the map holds sea, 0 on land: offshore is signed, its zero the waterline the terrain's heights put between texels, so this edge follows the coast rather than the texel grid.
-float BathymetrySea(vec4 bed) {
-
-    return smoothstep(0.0, 1.5, bed.z);
-
-}
-
-// The bed under water whose floor was drawn and measured depth metres down: the map is sampled from terrain coarser than the mesh, which near a gentle beach calls land the mesh holds under water, and there the waves stilled to a grey mirror and the surf stopped short of the sand.
-vec4 MeasuredBed(vec2 plane, float depth) {
-
-    vec4 bed = Bathymetry(plane);
-
-    return vec4(depth, bed.y, max(bed.z, 1.5), bed.w);
-
-}
-
 // How enclosed the water is, 0 for an open coast to 1 for a lagoon the swell never reaches.
 float BathymetryLagoon(vec4 bed) {
 
@@ -100,35 +91,3 @@ float BathymetryLagoon(vec4 bed) {
 
 }
 
-// The shallows depth metres deep over the bed at plane: x the surf's foam, y how far the surf zone stirs the water, z its turbidity from stirred silt and swamp water. Shared by the sea and by the floor it leaves undrawn, so both read as the same water.
-vec3 SeaShallows(vec4 bed, vec2 plane, float depth, float time, float wind, float footprint) {
-
-    vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
-    vec2 surf = SurfFoam(bed.z, depth, bed.w, vec3(absolute.x, 0.0, absolute.y), time, wind, footprint) * BathymetrySea(bed);
-    float turbidity = clamp(0.7 * surf.y + 0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.4 * BathymetryLagoon(bed), 0.0, 1.0);
-
-    return vec3(surf, turbidity);
-
-}
-
-// Whether the terrain left a lake's surface at this pixel for the water pass.
-bool LakeMarked(float mark) {
-
-    return abs(mark - (LakeMark + 0.5 * LakeMarkSpan)) <= 0.5 * LakeMarkSpan + 0.01;
-
-}
-
-// Height over the calm sea of the surface the sea's grid draws over plane, with vertices spacing metres apart, as ocean.vert lifts them. Waves carry a vertex sideways, so the one over plane started about one shift back.
-float DrawnSeaHeight(WaveLayout waves, vec2 plane, float spacing, float wind) {
-
-    vec4 bed = Bathymetry(plane);
-    vec2 start = plane - WaveDisplacement(waves, plane, spacing, DepthGains(bed.x, bed.w), DisplacementLayer).xz;
-
-    bed = Bathymetry(start);
-
-    vec2 absolute = start + vec2(frame.waves[0].w, frame.waves[1].w);
-    float surf = BathymetrySea(bed) * SurfHeight(bed.z, bed.x, bed.w, vec3(absolute.x, 0.0, absolute.y), frame.exposure.w, wind);
-
-    return WaveDisplacement(waves, start, spacing, DepthGains(bed.x, bed.w), DisplacementLayer).y + surf;
-
-}

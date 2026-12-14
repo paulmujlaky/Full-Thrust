@@ -3,6 +3,7 @@
 #include "common.glsl"
 #include "terrain_push.glsl"
 #include "terrain_materials.glsl"
+#include "ocean.glsl"
 
 layout(location = 0) in vec3 vWorldPosition;
 layout(location = 1) in vec3 vNormal;
@@ -132,13 +133,8 @@ vec3 SrgbToLinear(vec3 c) {
 
 const int Picks = 3;
 
-// The swash zone: metres above the water the waves run up, and metres across the ground from its edge they reach.
-const float SwashHeight = 0.6;
-const float SwashReach = 25.0;
-
-// Only the last backwash's film, this high and this far up, still shines; the rest of the swash zone is damp and matte.
-const float FilmHeight = 0.12;
-const float FilmReach = 6.0;
+// Metres across the ground from the water's edge that the wash leaves wet.
+const float WetReach = 25.0;
 
 // The sea floor: the beach's own sand soaked dark under the water, silt past the depth the waves stir, and seagrass on the flats between.
 const int BeachChannel = 3;
@@ -204,10 +200,15 @@ void main() {
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
     float shore = vShore.x;
 
-    // A lake's mesh is its level surface, standing above the sea and over its own bed; under the sea the mesh is the floor, where shore and altitude agree. Lagoons lie lower than any fixed height, and the faces joining a lake to the sea carry the lake's depth down to the sea: read as floor above the waves, both showed as black notches along the coast.
+    // A lake's mesh is its level surface, standing above the sea and over its own bed; under the sea the mesh is the floor, where shore and altitude agree. Lagoons lie lower than any fixed height, and the faces joining a lake to the sea carry the lake's depth down towards it.
     bool lake = ocean && shore < 0.0 && vAltitude > 0.0 && vAltitude - shore > LakeRise;
 
-    // Under the sea the ground is its floor, lit here as if no water stood over it and left without haze, for the water passes to dim through the column above; a pixel they leave undrawn still shows the wet bed, never a hole.
+    // A lake's ripples, filtered over the pixel: the derivatives are taken here, where every pixel still runs.
+    vec2 lakePlane = WavePlane(vWorldPosition);
+    vec2 lakeDx = dFdx(lakePlane);
+    vec2 lakeDy = dFdy(lakePlane);
+
+    // Under the sea the ground is its floor, lit as if no water stood over it and finished like any ground, haze and all: the sea drawn over it takes the haze back out to dim the floor through the water, and floor it never covers shows as hazed ground rather than a dark hole.
     if (ocean && shore < 0.0 && !lake) {
 
         // The sea stands over the floor by the mesh's own depth: where a face runs up to a lake, shore holds the lake's.
@@ -216,7 +217,7 @@ void main() {
         // No light comes back up through this much water, so the bed is not worth lighting.
         if (floorDepth > SeaFloorSeen) {
 
-            outColor = vec4(0.0, 0.0, 0.0, SeaFloorMark);
+            outColor = SceneOutput(vec3(0.0), vWorldPosition, gl_FragCoord.xy);
 
             return;
 
@@ -226,16 +227,19 @@ void main() {
         vec3 bed = SeaFloor(body, floorDepth, detailDx, detailDy, metresPerPixel, floorNormal);
         float shadow = SunShadow(vWorldPosition, normalize(vNormal));
 
-        outColor = vec4(Expose(BedLight(bed, vWorldPosition, floorNormal, shadow, ScreenOcclusion(gl_FragCoord.xy, bed))), SeaFloorMark);
+        outColor = SceneOutput(BedLight(bed, vWorldPosition, floorNormal, shadow, ScreenOcclusion(gl_FragCoord.xy, bed)), vWorldPosition, gl_FragCoord.xy);
 
         return;
 
     }
 
-    // A lake's surface is left to the water pass, with its muddy bed and depth.
+    // A lake is shaded here as water over its muddy bed, its depth the metres its bed lies below the surface.
     if (lake) {
 
-        outColor = vec4(mix(macro, vec3(0.07, 0.055, 0.035), 0.8), LakeMark + LakeMarkSpan * min(-shore / LakeMarkDepth, 1.0));
+        vec3 lakeUp = normalize(vUp);
+        vec3 radiance = ShadeLake(lakePlane, lakeDx, lakeDy, -shore, mix(macro, vec3(0.07, 0.055, 0.035), 0.8), vWorldPosition, lakeUp, v);
+
+        outColor = SceneOutput(radiance, vWorldPosition, gl_FragCoord.xy);
 
         return;
 
@@ -571,16 +575,13 @@ void main() {
 
     }
 
-    // Wet ground in the swash zone is darker and glossier, unless trees stand on it. The builder measures the water's edge across the ground, so low flats inland stay dry however near the water's level they lie.
-    if (ocean && shore >= 0.0 && shore < SwashHeight && vShore.y < SwashReach) {
+    // Sand the wash reaches stays dark and damp, unless trees stand on it. The builder measures the water's edge across the ground, so low flats inland stay dry however near the water's level they lie.
+    if (ocean && shore >= 0.0 && shore < WetRise && vShore.y < WetReach) {
 
-        // A strip thinner than a pixel is no mirror.
-        float visible = (1.0 - smoothstep(2.0, 8.0, metresPerPixel)) * (1.0 - forestShare);
-        float damp = (1.0 - smoothstep(0.3 * SwashHeight, SwashHeight, shore)) * (1.0 - smoothstep(0.4 * SwashReach, SwashReach, vShore.y)) * visible;
-        float film = (1.0 - smoothstep(0.0, FilmHeight, shore)) * (1.0 - smoothstep(0.0, FilmReach, vShore.y)) * visible;
+        float damp = (1.0 - smoothstep(0.3 * WetRise, WetRise, shore)) * (1.0 - smoothstep(0.5 * WetReach, WetReach, vShore.y)) * (1.0 - forestShare);
 
         s.albedo *= 1.0 - 0.4 * damp;
-        s.roughness = mix(mix(s.roughness, 0.6, damp), 0.35, film);
+        s.roughness = mix(s.roughness, 0.6, damp);
 
     }
 

@@ -96,6 +96,15 @@ public sealed class TerrainPalette {
 
         }
 
+        // The shore's sand runs on under the sea: faces crossing the waterline otherwise blend the beach into grass along their dry side.
+        if (sample.WaterLevel == 0 && sample.Water >= 0.5f) {
+
+            weights = TerrainWeights.Only(TerrainChannel.Beach);
+
+            return new float4(_beach, 0.92f);
+
+        }
+
         var height = (float)sample.Height;
         var temperature = sample.Temperature;
         var wet = sample.Moisture - 0.006f * MathF.Max(temperature - 10, 0);

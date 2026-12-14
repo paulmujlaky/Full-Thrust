@@ -15,13 +15,15 @@ public sealed class OceanBathymetry : IDisposable {
     // Sides of the near and far maps in metres.
     public static ReadOnlySpan<double> Extents => [4096.0, 65536.0];
 
-    // Metres within which a lagoon looks for open water, and past which offshore distances stop counting.
-    private const double ExposureReach = 1500;
+    // Metres past which offshore distances stop counting.
     private const double OffshoreCap = 2000;
 
     // Metres of open water a shore must see to receive swell, and the finest grid that is looked along.
     private const double OpenReach = 4000;
     private const double OpennessTexel = 64;
+
+    // Metres through the water within which a shore must find the open sea's depth to feel its swell: gentle shelves stay shallow for kilometres. At most OpenReach, which the coarse grid reaches past the map.
+    private const double ExposureReach = 4000;
 
     private const int TexelBytes = 8;
 
@@ -139,24 +141,21 @@ public sealed class OceanBathymetry : IDisposable {
             var anchor = placement.Anchor;
             var east = placement.East;
             var north = placement.North;
-            var reach = Math.Max((int)(ExposureReach / texel), 2);
-
             map.BuildingCentre = centre;
             map.BuildingAnchor = anchor;
-            map.Building = Task.Run(() => Build(terrain, anchor, east, north, centre, extent, reach));
+            map.Building = Task.Run(() => Build(terrain, anchor, east, north, centre, extent));
 
         }
 
     }
 
-    private static Half[] Build(Core.Terrain.ITerrain terrain, double3 anchor, double3 east, double3 north, double2 centre, double extent, int reach) {
+    private static Half[] Build(Core.Terrain.ITerrain terrain, double3 anchor, double3 east, double3 north, double2 centre, double extent) {
 
         var texel = extent / Side;
         var height = new float[Side * Side];
         var depth = new float[Side * Side];
         var sea = new float[Side * Side];
         var offshore = new float[Side * Side];
-        var exposure = new float[Side * Side];
 
         Parallel.For(0, Side, BuildThreads, y => {
 
@@ -175,14 +174,16 @@ public sealed class OceanBathymetry : IDisposable {
         });
 
         OceanShore.Offshore(sea, height, Side, texel, OffshoreCap, offshore);
-        OceanShore.Exposure(depth, sea, Side, reach, exposure);
 
-        // Openness is read on a coarser grid reaching past the map, so water near its edge still finds the land enclosing it.
+        // Openness and exposure are read on a coarser grid reaching past the map, so water near its edge still finds the land enclosing it and the deep water beyond.
         var coarse = Math.Max(texel, OpennessTexel);
         var coarseSide = (int)Math.Ceiling((extent + 2 * OpenReach) / coarse);
         var mask = new float[coarseSide * coarseSide];
+        var coarseDepth = new float[coarseSide * coarseSide];
         var openness = new float[coarseSide * coarseSide];
+        var coarseExposure = new float[coarseSide * coarseSide];
         var open = new float[Side * Side];
+        var exposure = new float[Side * Side];
 
         Parallel.For(0, coarseSide, BuildThreads, y => {
 
@@ -194,6 +195,7 @@ public sealed class OceanBathymetry : IDisposable {
 
                 // Coarse cover leaves stray land specks out at sea; a bed below sea level is water whatever the cover says.
                 mask[y * coarseSide + x] = sample.Ocean >= 0.5 || sample.Height < -1 ? 1f : 0f;
+                coarseDepth[y * coarseSide + x] = (float)Math.Max(-sample.Height, 0);
 
             }
 
@@ -201,6 +203,10 @@ public sealed class OceanBathymetry : IDisposable {
 
         OceanShore.Openness(mask, coarseSide, coarse, OpenReach, openness);
         OceanShore.Shelter(Side, texel, openness, coarseSide, coarse, open);
+
+        OceanShore.Exposure(coarseDepth, mask, coarseSide, Math.Max((int)(ExposureReach / coarse), 2), coarseExposure);
+        OceanShore.SpreadOntoLand(coarseExposure, mask, coarseSide);
+        OceanShore.Resample(Side, texel, coarseExposure, coarseSide, coarse, exposure);
 
         var texels = new Half[Side * Side * 4];
 
