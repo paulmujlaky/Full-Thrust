@@ -189,7 +189,7 @@ void main() {
     }
 
     vec3 center = frame.root + frame.basis * (p.bounds.xyz * frame.scale);
-    float radius = p.bounds.w * frame.scale;
+    float radius = p.bounds.w * frame.scale * MaxCrownStretch;
 
     uint meshLods = uint(p.info.x);
     uint slots = meshLods + (p.info.y >= 0 ? 1u : 0u);

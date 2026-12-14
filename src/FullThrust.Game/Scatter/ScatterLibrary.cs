@@ -25,6 +25,9 @@ public sealed class ScatterLibrary : IDisposable {
     private const int WhiteSrgb = 0;
     private const int FlatNormal = 1;
 
+    // Mirrors the tallest StandAge and MaxCrownStretch in the scatter shaders.
+    private const float MaxGrowth = 1.22f * 1.15f;
+
     private static readonly LogCategory Log = LogCategory.Make("Scatter");
 
     private readonly DeviceEx _device;
@@ -276,7 +279,7 @@ public sealed class ScatterLibrary : IDisposable {
 
                 for (var p = species.FirstPrototype; p < species.FirstPrototype + species.PrototypeCount; p++) {
 
-                    height = MathF.Max(height, (Prototypes[p].Lods.W + Prototypes[p].Bounds.W) * rule.ScaleMax);
+                    height = MathF.Max(height, (Prototypes[p].Lods.W + Prototypes[p].Bounds.W) * rule.ScaleMax * MaxGrowth);
 
                 }
 

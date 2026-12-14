@@ -101,7 +101,7 @@ void main() {
     vTint.rgb *= vTint.rgb;
     vShading = vec4(p.shading.xyw, float(kind));
     vFade = fade;
-    vUp = place.basis[1];
+    vUp = normalize(place.basis[1]);
 
     gl_Position = pc.view.y >= 0 ? frame.shadowViewProjection[pc.view.y] * vec4(world, 1.0) : frame.viewProjection * vec4(world, 1.0);
 

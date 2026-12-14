@@ -288,6 +288,24 @@ struct InstanceFrame {
 
 };
 
+// Most a crown is drawn out tall or squat; bounding spheres grow by this so culling never clips one.
+const float MaxCrownStretch = 1.15;
+
+// Height over width of one tree against its model's, at constant volume, from the random byte its colour also draws on: no two neighbours share a silhouette.
+float CrownStretch(uint kind, uint random) {
+
+    if (kind != KindTree && kind != KindPalm && kind != KindShrub) {
+
+        return 1.0;
+
+    }
+
+    float spread = kind == KindShrub ? 0.5 : 1.0;
+
+    return pow(MaxCrownStretch, spread * (2.0 * fract(float(random) * 0.7548777 + 0.13) - 1.0));
+
+}
+
 // Where an instance stands this frame in render-local space, sliding with its chunk's morph like the ground under it.
 InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 camera) {
 
@@ -300,10 +318,14 @@ InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 came
 
     InstanceFrame frame;
 
-    frame.root = (chunk.model * vec4(local, 1.0)).xyz;
-    frame.basis = mat3(chunk.model) * InstanceBasis(UnpackUp(instance.up), float(instance.prototype >> 16u) * (6.28318531 / 65536.0));
-    frame.scale = morphZScale.y;
     frame.prototype = instance.prototype & 0xFFFFu;
+
+    float stretch = CrownStretch(uint(prototypes[frame.prototype].info.w) & 0xFFu, instance.tint >> 24u);
+    mat3 shape = mat3(inversesqrt(stretch), 0.0, 0.0, 0.0, stretch, 0.0, 0.0, 0.0, inversesqrt(stretch));
+
+    frame.root = (chunk.model * vec4(local, 1.0)).xyz;
+    frame.basis = mat3(chunk.model) * InstanceBasis(UnpackUp(instance.up), float(instance.prototype >> 16u) * (6.28318531 / 65536.0)) * shape;
+    frame.scale = morphZScale.y;
     frame.chunk = chunkIndex;
 
     return frame;
