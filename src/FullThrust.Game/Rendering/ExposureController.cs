@@ -1,9 +1,9 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering;
 
@@ -11,28 +11,6 @@ namespace FullThrust.Game.Rendering;
 public sealed class ExposureController : IRenderPass, IResizeListener {
 
     private const int GroupPixels = 64;
-    private const int MaxGroups = 4096;
-
-    // Reflected-light meter calibration (ISO 2720).
-    private const double MeterConstant = 12.5;
-
-    // Share of the arithmetic mean luminance that the exposure must keep below white.
-    private const double MeanShare = 0.15;
-
-    // Share of the samples that must be brighter than black space for it to meter on them alone.
-    private const double SubjectShare = 0.002;
-
-    // Below this luminance, in cd/m2, the eye adapts only part of the way: each stop darker leaves the image this many stops darker, up to the cap, so a moonlit deck seen from orbit stays grey instead of metering up to white.
-    private const double DimLuminance = 1.0;
-    private const double DimShare = 0.25;
-    private const double DimStops = 1.5;
-
-    // The brightest tenth of the frame's blocks may sit at most this far above the metered level, so a glow that fills the view keeps its colour.
-    private const double HighlightPercentile = 0.9;
-    private const double HighlightRange = 10;
-
-    // Pixels each metering sample stands for along each axis.
-    private const int SampleSpacing = 4;
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
@@ -42,12 +20,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
     private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Renderer.FramesInFlight];
 
-    // How many groups each frame in flight wrote, and the image they metered, to read its sums when they come back.
-    private readonly int[] _groups = new int[Renderer.FramesInFlight];
-    private readonly VkExtent2D[] _extents = new VkExtent2D[Renderer.FramesInFlight];
-
-    // Mean luminance of each block, sorted to find the highlight percentile.
-    private readonly float[] _blocks = new float[MaxGroups];
+    // Whether each frame in flight wrote a histogram that has not been read yet.
+    private readonly bool[] _written = new bool[Renderer.FramesInFlight];
 
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -76,24 +50,25 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         _setLayout = Descriptors.CreateLayout(device, [
 
             Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
-            Descriptors.Binding(1, VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(2, VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * Renderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
 
-        var size = ByteSize.Of<float4>(MaxGroups);
+        var size = ByteSize.Of<uint>(2 * ExposureMeter.Bins);
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
             _buffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
 
-                Name = "LuminanceSums",
+                Name = "LuminanceHistogram",
                 BufferSize = size,
                 BufferUsage = VkBufferUsageFlags.StorageBufferBit,
                 AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
@@ -101,9 +76,10 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
             });
 
             _mapped[i] = _buffers[i].Map();
+            _mapped[i].AsSpan<uint>()[..(2 * ExposureMeter.Bins)].Clear();
             _sets[i] = Descriptors.Allocate(device, _pool, _setLayout);
 
-            Descriptors.WriteStorageBuffer(device, _sets[i], 1, _buffers[i].VkBuffer, size);
+            Descriptors.WriteStorageBuffer(device, _sets[i], 2, _buffers[i].VkBuffer, size);
 
         }
 
@@ -133,14 +109,23 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
     public float MaximumEv { get; set; } = 18.0f;
 
+    // Weight of open sky against the ground in the meter.
+    public float SkyWeight { get; set; } = 0.35f;
+
+    public ExposureMeter Meter { get; set; } = new();
+
     // Average scene luminance last measured, in cd/m2.
     public float MeasuredLuminance { get; private set; }
+
+    // Log2 of the exposed level the metered scene is placed at; local tone mapping compresses towards it.
+    public float Key { get; private set; } = (float)Math.Log2(ExposureMeter.MeterConstant / 120);
 
     public void OnResize(VkExtent2D extent) {
 
         foreach (var set in _sets) {
 
             Descriptors.WriteImage(_device, set, 0, _target.PostView, _sampler, _target.PostLayout);
+            Descriptors.WriteImage(_device, set, 1, _target.DepthView, _sampler, VkImageLayout.DepthStencilReadOnlyOptimal);
 
         }
 
@@ -153,24 +138,14 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         // The exposure this frame's image was rendered with, before adapting changes it.
         var exposure = _lighting.Exposure;
 
-        // This frame's fence has been waited on, so the sums written the last time this slot was used are ready.
+        // This frame's fence has been waited on, so the histogram written the last time this slot was used is ready.
         Adapt(index);
 
         var groupsX = ComputeKernel.Groups(frame.Extent.Width, GroupPixels);
         var groupsY = ComputeKernel.Groups(frame.Extent.Height, GroupPixels);
 
-        _groups[index] = Math.Min(groupsX * groupsY, MaxGroups);
-        _extents[index] = frame.Extent;
-
-        if (groupsX * groupsY > MaxGroups) {
-
-            return;
-
-        }
-
-        var cmd = frame.CommandBuffer;
-
-        _kernel.Dispatch(cmd, default, _sets[index], new float4(frame.Extent.Width, frame.Extent.Height, 1.0f / exposure, 0), groupsX, groupsY, 1);
+        _kernel.Dispatch(frame.CommandBuffer, default, _sets[index], new float4(frame.Extent.Width, frame.Extent.Height, 1.0f / exposure, SkyWeight), groupsX, groupsY, 1);
+        _written[index] = true;
 
     }
 
@@ -181,59 +156,17 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
         _last = now;
 
-        if (_groups[index] == 0) {
+        if (!_written[index]) {
 
             return;
 
         }
 
-        var sums = MemoryMarshal.Cast<byte, float4>(_mapped[index].AsSpan<byte>())[.._groups[index]];
-        var extent = _extents[index];
-        var groupsX = ComputeKernel.Groups(extent.Width, GroupPixels);
-        var total = 0.0;
-        var weight = 0.0;
-        var linear = 0.0;
-        var plain = 0.0;
-        var count = 0;
-        var blocks = 0;
+        var bins = _mapped[index].AsSpan<uint>()[..(2 * ExposureMeter.Bins)];
+        var luminance = Meter.Meter(bins[..ExposureMeter.Bins], bins[ExposureMeter.Bins..]);
 
-        for (var i = 0; i < sums.Length; i++) {
-
-            var sum = sums[i];
-            var samples = Samples(extent.Width, i % groupsX) * Samples(extent.Height, i / groupsX);
-
-            total += sum.X;
-            weight += sum.Y;
-            linear += sum.Z;
-            plain += sum.W;
-            count += samples;
-
-            if (samples > 0) {
-
-                _blocks[blocks++] = sum.W / samples;
-
-            }
-
-        }
-
-        if (blocks == 0) {
-
-            return;
-
-        }
-
-        var sorted = _blocks.AsSpan(0, blocks);
-
-        sorted.Sort();
-
-        var highlight = sorted[Math.Min((int)(blocks * HighlightPercentile), blocks - 1)];
-        // A crescent against space can fit entirely above the ordinary highlight percentile.
-        var brightSubject = sorted[(int)((blocks - 1) * 0.98)] * 0.25;
-
-        // The log average suits ordinary scenes; a small bright source in the dark, like a night launch, pulls the arithmetic mean up, and a glow filling much of the view the highlights.
-        var luminance = weight > SubjectShare * count ? Math.Max(Math.Max(Math.Pow(2, total / weight), MeanShare * linear / weight), highlight / HighlightRange) : Math.Max(plain / Math.Max(count, 1), 1e-6);
-
-        luminance = Math.Max(luminance, brightSubject);
+        bins.Clear();
+        _written[index] = false;
 
         // A non-finite reading would stick in Ev100 for good, since adaptation only ever blends from it.
         if (!double.IsFinite(luminance)) {
@@ -246,24 +179,20 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
         if (!Automatic) {
 
+            Key = (float)Math.Log2(ExposureMeter.MeterConstant / 120);
+
             return;
 
         }
 
-        var dim = Math.Min(DimShare * Math.Max(Math.Log2(DimLuminance / luminance), 0), DimStops);
-        var target = Math.Clamp(Math.Log2(luminance * 100 / MeterConstant) + dim - Compensation, MinimumEv, MaximumEv);
+        var target = Math.Clamp(Meter.TargetEv(luminance) - Compensation, MinimumEv, MaximumEv);
+
+        // Where the metered scene lands once adapted, so a clamped exposure leaves a dark scene dark.
+        Key = (float)(Math.Log2(luminance / 1.2) - target);
+
         var blend = 1 - Math.Exp(-Math.Min(seconds, 0.25) / Math.Max(AdaptationTime, 0.01));
 
         _lighting.Ev100 = (float)(_lighting.Ev100 + (target - _lighting.Ev100) * blend);
-
-    }
-
-    // Metering samples a group takes along one axis: one every SampleSpacing pixels from the second, cut short at the image edge.
-    private static int Samples(int size, int group) {
-
-        var start = group * GroupPixels + 1;
-
-        return Math.Clamp((size - start + SampleSpacing - 1) / SampleSpacing, 0, GroupPixels / SampleSpacing);
 
     }
 

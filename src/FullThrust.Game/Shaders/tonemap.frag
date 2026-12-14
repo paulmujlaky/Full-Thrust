@@ -5,6 +5,7 @@ layout(location = 0) in vec2 vUv;
 layout(set = 0, binding = 0) uniform sampler2D hdr;
 layout(set = 0, binding = 1) uniform sampler2D bloom;
 layout(set = 0, binding = 2) uniform sampler2D glare;
+layout(set = 0, binding = 3) uniform sampler3D toneGrid;
 
 layout(push_constant) uniform Push {
 
@@ -23,6 +24,21 @@ layout(push_constant) uniform Push {
     // Exposure the scene was rendered with, to recover luminance in cd/m2, and 1 for night vision.
     float exposure;
     float scotopic;
+
+    // Contrast-adaptive sharpening, 0 for none; 1 runs the edge filter for images no temporal resolve anti-aliased.
+    float sharpness;
+    float edgeFilter;
+
+    // Local tone mapping: the exposed log2 level regions are pulled towards, the share of their distance from it kept below and above it, the most they move in stops, and the grid's bins and scale.
+    float key;
+    float shadowContrast;
+    float highlightContrast;
+    float maximumLift;
+    float maximumCut;
+    float lowestLevel;
+    float levelSpan;
+    float gridScaleX;
+    float gridScaleY;
 
 } pc;
 
@@ -101,6 +117,51 @@ vec3 ResolveEdges(vec2 uv) {
 
 }
 
+vec3 Compress(vec3 c) {
+
+    return c / (1.0 + c);
+
+}
+
+vec3 Expand(vec3 c) {
+
+    return c / max(1.0 - c, vec3(1e-4));
+
+}
+
+// Contrast-adaptive sharpening (after AMD's CAS) in a compressed range, so bright edges do not ring: flat and soft areas take the most, edges that already have contrast the least.
+vec3 Sharpen(vec2 uv) {
+
+    vec3 center = Compress(texture(hdr, uv).rgb);
+    vec3 north = Compress(textureOffset(hdr, uv, ivec2(0, -1)).rgb);
+    vec3 south = Compress(textureOffset(hdr, uv, ivec2(0, 1)).rgb);
+    vec3 west = Compress(textureOffset(hdr, uv, ivec2(-1, 0)).rgb);
+    vec3 east = Compress(textureOffset(hdr, uv, ivec2(1, 0)).rgb);
+
+    vec3 low = min(center, min(min(north, south), min(west, east)));
+    vec3 high = max(center, max(max(north, south), max(west, east)));
+    vec3 amplitude = sqrt(clamp(min(low, 1.0 - high) / max(high, vec3(1e-5)), 0.0, 1.0));
+    vec3 lobe = -amplitude / mix(8.0, 5.0, pc.sharpness);
+    vec3 result = (center + (north + south + west + east) * lobe) / (1.0 + 4.0 * lobe);
+
+    return Expand(clamp(result, 0.0, 0.999));
+
+}
+
+// Bilateral-grid local tone mapping (after Durand and Dorsey): the mean level of the pixel's region, read at its own luminance so it never averages across an edge, is pulled towards the key, and the pixel's detail against it is kept.
+float LocalGain(vec2 uv, vec3 scene) {
+
+    float level = clamp(log2(max(dot(scene, vec3(0.2126, 0.7152, 0.0722)), 1e-8)), pc.lowestLevel, pc.lowestLevel + pc.levelSpan);
+    vec3 coord = vec3(uv * vec2(pc.gridScaleX, pc.gridScaleY), (level - pc.lowestLevel) / pc.levelSpan);
+    vec2 cell = texture(toneGrid, coord).xy;
+    float base = cell.y > 1e-5 ? cell.x / cell.y : level;
+    float offset = base - pc.key;
+    float target = offset * (offset < 0.0 ? pc.shadowContrast : pc.highlightContrast);
+
+    return exp2(clamp(target - offset, -pc.maximumCut, pc.maximumLift));
+
+}
+
 // Only light far past white is bright enough for its reflections inside the lens to show; the frame edge fades them, as the lens barrel vignettes them.
 vec3 Glare(vec2 uv) {
 
@@ -136,7 +197,8 @@ vec3 LensFlare(vec2 uv) {
 vec3 NightVision(vec3 color) {
 
     float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722)) / max(pc.exposure, 1e-12);
-    float cones = smoothstep(0.0, 1.0, (log2(max(luminance, 1e-9)) - log2(0.003)) / log2(1000.0));
+    // A trace of colour stays even in moonlight: fully grey reads as a filter rather than as night.
+    float cones = mix(0.15, 1.0, smoothstep(0.0, 1.0, (log2(max(luminance, 1e-9)) - log2(0.003)) / log2(1000.0)));
     float rods = dot(color, vec3(0.03, 0.45, 0.52));
 
     return mix(rods * vec3(0.86, 1.0, 1.24), color, cones);
@@ -149,17 +211,20 @@ void main() {
     float aspect = float(textureSize(hdr, 0).x) / float(textureSize(hdr, 0).y);
     float corner = dot(centred * vec2(aspect, 1.0), centred * vec2(aspect, 1.0)) / (0.25 * (aspect * aspect + 1.0));
 
-    vec3 scene = ResolveEdges(vUv);
+    vec3 scene = pc.edgeFilter > 0.5 ? ResolveEdges(vUv) : pc.sharpness > 0.0 ? Sharpen(vUv) : texture(hdr, vUv).rgb;
 
     if (pc.fringe > 0.0) {
 
-        // A simple lens focuses red and blue at slightly different magnifications, more so towards the corners.
+        // A simple lens focuses red and blue at slightly different magnifications, more so towards the corners; added as a shift so the sharpening stays.
         vec2 spread = centred * corner * pc.fringe / vec2(textureSize(hdr, 0)) * 2.0;
+        vec3 plain = texture(hdr, vUv).rgb;
 
-        scene.r = texture(hdr, vUv + spread).r;
-        scene.b = texture(hdr, vUv - spread).b;
+        scene.r = max(scene.r + texture(hdr, vUv + spread).r - plain.r, 0.0);
+        scene.b = max(scene.b + texture(hdr, vUv - spread).b - plain.b, 0.0);
 
     }
+
+    float gain = LocalGain(vUv, scene);
 
     // Energy-conserving: bloom takes its share of the image rather than adding light.
     vec3 color = mix(scene, texture(bloom, vUv).rgb, pc.bloomIntensity) * vec3(pc.whiteRed, pc.whiteGreen, pc.whiteBlue);
@@ -175,6 +240,8 @@ void main() {
         color = NightVision(color);
 
     }
+
+    color *= gain;
 
     // Light reaching the corners crosses the lens obliquely and is spread over more of the sensor.
     float falloff = 1.0 / (1.0 + corner * 0.9);

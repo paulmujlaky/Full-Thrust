@@ -423,9 +423,12 @@ public sealed class GameApp : IDisposable {
         _exposure = new ExposureController(_vulkan.Device, shaders, _renderer.Hdr, _lighting) { Automatic = double.IsNaN(_options.Ev100) };
         _bloom = new BloomPass(_vulkan.Device, shaders, _renderer.Hdr);
 
+        var local = new LocalToneMapping(_vulkan.Device, shaders, _renderer.Hdr, _exposure);
+
         _renderer.AddPass(_exposure);
         _renderer.AddPass(_bloom);
-        _renderer.AddPass(new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom) { WhiteBalance = Daylight.WhiteBalance(_bodies) });
+        _renderer.AddPass(local);
+        _renderer.AddPass(new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom, local) { WhiteBalance = Daylight.WhiteBalance(_bodies), EdgeFilter = _options.NoTaa });
         _renderer.AddPass(new ImGuiPass(_debugUi.Renderer));
 
         foreach (var pass in _renderer.Passes) {

@@ -94,7 +94,7 @@ public sealed class BloomPass : IRenderPass, IResizeListener {
     public bool Enabled { get; set; } = true;
 
     // Share of the final image that is bloom; a lens scatters a few percent of light this way.
-    public float Intensity { get; set; } = 0.04f;
+    public float Intensity { get; set; } = 0.03f;
 
     // Weight of each wider octave against the one inside it; below 1 the glare falls off faster than 1/r^2, as a lens's does.
     public float Falloff { get; set; } = 0.6f;

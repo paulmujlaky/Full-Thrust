@@ -1,0 +1,105 @@
+using FullThrust.Core.Rendering;
+
+namespace FullThrust.Core.Tests;
+
+public class ExposureMeterTests {
+
+    private static readonly ExposureMeter Meter = new();
+
+    // Adds samples of one luminance, each with the given weight out of 64.
+    private static void Add(uint[] weighted, uint[] counts, double luminance, uint samples, uint weight = 64) {
+
+        var bin = ExposureMeter.Bin(luminance);
+
+        weighted[bin] += samples * weight;
+        counts[bin] += samples;
+
+    }
+
+    [Fact]
+    public void EvenSceneMetersItsOwnLuminance() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 100, 1000);
+
+        Assert.Equal(Math.Log2(100), Math.Log2(Meter.Meter(weighted, counts)), 0.2);
+
+    }
+
+    [Fact]
+    public void SunsetMetersNearerTheGroundThanTheSky() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 2, 5000);
+        Add(weighted, counts, 200, 4000, 22);
+        Add(weighted, counts, 1e8, 20, 22);
+
+        var level = Math.Log2(Meter.Meter(weighted, counts));
+
+        Assert.InRange(level, Math.Log2(2), Math.Log2(20));
+
+    }
+
+    [Fact]
+    public void SmallBrightSubjectInBlackSpaceMetersOnTheSubject() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 0, 99000);
+        Add(weighted, counts, 3000, 1000);
+
+        Assert.Equal(Math.Log2(3000), Math.Log2(Meter.Meter(weighted, counts)), 0.2);
+
+    }
+
+    [Fact]
+    public void BlackFrameStaysFinite() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 0, 1000);
+
+        var luminance = Meter.Meter(weighted, counts);
+
+        Assert.True(double.IsFinite(luminance) && luminance > 0);
+        Assert.True(double.IsNaN(Meter.Meter(new uint[ExposureMeter.Bins], new uint[ExposureMeter.Bins])));
+
+    }
+
+    [Fact]
+    public void BrightSkyFillingTheFrameHoldsBackTheExposure() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 0.01, 3000);
+        Add(weighted, counts, 5000, 7000, 1);
+
+        var level = Math.Log2(Meter.Meter(weighted, counts));
+
+        Assert.True(level >= Math.Log2(5000) - Meter.HighlightStops - 0.2);
+
+    }
+
+    [Fact]
+    public void MoonlightRendersDarkerThanDaylightButNotBlack() {
+
+        var day = 3000.0;
+        var moonlit = 0.005;
+
+        // Stops below the meter's grey each scene lands at.
+        var dayUnder = Meter.TargetEv(day) - Math.Log2(day * 100 / ExposureMeter.MeterConstant);
+        var nightUnder = Meter.TargetEv(moonlit) - Math.Log2(moonlit * 100 / ExposureMeter.MeterConstant);
+
+        Assert.Equal(0, dayUnder, 6);
+        Assert.InRange(nightUnder, 0.5, Meter.DimStops);
+
+    }
+
+}

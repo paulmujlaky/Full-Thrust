@@ -1,0 +1,75 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) uniform sampler2D hdr;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D grid;
+
+// x: lowest log2 exposed luminance the grid holds, y: its span in stops, z: pixels per thread along each axis.
+layout(push_constant) uniform Push {
+
+    vec4 params;
+
+} pc;
+
+const int Bins = 16;
+
+// Fixed-point scale of the summed log2 luminance.
+const float LogScale = 256.0;
+
+shared int sums[Bins];
+shared uint counts[Bins];
+
+// A bilateral grid of the image: each tile's pixels are sorted into luminance bins, which keep their mean log2 luminance and share of the tile, so averaging never crosses an edge between bright and dark.
+void main() {
+
+    uint index = gl_LocalInvocationIndex;
+
+    if (index < Bins) {
+
+        sums[index] = 0;
+        counts[index] = 0u;
+
+    }
+
+    barrier();
+
+    ivec2 size = textureSize(hdr, 0);
+    int step = int(pc.params.z);
+    ivec2 origin = (ivec2(gl_WorkGroupID.xy) * 16 + ivec2(gl_LocalInvocationID.xy)) * step;
+
+    for (int y = 0; y < step; y++) {
+
+        for (int x = 0; x < step; x++) {
+
+            ivec2 pixel = origin + ivec2(x, y);
+
+            if (any(greaterThanEqual(pixel, size))) {
+
+                continue;
+
+            }
+
+            float luminance = dot(texelFetch(hdr, pixel, 0).rgb, vec3(0.2126, 0.7152, 0.0722));
+            float level = clamp(log2(max(luminance, 1e-8)), pc.params.x, pc.params.x + pc.params.y);
+            int bin = clamp(int((level - pc.params.x) / pc.params.y * float(Bins)), 0, Bins - 1);
+
+            atomicAdd(sums[bin], int(level * LogScale));
+            atomicAdd(counts[bin], 1u);
+
+        }
+
+    }
+
+    barrier();
+
+    if (index < Bins) {
+
+        float count = float(counts[index]);
+        float mean = count > 0.0 ? float(sums[index]) / (LogScale * count) : 0.0;
+
+        imageStore(grid, ivec3(gl_WorkGroupID.xy, index), vec4(mean, count / float(256 * step * step), 0.0, 0.0));
+
+    }
+
+}

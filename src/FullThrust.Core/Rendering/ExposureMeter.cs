@@ -1,0 +1,156 @@
+namespace FullThrust.Core.Rendering;
+
+// Meters a histogram of scene luminance, in cd/m2, the way a camera's evaluative meter does: it averages the middle of the weighted histogram, so neither deep shadow nor the sun and lamps decide the exposure.
+public sealed class ExposureMeter {
+
+    public const int Bins = 128;
+
+    // Range of log2 luminance the histogram covers: starlit ground to the sun's disc.
+    public const double MinimumLog = -16;
+    public const double MaximumLog = 24;
+
+    // Reflected-light meter calibration (ISO 2720).
+    public const double MeterConstant = 12.5;
+
+    // Shares of the weighted histogram left out below and above the band whose log average sets the level.
+    public double LowPercentile { get; init; } = 0.2;
+
+    public double HighPercentile { get; init; } = 0.9;
+
+    // The brightest few percent of the frame may sit at most this many stops above the metered level: the tonemapper's shoulder and the local operator hold about that much.
+    public double HighlightPercentile { get; init; } = 0.97;
+
+    public double HighlightStops { get; init; } = 6.5;
+
+    // Below this luminance a sample is black space; a frame with less than this share of anything brighter meters on its plain mean.
+    public double SubjectLuminance { get; init; } = 1e-3;
+
+    public double SubjectShare { get; init; } = 0.002;
+
+    // Below this luminance the eye adapts only part of the way: each stop darker leaves the image this share of a stop darker, up to the cap, so moonlight reads as night rather than a dim day.
+    public double DimLuminance { get; init; } = 1.0;
+
+    public double DimShare { get; init; } = 0.15;
+
+    public double DimStops { get; init; } = 1.25;
+
+    public static int Bin(double luminance) {
+
+        if (!(luminance > 0)) {
+
+            return 0;
+
+        }
+
+        var t = (Math.Log2(luminance) - MinimumLog) / (MaximumLog - MinimumLog);
+
+        return Math.Clamp((int)(t * Bins), 0, Bins - 1);
+
+    }
+
+    public static double BinLog(int bin) => MinimumLog + (bin + 0.5) * (MaximumLog - MinimumLog) / Bins;
+
+    // The scene luminance to expose for, from per-bin weights (centre and ground favoured) and plain per-bin sample counts.
+    public double Meter(ReadOnlySpan<uint> weighted, ReadOnlySpan<uint> counts) {
+
+        var subject = Bin(SubjectLuminance);
+        var all = 0.0;
+        var mean = 0.0;
+        var subjects = 0.0;
+        var total = 0.0;
+
+        for (var b = 0; b < Bins; b++) {
+
+            all += counts[b];
+            mean += counts[b] * Math.Pow(2, BinLog(b));
+
+            if (b >= subject) {
+
+                subjects += counts[b];
+                total += weighted[b];
+
+            }
+
+        }
+
+        if (all <= 0) {
+
+            return double.NaN;
+
+        }
+
+        if (subjects <= SubjectShare * all || total <= 0) {
+
+            return Math.Max(mean / all, 1e-6);
+
+        }
+
+        var low = LowPercentile * total;
+        var high = HighPercentile * total;
+        var running = 0.0;
+        var sum = 0.0;
+        var share = 0.0;
+
+        for (var b = subject; b < Bins; b++) {
+
+            var start = running;
+
+            running += weighted[b];
+
+            var overlap = Math.Min(running, high) - Math.Max(start, low);
+
+            if (overlap > 0) {
+
+                sum += overlap * BinLog(b);
+                share += overlap;
+
+            }
+
+        }
+
+        var level = share > 0 ? sum / share : BinLog(Percentile(weighted, subject, 0.5));
+        var highlight = BinLog(Percentile(counts, subject, HighlightPercentile)) - HighlightStops;
+
+        return Math.Pow(2, Math.Max(level, highlight));
+
+    }
+
+    // EV100 that renders the metered luminance at the meter's grey, less the stops the eye does not adapt in dim light.
+    public double TargetEv(double luminance) {
+
+        return Math.Log2(luminance * 100 / MeterConstant) + DimOffset(luminance);
+
+    }
+
+    private double DimOffset(double luminance) => Math.Min(DimShare * Math.Max(Math.Log2(DimLuminance / luminance), 0), DimStops);
+
+    private static int Percentile(ReadOnlySpan<uint> histogram, int first, double percentile) {
+
+        var total = 0.0;
+
+        for (var b = first; b < Bins; b++) {
+
+            total += histogram[b];
+
+        }
+
+        var target = percentile * total;
+        var running = 0.0;
+
+        for (var b = first; b < Bins; b++) {
+
+            running += histogram[b];
+
+            if (running >= target) {
+
+                return b;
+
+            }
+
+        }
+
+        return Bins - 1;
+
+    }
+
+}

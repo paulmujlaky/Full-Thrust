@@ -164,9 +164,12 @@ void main() {
     vec3 spread = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
     vec3 previous = ToYCoCg(Compress(SampleHistory(historyUv)));
 
+    // Moving history is resampled between texels every frame and softens with each pass, so it is held closer to this frame and trusted less.
+    float motion = smoothstep(0.25, 6.0, length(velocity * vec2(size)));
+
     // Clip towards the mean rather than clamp per channel, which would shift the hue of rejected history.
     vec3 offset = previous - mean;
-    vec3 limit = spread * pc.params.y + 1e-5;
+    vec3 limit = spread * pc.params.y * mix(1.0, 0.75, motion) + 1e-5;
     vec3 ratio = abs(offset) / limit;
     float excess = max(ratio.x, max(ratio.y, ratio.z));
 
@@ -178,8 +181,7 @@ void main() {
 
     vec3 current = ToYCoCg(Compress(now));
 
-    // Fast motion resamples history between texels each frame, so it is trusted a little less.
-    float weight = mix(pc.params.x, 0.25, clamp(length(velocity * vec2(size)) / 40.0, 0.0, 1.0));
+    float weight = mix(pc.params.x, 0.2, motion);
 
     vec3 result = Expand(max(FromYCoCg(mix(previous, current, weight)), vec3(0.0)));
 
