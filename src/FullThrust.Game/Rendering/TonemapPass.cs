@@ -100,7 +100,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     public bool Enabled { get; set; } = true;
 
     // Share of very bright light that reflects inside the lens into ghosts; 0 for none.
-    public float LensFlare { get; set; } = 0.012f;
+    public float LensFlare { get; set; } = 0.002f;
 
     // Red and blue fringing at the corners, in pixels at 1080p; 0 for none.
     public float ChromaticFringe { get; set; } = 0.8f;

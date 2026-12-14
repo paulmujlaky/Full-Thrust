@@ -21,7 +21,7 @@ public static class LightingPresets {
 
         local.ScreenReflections = quality >= LightingQuality.Medium;
         local.ReflectionSteps = quality == LightingQuality.High ? 48 : 28;
-        local.ReflectionMaxRoughness = quality == LightingQuality.High ? 0.5f : 0.3f;
+        local.ReflectionMaxRoughness = quality == LightingQuality.High ? 0.4f : 0.3f;
 
         shadows.SoftShadows = quality >= LightingQuality.Medium;
         shadows.ContactShadowSteps = quality switch {

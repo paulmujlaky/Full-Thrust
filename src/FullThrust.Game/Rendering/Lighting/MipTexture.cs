@@ -3,7 +3,7 @@ using Brutal.VulkanApi.Abstractions;
 
 namespace FullThrust.Game.Rendering.Lighting;
 
-// A compute-written image with a mip chain, kept in the General layout: one view per level to write, one over all of them to sample.
+// A compute-written image or volume with a mip chain, kept in the General layout: one view per level to write, one over all of them to sample.
 public sealed class MipTexture : IDisposable {
 
     private readonly DeviceEx _device;
@@ -17,7 +17,7 @@ public sealed class MipTexture : IDisposable {
 
     private bool _ready;
 
-    public MipTexture(DeviceEx device, string name, VkFormat format, int width, int height, int maxLevels = 16) {
+    public MipTexture(DeviceEx device, string name, VkFormat format, int width, int height, int maxLevels = 16, int depth = 1) {
 
         _device = device;
         _name = name;
@@ -25,7 +25,7 @@ public sealed class MipTexture : IDisposable {
 
         MaxLevels = maxLevels;
 
-        Create(width, height);
+        Create(width, height, depth);
 
     }
 
@@ -34,6 +34,8 @@ public sealed class MipTexture : IDisposable {
     public int Width { get; private set; }
 
     public int Height { get; private set; }
+
+    public int Depth { get; private set; }
 
     public int Levels { get; private set; }
 
@@ -53,7 +55,7 @@ public sealed class MipTexture : IDisposable {
         }
 
         Destroy();
-        Create(width, height);
+        Create(width, height, Depth);
 
     }
 
@@ -87,21 +89,24 @@ public sealed class MipTexture : IDisposable {
 
     }
 
-    private void Create(int width, int height) {
+    private void Create(int width, int height, int depth) {
 
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
+        Depth = Math.Max(1, depth);
 
-        var largest = Math.Max(Width, Height);
+        var largest = Math.Max(Math.Max(Width, Height), Depth);
+        var volume = Depth > 1;
+        var viewType = volume ? VkImageViewType._3D : VkImageViewType._2D;
 
         Levels = Math.Min(MaxLevels, 32 - int.LeadingZeroCount(largest));
 
         var image = _device.CreateImage(new ImageEx.CreateInfo {
 
             Name = _name,
-            ImageType = VkImageType._2D,
+            ImageType = volume ? VkImageType._3D : VkImageType._2D,
             ImageFormat = _format,
-            ImageExtent = new VkExtent3D { Width = Width, Height = Height, Depth = 1 },
+            ImageExtent = new VkExtent3D { Width = Width, Height = Height, Depth = Depth },
             ImageMipLevels = Levels,
             ImageArrayLayers = 1,
             ImageSamples = VkSampleCountFlags._1Bit,
@@ -112,12 +117,12 @@ public sealed class MipTexture : IDisposable {
         });
 
         _image = image;
-        _view = image.CreateImageView(VkImageViewType._2D, new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = Levels, LayerCount = 1 }, null);
+        _view = image.CreateImageView(viewType, new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = Levels, LayerCount = 1 }, null);
         _levels = new ImageViewEx[Levels];
 
         for (var i = 0; i < Levels; i++) {
 
-            _levels[i] = image.CreateImageView(VkImageViewType._2D, new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, BaseMipLevel = i, LevelCount = 1, LayerCount = 1 }, null);
+            _levels[i] = image.CreateImageView(viewType, new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, BaseMipLevel = i, LevelCount = 1, LayerCount = 1 }, null);
 
         }
 

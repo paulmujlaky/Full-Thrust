@@ -187,20 +187,20 @@
       ]
     },
     {
-      // The ground layer's grasses carried on as sparse, larger tussocks: a meadow keeps its nap out to where single blades could never be drawn.
+      // The ground layer's grasses carried on as sparse, larger tussocks, the size the near grass has grown to by the handover: a meadow keeps its nap out to where single blades could never be drawn. These densities fill its cells; finer cells filled the instance pool.
       "name": "far_ground", "spacing": 2.4, "start": 60, "range": 320, "seed": 331, "castShadows": false,
       "rules": [
-        { "species": "sawgrass", "latitude": [23, 32], "altitude": [-2, 30], "slopeDeg": [0, 15], "scale": [1.5, 2.2], "clustering": 0.3, "clusterSize": 15, "shore": 1.5,
+        { "species": "sawgrass", "latitude": [23, 32], "altitude": [-2, 30], "slopeDeg": [0, 15], "scale": [1.7, 2.5], "clustering": 0.3, "clusterSize": 15, "shore": 1.5,
           "density": { "Wetland": 590, "Mangrove": 60 } },
-        { "species": "bunch_grass", "latitude": [24, 31.99], "altitude": [-2, 800], "slopeDeg": [0, 35], "scale": [1.5, 2.2], "clustering": 0.3, "clusterSize": 8,
+        { "species": "bunch_grass", "latitude": [24, 31.99], "altitude": [-2, 800], "slopeDeg": [0, 35], "scale": [1.7, 2.5], "clustering": 0.3, "clusterSize": 8,
           "density": { "NeedleForest": 740, "Grass": 740, "Shrub": 640, "Sparse": 390, "MixedForest": 390, "Urban": 290 } },
-        { "species": "meadow_grass", "latitude": [0, 31.99], "altitude": [-2, 2500], "slopeDeg": [0, 35], "scale": [1.5, 2.2], "clustering": 0.3, "clusterSize": 8,
+        { "species": "meadow_grass", "latitude": [0, 31.99], "altitude": [-2, 2500], "slopeDeg": [0, 35], "scale": [1.7, 2.5], "clustering": 0.3, "clusterSize": 8,
           "density": { "Grass": 490, "Urban": 390, "Crop": 150, "Shrub": 200, "BroadleafForest": 100, "MixedForest": 150 } },
-        { "species": "meadow_grass", "latitude": [32, 65], "altitude": [-2, 3000], "slopeDeg": [0, 40], "scale": [1.5, 2.2], "clustering": 0.3, "clusterSize": 8,
+        { "species": "meadow_grass", "latitude": [32, 65], "altitude": [-2, 3000], "slopeDeg": [0, 40], "scale": [1.7, 2.5], "clustering": 0.3, "clusterSize": 8,
           "density": { "Grass": 740, "Crop": 130, "BroadleafForest": 100, "MixedForest": 150, "NeedleForest": 100, "Urban": 200, "Shrub": 200 } },
-        { "species": "dry_grass", "latitude": [0, 45], "altitude": [1, 3500], "slopeDeg": [0, 35], "scale": [1.5, 2.2], "clustering": 0.4, "clusterSize": 10,
+        { "species": "dry_grass", "latitude": [0, 45], "altitude": [1, 3500], "slopeDeg": [0, 35], "scale": [1.7, 2.5], "clustering": 0.4, "clusterSize": 10,
           "density": { "Sparse": 390, "Shrub": 200, "Grass": 130, "Bare": 30 }, "channels": { "Dry": 320, "Beach": 250 } },
-        { "species": "sedge", "latitude": [50, 80], "altitude": [-2, 3500], "slopeDeg": [0, 35], "scale": [1.5, 2.2], "clustering": 0.3, "clusterSize": 8,
+        { "species": "sedge", "latitude": [50, 80], "altitude": [-2, 3500], "slopeDeg": [0, 35], "scale": [1.7, 2.5], "clustering": 0.3, "clusterSize": 8,
           "density": { "Tundra": 640, "Wetland": 250 } },
         { "species": "leafy_shrub", "latitude": [0, 62], "altitude": [-2, 2400], "slopeDeg": [0, 40], "scale": [1.0, 1.6], "clustering": 0.5, "clusterSize": 14,
           "density": { "BroadleafForest": 130, "MixedForest": 100, "Shrub": 150, "Grass": 30 } }

@@ -8,10 +8,10 @@ layout(location = 1) in vec3 inNormal;
 layout(location = 2) in uint inColor;
 layout(location = 3) in uint inMaterials0;
 layout(location = 4) in uint inMaterials1;
-layout(location = 5) in float inHeight;
+layout(location = 5) in vec2 inShore;
 layout(location = 6) in vec3 inMorphPosition;
 layout(location = 7) in vec3 inMorphNormal;
-layout(location = 8) in float inMorphHeight;
+layout(location = 8) in vec2 inMorphShore;
 layout(location = 9) in float inCanopy;
 layout(location = 10) in uint inCover;
 layout(location = 11) in uint inMorphColor;
@@ -23,7 +23,7 @@ layout(location = 0) out vec3 vWorldPosition;
 layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec4 vSurface;
 layout(location = 3) out vec3 vDetail;
-layout(location = 4) out float vHeight;
+layout(location = 4) out vec2 vShore;
 layout(location = 5) out vec3 vUp;
 layout(location = 6) out vec3 vBodyNormal;
 layout(location = 7) out vec4 vWeights0;
@@ -48,7 +48,7 @@ invariant gl_Position;
 void main() {
 
     float morph = TerrainMorph(inPosition);
-    float shore = inHeight + inMorphHeight * morph;
+    vec2 shore = inShore + inMorphShore * morph;
     vec3 position = inPosition + inMorphPosition * morph;
     vec3 normal = normalize(inNormal + inMorphNormal * morph);
 
@@ -61,7 +61,7 @@ void main() {
     vSurface = mix(unpackUnorm4x8(inColor), unpackUnorm4x8(inMorphColor), morph);
     vDetail = TerrainDetailOrigin() + position;
     vNear = pc.detail.xyz + position;
-    vHeight = shore;
+    vShore = shore;
     vBodyNormal = normal;
     vWeights0 = mix(unpackUnorm4x8(inMaterials0), unpackUnorm4x8(inMorphMaterials0), morph);
     vWeights1 = mix(unpackUnorm4x8(inMaterials1), unpackUnorm4x8(inMorphMaterials1), morph);

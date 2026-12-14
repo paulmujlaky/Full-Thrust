@@ -12,7 +12,8 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
     // Beyond this many radii the planet is a few pixels across at any zoom, and its clouds no longer show.
     private const double MaxDistanceRadii = 2500;
 
-    // Rain shafts are too faint to matter from higher than this.
+    // Rain shafts fade out as the camera climbs between these heights, too faint to matter above them.
+    private const double RainFadeStart = 12000;
     private const double RainCeiling = 30000;
 
     private readonly CelestialSystem _system;
@@ -118,12 +119,13 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
             if (altitude < RainCeiling && _weather.Body == body && Math.Max(_weather.Nearby.X, _weather.Local.W) > 0.01f && primitive.Params1.Y > 0) {
 
                 // Drops scatter almost without colour and fairly evenly; the shell runs from below the lowest ground to just inside the cloud base.
+                var fade = 1 - Math.Clamp((altitude - RainFadeStart) / (RainCeiling - RainFadeStart), 0, 1);
                 var rain = primitive;
                 rain.Kind = new int4((int)VolumeKind.Rain, 40, 0, 0);
                 rain.Params0.W = (float)(body.Radius - 400);
                 rain.Params1.X = (float)(body.Radius + clouds.BaseAltitude + 250);
                 rain.Position.W = rain.Params1.X;
-                rain.Medium = new float4(0.9f, 0.92f, 0.95f, 0.0016f);
+                rain.Medium = new float4(0.9f, 0.92f, 0.95f, (float)(0.0016 * fade * fade * (3 - 2 * fade)));
                 rain.Emission.W = 0.35f;
                 _layers[_count++] = rain;
 

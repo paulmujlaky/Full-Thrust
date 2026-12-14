@@ -148,7 +148,8 @@ public sealed class LocalIllumination : IRenderPass, IResizeListener, ILightingU
     // Depth a surface is assumed to have behind its face, as a share of its distance.
     public float ReflectionThickness { get; set; } = 0.03f;
 
-    public float ReflectionMaxRoughness { get; set; } = 0.65f;
+    // One mirror ray stands for the lobe only while it is narrow; on rough ground it found single trunks and streaked them down the soil.
+    public float ReflectionMaxRoughness { get; set; } = 0.4f;
 
     public bool ProbeReflections { get; set; } = true;
 
@@ -160,6 +161,9 @@ public sealed class LocalIllumination : IRenderPass, IResizeListener, ILightingU
     public float IrradianceNear { get; set; } = 2.0f;
 
     public float IrradianceFar { get; set; } = 8.0f;
+
+    // Past this many metres a point's sky and surroundings are no longer the camera's, however high it flies.
+    public float ProbeReach { get; set; } = 3000.0f;
 
     // Share of a seen probe texel replaced each frame, and of an unseen one drawn back to the sky model.
     public float SeenBlend { get; set; } = 0.35f;
@@ -241,9 +245,11 @@ public sealed class LocalIllumination : IRenderPass, IResizeListener, ILightingU
         uniforms.History = new float4(_storedExposure, 1.0f / _storedExposure, valid ? 1 : 0, 0);
         uniforms.Reflection = new float4(ScreenReflections ? 1 : 0, ReflectionSteps, ReflectionThickness, ReflectionMaxRoughness);
         uniforms.Probe = new float4(valid && ProbeReflections ? 1 : 0, ProbeSize, _probe.Levels, SkyDistance);
-        var near = 150 + _lighting.CameraAltitude * IrradianceNear;
 
-        uniforms.Irradiance = new float4(valid && ProbeIrradiance ? 1 : 0, IrradianceStrength, near, near + 600 + _lighting.CameraAltitude * IrradianceFar);
+        var near = Math.Min(150 + _lighting.CameraAltitude * IrradianceNear, ProbeReach * 0.5f);
+        var far = Math.Min(near + 600 + _lighting.CameraAltitude * IrradianceFar, ProbeReach);
+
+        uniforms.Irradiance = new float4(valid && ProbeIrradiance ? 1 : 0, IrradianceStrength, near, far);
 
     }
 

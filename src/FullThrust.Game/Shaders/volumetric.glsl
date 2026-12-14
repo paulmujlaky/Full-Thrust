@@ -122,6 +122,39 @@ struct VolumeSample {
 // Metres covered by one volume pixel at the current sample, set while marching; noise finer than this is faded out.
 float volumeFootprint = 0.0;
 
+// Texels along each side of the noise volumes' top mips (VolumeNoise.cs).
+const float ShapeNoiseSize = 128.0;
+const float DetailNoiseSize = 32.0;
+
+// Mips read this much finer than the footprint: the resolve averages away what that aliases, and a full level coarser smoothed near cloud into blobs.
+const float NoiseSharpening = 1.0;
+
+// Compute shaders have no derivatives to pick a mip, so each lookup gives its coordinate's units per metre: read at mip 0, noise far finer than a pixel aliased into moiré that radiated from below the eye.
+float ShapeLod(float perMetre) {
+
+    return max(log2(max(volumeFootprint * perMetre * ShapeNoiseSize, 1.0)) - NoiseSharpening, 0.0);
+
+}
+
+vec4 ShapeNoise(vec3 uvw, float perMetre) {
+
+    return textureLod(shapeNoise, uvw, ShapeLod(perMetre));
+
+}
+
+// Share of a shape lookup's contrast its mip has averaged away, which begins only once a texel spans part of the noise's features: remaps and thresholds widen by it, or they stretched the mip's leftover texel differences back to full contrast in a speckled weave.
+float ShapeBlur(float perMetre) {
+
+    return smoothstep(2.0, 6.0, ShapeLod(perMetre));
+
+}
+
+vec4 DetailNoise(vec3 uvw, float perMetre) {
+
+    return textureLod(detailNoise, uvw, max(log2(max(volumeFootprint * perMetre * DetailNoiseSize, 1.0)) - NoiseSharpening, 0.0));
+
+}
+
 // Widens every cloud by this much of the billow range; a stride looking for cloud uses it so thin edges are not stepped over.
 float cloudMargin = 0.0;
 
@@ -377,8 +410,8 @@ VolumeSample NoiseSphere(VolumePrimitive v, vec3 p) {
     vec3 local = p - v.position.xyz;
     float radial = length(local) / v.position.w;
 
-    vec4 shape = texture(shapeNoise, local / v.params0.x + v.params0.yzw);
-    float erosion = texture(detailNoise, local / (v.params0.x * 0.25)).r;
+    vec4 shape = ShapeNoise(local / v.params0.x + v.params0.yzw, 1.0 / v.params0.x);
+    float erosion = DetailNoise(local / (v.params0.x * 0.25), 4.0 / v.params0.x).r;
 
     float base = (1.0 - smoothstep(0.4, 1.0, radial)) * shape.r;
     float density = clamp(Remap(base, 0.25 + erosion * 0.2, 1.0, 0.0, 1.0), 0.0, 1.0);
@@ -497,7 +530,7 @@ VolumeSample Plume(VolumePrimitive v, vec3 p) {
 
     // Eddies stretch along the jet; isotropic cells read as a string of beads.
     vec3 flow = transverse / (exitRadius * 3.0) + v.axis.xyz * (x / (exitRadius * 14.0) - frame.exposure.w * 6.0);
-    vec4 eddy = texture(shapeNoise, flow);
+    vec4 eddy = ShapeNoise(flow, 1.0 / (exitRadius * 3.0));
     float mixing = smoothstep(0.0, span * 0.35, x);
     float edge = r / radius + mixing * (eddy.r - 0.5) * 1.35;
     float profile = exp(-2.5 * edge * edge);
@@ -555,23 +588,24 @@ VolumeSample Plume(VolumePrimitive v, vec3 p) {
 }
 
 // Spreads the noise channels (measured: billows 0.785 +- 0.035, Perlin-Worley 0.66 +- 0.045, Worley 0.47 +- 0.11) to nearly uniform 0..1.
-float UniformBillows(vec4 shape) {
+// Each spreads full-detail noise nearly evenly over 0 to 1; blur (ShapeBlur) widens the window about its middle as a mip draws the lookup towards its mean, which then maps near one half.
+float UniformBillows(vec4 shape, float blur) {
 
     float fbm = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
 
-    return smoothstep(0.705, 0.865, Remap(shape.r, fbm - 1.0, 1.0, 0.0, 1.0));
+    return smoothstep(0.705 - 0.2 * blur, 0.865 + 0.2 * blur, Remap(shape.r, fbm - 1.0, 1.0, 0.0, 1.0));
 
 }
 
-float UniformPerlinWorley(float r) {
+float UniformPerlinWorley(float r, float blur) {
 
-    return smoothstep(0.57, 0.76, r);
+    return smoothstep(0.57 - 0.25 * blur, 0.76 + 0.25 * blur, r);
 
 }
 
-float UniformWorley(float g) {
+float UniformWorley(float g, float blur) {
 
-    return smoothstep(0.25, 0.7, g);
+    return smoothstep(0.25 - 0.3 * blur, 0.7 + 0.3 * blur, g);
 
 }
 
@@ -668,33 +702,44 @@ void CloudColumnFields(VolumePrimitive v, inout CloudColumn c, vec3 drifted, flo
     vec3 ground = drifted * (v.params0.w / r) * v.params2.z;
 
     // Two warped mesoscale octaves at incommensurate scales and rotations gather cloud into groups and lanes with no visible tile.
-    vec4 region = texture(shapeNoise, CloudTurnA * ground * 0.0113 + vec3(0.13, 0.37, 0.71));
+    float scale = v.params2.z;
+    vec4 region = ShapeNoise(CloudTurnA * ground * 0.0113 + vec3(0.13, 0.37, 0.71), 0.0113 * scale);
     vec3 bent = ground + (region.gba - 0.5) * 6.0;
 
     // The broad octave is drawn out along the mostly zonal low-level flow, lining cumulus up into streets.
     vec3 east = normalize(vec3(drifted.z, 0.0, -drifted.x) + vec3(1e-4, 0.0, 0.0));
     vec3 streets = bent - east * (dot(bent, east) * 0.45);
-    vec4 broad = texture(shapeNoise, CloudTurnA * streets * 0.071 + 0.37);
-    vec4 mid = texture(shapeNoise, CloudTurnB * bent * 0.19 + 0.71 + 0.5 * (broad.gba - 0.5));
+    vec4 broad = ShapeNoise(CloudTurnA * streets * 0.071 + 0.37, 0.071 * scale);
+    vec4 mid = ShapeNoise(CloudTurnB * bent * 0.19 + 0.71 + 0.5 * (broad.gba - 0.5), 0.19 * scale);
 
-    float meso = clamp((UniformPerlinWorley(broad.r) * 0.6 + UniformWorley(mid.g) * 0.4 - 0.5) * 1.5 + 0.5, 0.0, 1.0);
-    float towers = UniformPerlinWorley(mid.r) * 0.6 + UniformPerlinWorley(broad.r) * 0.4;
+    float regionBlur = ShapeBlur(0.0113 * scale);
+    float broadBlur = ShapeBlur(0.071 * scale);
+    float midBlur = ShapeBlur(0.19 * scale);
+
+    float meso = clamp((UniformPerlinWorley(broad.r, broadBlur) * 0.6 + UniformWorley(mid.g, midBlur) * 0.4 - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    float towers = UniformPerlinWorley(mid.r, midBlur) * 0.6 + UniformPerlinWorley(broad.r, broadBlur) * 0.4;
 
     // The groups move cover between neighbourhoods without changing its mean, and fade once a pixel spans them.
     float mesoWeight = 1.0 - smoothstep(8000.0, 30000.0, volumeFootprint);
 
     // Between the groups and the weather map's systems, cloud thickens and thins a little over a hundred kilometres; the map itself carries the larger structure, so this stays a gentle grain rather than holes.
-    float regional = (UniformPerlinWorley(region.r) - 0.5) * (1.0 - smoothstep(50000.0, 200000.0, volumeFootprint));
+    float regional = (UniformPerlinWorley(region.r, regionBlur) - 0.5) * (1.0 - smoothstep(50000.0, 200000.0, volumeFootprint));
     float size = smoothstep(0.35, 0.85, meso * 0.5 + towers * 0.5);
 
     // Three roughly uniform octaves summed, spread back to nearly uniform: groups of a few kilometres inside clusters of tens.
-    c.grain = clamp((UniformPerlinWorley(broad.r) * 0.5 + UniformWorley(mid.g) * 0.3 + UniformPerlinWorley(region.r) * 0.2 - 0.5) * 1.6 + 0.5, 0.0, 1.0);
+    c.grain = clamp((UniformPerlinWorley(broad.r, broadBlur) * 0.5 + UniformWorley(mid.g, midBlur) * 0.3 + UniformPerlinWorley(region.r, regionBlur) * 0.2 - 0.5) * 1.6 + 0.5, 0.0, 1.0);
     c.local =clamp(cover + ((meso - 0.5) * mix(0.3, 0.45, heaped) * mesoWeight + regional * 0.12) * min(cover * 3.0, 1.0) * (1.0 - cover * cover), 0.0, 1.0);
     c.size = size;
     c.top = min(mix(0.08, 1.0, depth) * mix(1.0, (0.45 + 0.8 * towers) * mix(0.8, 1.2, size), heaped), 1.0);
 
 }
 
+// The top CloudColumnFields gives on average over its towers: the weather map's share alone, smooth over tens of kilometres.
+float CloudMeanTop(CloudColumn c) {
+
+    return min(mix(0.08, 1.0, c.depth) * mix(1.0, 0.85, c.heaped), 1.0);
+
+}
 // The column a share of the way from one to another: a march describes columns at knots along its ray and blends between them, so nothing steps where a new one is read.
 CloudColumn CloudColumnBetween(CloudColumn a, CloudColumn b, float share) {
 
@@ -728,8 +773,8 @@ float CloudHeap(VolumePrimitive v, CloudColumn c, vec3 drifted, float r) {
     float base = v.params0.w + c.lift;
     float lifted = base + (r - base) * 0.5;
     vec3 q = drifted * (lifted / r) * v.params2.z;
-    float cells = UniformWorley(texture(shapeNoise, CloudTurnB * q * 0.45 + 0.21).g);
-    float masses = UniformPerlinWorley(texture(shapeNoise, CloudTurnA * q * 0.17 + 0.63).r);
+    float cells = UniformWorley(ShapeNoise(CloudTurnB * q * 0.45 + 0.21, 0.45 * v.params2.z).g, ShapeBlur(0.45 * v.params2.z));
+    float masses = UniformPerlinWorley(ShapeNoise(CloudTurnA * q * 0.17 + 0.63, 0.17 * v.params2.z).r, ShapeBlur(0.17 * v.params2.z));
 
     // Dense groups grow fewer, larger heaps than their fringes.
     return clamp((mix(cells, masses, mix(0.35, 0.65, c.size)) - 0.5) * 1.3 + 0.5, 0.0, 1.0);
@@ -742,7 +787,7 @@ float CloudFraction(CloudColumn c, float heap, float scale) {
     float clustered = c.heaped * (1.0 - smoothstep(2500.0, 9000.0, volumeFootprint));
 
     // Past the heaps, broken cover is groups of cloud with clear lanes between, never an even veil: the share of the grain above its threshold, its edges as sharp as the footprint draws them, until a pixel spans the groups and only a mean firmer than the cover is left.
-    float spread = clamp(volumeFootprint / 20000.0, 0.03, 0.5);
+    float spread = max(clamp(volumeFootprint / 20000.0, 0.03, 0.5), 0.5 * ShapeBlur(0.19 * scale));
     float grouped = smoothstep(1.0 - c.local - spread, 1.0 - c.local + spread, c.grain);
     float mean = mix(mix(c.local, grouped, smoothstep(1500.0, 4000.0, volumeFootprint)), smoothstep(0.15, 0.85, c.local), smoothstep(9000.0, 40000.0, volumeFootprint));
 
@@ -752,7 +797,7 @@ float CloudFraction(CloudColumn c, float heap, float scale) {
 
     }
 
-    float soft = clamp(volumeFootprint * scale * 0.3, 0.05, 0.45);
+    float soft = max(clamp(volumeFootprint * scale * 0.3, 0.05, 0.45), 0.5 * ShapeBlur(0.45 * scale));
 
     return mix(mean, smoothstep(1.0 - c.local - soft, 1.0 - c.local + soft, heap), clustered);
 
@@ -831,13 +876,13 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
 
             if (heaped < 0.99) {
 
-                deck = UniformBillows(texture(shapeNoise, b)) * 0.6 + UniformBillows(texture(shapeNoise, CloudTurnB * b * 2.31 + 0.5)) * 0.4;
+                deck = UniformBillows(ShapeNoise(b, scale), ShapeBlur(scale)) * 0.6 + UniformBillows(ShapeNoise(CloudTurnB * b * 2.31 + 0.5, 2.31 * scale), ShapeBlur(2.31 * scale)) * 0.4;
 
             }
 
             if (heaped > 0.01) {
 
-                lumps = UniformBillows(texture(shapeNoise, CloudTurnA * b * 2.6 + 0.29)) * 0.6 + UniformBillows(texture(shapeNoise, CloudTurnB * b * 6.0 + 0.5)) * 0.4;
+                lumps = UniformBillows(ShapeNoise(CloudTurnA * b * 2.6 + 0.29, 2.6 * scale), ShapeBlur(2.6 * scale)) * 0.6 + UniformBillows(ShapeNoise(CloudTurnB * b * 6.0 + 0.5, 6.0 * scale), ShapeBlur(6.0 * scale)) * 0.4;
 
             }
 
@@ -866,15 +911,15 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
 
             // Wispy, torn edges low down; cauliflower crowns above, from a second lookup turned away from the first: inverting one lookup passed through its mean, leaving a band round every cloud with no texture at all. A finer octave carries both down to tens of metres near the camera.
             vec3 d = drifted.zxy * v.params2.w + weather.detailDrift.zxy;
-            vec4 detail = texture(detailNoise, d);
-            vec4 crown = texture(detailNoise, CloudTurnB * d * 0.87 + 0.37);
+            vec4 detail = DetailNoise(d, v.params2.w);
+            vec4 crown = DetailNoise(CloudTurnB * d * 0.87 + 0.37, 0.87 * v.params2.w);
             float wisps = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
             float cauliflower = 1.0 - (crown.r * 0.625 + crown.g * 0.25 + crown.b * 0.125);
             float fineWeight = 1.0 - smoothstep(0.05, 0.16, volumeFootprint * v.params2.w);
 
             if (fineWeight > 0.0) {
 
-                float fine = texture(detailNoise, CloudTurnA * d * 3.1 + 0.5).r;
+                float fine = DetailNoise(CloudTurnA * d * 3.1 + 0.5, 3.1 * v.params2.w).r;
 
                 wisps = mix(wisps, wisps * 0.7 + fine * 0.3, fineWeight);
                 cauliflower = mix(cauliflower, cauliflower * 0.7 + (1.0 - fine) * 0.3, fineWeight);
@@ -967,8 +1012,8 @@ VolumeSample Rain(VolumePrimitive v, vec3 p) {
     // Squashing the noise along the vertical turns its blobs into columns.
     vec3 cell = CloudDrifted(source) * v.params2.z;
     vec3 column = cell - up * dot(cell, up) * 0.88;
-    float shafts = smoothstep(0.3, 0.72, texture(shapeNoise, column * 0.45).r);
-    float curtains = texture(detailNoise, column * 1.7 + vec3(0.0, weather.detailDrift.y, 0.0)).g;
+    float shafts = smoothstep(0.3, 0.72, ShapeNoise(column * 0.45, 0.45 * v.params2.z).r);
+    float curtains = DetailNoise(column * 1.7 + vec3(0.0, weather.detailDrift.y, 0.0), 1.7 * v.params2.z).g;
 
     // Showers thin as they fall and evaporate, and their edges fray.
     float density = precipitation * shafts * mix(0.5, 1.0, h) * (0.55 + 0.45 * curtains) * smoothstep(0.0, 0.05, 1.0 - h);
@@ -1035,7 +1080,7 @@ VolumeSample Shock(VolumePrimitive v, vec3 p) {
     float layer = smoothstep(0.0, standoff * 0.4, d) * (1.0 - smoothstep(standoff, standoff + thickness, d));
 
     vec3 q = (p - v.position.xyz) / (nose * 1.4) - downstream * (frame.exposure.w * 2.0 + trailing / (nose * 3.0));
-    float streaks = texture(shapeNoise, q + 0.37).r;
+    float streaks = ShapeNoise(q + 0.37, 1.0 / (nose * 1.4)).r;
 
     float glow = (sheet + 0.6 * layer) * heat * (0.35 + streaks) * (1.0 - smoothstep(v.axis.w * 0.5, v.axis.w, trailing));
 
@@ -1055,9 +1100,9 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
         vec3 east = normalize(vec3(up.z, 0.0, -up.x) + vec3(1e-4, 0.0, 0.0));
         vec3 north = cross(up, east);
         vec3 cell = body * v.params1.z;
-        vec4 warp = texture(shapeNoise, CloudTurnA * cell * 0.036);
+        vec4 warp = ShapeNoise(CloudTurnA * cell * 0.036, 0.036 * v.params1.z);
         vec4 systems = WeatherSystems(body);
-        float cover = clamp(systems.g * v.params1.y * (0.2 + 1.2 * UniformWorley(warp.g)), 0.0, 1.0);
+        float cover = clamp(systems.g * v.params1.y * (0.2 + 1.2 * UniformWorley(warp.g, ShapeBlur(0.036 * v.params1.z))), 0.0, 1.0);
 
         if (cover < 0.01) {
 
@@ -1067,7 +1112,7 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
 
         // Ice falls out in trails the jet shears into long fibres along the west-to-east flow, curled where the warp bends them.
         vec3 streak = east * (dot(cell, east) * 1.2) + north * (dot(cell, north) * 9.0) + up * (dot(cell, up) * 9.0) + 2.5 * (warp.rgb - 0.5);
-        float fibres = UniformPerlinWorley(texture(shapeNoise, streak).r) * 0.75 + texture(detailNoise, streak * 2.1).g * 0.25;
+        float fibres = UniformPerlinWorley(ShapeNoise(streak, 9.0 * v.params1.z).r, ShapeBlur(9.0 * v.params1.z)) * 0.75 + DetailNoise(streak * 2.1, 18.9 * v.params1.z).g * 0.25;
 
         // Fibres a pixel spans average to the sheet's mean.
         fibres = mix(0.5, fibres, 1.0 - smoothstep(400.0, 2000.0, volumeFootprint));
@@ -1112,8 +1157,8 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
         vec3 outward = lateral / max(reach, 0.05);
         // Advect through a bounded phase so the billows keep their spatial frequency.
         vec3 noiseUv = local * 1.9 - outward * 0.16 * sin(time * 1.5 - reach * 9.0) - v.axis.xyz * time * 0.11;
-        vec4 lobes = texture(shapeNoise, noiseUv);
-        float wisps = texture(detailNoise, noiseUv * 3.4).r;
+        vec4 lobes = ShapeNoise(noiseUv, 1.9 / v.position.w);
+        float wisps = DetailNoise(noiseUv * 3.4, 6.46 / v.position.w).r;
         float swell = smoothstep(0.28, 0.78, lobes.r * 0.80 + 0.20 * wisps);
         float top = (0.045 + 0.36 * swell) * smoothstep(0.0, 0.4, reach);
         float edge = 1.0 - smoothstep(0.44 + 0.24 * lobes.b, 0.73 + 0.22 * lobes.g, reach);
@@ -1365,10 +1410,12 @@ float CloudFootprint(VolumePrimitive v, float t, float pixelAngle) {
 
 }
 
-// Sun and sky reaching a stretch of cloud: both change over kilometres, so a march looks them up once per stretch rather than per sample.
+// Key light and sky reaching a stretch of cloud: both change over kilometres, so a march looks them up once per stretch rather than per sample.
 struct CloudSky {
 
     vec3 sun;
+    vec3 sunDirection;
+
     vec3 above;
     vec3 below;
 
@@ -1378,8 +1425,13 @@ CloudSky CloudSkyAt(vec3 p) {
 
     vec3 up = normalize(PlanetRelative(p));
     vec3 eclipse = EclipseSkylight(p);
+    vec3 sun = SunIlluminanceAt(p);
+    vec3 moon = MoonlightMatters(p) ? MoonIlluminanceAt(p) : vec3(0.0);
 
-    return CloudSky(SunIlluminanceAt(p), AmbientIrradiance(p, up) * eclipse, AmbientIrradiance(p, -up) * eclipse);
+    // Where the sun has set on it, cloud is lit and shadowed by the moon instead, which gives the night side its relief; the two are equal and faint where one hands over, under a far brighter twilight sky.
+    bool moonlit = dot(moon, vec3(1.0)) > dot(sun, vec3(1.0));
+
+    return CloudSky(moonlit ? moon : sun, moonlit ? lighting.moonDirection.xyz : frame.sunDirection.xyz, AmbientIrradiance(p, up) * eclipse, AmbientIrradiance(p, -up) * eclipse);
 
 }
 
@@ -1396,17 +1448,18 @@ vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float
 
 }
 
-// Optical depth from a cloud sample towards the sun, through the column the sample stands in. Steps widen away from it: the nearby cloud sets the shading, the far side only how much light is left.
+// Optical depth from a cloud sample towards its key light, through the column the sample stands in. Steps widen away from it: the nearby cloud sets the shading, the far side only how much light is left.
 float CloudSunDepth(VolumePrimitive v, CloudColumn column, CloudSky sky, vec3 p) {
 
-    if (dot(sky.sun, vec3(1.0)) <= 1e-6 * dot(frame.sunIlluminance.rgb, vec3(1.0))) {
+    // Measured against the sky, not the sun: a key this faint shades nothing, yet the moon, a millionth of the sun, still shades the night.
+    if (dot(sky.sun, vec3(1.0)) <= 1e-3 * dot(sky.above, vec3(1.0))) {
 
         return 0.0;
 
     }
 
     int steps = max(v.kind.z, 1);
-    vec3 sun = frame.sunDirection.xyz;
+    vec3 sun = sky.sunDirection;
     float footprint = volumeFootprint;
     float slant = max(dot(normalize(p - v.params0.xyz), sun), 0.25);
     float reach = min(CloudThickness(v) * 0.7 / slant, 12000.0);
@@ -1446,7 +1499,11 @@ bool CloudNear(VolumePrimitive v, CloudColumn column, vec3 p, float span) {
     float h = (r - base) / thickness;
     float reach = 0.5 * span / thickness;
 
-    // The column here is blended from knots, so its crowns are allowed some room above what it says.
+    // Knots blend the weather map's share truly, but the towers and groups vary within a kilometre: blended, they let strides step over crowns between knots and streaked the cloud along every ray, so the probe reads them where it stands.
+    vec3 drifted = CloudDrifted(QuaternionRotate(v.axis, relative));
+
+    CloudColumnFields(v, column, drifted, r);
+
     if (h + reach <= 0.0 || h - reach > column.top + 0.1) {
 
         return false;
@@ -1460,7 +1517,7 @@ bool CloudNear(VolumePrimitive v, CloudColumn column, vec3 p, float span) {
 
     }
 
-    float heap = CloudHeap(v, column, CloudDrifted(QuaternionRotate(v.axis, relative)), clamp(r, base, base + thickness));
+    float heap = CloudHeap(v, column, drifted, clamp(r, base, base + thickness));
 
     return heap > 1.0 - column.local - 0.2 - cloudMargin - 1.5 * span * v.params2.z;
 
@@ -1487,16 +1544,16 @@ float CloudRadiusCrossing(VolumePrimitive v, vec3 origin, vec3 direction, float 
 }
 
 // Seen from far off the layer is a sheet: the same heaps the march draws, each column's share of cloud and height giving its transmittance in closed form, so there are no samples to dither or band and nothing changes character on the climb to orbit.
-void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float footprint, float cosTheta, inout VolumeResult result) {
+void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float footprint, inout VolumeResult result) {
 
     float thickness = CloudThickness(v);
 
     volumeFootprint = footprint;
 
-    // The column where the ray enters the shell guesses the cloud top; the column under that top is the one it meets.
+    // The column where the ray enters the shell places the tops; the column under them is the one it meets. Only the weather map's smooth share sets their height: a top read from the towers moved the lookup along each ray by its own noise, shearing the heaps into streaks radiating from below the eye.
     vec3 relative = origin + direction * enter - v.params0.xyz;
     CloudColumn column = CloudColumnAt(v, QuaternionRotate(v.axis, relative), length(relative));
-    float at = column.cover < 0.01 ? enter : CloudRadiusCrossing(v, origin, direction, v.params0.w + column.lift + column.top * thickness, enter, exit);
+    float at = column.cover < 0.01 ? enter : CloudRadiusCrossing(v, origin, direction, v.params0.w + column.lift + CloudMeanTop(column) * thickness, enter, exit);
 
     relative = origin + direction * at - v.params0.xyz;
 
@@ -1537,10 +1594,13 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     float into = min(1.0 / inside, path * 0.5);
     float seen = at + into;
     vec3 p = origin + direction * seen;
-    vec3 sunBody = QuaternionRotate(v.axis, frame.sunDirection.xyz);
-    float sunMu = dot(frame.sunDirection.xyz, up);
-    float sunDepth = inside * into * mu / max(sunMu, 0.05);
-    float resolved = 1.0 - smoothstep(0.3, 1.5, volumeFootprint * v.params2.z);
+    CloudSky sky = CloudSkyAt(p);
+    vec3 sunBody = QuaternionRotate(v.axis, sky.sunDirection);
+    float sunMu = dot(sky.sunDirection, up);
+    // Seen from under the layer the bases face the eye, and the light reaching them has crossed the whole column: lit like tops, far cloud glowed on the night horizon.
+    float under = 1.0 - smoothstep(v.params0.w + column.lift, v.params0.w + column.lift + height, length(origin - v.params0.xyz));
+    float sunDepth = mix(inside * into * mu, inside * height, under) / max(sunMu, 0.05);
+    float resolved = (1.0 - smoothstep(0.3, 1.5, volumeFootprint * v.params2.z)) * (1.0 - under);
 
     if (resolved > 0.0) {
 
@@ -1551,10 +1611,8 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
     }
 
-    CloudSky sky = CloudSkyAt(p);
-
     // Once a pixel spans groups of columns, the light they return depends on how much cloud stands in them: a deck a few hundred metres thick lets most of it through to the sea and reads grey, a storm's towers send back nearly all of it (two-stream reflectance of a conservative slab, g = 0.85). Weighed by the footprint along the eye rather than across the slanted ground, so nothing changes where the march hands over to the sheet; the march's look is kept for an optical depth near ten.
-    float wide = smoothstep(1500.0, 6000.0, footprint);
+    float wide = smoothstep(1500.0, 6000.0, footprint) * (1.0 - under);
     float optical = inside * height;
     float bright = mix(1.0, clamp(0.13 * optical / (1.0 + 0.13 * optical) / 0.56, 0.3, 1.6), wide);
 
@@ -1574,7 +1632,7 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
     }
 
-    vec3 light = CloudLight(v, sky, p, inside * fraction, sunDepth, 0.0, cosTheta) * bright;
+    vec3 light = CloudLight(v, sky, p, inside * fraction, sunDepth, 0.0, dot(direction, sky.sunDirection)) * bright;
     float weight = result.transmittance * (1.0 - transmittance);
 
     result.luminance += weight * v.medium.rgb * light;
@@ -1594,16 +1652,23 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     const int Stride = 4;
 
     float pixelAngle = 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
-    float cosTheta = dot(direction, frame.sunDirection.xyz);
     int budget = max(v.kind.y, 1);
 
     // A shell crossed in a few steps of the distance law is cut finer, or it would be all edge.
-    float finest = (exit - enter) / 12.0;
+    float shellFinest = (exit - enter) / 12.0;
+
+    // A steep ray crosses the clouds in their own height, however thick the shell they may rise in: from high above, steps sized to the shell stepped over whole heaps and left a hole under the eye.
+    vec3 entry = origin + direction * enter - v.params0.xyz;
+    float entryRadius = length(entry);
+    CloudColumn first = CloudColumnAt(v, QuaternionRotate(v.axis, entry), entryRadius);
+    float crossing = first.cover < 0.01 ? 1e30 : CloudMeanTop(first) * CloudThickness(v) / max(abs(dot(direction, entry / entryRadius)), 0.02);
+    float finest = min(shellFinest, max(crossing / 10.0, 24.0));
     float t = enter + jitter * min(CloudStep(v, enter), finest);
 
     CloudColumn from;
     CloudColumn to;
     CloudSky sky;
+    float cosTheta = 0.0;
     float knot = -1e30;
     float reach = CloudColumnReach;
     float skyAt = -1e30;
@@ -1611,14 +1676,16 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     int sinceSun = 2;
     int clear = Stride;
     int lit = 0;
+    float lastExtinction = 0.0;
 
     for (int i = 0; i < budget + 96 && t < exit && lit < budget; i++) {
 
-        float plain = min(CloudStep(v, t), finest);
+        float law = CloudStep(v, t);
+        float plain = min(law, finest);
 
         // Deep in cloud the eye sees little of what lies further in, so the steps lengthen; the detail a sample keeps follows the distance law alone, or the cloud in front would decide how the cloud behind it is drawn.
         float fine = plain * (1.0 + 2.0 * (1.0 - result.transmittance));
-        float footprint = max(t * pixelAngle, plain * 0.15);
+        float footprint = max(t * pixelAngle, min(law, shellFinest) * 0.15);
         bool probing = clear >= Stride;
         float span = probing ? fine * float(Stride) : fine;
         vec3 p = origin + direction * (probing ? min(t + 0.5 * span, exit) : t);
@@ -1674,6 +1741,7 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         if (s.extinction <= 1e-6) {
 
             clear++;
+            lastExtinction = 0.0;
 
             continue;
 
@@ -1684,6 +1752,7 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         if (t - skyAt > 4.0 * CloudColumnReach) {
 
             sky = CloudSkyAt(p);
+            cosTheta = dot(direction, sky.sunDirection);
             skyAt = t;
 
         }
@@ -1701,11 +1770,23 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         AccumulateSample(s, CloudLight(v, sky, p, s.extinction, sunDepth, above, cosTheta), v.medium.rgb, t - fine, fine, result);
 
+        lastExtinction = s.extinction;
+
+        // The cloud a march stops in goes on past it: kept, the last per cent let the sun's disc, a million times the sky, shine through overcast.
         if (result.transmittance < 0.01) {
+
+            result.transmittance = 0.0;
 
             return;
 
         }
+
+    }
+
+    // Out of samples inside a cloud, the rest of it still stands before the sky and the sun: taken at the last sample's density across what is left of the layer's depth.
+    if (lit >= budget && lastExtinction > 0.0 && t < exit) {
+
+        result.transmittance *= exp(-lastExtinction * min(exit - t, CloudThickness(v)));
 
     }
 
@@ -1739,7 +1820,7 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
 
         if (sheet > 0.0) {
 
-            CloudSheet(v, origin, direction, enter, exit, footprint, dot(direction, frame.sunDirection.xyz), sheeted);
+            CloudSheet(v, origin, direction, enter, exit, footprint, sheeted);
 
             result.luminance = mix(result.luminance, sheeted.luminance, sheet);
             result.transmittance = mix(result.transmittance, sheeted.transmittance, sheet);
@@ -1852,6 +1933,8 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
         AccumulateSample(s, SunScattering(shadow, sun, cosTheta, g) + skyCache + PointLightScattering(v, p), albedo, t, dt, result);
 
         if (result.transmittance < 0.005) {
+
+            result.transmittance = 0.0;
 
             break;
 

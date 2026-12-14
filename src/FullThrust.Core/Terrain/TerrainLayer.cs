@@ -15,12 +15,18 @@ public struct TerrainPoint {
 
     public double Height;
 
+    // Height without detail finer than TerrainPoint.CoverResolution, which land cover reads so that it is the same at every sample spacing finer than that.
+    public double CoverHeight;
+
     // The coarse landmass under the point, and the real relief it smooths away.
     public double Base;
     public double Relief;
 
-    // Rise of the coarse landmass per metre, measured only near sea level.
-    public double BaseSlope;
+    // Rise of the coarse landmass per metre across the surface, measured only near sea level.
+    public double3 BaseGradient;
+
+    // Metres to the sea's waterline, extrapolated along the coastline's broad slope; only a bound once past FarShore.
+    public double Shore;
 
     // 0..1 strength of the mountain belt the point lies in.
     public double Mountain;
@@ -36,8 +42,24 @@ public struct TerrainPoint {
     public double Lake;
     public double LakeLevel;
 
-    // Above zero on a lake's graded banks, rising towards the water: LakeLevel is the nearest lake's there.
+    // Above zero on a lake's graded banks, rising towards the water: LakeLevel is the nearest lake's there, and LakeShore metres to its waterline.
     public double LakeZone;
+    public double LakeShore;
+
+    // Coarsest detail land cover reads, in metres: chunks at least this fine classify the same ground the same way.
+    public const double CoverResolution = 60;
+
+    // Shore distances stop counting here.
+    public const double FarShore = 5000;
+
+    // Metres to where height crosses sea level, extrapolated along gradient's part across the surface at up.
+    public static double ShoreDistance(double height, double3 gradient, double3 up) {
+
+        var across = gradient - up * double3.Dot(gradient, up);
+
+        return Math.Min(Math.Abs(height) / Math.Max(across.Length(), 1e-6), FarShore);
+
+    }
 
 }
 

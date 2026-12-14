@@ -2,9 +2,9 @@
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 26) buffer WeatherBlock {
+layout(std430, set = 0, binding = 27) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 26) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 27) readonly buffer WeatherBlock {
 #endif
 
     vec4 local;
@@ -96,6 +96,28 @@ vec3 OvercastSky(vec3 sky, vec3 direct, vec4 systems, float under) {
     vec3 grey = vec3(dot(global, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.97, 1.0, 1.04);
 
     return mix(sky, grey * OvercastDiffuse(systems), OvercastAmount(systems) * under);
+
+}
+
+// The point on the camera's ray to worldPosition with half the fog's optical depth on each side: from high above, the fog lies down by the ground.
+vec3 FogCentre(vec3 worldPosition) {
+
+    vec3 camera = frame.cameraPosition.xyz;
+    float scale = max(weather.fog.y, 1.0);
+    float near = max(length(camera - frame.atmosphereCenter.xyz) - frame.atmosphereCenter.w, 0.0);
+    float far = max(length(worldPosition - frame.atmosphereCenter.xyz) - frame.atmosphereCenter.w, 0.0);
+    float rise = far - near;
+
+    if (abs(rise) < 1e-2) {
+
+        return mix(camera, worldPosition, 0.5);
+
+    }
+
+    // Density falls as exp(-h / scale); the height with equal fog above and below, taken from the lower end so nothing overflows.
+    float middle = min(near, far) - scale * log(0.5 * (1.0 + exp(-abs(rise) / scale)));
+
+    return mix(camera, worldPosition, clamp((middle - near) / rise, 0.0, 1.0));
 
 }
 

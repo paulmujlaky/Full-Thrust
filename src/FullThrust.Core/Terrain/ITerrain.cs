@@ -22,6 +22,9 @@ public struct TerrainSample {
     // Metres of the nearest water surface: zero for the sea, a lake's own level under it and on its banks.
     public double WaterLevel;
 
+    // Metres across the ground to the edge of that water, 0 under it: beaches, wet sand and shore plants keep to the water's side whatever the ground's height.
+    public float ShoreDistance;
+
     // Mean annual temperature in degrees Celsius, for snow and the palette.
     public float Temperature;
 

@@ -283,8 +283,73 @@ struct ScatteringResult {
 
 };
 
-// One segment added to a running integral: visibility dims direct sun (what it removes goes to lost), skylight the multiply scattered light an eclipse takes.
-void ShadowedScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhase, float miePhase, float visibility, vec3 skylight, Haze haze, inout ScatteringResult result, inout vec3 lost) {
+// Where a planet-relative ray runs through the body's shadow, the cylinder of its radius down-sun of it: [enter, exit], or both 1e30 when it misses.
+vec2 BodyShadow(vec3 origin, vec3 direction, vec3 sunDirection) {
+
+    const vec2 Missed = vec2(1e30);
+
+    vec3 o = origin - sunDirection * dot(origin, sunDirection);
+    vec3 d = direction - sunDirection * dot(direction, sunDirection);
+    float a = dot(d, d);
+    float b = dot(o, d);
+    float c = dot(o, o) - BottomRadius() * BottomRadius();
+    float enter = -1e30;
+    float exit = 1e30;
+
+    if (a > 1e-12) {
+
+        float h = b * b - a * c;
+
+        if (h <= 0.0) {
+
+            return Missed;
+
+        }
+
+        // The root that does not cancel, then the other from their product: both stay exact for a ray from orbit.
+        float q = -(b + (b < 0.0 ? -sqrt(h) : sqrt(h)));
+
+        enter = min(q / a, c / q);
+        exit = max(q / a, c / q);
+
+    } else if (c >= 0.0) {
+
+        return Missed;
+
+    }
+
+    float along = dot(direction, sunDirection);
+    float plane = -dot(origin, sunDirection) / (abs(along) > 1e-9 ? along : 1e-9);
+
+    if (along > 0.0) {
+
+        exit = min(exit, plane);
+
+    } else {
+
+        enter = max(enter, plane);
+
+    }
+
+    return enter < exit ? vec2(enter, exit) : Missed;
+
+}
+
+// The share of the stretch [t0, t1] outside the shadow BodyShadow found, and the middle of that part.
+float LitShare(float t0, float t1, vec2 shadow, out float middle) {
+
+    float before = max(min(t1, shadow.x) - t0, 0.0);
+    float after = max(t1 - max(t0, shadow.y), 0.0);
+    float lit = before + after;
+
+    middle = lit > 0.0 ? (before * (t0 + min(t1, shadow.x)) + after * (max(t0, shadow.y) + t1)) * 0.5 / lit : 0.5 * (t0 + t1);
+
+    return lit / max(t1 - t0, 1e-6);
+
+}
+
+// One segment added to a running integral, sunlit for its share outside the body's shadow as seen from lightPoint, that share's middle: from the segment's middle alone, long steps snapped the shadow's edge in the air to a hard line. Visibility dims direct sun (what it removes goes to lost), skylight the multiply scattered light an eclipse takes.
+void ShadowedScatterStep(vec3 p, float dt, vec3 lightPoint, float lit, vec3 sunDirection, float rayleighPhase, float miePhase, float visibility, vec3 skylight, Haze haze, inout ScatteringResult result, inout vec3 lost) {
 
     float r = length(p);
     float sunCos = dot(sunDirection, p / r);
@@ -293,19 +358,13 @@ void ShadowedScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhas
     vec3 stepTransmittance = exp(-m.extinction * dt);
     vec3 weight = result.transmittance * (1.0 - stepTransmittance) / max(m.extinction, vec3(1e-12));
 
-    vec3 single = Transmittance(r, sunCos) * SunVisibility(r, sunCos) * (m.rayleighScattering * rayleighPhase + m.mieScattering * miePhase);
+    float lightRadius = length(lightPoint);
+    float lightCos = dot(sunDirection, lightPoint / lightRadius);
+    vec3 single = lit > 0.0 ? Transmittance(lightRadius, lightCos) * SunVisibility(lightRadius, lightCos) * lit * (m.rayleighScattering * rayleighPhase + m.mieScattering * miePhase) : vec3(0.0);
 
     result.luminance += weight * (single * visibility + MultipleScattering(r, sunCos) * m.scattering * skylight);
     result.transmittance *= stepTransmittance;
     lost += weight * single * (1.0 - visibility);
-
-}
-
-void ScatterStep(vec3 p, float dt, vec3 sunDirection, float rayleighPhase, float miePhase, Haze haze, inout ScatteringResult result) {
-
-    vec3 lost = vec3(0.0);
-
-    ShadowedScatterStep(p, dt, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
 
 }
 
@@ -349,10 +408,16 @@ ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirect
     float rayleighPhase = RayleighPhase(cosTheta);
     float miePhase = MiePhase(cosTheta, haze);
     float dt = (end - start) / float(samples);
+    vec2 shadow = BodyShadow(origin, direction, sunDirection);
+    vec3 lost = vec3(0.0);
 
     for (int i = 0; i < samples; i++) {
 
-        ScatterStep(origin + direction * (start + (float(i) + 0.3) * dt), dt, sunDirection, rayleighPhase, miePhase, haze, result);
+        float t0 = start + float(i) * dt;
+        float middle;
+        float lit = LitShare(t0, t0 + dt, shadow, middle);
+
+        ShadowedScatterStep(origin + direction * (t0 + 0.3 * dt), dt, origin + direction * middle, lit, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
 
     }
 
@@ -366,8 +431,69 @@ ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirect
 
 }
 
+// Sky luminance per unit sun illuminance seen from a planet-relative point, marched from the point itself with steps crowding towards it, where the air is densest.
+vec3 SkyLuminanceFrom(vec3 origin, vec3 direction, vec3 sunDirection, int samples, Haze haze) {
+
+    ScatteringResult result;
+
+    result.luminance = vec3(0.0);
+    result.transmittance = vec3(1.0);
+
+    float near;
+    float far;
+
+    if (!RaySphere(origin, direction, TopRadius(), near, far) || far <= 0.0) {
+
+        return result.luminance;
+
+    }
+
+    float start = max(near, 0.0);
+    float end = far;
+    float groundNear;
+    float groundFar;
+
+    if (RaySphere(origin, direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0) {
+
+        end = min(end, groundNear);
+
+    }
+
+    float span = end - start;
+
+    if (span <= 0.0) {
+
+        return result.luminance;
+
+    }
+
+    float cosTheta = dot(direction, sunDirection);
+    float rayleighPhase = RayleighPhase(cosTheta);
+    float miePhase = MiePhase(cosTheta, haze);
+    vec2 shadow = BodyShadow(origin, direction, sunDirection);
+    vec3 lost = vec3(0.0);
+    float previous = 0.0;
+
+    for (int i = 1; i <= samples; i++) {
+
+        float u = float(i) / float(samples);
+        float t0 = start + previous * span;
+        float t1 = start + u * u * span;
+        float middle;
+        float lit = LitShare(t0, t1, shadow, middle);
+
+        ShadowedScatterStep(origin + direction * (0.5 * (t0 + t1)), t1 - t0, origin + direction * middle, lit, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
+
+        previous = u * u;
+
+    }
+
+    return result.luminance;
+
+}
+
 // Hillaire's sky-view mapping: latitude packed towards the horizon, azimuth relative to the sun.
-vec2 SkyViewUv(bool groundHit, float viewZenithCos, float lightViewCos, float viewHeight) {
+vec2 SkyViewUnit(bool groundHit, float viewZenithCos, float lightViewCos, float viewHeight) {
 
     float horizon = sqrt(max(viewHeight * viewHeight - BottomRadius() * BottomRadius(), 0.0));
     float beta = acos(clamp(horizon / viewHeight, -1.0, 1.0));
@@ -391,6 +517,14 @@ vec2 SkyViewUv(bool groundHit, float viewZenithCos, float lightViewCos, float vi
     }
 
     uv.x = sqrt(clamp(-lightViewCos * 0.5 + 0.5, 0.0, 1.0));
+
+    return uv;
+
+}
+
+vec2 SkyViewUv(bool groundHit, float viewZenithCos, float lightViewCos, float viewHeight) {
+
+    vec2 uv = SkyViewUnit(groundHit, viewZenithCos, lightViewCos, viewHeight);
 
     return vec2(UnitToSubUv(uv.x, SkyViewLutSize.x), UnitToSubUv(uv.y, SkyViewLutSize.y));
 
@@ -434,6 +568,41 @@ vec3 SkyViewLuminance(vec3 origin, vec3 direction, vec3 sunDirection) {
     float lightViewCos = dot(normalize(sunFlat + vec3(1e-7)), normalize(viewFlat + vec3(1e-7)));
 
     return texture(skyViewLut, SkyViewUv(HitsGround(origin, direction), viewZenithCos, lightViewCos, viewHeight)).rgb;
+
+}
+
+// The surface sky table: the sky-view mapping at a viewpoint this high over the ground, for every height of the sun down to SurfaceSkyNight, below which no sunlit air is left to see.
+const vec3 SurfaceSkyLutSize = vec3(64.0, 48.0, 32.0);
+const float SurfaceSkyHeight = 2.0;
+const float SurfaceSkyNight = -0.35;
+
+float SurfaceSkyRadius() {
+
+    return BottomRadius() + SurfaceSkyHeight;
+
+}
+
+// Sky luminance per unit sun illuminance as seen from the ground at a point with this up, along direction.
+vec3 SurfaceSkyLuminance(vec3 up, vec3 direction, vec3 sunDirection) {
+
+    float sunCos = dot(up, sunDirection);
+
+    if (sunCos <= SurfaceSkyNight) {
+
+        return vec3(0.0);
+
+    }
+
+    float viewHeight = SurfaceSkyRadius();
+    float viewZenithCos = dot(direction, up);
+    float horizon = -sqrt(max(1.0 - BottomRadius() * BottomRadius() / (viewHeight * viewHeight), 0.0));
+    vec3 sunFlat = sunDirection - up * sunCos;
+    vec3 viewFlat = direction - up * viewZenithCos;
+    float lightViewCos = dot(normalize(sunFlat + vec3(1e-7)), normalize(viewFlat + vec3(1e-7)));
+    vec2 uv = SkyViewUnit(viewZenithCos < horizon, viewZenithCos, lightViewCos, viewHeight);
+    float w = (sunCos - SurfaceSkyNight) / (1.0 - SurfaceSkyNight);
+
+    return texture(surfaceSkyLut, vec3(UnitToSubUv(uv.x, SurfaceSkyLutSize.x), UnitToSubUv(uv.y, SurfaceSkyLutSize.y), UnitToSubUv(w, SurfaceSkyLutSize.z))).rgb;
 
 }
 
@@ -493,14 +662,13 @@ vec3 SunIlluminanceAt(vec3 worldPosition) {
 
 }
 
-// Sky light above and light reflected by the ground below, blended by how much the normal faces up.
-vec3 AtmosphereIrradiance(vec3 worldPosition, vec3 n) {
+// Sky light above and light reflected by the ground below, blended by how much the normal faces up, for a light above the air of this illuminance and direction: the sun's, or the moon's at night.
+vec3 AtmosphereIrradianceFrom(vec3 worldPosition, vec3 n, vec3 lightDirection, vec3 sun) {
 
     vec3 p = PlanetRelative(worldPosition);
     float r = length(p);
     vec3 up = p / r;
-    float sunCos = dot(up, frame.sunDirection.xyz);
-    vec3 sun = frame.sunIlluminance.rgb;
+    float sunCos = dot(up, lightDirection);
 
     vec3 sky = texture(irradianceLut, IrradianceUv(r, sunCos)).rgb * sun;
     vec3 groundSky = texture(irradianceLut, IrradianceUv(BottomRadius(), sunCos)).rgb * sun;
@@ -529,6 +697,12 @@ vec3 AtmosphereIrradiance(vec3 worldPosition, vec3 n) {
     float t = dot(n, up) * 0.5 + 0.5;
 
     return sky * t + below * (1.0 - t);
+
+}
+
+vec3 AtmosphereIrradiance(vec3 worldPosition, vec3 n) {
+
+    return AtmosphereIrradianceFrom(worldPosition, n, frame.sunDirection.xyz, frame.sunIlluminance.rgb);
 
 }
 
@@ -668,17 +842,21 @@ ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
     float miePhase = MiePhase(cosTheta, haze);
     float previous = 0.0;
     vec3 lost = vec3(0.0);
+    vec2 shadow = BodyShadow(origin, direction, frame.sunDirection.xyz);
 
     for (int i = 1; i <= Samples; i++) {
 
         float u = 1.0 - float(Samples - i) / float(Samples);
         float t = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
-        float dt = (t - previous) * span;
+        float t0 = start + previous * span;
+        float t1 = start + t * span;
+        float middle;
+        float lit = LitShare(t0, t1, shadow, middle);
 
-        vec3 p = origin + direction * (start + (previous + t) * 0.5 * span);
+        vec3 p = origin + direction * (0.5 * (t0 + t1));
         vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
 
-        ShadowedScatterStep(p, dt, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
+        ShadowedScatterStep(p, t1 - t0, origin + direction * middle, lit, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
 
         previous = t;
 
@@ -708,7 +886,9 @@ vec3 FroxelAerialPerspective(vec3 radiance, float distance, vec2 fragCoord, floa
 
 }
 
-// Ground fog and rain haze around the camera, lit by the camera's own sky and the sunlight its clouds let through.
+vec3 NightIrradiance(vec3 p, vec3 n);
+
+// Ground fog and rain haze, lit by the sky and sun where along the ray most of it lies: lit at the camera, a camera in sunlight above the night side lit the fog below into a veil.
 vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
 
     if (weather.fog.x <= 0.0 || !AtmosphereEnabled()) {
@@ -717,10 +897,10 @@ vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
 
     }
 
-    vec3 camera = frame.cameraPosition.xyz;
-    vec3 up = normalize(PlanetRelative(camera));
-    vec3 sky = AtmosphereIrradiance(camera, up);
-    vec3 sun = SunIlluminanceAt(camera) * CloudShadow(camera);
+    vec3 lit = FogCentre(worldPosition);
+    vec3 up = normalize(PlanetRelative(lit));
+    vec3 sky = AtmosphereIrradiance(lit, up) + NightIrradiance(lit, up);
+    vec3 sun = SunIlluminanceAt(lit) * CloudShadow(lit);
 
     return ApplyWeatherFog(radiance, worldPosition, opacity, sky, sun);
 

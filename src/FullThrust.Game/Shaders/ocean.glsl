@@ -26,7 +26,6 @@ const float LakeFetch = 0.35;
 const vec3 TanninStain = vec3(0.45, 0.85, 1.7);
 const vec3 TanninDeep = vec3(0.010, 0.012, 0.006);
 const vec3 TanninShallow = vec3(0.030, 0.028, 0.014);
-const vec3 Mud = vec3(0.07, 0.055, 0.035);
 
 // Water's index of refraction, and the reflectance it gives at normal incidence.
 const float WaterIor = 1.333;
@@ -403,6 +402,11 @@ float SurfHeight(float offshore, float depth, float exposure, vec3 position, flo
 
 }
 
+// The swash front runs over water up to this many metres deep, its foam a line this many metres of depth wide; the breakers cover about this share of the surf zone on average.
+const float SwashDepth = 0.3;
+const float SwashEdge = 0.03;
+const float SurfMeanFoam = 0.18;
+
 // Surf on an exposed shore, offshore in metres from the waterline: breakers parallel to the beach march up it, whitewater trailing each, with swash lace at the waterline. x foam, y how stirred the water is.
 vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float time, float wind, float metresPerPixel) {
 
@@ -428,10 +432,15 @@ vec2 SurfFoam(float offshore, float depth, float exposure, vec3 position, float 
     float f = SurfPhase(offshore, warp, time);
     float whitewater = smoothstep(0.0, 0.02, f) * exp(-6.0 * f);
     float breakers = zone * (whitewater * (0.55 + 0.45 * lace) + 0.2 * lace);
-    float swash = swell * (1.0 - smoothstep(0.05, 0.4, depth)) * (0.35 + 0.65 * lace) * (0.65 + 0.35 * sin(time * 0.8 + warp * 4.0));
+
+    // Each spent bore runs up the last decimetres of water as a thin sheet and drains back, its foam a lace along the sheet's leading edge only; behind the edge the sheet is clear over the sand. Foam over the whole film read from any distance as a grey slab.
+    float front = SwashDepth * (0.5 + 0.5 * sin(time * 0.8 + warp * 4.0));
+    float swash = swell * exp(-abs(depth - front) / SwashEdge) * (0.3 + 0.7 * lace) * (1.0 - smoothstep(SwashDepth, 2.0 * SwashDepth, depth));
+
+    // Once a pixel spans the strands, the zone keeps their mean coverage, so it reads the same near and far.
     float drawn = 1.0 - smoothstep(2.0, 12.0, metresPerPixel);
 
-    return vec2(mix(0.3 * zone, max(breakers, swash), drawn), zone);
+    return vec2(mix(SurfMeanFoam * zone, max(breakers, swash), drawn), zone);
 
 }
 
@@ -510,33 +519,13 @@ float Caustics(WaveLayout w, vec2 plane, vec4 depthGains, float depth, float sla
 
 }
 
-// The sea floor at body-fixed plane metres, depth deep: sand near the shore, silt deeper down, with dark patches of seagrass on the flats.
-vec3 Seabed(vec3 sand, float depth, vec2 plane, vec2 dx, vec2 dy) {
+// A light's glint off every facet the pixel holds, per lux of it.
+vec3 WaterGlint(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) {
 
-    float footprint = length(abs(dx) + abs(dy));
+    float nl = max(dot(n, l), 0.0);
+    vec3 h = normalize(l + v);
 
-    // A broad warp bends the finer octave, so the patches wander like real meadows and never line up across the bay.
-    vec2 warp = vec2(SeaNoise(vec3(plane * (1.0 / 3100.0), 0.11)), SeaNoise(vec3(plane * (1.0 / 3100.0), 0.89))) - 0.5;
-    vec2 q = plane + warp * 900.0;
-    float broad = SeaNoise(vec3(q * (1.0 / 1300.0), 0.37));
-    float fine = mix(SeaNoise(vec3(q * (1.0 / 410.0), 0.83)), 0.5, smoothstep(60.0, 250.0, footprint));
-    float meadow = smoothstep(0.58, 0.75, broad * 0.7 + fine * 0.3) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
-    vec3 bottom = mix(sand, vec3(0.16, 0.15, 0.12), smoothstep(4.0, 30.0, depth));
-
-    return mix(bottom, vec3(0.035, 0.06, 0.03), meadow * 0.6);
-
-}
-
-// A matt bed lit by the key light and the sky as if no water stood over it; it reflects nothing the water above would not hide.
-vec3 BedLight(vec3 albedo, vec3 p, vec3 n, float shadow, float occlusion) {
-
-    vec3 key = lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
-    vec3 irradiance = AmbientIrradiance(p, n);
-    vec3 sky = vec3(0.0);
-
-    CloudOvercast(p, n, key, irradiance, sky);
-
-    return albedo / PI * (key * max(dot(n, KeyLightDirection()), 0.0) * shadow + irradiance * EclipseSkylight(p) * occlusion);
+    return DistributionGgx(max(dot(n, h), 0.0), roughness) * VisibilitySmithGgx(max(dot(n, v), 1e-4), nl, roughness) * FresnelSchlick(max(dot(v, h), 0.0), f0) * nl;
 
 }
 
@@ -547,7 +536,9 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     float roughness = clamp(surface.roughness, 0.03, 1.0);
     float nv = max(dot(n, v), 1e-4);
     vec3 l = KeyLightDirection();
-    vec3 key = lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
+    vec3 key = KeyIlluminanceAt(p);
+    vec3 secondaryDirection;
+    vec3 secondary = SecondaryIlluminanceAt(p, secondaryDirection);
     vec3 f0 = vec3(WaterF0);
 
     // Reflections from waves turned away from the eye would see the sea itself; they skim the horizon instead.
@@ -569,14 +560,19 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     // The scene pyramid's coarse levels magnify into boxes under rough water: the scene stays sharp and the sky carries the blur.
     vec3 reflected = SceneReflection(p, r, min(roughness, 0.12), sky) * fresnel;
 
-    // The sun's glint off every facet the pixel holds.
-    float nl = max(dot(n, l), 0.0);
-    vec3 h = normalize(l + v);
-    vec3 glint = DistributionGgx(max(dot(n, h), 0.0), roughness) * VisibilitySmithGgx(nv, nl, roughness) * FresnelSchlick(max(dot(v, h), 0.0), f0) * nl * key * shadow;
+    // The sun's glint off every facet the pixel holds, and the moon's.
+    vec3 glint = WaterGlint(n, v, l, roughness, f0) * key * shadow;
+
+    if (dot(secondary, vec3(1.0)) > 0.0) {
+
+        glint += WaterGlint(n, v, secondaryDirection, roughness, f0) * secondary;
+
+    }
 
     // Light entering the water: the key light along its refracted path, and the sky's.
     float sunHeight = max(dot(up, l), 0.0);
-    vec3 entering = (key * sunHeight * shadow + irradiance) * (1.0 - WaterF0);
+    vec3 overhead = key * sunHeight * shadow + secondary * max(dot(up, secondaryDirection), 0.0);
+    vec3 entering = (overhead + irradiance) * (1.0 - WaterF0);
     vec3 down = refract(-l, up, 1.0 / WaterIor);
     float sunSlant = 1.0 / max(-dot(down, up), 0.2);
 
@@ -585,7 +581,7 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
 
     // The bed, dimmed by the water above it and along the view; the column glows by its scattering where the bed has faded.
     vec3 column = exp(-extinction * volume.path);
-    vec3 lit = volume.bed + volume.bedAlbedo / PI * (key * sunHeight * shadow + irradiance);
+    vec3 lit = volume.bed + volume.bedAlbedo / PI * (overhead + irradiance);
     vec3 bed = lit * column * exp(-extinction * volume.depth * sunSlant);
     vec3 scattered = water / PI * entering * (1.0 - column);
 
@@ -596,7 +592,7 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     vec3 transmitted = (bed + scattered + glow) * (1.0 - fresnel);
 
     // Foam scatters like a matt white surface lying on the water.
-    vec3 foam = vec3(0.8) / PI * (key * max(dot(up, l), 0.0) * shadow + irradiance);
+    vec3 foam = vec3(0.8) / PI * (overhead + irradiance);
 
     return mix(reflected + glint + transmitted, foam, clamp(surface.foam, 0.0, 1.0));
 

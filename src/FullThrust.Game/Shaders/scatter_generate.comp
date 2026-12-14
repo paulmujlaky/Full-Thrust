@@ -14,9 +14,13 @@ layout(push_constant) uniform Push {
 } pc;
 
 // Mirrors TerrainVertex in FullThrust.Core/Terrain/TerrainChunkBuilder.cs, read as floats.
-const uint VertexFloats = 23u;
+const uint VertexFloats = 25u;
 const uint Quads = 32u;
 const uint Side = Quads + 1u;
+
+// Metres from the water's edge over which shore plants thrive, and the wavelength at which borders between covers wander: fixed, so a chunk of any level draws the same ground.
+const float ShoreReach = 80.0;
+const float MarginWavelength = 32.0;
 
 vec3 Fetch3(uint vertex, uint offset) {
 
@@ -182,8 +186,9 @@ void main() {
     vec3 p2 = Fetch3(tri.z, 0u);
     vec3 position = p0 * w.x + p1 * w.y + p2 * w.z;
     vec3 normal = normalize(Fetch3(tri.x, 3u) * w.x + Fetch3(tri.y, 3u) * w.y + Fetch3(tri.z, 3u) * w.z);
-    vec3 morph = Fetch3(tri.x, 10u) * w.x + Fetch3(tri.y, 10u) * w.y + Fetch3(tri.z, 10u) * w.z;
+    vec3 morph = Fetch3(tri.x, 11u) * w.x + Fetch3(tri.y, 11u) * w.y + Fetch3(tri.z, 11u) * w.z;
     float height = Fetch1(tri.x, 9u) * w.x + Fetch1(tri.y, 9u) * w.y + Fetch1(tri.z, 9u) * w.z;
+    float shoreDistance = Fetch1(tri.x, 10u) * w.x + Fetch1(tri.y, 10u) * w.y + Fetch1(tri.z, 10u) * w.z;
     vec4 surface = unpackUnorm4x8(FetchBits(tri.x, 6u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 6u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 6u)) * w.z;
     vec4 weights0 = unpackUnorm4x8(FetchBits(tri.x, 7u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 7u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 7u)) * w.z;
     vec4 weights1 = unpackUnorm4x8(FetchBits(tri.x, 8u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 8u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 8u)) * w.z;
@@ -197,14 +202,14 @@ void main() {
     float slopeCos = dot(normal, up);
     float latitude = degrees(asin(clamp(abs(up.y), 0.0, 1.0)));
 
-    // Only bodies with seas have a shoreline at height zero.
+    // Only bodies with seas have shores; the builder measures them across the ground, so low ground inland is no shore.
     bool ocean = g.center.w > 0.5;
-    float shore = ocean ? 1.0 - smoothstep(0.5, 2.5, height) : 0.0;
+    float shore = ocean ? 1.0 - smoothstep(ShoreReach * 0.25, ShoreReach, shoreDistance) : 0.0;
     vec3 ground = SrgbToLinear(surface.rgb);
 
     // A vertex's cover, picked by its weight against smooth noise so margins between covers wander instead of following the grid.
-    uvec3 covers = uvec3(FetchBits(tri.x, 18u), FetchBits(tri.y, 18u), FetchBits(tri.z, 18u));
-    float margin = FractalNoise(cell, jitter, max(cells / 24u, 1u), 31u);
+    uvec3 covers = uvec3(FetchBits(tri.x, 20u), FetchBits(tri.y, 20u), FetchBits(tri.z, 20u));
+    float margin = FractalNoise(cell, jitter, uint(max(MarginWavelength / layer.params.y, 1.0)), 31u);
     uint cover = margin < w.x ? covers.x : margin < w.x + w.y ? covers.y : covers.z;
     bvec3 wet = bvec3(covers.x - 1u <= 1u, covers.y - 1u <= 1u, covers.z - 1u <= 1u);
 

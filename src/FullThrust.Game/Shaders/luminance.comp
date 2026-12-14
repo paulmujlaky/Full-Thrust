@@ -37,8 +37,8 @@ void main() {
         vec2 centred = (vec2(pixel) / vec2(size) - 0.5) * 2.0;
         float weight = 1.0 - 0.6 * min(dot(centred, centred), 1.0);
 
-        // Black space would drag the average down and wash out a planet in view, so it barely counts.
-        weight *= 0.02 + smoothstep(1e-3, 1e-2, luminance);
+        // Black space does not count: at even a fiftieth of a pixel's weight, the space round a small planet outweighed it and blew it out. A frame with nothing brighter falls back to its plain mean.
+        weight *= smoothstep(1e-3, 1e-2, luminance);
 
         value = vec4(log2(max(luminance, 1e-4)) * weight, weight, luminance * weight, luminance);
 

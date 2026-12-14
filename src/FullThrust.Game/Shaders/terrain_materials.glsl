@@ -12,8 +12,8 @@ struct TerrainBody {
     ivec4 macroLayers1;
     vec4 macroScale0;
     vec4 macroScale1;
-    vec4 settlements;
-    vec4 streets;
+    vec4 macroRoughnessShift0;
+    vec4 macroRoughnessShift1;
     vec4 site;
     vec4 pad;
     vec4 canopy;
@@ -254,8 +254,8 @@ float TileFade(float metresPerPixel, float scale) {
 
 }
 
-// The fine set up close, carried by the macro set's broader variation, which takes over alone once the fine one fades. Fade is the material's total weight.
-DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 dx, vec3 dy, vec3 normal, float metresPerPixel, out float fade) {
+// The fine set up close, carried by the macro set's broader variation, which takes over alone once the fine one fades. Fade is the material's total weight; as it falls every property returns to the plain surface's, baseRoughness for roughness: a faded material once read as roughness zero, and glossed a ring of ground at the range where it faded.
+DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 dx, vec3 dy, vec3 normal, float metresPerPixel, float baseRoughness, out float fade) {
 
     int layer = channel < 4 ? body.layers0[channel] : body.layers1[channel - 4];
     float scale = channel < 4 ? body.tileScale0[channel] : body.tileScale1[channel - 4];
@@ -269,18 +269,21 @@ DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 d
     result.albedo = vec3(1.0);
     result.height = 0.0;
     result.normal = vec3(0.0);
-    result.roughness = 0.0;
+    result.roughness = baseRoughness;
     result.occlusion = 1.0;
 
     if (far > 0.0) {
 
         // Only the macro set's broad variation is wanted, blended evenly and softly: on aerial sets height follows brightness, sharp seams would outline each copy, and so would its strong cavity occlusion.
-        result = SampleDetail(macroLayer, position, dx, dy, normal, macroScale, 2.5, 3.0, 0.0, near < 0.99, body.macroInverseMean[channel]);
-        vec3 excess = result.albedo - 1.0;
+        DetailSample broad = SampleDetail(macroLayer, position, dx, dy, normal, macroScale, 2.5, 3.0, 0.0, near < 0.99, body.macroInverseMean[channel]);
+        vec3 excess = broad.albedo - 1.0;
+        float shifted = clamp(broad.roughness + (channel < 4 ? body.macroRoughnessShift0[channel] : body.macroRoughnessShift1[channel - 4]), 0.0, 1.0);
 
-        result.albedo = 1.0 + 0.5 * excess / (1.0 + 2.0 * abs(excess));
-        result.normal *= far * 0.6;
-        result.occlusion = mix(1.0, result.occlusion, 0.3);
+        result.albedo = 1.0 + far * 0.5 * excess / (1.0 + 2.0 * abs(excess));
+        result.height = broad.height;
+        result.normal = broad.normal * far * 0.6;
+        result.roughness = mix(baseRoughness, shifted, far);
+        result.occlusion = mix(1.0, broad.occlusion, 0.3 * far);
 
     }
 
@@ -292,8 +295,8 @@ DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 d
         result.albedo = mix(result.albedo, carried, near);
         result.height = mix(result.height, fine.height, near);
         result.normal = result.normal * (1.0 - 0.5 * near) + fine.normal * near;
-        result.roughness = far > 0.0 ? mix(result.roughness, fine.roughness, near) : fine.roughness;
-        result.occlusion = far > 0.0 ? mix(result.occlusion, fine.occlusion, near) : fine.occlusion;
+        result.roughness = mix(result.roughness, fine.roughness, near);
+        result.occlusion = mix(result.occlusion, fine.occlusion, near);
 
     }
 

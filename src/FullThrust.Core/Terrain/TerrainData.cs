@@ -25,25 +25,6 @@ public sealed class TerrainData {
     // Heights below zero are covered by water; ground contact treats the sea surface as solid.
     public bool Ocean { get; set; }
 
-    // Night-side city lights: luminance of a dense core in cd/m2, 0 for none.
-    public double CityLights { get; set; }
-
-    // Mean spacing in metres of the places on the town and city lattices.
-    public double TownSpacing { get; set; } = 9000;
-
-    public double CitySpacing { get; set; } = 70000;
-
-    // Share of habitable land inside settled regions.
-    public double Settled { get; set; } = 0.35;
-
-    // Street grids inside places, in metres: the side of a block and the lit width of a street.
-    public double BlockLength { get; set; } = 140;
-
-    public double StreetWidth { get; set; } = 14;
-
-    // Mean spacing in metres of the lit farmsteads scattered through settled country.
-    public double FarmSpacing { get; set; } = 1500;
-
     public double OrbitalDetailScale { get; set; } = 1;
 
     public Dictionary<string, double[]> Colors { get; set; } = [];
@@ -82,6 +63,9 @@ public sealed class TerrainMaterialData {
     // Metres between the texture's lowest and highest points, for parallax; 0 leaves it flat.
     public double Relief { get; set; } = 0.04;
 
+    // Roughness the texture's own map is lifted to start from, its variation kept above: some scans were taken damp.
+    public double RoughnessFloor { get; set; }
+
 }
 
 public sealed class GroundCoverData {
@@ -95,6 +79,8 @@ public sealed class GroundCoverData {
     public double TileSize { get; set; } = 3;
 
     public double Relief { get; set; } = 0.03;
+
+    public double RoughnessFloor { get; set; }
 
     // Linear albedo it averages to; empty takes the texture's own mean.
     public double[] Color { get; set; } = [];

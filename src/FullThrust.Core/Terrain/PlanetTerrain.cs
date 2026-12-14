@@ -12,6 +12,11 @@ public sealed class PlanetTerrain : ITerrain {
     private readonly bool _cratered;
     private readonly uint _seed;
 
+    // Metres inland from the sea's waterline that beach sand, then dunes, reach, and the most the dunes rise.
+    public const float BeachReach = 45;
+    private const float DuneReach = 160;
+    private const double DuneHeight = 8;
+
     public PlanetTerrain(TerrainData data, double radius, Landmass landmass) {
 
         _radius = radius;
@@ -73,7 +78,7 @@ public sealed class PlanetTerrain : ITerrain {
     public TerrainSample Sample(double3 direction, double resolution) {
 
         var point = Evaluate(direction, resolution, _layers.Length);
-        var sample = new TerrainSample { Height = point.Height };
+        var sample = new TerrainSample { Height = point.Height, ShoreDistance = (float)TerrainPoint.FarShore };
 
         if (_cratered) {
 
@@ -97,8 +102,10 @@ public sealed class PlanetTerrain : ITerrain {
 
                 // A bank that sinks below the lake's level outside its rim is dry ground held apart from it, measured from the sea: measured from the lake it read as a waterline the rim never lets the water reach.
                 var bank = point.LakeZone > 0 && sea < 0.5f && point.Height >= point.LakeLevel;
+                var lakeside = point.Lake > sea || bank;
 
-                sample.WaterLevel = point.Lake > sea || bank ? point.LakeLevel : 0;
+                sample.WaterLevel = lakeside ? point.LakeLevel : 0;
+                sample.ShoreDistance = sample.Water >= 0.5f ? 0 : (float)(lakeside ? point.LakeShore : point.Shore);
 
             }
 
@@ -142,7 +149,7 @@ public sealed class PlanetTerrain : ITerrain {
         }
 
         var patch = Noise.Fbm(point.Position / 7_000, _seed + 1301, 4, 0.55);
-        var temperature = Climate.Temperature(point.Direction, point.Height) + 2.5 * patch;
+        var temperature = Climate.Temperature(point.Direction, point.CoverHeight) + 2.5 * patch;
 
         sample.Temperature = (float)temperature;
 
@@ -160,16 +167,16 @@ public sealed class PlanetTerrain : ITerrain {
 
         }
 
-        if (point.Height < 3 && moisture > 0.55 && temperature > 12) {
+        if (point.CoverHeight < 3 && moisture > 0.55 && temperature > 12) {
 
             return temperature > 22 ? TerrainCover.Mangrove : TerrainCover.Wetland;
 
         }
 
-        // Low ground on a coastal plain is beach sand, then dunes held by scrub and grass rather than trees.
-        if (_ocean && point.Height < 2.5 && point.Lake <= 0 && point.Base < 15) {
+        // The sea's own shore is beach sand, then dunes held by scrub and grass rather than trees; low ground further inland is plain, marsh or forest like any other.
+        if (_ocean && sample.WaterLevel == 0 && sample.ShoreDistance < DuneReach && point.CoverHeight < DuneHeight) {
 
-            return point.Height < 0.8 ? TerrainCover.Bare : temperature > 16 ? TerrainCover.Shrub : TerrainCover.Grass;
+            return sample.ShoreDistance < BeachReach ? TerrainCover.Bare : temperature > 16 ? TerrainCover.Shrub : TerrainCover.Grass;
 
         }
 

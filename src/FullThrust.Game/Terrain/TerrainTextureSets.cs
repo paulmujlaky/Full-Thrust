@@ -4,6 +4,9 @@ using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Terrain;
 
+// A texture set's averages: linear albedo, height and roughness as stored, floor applied.
+public readonly record struct TextureSetMean(float3 Color, float Height, float Roughness);
+
 // Terrain texture sets as two BC3 arrays with full mip chains, level by level with every layer in turn: albedo with height, and the packed surface maps.
 public sealed class TerrainTextureSets {
 
@@ -29,8 +32,8 @@ public sealed class TerrainTextureSets {
 
     public int MipLevels { get; }
 
-    // Sets smaller than the largest are resampled up to it; means gets each set's linear mean colour, and its mean height in w. Flattened sets lose their broad variation, which a macro set supplies.
-    public static TerrainTextureSets Load(string root, IReadOnlyList<string> ids, IReadOnlySet<string> flatten, float4[] means) {
+    // Sets smaller than the largest are resampled up to it; means gets each set's averages. Flattened sets lose their broad variation, which a macro set supplies; a set with a roughness floor has its map lifted to start there.
+    public static TerrainTextureSets Load(string root, IReadOnlyList<string> ids, IReadOnlySet<string> flatten, IReadOnlyDictionary<string, float> roughnessFloors, TextureSetMean[] means) {
 
         var size = 0;
 
@@ -80,6 +83,8 @@ public sealed class TerrainTextureSets {
                 var a = Resample(arm, size);
                 var sum = double3.Zero;
                 var heights = 0.0;
+                var roughness = 0.0;
+                var floor = roughnessFloors.GetValueOrDefault(id);
 
                 for (var i = 0; i < size * size; i++) {
 
@@ -90,19 +95,21 @@ public sealed class TerrainTextureSets {
                     albedoLevel[o + 2] = d[o + 2];
                     albedoLevel[o + 3] = h[o];
 
-                    surfaceLevel[o] = a[o + 1];
+                    surfaceLevel[o] = (byte)Math.Round(255 * floor + a[o + 1] * (1 - floor));
                     surfaceLevel[o + 1] = n[o + 1];
                     surfaceLevel[o + 2] = a[o];
                     surfaceLevel[o + 3] = n[o];
 
                     sum += new double3(SrgbToLinear(d[o]), SrgbToLinear(d[o + 1]), SrgbToLinear(d[o + 2]));
                     heights += h[o] / 255.0;
+                    roughness += surfaceLevel[o] / 255.0;
 
                 }
 
-                var mean = sum / (size * size);
+                var count = (double)size * size;
+                var mean = sum / count;
 
-                means[layer] = new float4((float)mean.X, (float)mean.Y, (float)mean.Z, (float)(heights / (size * size)));
+                means[layer] = new TextureSetMean(new float3((float)mean.X, (float)mean.Y, (float)mean.Z), (float)(heights / count), (float)(roughness / count));
 
             }
 

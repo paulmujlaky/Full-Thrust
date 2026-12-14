@@ -41,8 +41,6 @@ public sealed class SceneLighting {
     private static readonly double MoonKeyMoonHeight = Math.Sin(2 * Math.PI / 180);
     private const double MoonKeyMinimumLux = 0.004;
 
-    private static readonly double MoonFadeSunHeight = Math.Sin(-10 * Math.PI / 180);
-
     private int _anchorBody = -1;
     private double3 _anchor;
 
@@ -92,7 +90,7 @@ public sealed class SceneLighting {
 
     public float KeyAngularRadius => MoonIsKey ? MoonAngularRadius : MathF.Acos(SunCosAngularRadius);
 
-    // The night sky around the camera in lux, moonlit air included: on a surface facing up, and facing down.
+    // Starlight, airglow and skyglow in lux, the same the whole night side over: on a surface facing up, and facing down.
     public float3 NightSkyUp { get; private set; }
 
     public float3 NightSkyDown { get; private set; }
@@ -155,27 +153,14 @@ public sealed class SceneLighting {
         UpdateMoon(system, universalTime, camera, body, up, double3.Normalize(direction));
 
         var moonHeight = double3.Dot(up, SpaceMath.ToDouble(MoonDirection));
-        var night = float3.Zero;
-        var moonGround = float3.Zero;
 
         CameraAltitude = (float)Math.Max(distance - body.Radius, 0);
 
-        if (body.AtmosphereModel is { } air) {
-
-            // Against twilight and daylight moonlight is lost, and shaders skip it once it is zero.
-            MoonIlluminance *= (float)(1 - SmoothStep(MoonFadeSunHeight, MoonKeySunHeight * 0.75, sunHeight));
-
-            // The moonlit sky by the same rule as the daylit one; the ground returns it and the moon's own light.
-            var density = CameraAltitude < air.Height ? body.SampleAtmosphere(CameraAltitude).Pressure / air.SurfacePressure : 0;
-            var moonSky = MoonIlluminance * SpaceMath.ToFloat(SkyTint) * (float)(SkyFraction * density * SmoothStep(-0.12, 0.25, moonHeight));
-
-            night = NightSkyLight + moonSky;
-            moonGround = MoonIlluminance * (float)(Math.Max(moonHeight, 0) * density);
-
-        }
+        // Shaders light the moonlit air and ground at each point by where the moon stands there; what is left is the same the whole night side over.
+        var night = body.AtmosphereModel is not null ? NightSkyLight : float3.Zero;
 
         NightSkyUp = night;
-        NightSkyDown = (night + moonGround) * (float)PlanetAlbedo;
+        NightSkyDown = night * (float)PlanetAlbedo;
         MoonIsKey = sunHeight < MoonKeySunHeight && moonHeight > MoonKeyMoonHeight && MoonIlluminance.Y > MoonKeyMinimumLux;
 
     }

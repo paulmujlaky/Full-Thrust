@@ -36,6 +36,8 @@ public sealed class LandmassLayer(Landmass landmass, double radius) : ITerrainLa
         point.Base = landmass.Sample(LandmassChannel.Height, point.Direction);
         point.Relief = Math.Max(landmass.Sample(LandmassChannel.Relief, point.Direction), 0);
         point.Height = point.Base;
+        point.CoverHeight = point.Base;
+        point.Shore = TerrainPoint.FarShore;
 
         if (Math.Abs(point.Base) > 600) {
 
@@ -50,7 +52,8 @@ public sealed class LandmassLayer(Landmass landmass, double radius) : ITerrainLa
         var de = landmass.Sample(LandmassChannel.Height, double3.Normalize(d + east * step)) - point.Base;
         var dn = landmass.Sample(LandmassChannel.Height, double3.Normalize(d + north * step)) - point.Base;
 
-        point.BaseSlope = Math.Sqrt(de * de + dn * dn) / Reach;
+        point.BaseGradient = (east * de + north * dn) / Reach;
+        point.Shore = TerrainPoint.ShoreDistance(point.Base, point.BaseGradient, d);
 
     }
 
@@ -63,6 +66,9 @@ public sealed class CoastLayer(TerrainLayerData data, uint seed) : ITerrainLayer
     private readonly double _amplitude = data.Get("amplitude", 60);
     private readonly double _band = data.Get("band", 350);
     private readonly double _wavelength = data.Get("wavelength", 24_000);
+
+    // Octaves at least this long give the coastline the slope shore distances follow; the finer ones only wrinkle it.
+    private const double SlopeWavelength = 400;
 
     public double Lowest => -_amplitude;
 
@@ -78,9 +84,12 @@ public sealed class CoastLayer(TerrainLayerData data, uint seed) : ITerrainLayer
 
         }
 
-        var amplitude = Math.Clamp(point.BaseSlope * _shift, 0.4, _amplitude);
+        var amplitude = Math.Clamp(point.BaseGradient.Length() * _shift, 0.4, _amplitude);
+        var noise = Noise.Fbm(point.Position / _wavelength, seed + 101, 12, 0.58, point.Resolution / _wavelength, TerrainPoint.CoverResolution / _wavelength, SlopeWavelength / _wavelength, out var broad, out var slope);
 
-        point.Height += share * amplitude * Noise.Fbm(point.Position / _wavelength, seed + 101, 12, 0.58, point.Resolution / _wavelength);
+        point.Height += share * amplitude * noise;
+        point.CoverHeight += share * amplitude * broad;
+        point.Shore = TerrainPoint.ShoreDistance(point.Height, point.BaseGradient + slope * (share * amplitude / _wavelength), point.Direction);
 
     }
 
@@ -226,6 +235,7 @@ public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLa
         }
 
         point.Height += sum;
+        point.CoverHeight += sum;
 
     }
 
@@ -255,7 +265,9 @@ public sealed class HillLayer(TerrainLayerData data, uint seed) : ITerrainLayer 
 
         // Faded out towards the coast the layers before drew, so the shore leaves the water as their slope does: added in full, a hill stood as a cliff its own height along the waterline, stepping round the mesh's triangles.
         var coast = Math.Abs(point.Height);
-        var delta = amplitude * Noise.Fbm(point.Position / _wavelength, seed + 401, 13, 0.5, point.Resolution / _wavelength) * Noise.SmoothStep(0, _coastRise, coast);
+        var hills = Noise.Fbm(point.Position / _wavelength, seed + 401, 13, 0.5, point.Resolution / _wavelength, TerrainPoint.CoverResolution / _wavelength, double.PositiveInfinity, out var broad, out _);
+        var delta = amplitude * hills * Noise.SmoothStep(0, _coastRise, coast);
+        var coverDelta = amplitude * broad * Noise.SmoothStep(0, _coastRise, Math.Abs(point.CoverHeight));
 
         // Ground roughness below the hills' range: hummocks and hollows of a metre or less.
         if (point.Resolution < 3) {
@@ -265,6 +277,7 @@ public sealed class HillLayer(TerrainLayerData data, uint seed) : ITerrainLayer 
         }
 
         point.Height += Held(point.Height, delta);
+        point.CoverHeight += Held(point.CoverHeight, coverDelta);
 
     }
 
@@ -325,12 +338,18 @@ public sealed class ValleyLayer(TerrainLayerData data, uint seed) : ITerrainLaye
 
         // A valley floor stays above the sea, so hill country does not flood into inlets; only coastal mountains are cut into fjords.
         var fjord = point.Mountain * (1 - Noise.SmoothStep(100, 400, point.Base));
-        var room = Math.Max(point.Height - 2, 0);
 
-        // Eased onto the deepest cut the ground has room for: stopping dead at it left a kink round every floor.
-        var held = room > 1e-6 ? room * (1 - Math.Exp(-depth / room)) : 0;
+        point.Height -= double.Lerp(Held(point.Height, depth), depth, fjord);
+        point.CoverHeight -= double.Lerp(Held(point.CoverHeight, depth), depth, fjord);
 
-        point.Height -= double.Lerp(held, depth, fjord);
+    }
+
+    // Eased onto the deepest cut the ground has room for: stopping dead at it left a kink round every floor.
+    private static double Held(double height, double depth) {
+
+        var room = Math.Max(height - 2, 0);
+
+        return room > 1e-6 ? room * (1 - Math.Exp(-depth / room)) : 0;
 
     }
 
@@ -495,20 +514,23 @@ public sealed class LakeLayer : ITerrainLayer {
         }
 
         var level = basin.Level;
-        var bank = level + 0.4;
+        var bank = level + BankRise;
 
         if (s < 1) {
 
             // The bed alone, level where it meets the bank: keeping lower ground that was there left a wall along the rim.
             var u = 1 - s * s;
 
-            point.Height = bank - (basin.Depth + 0.4) * u * u;
+            point.Height = bank - (basin.Depth + BankRise) * u * u;
+            point.CoverHeight = point.Height;
 
         } else {
 
             var t = s - 1;
+            var blend = t * t * t * (t * (t * 6 - 15) + 10);
 
-            point.Height = bank + (point.Height - bank) * (t * t * t * (t * (t * 6 - 15) + 10));
+            point.Height = bank + (point.Height - bank) * blend;
+            point.CoverHeight = bank + (point.CoverHeight - bank) * blend;
 
         }
 
@@ -518,6 +540,7 @@ public sealed class LakeLayer : ITerrainLayer {
             point.Lake = 1;
             point.LakeLevel = level;
             point.LakeZone = 2;
+            point.LakeShore = 0;
 
             return;
 
@@ -525,12 +548,19 @@ public sealed class LakeLayer : ITerrainLayer {
 
         if (2 - s > point.LakeZone) {
 
+            // The bed meets the level where (1 - s^2)^2 has fallen to the bank's rise over the depth below it.
+            var waterline = Math.Sqrt(1 - Math.Sqrt(BankRise / (basin.Depth + BankRise)));
+
             point.LakeLevel = level;
             point.LakeZone = 2 - s;
+            point.LakeShore = Math.Max(s - waterline, 0) * basin.Radius * ragged;
 
         }
 
     }
+
+    // Metres the bank stands above the lake's level where the bed meets it.
+    private const double BankRise = 0.4;
 
     // Lakes too small for the sample spacing are left out; the mesh morph eases them in as the spacing shrinks.
     private double RadiusOf((long X, long Y, long Z) cell) {
@@ -642,6 +672,7 @@ public sealed class CraterLayer : ITerrainLayer {
     public void Apply(ref TerrainPoint point) {
 
         var amplitude = (20 + _roughness * point.Relief) * (1 - 0.6 * point.Mare);
+        var before = point.Height;
 
         point.Height += amplitude * Noise.Fbm(point.Position / 7_000, _seed, 14, 0.5, point.Resolution / 7_000);
 
@@ -651,6 +682,7 @@ public sealed class CraterLayer : ITerrainLayer {
         _field.Apply(point.Direction, point.Resolution, point.Mare, ref height, ref feature);
 
         point.Height = height;
+        point.CoverHeight += height - before;
         point.Ejecta = feature;
 
     }

@@ -168,6 +168,12 @@ public sealed class TerrainSites {
 
             var wasWater = sample.Water >= 0.5f;
 
+            // The raised land draws its own coast, climbing off the sea floor across the outer half of its reach.
+            var x = Math.Clamp((t - 0.5) / 0.5, 0, 1);
+            var rise = (_minimum[i] + 1 - sample.Height) * 6 * x * (1 - x) / (0.5 * _land[i] * ragged);
+            var shore = (float)Math.Min(Math.Max(target, 0) / Math.Max(rise, 1e-6), TerrainPoint.FarShore);
+
+            sample.ShoreDistance = wasWater ? shore : Math.Max(sample.ShoreDistance, shore);
             sample.Height = target;
 
             var sea = (float)(1 - Noise.SmoothStep(-0.25, 0.25, target));

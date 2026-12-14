@@ -1,0 +1,29 @@
+#version 450
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 1, binding = 0, rgba8) uniform readonly image3D source;
+layout(set = 1, binding = 1, rgba8) uniform writeonly image3D target;
+
+// One mip of a noise volume: each texel the mean of the eight below it. The sizes are powers of two, so every level halves exactly and still tiles.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+
+    if (any(greaterThanEqual(texel, imageSize(target)))) {
+
+        return;
+
+    }
+
+    vec4 sum = vec4(0.0);
+
+    for (int i = 0; i < 8; i++) {
+
+        sum += imageLoad(source, texel * 2 + ivec3(i & 1, (i >> 1) & 1, i >> 2));
+
+    }
+
+    imageStore(target, texel, sum * 0.125);
+
+}

@@ -172,18 +172,10 @@ void main() {
     float range = layer.params.x;
     uint kind = uint(p.info.w) & 0xFFu;
 
-    // Thinning: the quality setting everywhere, and grass also with distance, keeping a stable subset.
-    float keep = views.wind.w;
+    // Thinning: the quality setting everywhere, and with distance a stable subset whose survivors grow to cover the same ground.
+    float thinning = DistanceThinning(kind, layer, distanceToCamera);
+    float keep = views.wind.w * thinning * Handover(layer, distanceToCamera);
 
-    if (kind == KindGrass && layer.params.z <= 0.0) {
-
-        keep *= mix(1.0, 0.35, smoothstep(0.25 * range, range, distanceToCamera));
-
-    }
-
-    float thinning = TreeThinning(kind, layer, distanceToCamera);
-
-    keep *= thinning;
     frame.scale *= inversesqrt(thinning);
 
     float chance = Unit(Pcg3d(uvec3(floatBitsToUint(instance.position.x), floatBitsToUint(instance.position.z), instance.prototype)).x);

@@ -52,6 +52,19 @@ vec4 HistorySample(vec2 uv, vec2 size) {
 
 }
 
+// Colour squeezed below one by its brightest channel, reversibly (Karis 2014): averaged in linear light, the few bright samples of thin cloud backlit by the sun set the whole neighbourhood's box and blend, and it flickers.
+vec4 Compress(vec4 c) {
+
+    return vec4(c.rgb / (1.0 + max(max(c.r, c.g), c.b)), c.a);
+
+}
+
+vec4 Expand(vec4 c) {
+
+    return vec4(c.rgb / max(1.0 - max(max(c.r, c.g), c.b), 1e-6), c.a);
+
+}
+
 // Pulls history along the line to the neighbourhood's mean until it fits the box; clamping each channel apart shifts its hue and flickers.
 vec4 ClipTowards(vec4 previous, vec4 mean, vec4 extent) {
 
@@ -92,7 +105,7 @@ void main() {
 
         for (int x = -1; x <= 1; x++) {
 
-            vec4 neighbour = texelFetch(current, clamp(pixel + ivec2(x, y), ivec2(0), size - 1), 0);
+            vec4 neighbour = Compress(texelFetch(current, clamp(pixel + ivec2(x, y), ivec2(0), size - 1), 0));
 
             sum += neighbour;
             squares += neighbour * neighbour;
@@ -106,7 +119,7 @@ void main() {
     vec4 spread = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * 1.5;
 
     // Time averages the march's dither; a little of the neighbourhood steadies what the first frames of new ground show.
-    now = mix(now, mean, 0.4);
+    now = mix(Compress(now), mean, 0.4);
 
     // History lives on the centres of the 2x2 blocks, where the march casts its rays: a still camera reads it texel for texel, never resampled.
     vec2 centre = vec2(pixel) * 2.0 + 1.0;
@@ -151,7 +164,7 @@ void main() {
 
     if (clip.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 
-        imageStore(resolved, pixel, now);
+        imageStore(resolved, pixel, Expand(now));
 
         return;
 
@@ -159,11 +172,11 @@ void main() {
 
     // Last frame resolved onto the same block centres.
     vec2 historyUv = uv * frame.viewport.xy / (2.0 * vec2(size));
-    vec4 previous = ClipTowards(HistorySample(historyUv, vec2(size)), mean, spread);
+    vec4 previous = ClipTowards(Compress(HistorySample(historyUv, vec2(size))), mean, spread);
 
     // Cloud uncovered from behind a ridge or a hull has no history worth keeping; a change no larger than the dither's own spread is only noise, and resetting on it flickers thin cloud.
     weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a) - spread.a) * 0.6);
 
-    imageStore(resolved, pixel, mix(previous, now, weight));
+    imageStore(resolved, pixel, Expand(mix(previous, now, weight)));
 
 }

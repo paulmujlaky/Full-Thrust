@@ -50,7 +50,7 @@ void main() {
     ScatterLayer layer = layers[(entry.y >> 20u) & 0xFFFu];
     float range = layer.params.x;
 
-    place.scale *= inversesqrt(TreeThinning(uint(p.info.w) & 0xFFu, layer, distanceToCamera));
+    place.scale *= inversesqrt(DistanceThinning(uint(p.info.w) & 0xFFu, layer, distanceToCamera));
 
     float radius = p.bounds.w * place.scale;
     vec3 center = place.root + place.basis * (p.bounds.xyz * place.scale);

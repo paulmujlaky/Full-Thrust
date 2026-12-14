@@ -31,9 +31,6 @@ public struct OceanPush {
     public float4 DeepColor;
     public float4 ShallowColor;
 
-    // The body's beach sand, which floors the shallows.
-    public float4 Sand;
-
 }
 
 // The sea as its own surface (after Bruneton et al. 2010 and Scatterer): a grid of about one vertex per few pixels projected from the screen onto the sea-level sphere out to the horizon and displaced by every wave it can resolve, drawn over the opaque scene, whose sea floor it sees through and lights; then the lakes the terrain marked.
@@ -360,7 +357,6 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
             FarMap = _bathymetry.Window(1, placement),
             DeepColor = new float4(palette.DeepWater, 0),
             ShallowColor = new float4(palette.ShallowWater, 0),
-            Sand = new float4(palette.ChannelColor(TerrainChannel.Beach), 0),
 
         };
 

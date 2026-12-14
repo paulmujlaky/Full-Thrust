@@ -15,13 +15,13 @@ public struct TerrainVertex {
     public uint Materials0;
     public uint Materials1;
 
-    // Signed metres above sea level before clamping, so the shader can draw the shoreline between vertices.
-    public float Height;
+    // x: signed metres above the nearest water before clamping, so the shader can draw the shoreline between vertices; y: metres across the ground to that water's edge.
+    public float2 Shore;
 
     // What to add to reach the parent chunk's surface here: the vertex shader blends towards it with distance, so levels never pop or crack.
     public float3 MorphPosition;
     public float3 MorphNormal;
-    public float MorphHeight;
+    public float2 MorphShore;
 
     // 0..1 forest canopy over the ground here, and the TerrainCover class for ground scatter.
     public float Canopy;
@@ -122,7 +122,7 @@ public sealed class TerrainChunkBuilder {
                 var materials0 = weights.Pack(0);
                 var materials1 = weights.Pack(4);
 
-                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = color, Materials0 = materials0, Materials1 = materials1, Height = (float)Shoreline(sample, ocean), Canopy = sample.Canopy, Cover = (uint)sample.Cover, MorphColor = color, MorphMaterials0 = materials0, MorphMaterials1 = materials1, MorphCanopy = sample.Canopy };
+                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = color, Materials0 = materials0, Materials1 = materials1, Shore = new float2((float)Shoreline(sample, ocean), sample.ShoreDistance), Canopy = sample.Canopy, Cover = (uint)sample.Cover, MorphColor = color, MorphMaterials0 = materials0, MorphMaterials1 = materials1, MorphCanopy = sample.Canopy };
 
                 extent = Math.Max(extent, local.Length());
 
@@ -227,7 +227,7 @@ public sealed class TerrainChunkBuilder {
 
                 vertex.MorphPosition = ToFloat(position - center) - vertex.Position;
                 vertex.MorphNormal = ToFloat(normal) - vertex.Normal;
-                vertex.MorphHeight = (float)height - vertex.Height;
+                vertex.MorphShore = new float2((float)height - vertex.Shore.X, (_parentSamples[a].ShoreDistance + _parentSamples[b].ShoreDistance) * 0.5f - vertex.Shore.Y);
                 vertex.MorphColor = Pack((_parentSurfaces[na] + _parentSurfaces[nb]) * 0.5f);
                 vertex.MorphMaterials0 = weights.Pack(0);
                 vertex.MorphMaterials1 = weights.Pack(4);

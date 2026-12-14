@@ -8,7 +8,7 @@ layout(location = 0) in vec3 vWorldPosition;
 layout(location = 1) in vec3 vNormal;
 layout(location = 2) in vec4 vSurface;
 layout(location = 3) in vec3 vDetail;
-layout(location = 4) in float vHeight;
+layout(location = 4) in vec2 vShore;
 layout(location = 5) in vec3 vUp;
 layout(location = 6) in vec3 vBodyNormal;
 layout(location = 7) in vec4 vWeights0;
@@ -130,255 +130,51 @@ vec3 SrgbToLinear(vec3 c) {
 
 }
 
-// Turns the city lattice against the town lattice, so their cells never line up into rows.
-const mat3 Tilt = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
-
-// PCG4D (Jarzynski and Olano 2020): jitter and a lottery value for one lattice cell.
-vec4 CellRandom(vec3 cell, uint seed) {
-
-    uvec4 v = uvec4(uvec3(ivec3(cell)), seed);
-
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.w;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v.w += v.y * v.z;
-    v ^= v >> 16u;
-    v.x += v.y * v.w;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v.w += v.y * v.z;
-
-    return vec4(v & 0xFFFFFFu) / 16777215.0;
-
-}
-
-// Mean light of Places per unit of chance: the integral of one place's profile over the rank-size law.
-const float PlacesMean = 0.010;
-
-// Roads out of each place: their lit width in metres, brightness against a village core, and how many leave it.
-const float RoadWidth = 30.0;
-const float RoadLight = 0.2;
-const int Roads = 3;
-
-// The place lighting a pixel most: its lattice random values, the pixel's offset from it in the tangent plane in cells, and its glow there.
-struct Nearest {
-
-    vec4 random;
-    vec2 offset;
-    float glow;
-
-};
-
-// Places on a jittered lattice, q in cells on a sphere spanned locally by east and north: sizes follow a rank-size law, so most are villages and only a few grow large.
-float Places(vec3 q, vec3 east, vec3 north, float footprint, float roadWidth, float chance, float warp, float ragged, uint seed, inout Nearest nearest) {
-
-    vec3 base = floor(q - 0.5);
-    float sphere = length(q);
-    float light = 0.0;
-    float width = max(roadWidth, footprint);
-
-    for (int i = 0; i < 8; i++) {
-
-        vec3 cell = base + vec3(i & 1, (i >> 1) & 1, i >> 2);
-        vec4 r = CellRandom(cell, seed);
-        vec3 centre = normalize(cell + r.xyz) * sphere;
-
-        // A place drops onto the surface and belongs to the cell it lands in, so every cell the surface crosses can hold one.
-        if (r.w >= chance || floor(centre) != cell) {
-
-            continue;
-
-        }
-
-        // Zipf's law: the share of places larger than a size falls as one over that size.
-        float size = 0.03 / max(r.w / chance, 0.03);
-        float radius = 0.3 * sqrt(size);
-
-        // Kept within half a cell even when warped, so the eight nearest cells hold every place that reaches this pixel.
-        float spread = min(sqrt(radius * radius + footprint * footprint), 0.3);
-        float t = distance(q, centre) * (0.6 + 0.8 * warp) / spread;
-
-        // A dense core inside a dimmer sprawl whose edge frays into fingers and gaps.
-        float profile = 0.55 * exp(-8.0 * t * t) + 0.45 * (1.0 - smoothstep(0.35, 0.75, t + (ragged - 0.5) * 0.9));
-
-        float glow = (0.3 + 0.7 * size) * radius * radius / (spread * spread) * profile * 2.0;
-
-        // Roads leave along hashed headings, lit for a stretch towards the neighbours; they end within half a cell, so the search still finds them.
-        vec3 offset = q - centre;
-        vec2 level = vec2(dot(offset, east), dot(offset, north));
-        float roads = 0.0;
-
-        for (int k = 0; k < Roads; k++) {
-
-            // Each road gets its own heading, length and traffic, so no place wears a regular star.
-            float heading = 6.2831853 * fract(r.x * 7.31 + float(k) * (0.27 + 0.2 * r.z));
-            float end = 0.2 + 0.25 * fract(r.y * 5.3 + float(k) * 0.618);
-            float traffic = 0.5 + fract(r.z * 9.1 + float(k) * 0.41);
-            vec2 along = vec2(cos(heading), sin(heading));
-            float reach = dot(level, along);
-            float across = level.x * along.y - level.y * along.x;
-
-            roads += traffic * exp(-across * across / (width * width)) * smoothstep(radius * 0.4, radius, reach) * (1.0 - smoothstep(end * 0.6, end, reach));
-
-        }
-
-        glow += roads * RoadLight * (0.4 + 0.6 * sqrt(size)) * roadWidth / width;
-        light += glow;
-
-        if (glow > nearest.glow) {
-
-            nearest.random = r;
-            nearest.offset = level;
-            nearest.glow = glow;
-
-        }
-
-    }
-
-    // Once places shrink below a pixel their light averages out rather than sparkling.
-    return mix(light, chance * PlacesMean, smoothstep(0.2, 0.37, footprint));
-
-}
-
-// Street grid of the place lighting this pixel most, turned to its own heading: lit streets between blocks that are dark or bright, averaging one.
-float Streets(Nearest place, float metresPerCell, vec4 streets, float metresPerPixel, uint seed) {
-
-    float block = streets.y * (0.75 + 0.5 * place.random.z);
-    float fade = smoothstep(block * 0.2, block * 0.6, metresPerPixel);
-
-    if (fade >= 1.0 || place.glow <= 0.0) {
-
-        return 1.0;
-
-    }
-
-    float angle = 1.5707963 * place.random.y;
-    vec2 local = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * place.offset * metresPerCell / block;
-    float edge = min(0.5 - abs(fract(local.x) - 0.5), 0.5 - abs(fract(local.y) - 0.5)) * block;
-    float soft = max(metresPerPixel, 1.0) * 0.5;
-    float street = 1.0 - smoothstep(streets.z * 0.5 - soft, streets.z * 0.5 + soft, edge);
-
-    // Parks and yards stay dark, busy blocks glow; the streets take the rest so the whole still averages one.
-    float lot = 0.6 * CellRandom(vec3(floor(local), 0.0), seed + 104729u).x;
-    float share = 2.0 * streets.z / block;
-    float lamps = (1.0 - 0.3 * (1.0 - share)) / share;
-
-    return mix(mix(lot, lamps, street), 1.0, fade);
-
-}
-
-// Mean light of Farms per unit of chance.
-const float FarmsMean = 2.5e-4;
-
-// Lone farmsteads on a lattice of their own, q in cells: one yard light each, spread over the pixel and averaged out from afar.
-float Farms(vec3 q, float footprint, float chance, uint seed) {
-
-    if (footprint > 0.37) {
-
-        return chance * FarmsMean;
-
-    }
-
-    vec3 base = floor(q - 0.5);
-    float sphere = length(q);
-    float light = 0.0;
-
-    for (int i = 0; i < 8; i++) {
-
-        vec3 cell = base + vec3(i & 1, (i >> 1) & 1, i >> 2);
-        vec4 r = CellRandom(cell, seed);
-        vec3 centre = normalize(cell + r.xyz) * sphere;
-
-        if (r.w >= chance || floor(centre) != cell) {
-
-            continue;
-
-        }
-
-        float radius = 0.025;
-        float spread = min(sqrt(radius * radius + footprint * footprint), 0.4);
-        float t = distance(q, centre) / spread;
-
-        light += radius * radius / (spread * spread) * exp(-4.0 * t * t) * (0.25 + 0.5 * r.w / chance);
-
-    }
-
-    return mix(light, chance * FarmsMean, smoothstep(0.2, 0.37, footprint));
-
-}
-
-// Night-side city lights in cd/m2: settled regions from untiled noise, villages and towns on one lattice, cities on a coarser tilted one.
-vec3 CityLights(vec3 direction, vec3 detail, float height, float metresPerPixel, float radiansPerPixel, vec4 settlements, vec4 streets, float luminance) {
-
-    // Towns favour wet lowlands and coasts, and shun ice, bare rock and the high deserts.
-    float habitable = clamp(vWeights0.x + 0.3 * vWeights0.y + 0.8 * vWeights0.w - vWeights1.y - 0.5 * vWeights1.x, 0.0, 1.0);
-    float lowland = exp(-max(height, 0.0) / 900.0);
-    float temperate = 1.0 - smoothstep(0.82, 0.92, abs(direction.y));
-    float livable = habitable * lowland * temperate;
-
-    if (livable <= 0.0) {
-
-        return vec3(0.0);
-
-    }
-
-    vec3 d = direction * 3.0;
-    float region = ValueNoise(d, DetailPeriod) * 0.5 + ValueNoise(Tilt * d * 2.7, DetailPeriod) * 0.3 + ValueNoise(d * 7.9 + 31.0, DetailPeriod) * 0.2;
-
-    // The fbm's spread is about 0.1, so this threshold leaves roughly the settled share above it.
-    float threshold = 0.5 + (0.5 - settlements.z) * 0.26;
-    float settled = smoothstep(threshold - 0.06, threshold + 0.06, region) * livable;
-
-    if (settled <= 0.0) {
-
-        return vec3(0.0);
-
-    }
-
-    uint seed = uint(settlements.w);
-    vec3 towns = direction * settlements.x;
-    vec3 cities = Tilt * direction * settlements.y;
-
-    float townWarp = ValueNoise(towns * 1.7, DetailPeriod) * 0.6 + ValueNoise(towns * 6.3 + 11.0, DetailPeriod) * 0.4;
-    float cityWarp = ValueNoise(cities * 2.3, DetailPeriod) * 0.5 + ValueNoise(cities * 7.1 + 17.0, DetailPeriod) * 0.3 + ValueNoise(cities * 23.0 + 3.0, DetailPeriod) * 0.2;
-
-    // Frayed edges down to a couple of hundred metres, settling to their mean once a pixel spans them.
-    float ragged = 0.5;
-
-    if (metresPerPixel < 1200.0) {
-
-        ragged = mix(ValueNoise(towns * 19.0, DetailPeriod) * 0.6 + ValueNoise(towns * 47.0 + 7.0, DetailPeriod) * 0.4, 0.5, smoothstep(150.0, 1200.0, metresPerPixel));
-
-    }
-
-    // Places crowd into corridors a few hundred kilometres long, leaving thin country between them.
-    float crowding = settled * (0.3 + 1.4 * ValueNoise(Tilt * direction * 24.0 + 5.0, DetailPeriod));
-
-    // The tangent plane here; the city lattice sees it through the same tilt as its cells.
-    vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), direction));
-    vec3 north = cross(direction, east);
-
-    Nearest town = Nearest(vec4(0.0), vec2(0.0), 0.0);
-    Nearest city = Nearest(vec4(0.0), vec2(0.0), 0.0);
-
-    float townLight = Places(towns, east, north, radiansPerPixel * settlements.x, RoadWidth * settlements.x / streets.x, min(0.7 * crowding, 1.0), townWarp, ragged, seed, town);
-    float cityLight = 2.5 * Places(cities, Tilt * east, Tilt * north, radiansPerPixel * settlements.y, RoadWidth * settlements.y / streets.x, 0.5 * crowding, cityWarp, ragged, seed + 7919u, city);
-
-    city.glow *= 2.5;
-
-    float grid = city.glow > town.glow ? Streets(city, streets.x / settlements.y, streets, metresPerPixel, seed) : Streets(town, streets.x / settlements.x, streets, metresPerPixel, seed);
-    float districts = mix(0.3 + 1.4 * texture(cloudNoise, detail * (1.0 / 16384.0) + vec3(0.23, 0.91, 0.57)).b, 1.0, smoothstep(300.0, 2500.0, metresPerPixel));
-    float farms = Farms(direction * streets.w, radiansPerPixel * streets.w, min(0.6 * crowding, 1.0), seed + 15485863u);
-
-    float density = (townLight + cityLight) * grid * districts + farms;
-    vec3 sodium = vec3(1.0, 0.62, 0.3);
-
-    return mix(sodium, vec3(1.0, 0.9, 0.75), smoothstep(0.4, 1.2, density)) * density * luminance;
-
-}
-
 const int Picks = 3;
+
+// The swash zone: metres above the water the waves run up, and metres across the ground from its edge they reach.
+const float SwashHeight = 0.6;
+const float SwashReach = 25.0;
+
+// Only the last backwash's film, this high and this far up, still shines; the rest of the swash zone is damp and matte.
+const float FilmHeight = 0.12;
+const float FilmReach = 6.0;
+
+// The sea floor: the beach's own sand soaked dark under the water, silt past the depth the waves stir, and seagrass on the flats between.
+const int BeachChannel = 3;
+const float SoakedSand = 0.6;
+const vec3 SeaSilt = vec3(0.16, 0.15, 0.12);
+const vec3 SeaGrass = vec3(0.035, 0.06, 0.03);
+
+// The floor's albedo depth metres down, and its shading normal in render space.
+vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPixel, out vec3 floorNormal) {
+
+    vec3 bodyNormal = normalize(vBodyNormal);
+    vec3 grain = vec3(1.0);
+    vec3 relief = vec3(0.0);
+
+    if (body.layers0[BeachChannel] >= 0) {
+
+        float fade;
+        DetailSample sand = SampleMaterial(body, BeachChannel, vNear, dx, dy, bodyNormal, metresPerPixel, vSurface.a, fade);
+
+        grain = mix(vec3(1.0), sand.albedo, fade);
+        relief = sand.normal * fade;
+
+    }
+
+    floorNormal = normalize(mat3(pc.model) * normalize(bodyNormal + relief));
+
+    vec3 bed = body.palette[BeachChannel].rgb * grain * SoakedSand;
+
+    // Meadows wander over kilometres, and the finer octave breaks their edges.
+    float meadow = smoothstep(0.58, 0.75, DetailNoise(1024.0, 13.0, metresPerPixel) * 0.7 + DetailNoise(256.0, 29.0, metresPerPixel) * 0.3) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
+
+    bed = mix(bed, SeaSilt, smoothstep(4.0, 30.0, depth));
+
+    return mix(bed, SeaGrass, meadow * 0.6);
+
+}
 
 void main() {
 
@@ -393,7 +189,6 @@ void main() {
     vec3 detailDy = dFdy(vDetail);
     float metresPerPixel = length(abs(detailDx) + abs(detailDy));
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
-    float radiansPerPixel = length(fwidth(bodyUp));
     bool ocean = body.deepWater.w > 0.5;
 
     // Relief the mesh is too coarse to carry, as a height whose screen slope tilts the shading normal.
@@ -407,19 +202,31 @@ void main() {
     vec3 worldDy = dFdy(vWorldPosition);
 
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
-    float shore = vHeight;
+    float shore = vShore.x;
 
-    // Metres of ground between here and the waterline, from how steeply the ground falls towards it: read from the interpolated normal, since the height's own screen slope is constant over each triangle and flipped whole triangles in and out of the wet strip.
-    float upright = dot(n, normalize(vUp));
-    float shoreReach = max(shore, 0.0) * max(upright, 0.05) / max(sqrt(max(1.0 - upright * upright, 0.0)), 1e-3);
+    // A lake's mesh is its level surface, standing above the sea and over its own bed; under the sea the mesh is the floor, where shore and altitude agree. Lagoons lie lower than any fixed height, and the faces joining a lake to the sea carry the lake's depth down to the sea: read as floor above the waves, both showed as black notches along the coast.
+    bool lake = ocean && shore < 0.0 && vAltitude > 0.0 && vAltitude - shore > LakeRise;
 
-    // A lake's mesh is its level surface, above the sea; under the sea the mesh is the floor.
-    bool lake = ocean && shore < 0.0 && vAltitude > 1.5;
-
-    // Under the sea the ground is its floor, which the water pass colours and lights through the water.
+    // Under the sea the ground is its floor, lit here as if no water stood over it and left without haze, for the water passes to dim through the column above; a pixel they leave undrawn still shows the wet bed, never a hole.
     if (ocean && shore < 0.0 && !lake) {
 
-        outColor = vec4(0.0, 0.0, 0.0, SeaFloorMark);
+        // The sea stands over the floor by the mesh's own depth: where a face runs up to a lake, shore holds the lake's.
+        float floorDepth = max(min(-shore, -vAltitude), 0.0);
+
+        // No light comes back up through this much water, so the bed is not worth lighting.
+        if (floorDepth > SeaFloorSeen) {
+
+            outColor = vec4(0.0, 0.0, 0.0, SeaFloorMark);
+
+            return;
+
+        }
+
+        vec3 floorNormal;
+        vec3 bed = SeaFloor(body, floorDepth, detailDx, detailDy, metresPerPixel, floorNormal);
+        float shadow = SunShadow(vWorldPosition, normalize(vNormal));
+
+        outColor = vec4(Expose(BedLight(bed, vWorldPosition, floorNormal, shadow, ScreenOcclusion(gl_FragCoord.xy, bed))), SeaFloorMark);
 
         return;
 
@@ -633,7 +440,7 @@ void main() {
             float materialFade;
             float scale = pick[i] < 4 ? body.tileScale0[pick[i]] : body.tileScale1[pick[i] - 4];
 
-            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, materialFade);
+            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, vSurface.a, materialFade);
             fade = max(fade, materialFade);
 
             // Heights sharpen transitions at the fine level only, so the broad copies never print.
@@ -693,6 +500,7 @@ void main() {
 
     // Airless dust scatters light back the way it came, which flattens the disc and brightens it at full phase.
     s.regolith = body.deepWater.w < -0.5 ? 1.0 : 0.0;
+    s.probe = 0.0;
 
     if (detail > 0.0) {
 
@@ -706,7 +514,7 @@ void main() {
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
 
     // Body-fixed kilometres bridge the gap between the vertex colours and metre-scale detail; the noise volume is mip-mapped, so it settles with distance.
-    vec3 regional = bodyUp * (body.streets.x / 52000.0);
+    vec3 regional = bodyUp * (body.shallowWater.w / 52000.0);
     vec3 distortion = texture(cloudNoise, regional * 0.09).gba - 0.5;
     float geology = ValueNoise(regional + distortion * 1.7, DetailPeriod) - 0.5;
     float localTone = ValueNoise(regional * 4.7 + distortion * 2.3, DetailPeriod) - 0.5;
@@ -743,7 +551,7 @@ void main() {
     // Traffic, blast and runoff wear the ground round the paved slab to gravel and dirt, so the slab does not meet lawn along a ruled edge.
     if (body.pad.w > 0.0) {
 
-        vec3 offset = (bodyUp - body.site.xyz) * body.streets.x;
+        vec3 offset = (bodyUp - body.site.xyz) * body.shallowWater.w;
         vec2 local = vec2(dot(offset, body.pad.xyz), dot(offset, cross(body.site.xyz, body.pad.xyz)));
         float outside = max(abs(local.x), abs(local.y)) - body.pad.w;
 
@@ -763,28 +571,16 @@ void main() {
 
     }
 
-    // Wet ground just above the waterline is darker and glossier, unless trees stand on it.
-    if (ocean && shore >= 0.0 && shore < 0.8) {
+    // Wet ground in the swash zone is darker and glossier, unless trees stand on it. The builder measures the water's edge across the ground, so low flats inland stay dry however near the water's level they lie.
+    if (ocean && shore >= 0.0 && shore < SwashHeight && vShore.y < SwashReach) {
 
-        // Only the strip the water reaches: low flats far from it are dry ground, and a strip thinner than a pixel is no mirror.
-        float wet = (1.0 - smoothstep(0.0, 0.8, shore)) * (1.0 - smoothstep(4.0, 12.0, shoreReach)) * (1.0 - smoothstep(2.0, 8.0, metresPerPixel)) * (1.0 - forestShare);
+        // A strip thinner than a pixel is no mirror.
+        float visible = (1.0 - smoothstep(2.0, 8.0, metresPerPixel)) * (1.0 - forestShare);
+        float damp = (1.0 - smoothstep(0.3 * SwashHeight, SwashHeight, shore)) * (1.0 - smoothstep(0.4 * SwashReach, SwashReach, vShore.y)) * visible;
+        float film = (1.0 - smoothstep(0.0, FilmHeight, shore)) * (1.0 - smoothstep(0.0, FilmReach, vShore.y)) * visible;
 
-        s.albedo *= 1.0 - 0.45 * wet;
-        s.roughness = mix(s.roughness, 0.4, wet);
-
-    }
-
-    // Lights come on as the sun sinks through civil twilight at this spot.
-    if (body.shallowWater.w > 0.0 && shore > 0.0) {
-
-        vec3 up = normalize(vUp);
-        float night = 1.0 - smoothstep(-0.1, 0.03, dot(up, frame.sunDirection.xyz));
-
-        if (night > 0.0) {
-
-            s.emissive += CityLights(bodyUp, vDetail, shore, metresPerPixel, radiansPerPixel, body.settlements, body.streets, body.shallowWater.w) * night;
-
-        }
+        s.albedo *= 1.0 - 0.4 * damp;
+        s.roughness = mix(mix(s.roughness, 0.6, damp), 0.35, film);
 
     }
 

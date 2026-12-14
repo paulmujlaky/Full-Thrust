@@ -23,7 +23,7 @@ public struct ChannelVectors {
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainBodyUniforms {
 
-    // w: 1 on bodies with an ocean, -1 on airless cratered ones shaded as regolith; ShallowWater.w: city light luminance, 0 for none.
+    // w: 1 on bodies with an ocean, -1 on airless cratered ones shaded as regolith; ShallowWater.w: the body's radius in metres.
     public float4 DeepWater;
     public float4 ShallowWater;
 
@@ -41,11 +41,9 @@ public struct TerrainBodyUniforms {
     public float4 MacroScale0;
     public float4 MacroScale1;
 
-    // x, y: town and city lattice cells per unit of body direction; z: settled share; w: seed.
-    public float4 Settlements;
-
-    // x: body radius; y, z: street block length and street width in metres; w: farm lattice cells per unit of body direction.
-    public float4 Streets;
+    // What each channel's macro roughness is shifted by to centre on its fine set's mean: aerial sets carry the gloss of the photo, not of the ground.
+    public float4 MacroRoughnessShift0;
+    public float4 MacroRoughnessShift1;
 
     // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
     public float4 Site;
@@ -114,6 +112,7 @@ public sealed class TerrainMaterials : IDisposable {
         var layers = new List<string>();
         var flatten = new HashSet<string>();
         var macros = new HashSet<string>();
+        var roughnessFloors = new Dictionary<string, float>();
 
         foreach (var (data, _, _, _) in bodies) {
 
@@ -136,6 +135,8 @@ public sealed class TerrainMaterials : IDisposable {
 
                 }
 
+                RaiseFloor(roughnessFloors, material.Texture, material.RoughnessFloor);
+
             }
 
             foreach (var ground in data.GroundCovers) {
@@ -146,6 +147,8 @@ public sealed class TerrainMaterials : IDisposable {
 
                 }
 
+                RaiseFloor(roughnessFloors, ground.Texture, ground.RoughnessFloor);
+
             }
 
         }
@@ -153,11 +156,11 @@ public sealed class TerrainMaterials : IDisposable {
         // A set that is some channel's macro keeps its broad variation, since that is what it is for.
         flatten.ExceptWith(macros);
 
-        var means = new float4[layers.Count];
+        var means = new TextureSetMean[layers.Count];
 
         if (layers.Count > 0) {
 
-            var sets = TerrainTextureSets.Load(texturesRoot, layers, flatten, means);
+            var sets = TerrainTextureSets.Load(texturesRoot, layers, flatten, roughnessFloors, means);
 
             _albedo = new GpuTexture(uploader, "TerrainAlbedo", VkFormat.Bc3SRGBBlock, BlockCompression.Bc3BlockBytes, sets.Albedo, sets.Size, sets.Size, sets.MipLevels, layers.Count);
             _surface = new GpuTexture(uploader, "TerrainSurface", VkFormat.Bc3UNormBlock, BlockCompression.Bc3BlockBytes, sets.Surface, sets.Size, sets.Size, sets.MipLevels, layers.Count);
@@ -220,15 +223,12 @@ public sealed class TerrainMaterials : IDisposable {
 
     public VkDescriptorSet Set { get; }
 
-    private static TerrainBodyUniforms Describe(TerrainData data, TerrainPalette palette, double radius, ITerrain terrain, List<string> layers, float4[] means) {
+    private static TerrainBodyUniforms Describe(TerrainData data, TerrainPalette palette, double radius, ITerrain terrain, List<string> layers, TextureSetMean[] means) {
 
         var result = new TerrainBodyUniforms {
 
             DeepWater = new float4(palette.DeepWater, data.Ocean ? 1 : data.Type == "cratered" ? -1 : 0),
-            ShallowWater = new float4(palette.ShallowWater, (float)data.CityLights),
-
-            Settlements = new float4((float)(radius / data.TownSpacing), (float)(radius / data.CitySpacing), (float)data.Settled, data.Seed & 0xFFFF),
-            Streets = new float4((float)radius, (float)data.BlockLength, (float)data.StreetWidth, (float)(radius / data.FarmSpacing)),
+            ShallowWater = new float4(palette.ShallowWater, (float)radius),
 
         };
 
@@ -257,12 +257,14 @@ public sealed class TerrainMaterials : IDisposable {
         Span<float> scaleOf = stackalloc float[TerrainWeights.Count];
         Span<int> macroLayerOf = stackalloc int[TerrainWeights.Count];
         Span<float> macroScaleOf = stackalloc float[TerrainWeights.Count];
+        Span<float> macroShiftOf = stackalloc float[TerrainWeights.Count];
         Span<int> groundSlotOf = stackalloc int[GroundSlotVectors * 4];
 
         layerOf.Fill(-1);
         scaleOf.Fill(1);
         macroLayerOf.Fill(-1);
         macroScaleOf.Fill(1);
+        macroShiftOf.Clear();
         groundSlotOf.Fill(-1);
 
         foreach (var material in data.Materials) {
@@ -291,6 +293,7 @@ public sealed class TerrainMaterials : IDisposable {
 
                 macroLayerOf[c] = macro;
                 macroScaleOf[c] = (float)(1 / Math.Max(material.MacroTileSize, 0.01));
+                macroShiftOf[c] = mean.Roughness - means[macro].Roughness;
                 result.MacroInverseMean[c] = InverseMean(means[macro]);
 
             }
@@ -316,7 +319,7 @@ public sealed class TerrainMaterials : IDisposable {
 
             var layer = layers.IndexOf(ground.Texture);
             var mean = means[layer];
-            var color = ground.Color.Length == 3 ? new float3((float)ground.Color[0], (float)ground.Color[1], (float)ground.Color[2]) : mean.XYZ;
+            var color = ground.Color.Length == 3 ? new float3((float)ground.Color[0], (float)ground.Color[1], (float)ground.Color[2]) : mean.Color;
 
             layerOf[slot] = layer;
             scaleOf[slot] = (float)(1 / Math.Max(ground.TileSize, 0.01));
@@ -348,12 +351,27 @@ public sealed class TerrainMaterials : IDisposable {
         result.MacroLayers1 = new int4(macroLayerOf[4], macroLayerOf[5], macroLayerOf[6], macroLayerOf[7]);
         result.MacroScale0 = new float4(macroScaleOf[0], macroScaleOf[1], macroScaleOf[2], macroScaleOf[3]);
         result.MacroScale1 = new float4(macroScaleOf[4], macroScaleOf[5], macroScaleOf[6], macroScaleOf[7]);
+        result.MacroRoughnessShift0 = new float4(macroShiftOf[0], macroShiftOf[1], macroShiftOf[2], macroShiftOf[3]);
+        result.MacroRoughnessShift1 = new float4(macroShiftOf[4], macroShiftOf[5], macroShiftOf[6], macroShiftOf[7]);
 
         return result;
 
     }
 
-    private static float4 InverseMean(float4 mean) => new(1 / Math.Max(mean.X, 1e-3f), 1 / Math.Max(mean.Y, 1e-3f), 1 / Math.Max(mean.Z, 1e-3f), mean.W);
+    private static float4 InverseMean(TextureSetMean mean) => new(1 / Math.Max(mean.Color.X, 1e-3f), 1 / Math.Max(mean.Color.Y, 1e-3f), 1 / Math.Max(mean.Color.Z, 1e-3f), mean.Height);
+
+    // A set shared by several materials keeps the highest floor any of them asks for.
+    private static void RaiseFloor(Dictionary<string, float> floors, string id, double floor) {
+
+        if (id.Length == 0 || floor <= 0) {
+
+            return;
+
+        }
+
+        floors[id] = Math.Max(floors.GetValueOrDefault(id), (float)Math.Min(floor, 1));
+
+    }
 
     public void Dispose() {
 

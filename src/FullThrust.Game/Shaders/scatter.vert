@@ -41,7 +41,7 @@ void main() {
     ScatterLayer layer = layers[(entry.y >> 20u) & 0xFFFu];
     float range = layer.params.x;
     float height = p.lods.w;
-    float scale = place.scale * inversesqrt(TreeThinning(kind, layer, distanceToCamera));
+    float scale = place.scale * inversesqrt(DistanceThinning(kind, layer, distanceToCamera));
 
     // Grass sinks into the ground towards the end of its range instead of dithering out.
     vec2 fade = vec2(0.0, (1.0 - smoothstep(0.88 * range, range, distanceToCamera)) * LayerFadeIn(layer, distanceToCamera));

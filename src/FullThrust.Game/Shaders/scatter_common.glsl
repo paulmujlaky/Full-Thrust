@@ -360,16 +360,41 @@ float LayerFadeIn(ScatterLayer layer, float distanceToCamera) {
 
 }
 
-// Toward the end of a near layer, trees thin to a stable subset and the survivors grow to keep the canopy closed; this returns the share kept.
-float TreeThinning(uint kind, ScatterLayer layer, float distanceToCamera) {
+// Shares a layer keeps at its far end: of trees in a near layer, and of grass in a near and in a far layer.
+const float TreeThinned = 0.4;
+const float GrassThinned = 0.35;
+const float FarGrassThinned = 0.5;
 
-    if ((kind != KindTree && kind != KindPalm) || layer.params.z > 0.0) {
+// Trees and grass thin to a stable subset with distance, the survivors growing by the inverse root of the share kept, so the ground stays as covered by ever fewer plants: thinned without growing, the grass emptied a few tens of metres out, and filled at full density instead it took half the frame.
+float DistanceThinning(uint kind, ScatterLayer layer, float distanceToCamera) {
 
-        return 1.0;
+    float range = layer.params.x;
+    bool far = layer.params.z > 0.0;
+
+    if ((kind == KindTree || kind == KindPalm) && !far) {
+
+        return mix(1.0, TreeThinned, smoothstep(0.35 * range, range, distanceToCamera));
 
     }
 
-    return mix(1.0, 0.4, smoothstep(0.35 * layer.params.x, layer.params.x, distanceToCamera));
+    if (kind == KindGrass) {
+
+        return far ? mix(1.0, FarGrassThinned, smoothstep(layer.params.z, range, distanceToCamera)) : mix(1.0, GrassThinned, smoothstep(0.25 * range, range, distanceToCamera));
+
+    }
+
+    return 1.0;
+
+}
+
+// A near layer's last stretch of range is a far layer's first, measured from its start: each keeps a stable subset there, so one hands over to the other instead of both switching at a line.
+const float HandoverShare = 0.85;
+
+float Handover(ScatterLayer layer, float distanceToCamera) {
+
+    float leaving = 1.0 - smoothstep(HandoverShare * layer.params.x, layer.params.x, distanceToCamera);
+
+    return layer.params.z > 0.0 ? leaving * smoothstep(layer.params.z, layer.params.z / HandoverShare, distanceToCamera) : leaving;
 
 }
 

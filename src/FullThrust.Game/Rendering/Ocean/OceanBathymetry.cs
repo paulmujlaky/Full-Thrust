@@ -25,6 +25,12 @@ public sealed class OceanBathymetry : IDisposable {
 
     private const int TexelBytes = 8;
 
+    // Camera heights, in map sides, above which a map is no longer rebuilt as the camera moves.
+    private const double KeepAltitude = 2;
+
+    // Builds share the cores with terrain streaming and the render thread rather than taking all of them.
+    private static readonly ParallelOptions BuildThreads = new() { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) };
+
     private readonly DeviceEx _device;
     private readonly ImageEx _image;
     private readonly ImageViewEx _view;
@@ -111,6 +117,13 @@ public sealed class OceanBathymetry : IDisposable {
 
             }
 
+            // From high up a map's texels shrink under a pixel and the swell it shapes is lost, so it keeps what it holds: at orbital speed rebuilds ran back to back on every core and the frame stuttered.
+            if (map.Valid && placement.CameraAltitude > extent * KeepAltitude) {
+
+                continue;
+
+            }
+
             var moved = double2.Distance(map.Centre, placement.CameraPlane) > extent / 8;
 
             if (map.Valid && !moved && map.Anchor == placement.Anchor) {
@@ -145,7 +158,7 @@ public sealed class OceanBathymetry : IDisposable {
         var offshore = new float[Side * Side];
         var exposure = new float[Side * Side];
 
-        Parallel.For(0, Side, y => {
+        Parallel.For(0, Side, BuildThreads, y => {
 
             for (var x = 0; x < Side; x++) {
 
@@ -171,7 +184,7 @@ public sealed class OceanBathymetry : IDisposable {
         var openness = new float[coarseSide * coarseSide];
         var open = new float[Side * Side];
 
-        Parallel.For(0, coarseSide, y => {
+        Parallel.For(0, coarseSide, BuildThreads, y => {
 
             for (var x = 0; x < coarseSide; x++) {
 

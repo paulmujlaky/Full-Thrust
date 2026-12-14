@@ -188,6 +188,57 @@ public static class Noise {
 
     }
 
+    // Fbm as above, plus the same sum cut off no finer than coarse, and the gradient per unit of p of the octaves no shorter than finest whatever the cutoff: both stay the same at every sample spacing finer than them.
+    public static double Fbm(double3 p, uint seed, int octaves, double gain, double cutoff, double coarse, double finest, out double broad, out double3 slope) {
+
+        var sum = 0.0;
+        var broadSum = 0.0;
+        var slopeSum = double3.Zero;
+        var amplitude = 1.0;
+        var total = gain == 1 ? octaves : (1 - Math.Pow(gain, octaves)) / (1 - gain);
+        var wavelength = 1.0;
+        var coarseCutoff = Math.Max(cutoff, coarse);
+
+        for (var i = 0; i < octaves; i++) {
+
+            var fade = Band(wavelength, cutoff);
+            var sloped = wavelength >= finest;
+
+            if (fade <= 0 && !sloped) {
+
+                break;
+
+            }
+
+            var octaveSeed = seed + (uint)i * 0x9E3779B9u;
+            double n;
+
+            if (sloped) {
+
+                n = Gradient(p, octaveSeed, out var derivative);
+                slopeSum += RotateBack(derivative, i) * (amplitude / wavelength);
+
+            } else {
+
+                n = Gradient(p, octaveSeed);
+
+            }
+
+            sum += amplitude * fade * n;
+            broadSum += amplitude * Band(wavelength, coarseCutoff) * n;
+            amplitude *= gain;
+            wavelength *= 0.5;
+            p = Rotate(p) * 2;
+
+        }
+
+        broad = total > 0 ? broadSum / total : 0;
+        slope = total > 0 ? slopeSum / total : double3.Zero;
+
+        return total > 0 ? sum / total : 0;
+
+    }
+
     // A smooth vector field for warping, from the gradients of one fractal: a third of the cost of three separate fractals, with about the same spread as one Fbm.
     public static double3 Swirl(double3 p, uint seed, int octaves, double gain = 0.5) {
 

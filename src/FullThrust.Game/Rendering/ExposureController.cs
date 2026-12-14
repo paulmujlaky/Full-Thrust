@@ -19,6 +19,14 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
     // Share of the arithmetic mean luminance that the exposure must keep below white.
     private const double MeanShare = 0.15;
 
+    // Share of the samples that must be brighter than black space for it to meter on them alone.
+    private const double SubjectShare = 0.002;
+
+    // Below this luminance, in cd/m2, the eye adapts only part of the way: each stop darker leaves the image this many stops darker, up to the cap, so a moonlit deck seen from orbit stays grey instead of metering up to white.
+    private const double DimLuminance = 1.0;
+    private const double DimShare = 0.25;
+    private const double DimStops = 1.5;
+
     // The brightest tenth of the frame's blocks may sit at most this far above the metered level, so a glow that fills the view keeps its colour.
     private const double HighlightPercentile = 0.9;
     private const double HighlightRange = 10;
@@ -185,6 +193,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         var total = 0.0;
         var weight = 0.0;
         var linear = 0.0;
+        var plain = 0.0;
+        var count = 0;
         var blocks = 0;
 
         for (var i = 0; i < sums.Length; i++) {
@@ -195,6 +205,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
             total += sum.X;
             weight += sum.Y;
             linear += sum.Z;
+            plain += sum.W;
+            count += samples;
 
             if (samples > 0) {
 
@@ -204,7 +216,7 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
         }
 
-        if (weight <= 0 || blocks == 0) {
+        if (blocks == 0) {
 
             return;
 
@@ -219,7 +231,7 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         var brightSubject = sorted[(int)((blocks - 1) * 0.98)] * 0.25;
 
         // The log average suits ordinary scenes; a small bright source in the dark, like a night launch, pulls the arithmetic mean up, and a glow filling much of the view the highlights.
-        var luminance = Math.Max(Math.Max(Math.Pow(2, total / weight), MeanShare * linear / weight), highlight / HighlightRange);
+        var luminance = weight > SubjectShare * count ? Math.Max(Math.Max(Math.Pow(2, total / weight), MeanShare * linear / weight), highlight / HighlightRange) : Math.Max(plain / Math.Max(count, 1), 1e-6);
 
         luminance = Math.Max(luminance, brightSubject);
 
@@ -238,7 +250,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
         }
 
-        var target = Math.Clamp(Math.Log2(luminance * 100 / MeterConstant) - Compensation, MinimumEv, MaximumEv);
+        var dim = Math.Min(DimShare * Math.Max(Math.Log2(DimLuminance / luminance), 0), DimStops);
+        var target = Math.Clamp(Math.Log2(luminance * 100 / MeterConstant) + dim - Compensation, MinimumEv, MaximumEv);
         var blend = 1 - Math.Exp(-Math.Min(seconds, 0.25) / Math.Max(AdaptationTime, 0.01));
 
         _lighting.Ev100 = (float)(_lighting.Ev100 + (target - _lighting.Ev100) * blend);

@@ -67,6 +67,7 @@ void main() {
     s.geometricNormal = n;
     s.relief = 0.0;
     s.regolith = 0.0;
+    s.probe = 0.0;
 
     vec3 v = normalize(frame.cameraPosition.xyz - p);
 

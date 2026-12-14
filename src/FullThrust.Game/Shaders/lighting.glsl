@@ -8,7 +8,7 @@ layout(set = 0, binding = 16) uniform Lighting {
     // rgb its light above the atmosphere in lux, for its phase; w 1 when it is the key light, which the shadow maps follow, instead of the sun.
     vec4 moonIlluminance;
 
-    // Moonlit sky, starlight, airglow and skyglow in lux: rgb on a surface facing up, then on one facing down.
+    // Starlight, airglow and skyglow in lux, the same the whole night side over: rgb on a surface facing up, then on one facing down.
     vec4 nightSkyUp;
     vec4 nightSkyDown;
 
@@ -203,10 +203,26 @@ float ProbeWeight(vec3 p) {
 
 }
 
-// The night's sky and ground around the camera: moonlit air, starlight, airglow and skyglow.
-vec3 NightIrradiance(vec3 n) {
+// Moonlight is lost against any daylight, so it is only worth adding where the sun has set; the test needs the body's centre, which only an atmosphere gives.
+bool MoonlightMatters(vec3 p) {
 
-    return mix(lighting.nightSkyDown.rgb, lighting.nightSkyUp.rgb, dot(n, frame.ambientUp.xyz) * 0.5 + 0.5);
+    return AtmosphereEnabled() && dot(lighting.moonIlluminance.rgb, vec3(1.0)) > 0.0 && dot(PlanetRelative(p), frame.sunDirection.xyz) < 0.0;
+
+}
+
+// The night's sky at a point: starlight, airglow and skyglow, and air lit by the moon where it stands above this point's horizon.
+vec3 NightIrradiance(vec3 p, vec3 n) {
+
+    vec3 up = normalize(PlanetRelative(p));
+    vec3 night = mix(lighting.nightSkyDown.rgb, lighting.nightSkyUp.rgb, dot(n, up) * 0.5 + 0.5);
+
+    if (!MoonlightMatters(p)) {
+
+        return night;
+
+    }
+
+    return night + AtmosphereIrradianceFrom(p, n, lighting.moonDirection.xyz, lighting.moonIlluminance.rgb);
 
 }
 
@@ -383,6 +399,29 @@ vec3 KeyLightDirection() {
 
 }
 
+vec3 KeyIlluminanceAt(vec3 p) {
+
+    return lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
+
+}
+
+// The light the shadow maps do not follow still reaches what it can see, unshadowed: the moon on the night side from a camera in daylight, or the sun beyond the terminator from a moonlit night. Only an atmosphere gives the horizon that keeps it off the far side.
+vec3 SecondaryIlluminanceAt(vec3 p, out vec3 direction) {
+
+    if (lighting.moonIlluminance.w > 0.5) {
+
+        direction = frame.sunDirection.xyz;
+
+        return AtmosphereEnabled() ? SunIlluminanceAt(p) : vec3(0.0);
+
+    }
+
+    direction = lighting.moonDirection.xyz;
+
+    return MoonlightMatters(p) ? MoonIlluminanceAt(p) : vec3(0.0);
+
+}
+
 // Contact shadows matter where cascade texels are coarse against what they shade: near the camera.
 const float ContactShadowRange = 80.0;
 
@@ -441,10 +480,14 @@ float ContactShadow(vec3 p, vec3 normal) {
 
 }
 
-// The environment's light along r: screen-space reflections over the local probe over the given sky, the last two dimmed by visibility.
-vec3 SpecularEnvironment(vec3 p, vec3 r, float roughness, vec3 sky, float visibility) {
+// Roughness past which a reflection no longer takes the local probe's specular.
+const float ProbeGlossy = 0.35;
 
-    float local = lighting.probe.x > 0.5 ? ProbeWeight(p) : 0.0;
+// The environment's light along r: screen-space reflections over the local probe over the given sky, the last two dimmed by visibility.
+vec3 SpecularEnvironment(vec3 p, vec3 r, float roughness, vec3 sky, float visibility, float local) {
+
+    // The probe sees from the camera, so only a glossy lobe gains from it: a rough one took its trees and hills at grazing angles while ground past its reach took the open horizon, and the ground's sheen changed with distance.
+    local *= lighting.probe.x > 0.5 ? 1.0 - smoothstep(ProbeGlossy, ProbeGlossy + 0.2, roughness) : 0.0;
 
     if (local > 0.0) {
 
@@ -461,6 +504,6 @@ vec3 SpecularEnvironment(vec3 p, vec3 r, float roughness, vec3 sky, float visibi
 // For surfaces that shade their own specular, such as water: reflected radiance along r, with sky the analytic fallback.
 vec3 SceneReflection(vec3 p, vec3 r, float roughness, vec3 sky) {
 
-    return SpecularEnvironment(p, r, roughness, sky, 1.0);
+    return SpecularEnvironment(p, r, roughness, sky, 1.0, ProbeWeight(p));
 
 }

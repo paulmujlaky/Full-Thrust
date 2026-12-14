@@ -55,6 +55,9 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
     private const double WindTolerance = 0.12;
     private const double HeadingTolerance = 0.45;
 
+    // Camera height in metres above which the spectrum stops following the wind.
+    private const double RetuneCeiling = 20_000;
+
     // The weather gives the mean flow, near calm where trades and westerlies part; the sea still feels the breezes that average out of it.
     private const double Breeze = 6;
 
@@ -250,7 +253,12 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
         var speed = Math.Clamp(Math.Sqrt(wind.LengthSquared() + Breeze * Breeze), CalmWind, GaleWind);
         var heading = wind.LengthSquared() > 0.25 ? Math.Atan2(double3.Dot(wind, placement.NorthWorld), double3.Dot(wind, placement.EastWorld)) : _heading;
 
-        Retune(speed, heading);
+        // From high up no wave is resolved and the wind under the camera changes by the second, so the sea keeps the spectrum it has instead of rebuilding it again and again.
+        if (placement.CameraAltitude < RetuneCeiling || !_tuned) {
+
+            Retune(speed, heading);
+
+        }
 
         var waves = uniforms.Waves;
 

@@ -110,6 +110,8 @@ layout(set = 0, binding = 15) uniform sampler2DArray oceanWaves;
 // What the ground does to the weather above it, on the weather map's grid (Rendering/Weather/CloudFloor.cs).
 layout(set = 0, binding = 25) uniform sampler2D cloudFloor;
 
+layout(set = 0, binding = 26) uniform sampler3D surfaceSkyLut;
+
 const float PI = 3.14159265359;
 
 #include "remap.glsl"
@@ -164,7 +166,7 @@ vec3 AmbientIrradiance(vec3 p, vec3 n) {
     }
 
     // Beneath the sunlit sky: moonlight scattered by the air, then starlight, airglow and skyglow.
-    vec3 atmosphere = AtmosphereIrradiance(p, n) + NightIrradiance(n);
+    vec3 atmosphere = AtmosphereIrradiance(p, n) + NightIrradiance(p, n);
 
     return mix(hemisphere, atmosphere, weight);
 
@@ -173,14 +175,37 @@ vec3 AmbientIrradiance(vec3 p, vec3 n) {
 vec3 QuaternionRotate(vec4 q, vec3 v);
 float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, float coverage);
 
+// Within the first distance of the camera a point shares its sky-view table; past the second it may lie under another sun, and the surface sky table gives the sky over its own ground.
+const float CameraSkyNear = 4000.0;
+const float CameraSkyFar = 12000.0;
+
+// Sky radiance in lux per steradian seen from p along a direction above its horizon; callers widen it towards the irradiance for rough lobes.
+vec3 SkyRadianceAt(vec3 p, vec3 direction) {
+
+    float local = 1.0 - smoothstep(CameraSkyNear, CameraSkyFar, length(p - frame.cameraPosition.xyz));
+    vec3 sky = vec3(0.0);
+
+    if (local > 0.0) {
+
+        sky = SkyViewLuminance(PlanetRelative(frame.cameraPosition.xyz), direction, frame.sunDirection.xyz) * local;
+
+    }
+
+    if (local < 1.0) {
+
+        sky += SurfaceSkyLuminance(normalize(PlanetRelative(p)), direction, frame.sunDirection.xyz) * (1.0 - local);
+
+    }
+
+    return sky * frame.sunIlluminance.rgb;
+
+}
+
 vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
 
     vec3 hemisphere = AmbientIrradiance(p, direction) / PI;
     float weight = AtmosphereWeight(p);
-    vec3 origin = PlanetRelative(frame.cameraPosition.xyz);
-    float r = length(origin);
 
-    // The sky-view table is built at the camera's own height, above the air too, so reflections keep one sky from the ground to orbit.
     if (weight <= 0.0) {
 
         vec3 toBody = frame.cameraPosition.xyz + frame.occluders[0].xyz - p;
@@ -207,14 +232,17 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
 
     }
 
-    vec3 up = origin / r;
+    // The point's own horizon and sky: the camera's, used for every point, gave the night sea the camera's twilight and the sea below an orbiting camera black space.
+    vec3 planet = PlanetRelative(p);
+    float r = max(length(planet), BottomRadius() + 1.0);
+    vec3 up = normalize(planet);
     float horizon = -sqrt(max(1.0 - BottomRadius() * BottomRadius() / (r * r), 0.0));
     float mu = dot(direction, up);
 
     // Just below the horizon the far surface is lost in sky-lit haze, so it fades to the ground over several degrees, not at an edge.
     float below = smoothstep(0.0, 0.15, horizon - mu);
     vec3 skyward = normalize(direction + up * max(horizon + 0.002 - mu, 0.0));
-    vec3 sky = SkyViewLuminance(origin, skyward, frame.sunDirection.xyz) * frame.sunIlluminance.rgb;
+    vec3 sky = SkyRadianceAt(p, skyward);
 
     if (roughness < 0.36 && frame.cloudShell.w > 0.0 && mu > horizon) {
 
@@ -233,9 +261,9 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
 
     }
 
-    vec3 environment = mix(sky, AtmosphereIrradiance(p, -up) / PI, below);
+    vec3 environment = below > 0.0 ? mix(sky, AtmosphereIrradiance(p, -up) / PI, below) : sky;
 
-    environment += NightIrradiance(direction) / PI;
+    environment += NightIrradiance(p, direction) / PI;
 
     return mix(hemisphere, environment, weight);
 
@@ -273,6 +301,17 @@ vec3 FresnelSchlickRoughness(float nv, vec3 f0, float roughness) {
 
 }
 
+// Share of the environment a surface reflects, the split-sum integral of its whole BRDF (Karis 2014's analytic fit): the Fresnel term alone ignores how rough relief masks itself at grazing angles, and gave matte ground far off a sky-bright sheen it never shows up close.
+vec3 EnvironmentBrdf(float nv, vec3 f0, float roughness) {
+
+    vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+
+    return f0 * ab.x + ab.y;
+
+}
+
 struct Surface {
 
     vec3 albedo;
@@ -290,6 +329,9 @@ struct Surface {
 
     // 1 for the porous dust of an airless body, which follows a lunar law rather than Lambert's.
     float regolith;
+
+    // How far the camera's probe may stand in for the surroundings: 1 for craft and structures by the eye, 0 for open ground and its plants, which a probe fading with distance lit in a ring that followed the camera.
+    float probe;
 
 };
 
@@ -311,6 +353,7 @@ float BeamWeight(int index, vec3 towardLight) {
 
 float CloudShadow(vec3 worldPosition, float blur);
 float CloudShadow(vec3 worldPosition);
+float CloudCoverAbove(vec3 worldPosition);
 
 // Shadow matrices of the point lights start after the sun's cascades and the horizon map. Mirrors LightShadowMaps.FirstMatrix.
 const int LightShadowFirst = 5;
@@ -509,7 +552,9 @@ void CloudOvercast(vec3 p, vec3 n, vec3 sun, inout vec3 irradiance, inout vec3 s
     }
 
     vec3 up = normalize(relative);
-    float cover = clamp(1.0 - CloudShadow(p), 0.0, 1.0);
+    // The shadow map looks along the sun, so once it is low the cloud it finds stands far off, or at night across the planet: the sky is greyed by the cloud overhead instead. Taken along the sun, far sea at night reflected a clear sky as a bright horizon line.
+    float alongSun = smoothstep(0.1, 0.3, dot(up, frame.sunDirection.xyz));
+    float cover = mix(CloudCoverAbove(p), clamp(1.0 - CloudShadow(p), 0.0, 1.0), alongSun);
     float skyView = 0.5 + 0.5 * dot(n, up);
     float daylight = max(dot(up, frame.sunDirection.xyz), 0.0);
     vec3 transmitted = sun * daylight * cover;
@@ -530,8 +575,16 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
     vec3 f0 = mix(vec3(s.reflectance), s.albedo, s.metallic);
 
     // One directional key light, which the shadow maps follow: the sun, or at night the moon, when the sun has no light left.
-    vec3 key = lighting.moonIlluminance.w > 0.5 ? MoonIlluminanceAt(p) : SunIlluminanceAt(p);
+    vec3 key = KeyIlluminanceAt(p);
     vec3 direct = SurfaceLight(s, layers, n, v, KeyLightDirection(), roughness, f0) * key * shadow;
+    vec3 secondaryDirection;
+    vec3 secondary = SecondaryIlluminanceAt(p, secondaryDirection);
+
+    if (dot(secondary, vec3(1.0)) > 0.0 && dot(n, secondaryDirection) > 0.0) {
+
+        direct += SurfaceLight(s, layers, n, v, secondaryDirection, roughness, f0) * secondary;
+
+    }
 
     // Brushed metal reflects its surroundings smeared across the brushing: bend the reflection normal towards it.
     vec3 reflectionNormal = n;
@@ -559,7 +612,7 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
     // The sky model is unfiltered, so rough lobes lean on its irradiance; the probe's mips are filtered already.
     sky = mix(sky, irradiance / PI, roughness) * eclipse;
 
-    float local = ProbeWeight(p);
+    float local = ProbeWeight(p) * s.probe;
 
     if (local > 0.0) {
 
@@ -573,18 +626,18 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
 
     specularVisibility *= horizon * horizon;
 
-    vec3 ambientF = FresnelSchlickRoughness(nv, f0, roughness);
-    vec3 reflected = SpecularEnvironment(p, r, roughness, sky, specularVisibility);
+    vec3 ambientF = EnvironmentBrdf(nv, f0, roughness);
+    vec3 reflected = SpecularEnvironment(p, r, roughness, sky, specularVisibility, local);
     vec3 ambient = (1.0 - ambientF) * (1.0 - s.metallic) * s.albedo * irradiance / PI * s.occlusion + ambientF * reflected;
 
     if (layers.clearCoat > 0.0) {
 
         vec3 coatR = reflect(-v, s.geometricNormal);
         float coatRoughness = clamp(layers.clearCoatRoughness, 0.045, 1.0);
-        float coatFresnel = FresnelSchlickRoughness(max(dot(s.geometricNormal, v), 1e-4), vec3(0.04), coatRoughness).x * layers.clearCoat;
+        float coatFresnel = EnvironmentBrdf(max(dot(s.geometricNormal, v), 1e-4), vec3(0.04), coatRoughness).x * layers.clearCoat;
         vec3 coatSky = EnvironmentRadiance(p, coatR, coatRoughness) * eclipse;
 
-        ambient = ambient * (1.0 - coatFresnel) + coatFresnel * SpecularEnvironment(p, coatR, coatRoughness, coatSky, specularVisibility);
+        ambient = ambient * (1.0 - coatFresnel) + coatFresnel * SpecularEnvironment(p, coatR, coatRoughness, coatSky, specularVisibility, local);
 
     }
 
@@ -621,6 +674,21 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
 vec3 ShadeSurface(Surface s, vec3 p, vec3 n, vec3 v, float shadow) {
 
     return ShadeSurfaceLayered(s, NoLayers(), p, n, v, shadow);
+
+}
+
+// A matt bed lit by the key light and the sky as if no water stood over it; it reflects nothing the water above would not hide.
+vec3 BedLight(vec3 albedo, vec3 p, vec3 n, float shadow, float occlusion) {
+
+    vec3 key = KeyIlluminanceAt(p);
+    vec3 secondaryDirection;
+    vec3 secondary = SecondaryIlluminanceAt(p, secondaryDirection);
+    vec3 irradiance = AmbientIrradiance(p, n);
+    vec3 sky = vec3(0.0);
+
+    CloudOvercast(p, n, key, irradiance, sky);
+
+    return albedo / PI * (key * max(dot(n, KeyLightDirection()), 0.0) * shadow + secondary * max(dot(n, secondaryDirection), 0.0) + irradiance * EclipseSkylight(p) * occlusion);
 
 }
 
@@ -859,11 +927,17 @@ vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
 
 }
 
-// Alpha the terrain writes where the water pass finishes the shading, its rgb then the bed's albedo: under the sea, so dry land below sea level stays dry; under a lake, rising with the lake's depth. Shaded surfaces write 1.
+// Alpha the terrain writes where the water pass finishes the shading: under the sea, its rgb the floor lit as if dry and without haze, so dry land below sea level stays dry; under a lake, its rgb the bed's albedo and the mark rising with the lake's depth. Shaded surfaces write 1.
 const float SeaFloorMark = 0.25;
+
+// Metres of water past which the sea floor sends no light back up, and is left unlit.
+const float SeaFloorSeen = 60.0;
 const float LakeMark = 0.5;
 const float LakeMarkSpan = 0.25;
 const float LakeMarkDepth = 8.0;
+
+// Metres a lake's level surface stands over its own bed's shore value at least; on the sea floor the two agree.
+const float LakeRise = 1.0;
 
 vec3 QuaternionRotate(vec4 q, vec3 v) {
 
@@ -1035,6 +1109,31 @@ float CloudShadow(vec3 worldPosition, float blur) {
 
 }
 
+// Share of the sky the cloud layer covers straight above a point, from the smooth weather map.
+float CloudCoverAbove(vec3 worldPosition) {
+
+    if (frame.cloudShell.w <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    vec3 relative = worldPosition - frame.cloudShell.xyz;
+    float r = length(relative);
+    float middle = (frame.cloudShell.w + frame.cloudWeather.x) * 0.5;
+
+    if (r >= middle) {
+
+        return 0.0;
+
+    }
+
+    vec3 body = QuaternionRotate(frame.cloudRotation, relative * (middle / max(r, 1.0)));
+
+    return smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
+
+}
+
 // Key light visibility at a surface in full: contact-hardened cascades, contact shadows below their resolution, and the clouds overhead while the sun is key.
 float KeyLightShadow(vec3 worldPosition, vec3 normal) {
 
@@ -1050,7 +1149,16 @@ float KeyLightShadow(vec3 worldPosition, vec3 normal) {
 
 }
 
-// Key light visibility for a visible surface: the screen-space shadow mask holds it in full, computed once per pixel; anything else takes the plain cascades.
+// Key light visibility from the plain cascades and the clouds overhead while the sun is key.
+float CascadeSunShadow(vec3 worldPosition, vec3 normal) {
+
+    float shadow = CascadeShadow(worldPosition, normal, false);
+
+    return lighting.moonIlluminance.w > 0.5 ? shadow : shadow * CloudShadow(worldPosition);
+
+}
+
+// Key light visibility for a surface the depth prepass drew: the screen-space shadow mask holds it in full, computed once per pixel; anything else takes the plain cascades.
 float SunShadow(vec3 worldPosition, vec3 normal) {
 
     if (lighting.shadowMask.x > 0.5) {
@@ -1072,8 +1180,6 @@ float SunShadow(vec3 worldPosition, vec3 normal) {
 
     }
 
-    float shadow = CascadeShadow(worldPosition, normal, false);
-
-    return lighting.moonIlluminance.w > 0.5 ? shadow : shadow * CloudShadow(worldPosition);
+    return CascadeSunShadow(worldPosition, normal);
 
 }

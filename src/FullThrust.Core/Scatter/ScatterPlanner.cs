@@ -77,6 +77,9 @@ public sealed class ScatterPlanner {
         public long Version;
         public long LastUsed;
 
+        // The last frame its chunk was in view of the camera or a shadow cascade.
+        public long LastSeen;
+
     }
 
     private struct Candidate {
@@ -86,6 +89,7 @@ public sealed class ScatterPlanner {
         public int Layer;
         public int Cells;
         public double Distance;
+        public bool Visible;
 
     }
 
@@ -133,11 +137,14 @@ public sealed class ScatterPlanner {
 
     public int PoolFree => _pool.Free;
 
-    // Cells laid out per frame at most, so a burst of new chunks spreads over a few frames.
-    public long CellBudget { get; set; } = 1 << 20;
+    // Cells laid out per frame at most, so a burst of new chunks spreads over a few frames: dropping from orbit to the ground, a budget twice this stalled frames.
+    public long CellBudget { get; set; } = 1 << 19;
 
     // Blocks out of range this many frames give their range back.
     public int EvictAfterFrames { get; set; } = 300;
+
+    // Chunks wider than this many times a layer's range wait for the terrain to split them before they get that layer.
+    public double CoarseChunkRanges { get; set; } = 2;
 
     // Pairs that wanted instances but found no room in the pool this frame.
     public int Starved { get; private set; }
@@ -194,7 +201,15 @@ public sealed class ScatterPlanner {
 
                 }
 
+                // A chunk far wider than the layer's range is terrain still refining after a fast descent or a jump: filled whole, a few of them took the pool and the cull's threads for ground mostly out of range.
+                if (cells * layer.CellSize > CoarseChunkRanges * layer.Range) {
+
+                    continue;
+
+                }
+
                 block.LastUsed = frame;
+                block.LastSeen = chunk.Visible ? frame : block.LastSeen;
 
                 if (block.Offset < 0) {
 
@@ -204,7 +219,7 @@ public sealed class ScatterPlanner {
 
                     }
 
-                    _candidates[candidates++] = new Candidate { Block = id, Chunk = i, Layer = body.FirstLayer + l, Cells = cells, Distance = chunk.Distance };
+                    _candidates[candidates++] = new Candidate { Block = id, Chunk = i, Layer = body.FirstLayer + l, Cells = cells, Distance = chunk.Distance, Visible = chunk.Visible };
 
                 } else if (chunk.Visible) {
 
@@ -218,11 +233,10 @@ public sealed class ScatterPlanner {
 
         Waiting = candidates;
 
-        // Nearest first, so the ground around the camera fills before the distance.
-        _candidates.AsSpan(0, candidates).Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
+        // What is in view first, then nearest first, so the ground before the camera fills before the distance and before what lies behind it.
+        _candidates.AsSpan(0, candidates).Sort(static (a, b) => a.Visible != b.Visible ? (a.Visible ? -1 : 1) : a.Distance.CompareTo(b.Distance));
 
         long spent = 0;
-
         for (var c = 0; c < candidates; c++) {
 
             ref readonly var candidate = ref _candidates[c];
@@ -235,6 +249,14 @@ public sealed class ScatterPlanner {
             }
 
             var order = _pool.OrderFor((int)count);
+
+            // Ground out of view is placed only while it leaves the pool its reserve, so it never fills the pool and is evicted again as soon as the view needs room.
+            if (!candidate.Visible && _pool.Free - (1 << order) < Reserve) {
+
+                continue;
+
+            }
+
             var offset = _pool.Allocate(order);
 
             if (offset < 0) {
@@ -268,16 +290,22 @@ public sealed class ScatterPlanner {
 
     }
 
-    // Unused blocks give their ranges back after a while, sooner when the pool runs short.
+    // Instances the pool keeps free of ground out of view; below it the pool is short.
+    private int Reserve => _pool.Capacity / 4;
+
+    private bool PoolShort => _pool.Free < Reserve;
+
+    // Unused blocks give their ranges back after a while, sooner when the pool runs short; then ground out of view gives its ranges back too, so what lies behind the camera never starves what is before it.
     private void Evict(long frame) {
 
-        var patience = _pool.Free < _pool.Capacity / 4 || Starved > 0 ? _framesInFlight + 1 : EvictAfterFrames;
+        var tight = PoolShort || Starved > 0;
+        var patience = tight ? _framesInFlight + 1 : EvictAfterFrames;
 
         for (var i = 0; i < _blocks.Length; i++) {
 
             ref var block = ref _blocks[i];
 
-            if (block.Offset >= 0 && block.LastUsed < frame - patience) {
+            if (block.Offset >= 0 && (block.LastUsed < frame - patience || tight && block.LastSeen < frame - patience)) {
 
                 Retire(ref block, frame);
 

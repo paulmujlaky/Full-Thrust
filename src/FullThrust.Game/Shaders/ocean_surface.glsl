@@ -11,7 +11,6 @@ layout(push_constant) uniform OceanPush {
 
     vec4 deepColor;
     vec4 shallowColor;
-    vec4 sand;
 
 } ocean;
 
@@ -22,12 +21,17 @@ layout(set = 1, binding = 1) uniform sampler2D underlayDepth;
 // Near and far maps of bed depth, openness (0 enclosed to 1 open sea), signed metres offshore (negative inland) and exposure to the swell (OceanBathymetry).
 layout(set = 1, binding = 2) uniform sampler2DArray bathymetry;
 
-// How far past the screen's edges the sea's grid reaches, in NDC: waves near a low camera shove and rear it in from the edges, so it reaches further over a bigger sea (significant height after Pierson and Moskowitz, plus the swell).
+// Significant height of the sea the spectrum holds (Pierson and Moskowitz), plus the swell.
+float SeaHeight() {
+
+    return 0.022 * frame.waves[8].y * frame.waves[8].y + 1.0;
+
+}
+
+// How far past the screen's edges the sea's grid reaches, in NDC: waves near a low camera shove and rear it in from the edges, so it reaches further over a bigger sea.
 float OceanGridMargin() {
 
-    float sea = 0.022 * frame.waves[8].y * frame.waves[8].y + 1.0;
-
-    return ocean.grid.z + min(sea / max(frame.waves[7].w, 0.05), 1.0);
+    return ocean.grid.z + min(SeaHeight() / max(frame.waves[7].w, 0.05), 1.0);
 
 }
 
@@ -80,6 +84,15 @@ float BathymetrySea(vec4 bed) {
 
 }
 
+// The bed under water whose floor was drawn and measured depth metres down: the map is sampled from terrain coarser than the mesh, which near a gentle beach calls land the mesh holds under water, and there the waves stilled to a grey mirror and the surf stopped short of the sand.
+vec4 MeasuredBed(vec2 plane, float depth) {
+
+    vec4 bed = Bathymetry(plane);
+
+    return vec4(depth, bed.y, max(bed.z, 1.5), bed.w);
+
+}
+
 // How enclosed the water is, 0 for an open coast to 1 for a lagoon the swell never reaches.
 float BathymetryLagoon(vec4 bed) {
 
@@ -102,5 +115,20 @@ vec3 SeaShallows(vec4 bed, vec2 plane, float depth, float time, float wind, floa
 bool LakeMarked(float mark) {
 
     return abs(mark - (LakeMark + 0.5 * LakeMarkSpan)) <= 0.5 * LakeMarkSpan + 0.01;
+
+}
+
+// Height over the calm sea of the surface the sea's grid draws over plane, with vertices spacing metres apart, as ocean.vert lifts them. Waves carry a vertex sideways, so the one over plane started about one shift back.
+float DrawnSeaHeight(WaveLayout waves, vec2 plane, float spacing, float wind) {
+
+    vec4 bed = Bathymetry(plane);
+    vec2 start = plane - WaveDisplacement(waves, plane, spacing, DepthGains(bed.x, bed.w), DisplacementLayer).xz;
+
+    bed = Bathymetry(start);
+
+    vec2 absolute = start + vec2(frame.waves[0].w, frame.waves[1].w);
+    float surf = BathymetrySea(bed) * SurfHeight(bed.z, bed.x, bed.w, vec3(absolute.x, 0.0, absolute.y), frame.exposure.w, wind);
+
+    return WaveDisplacement(waves, start, spacing, DepthGains(bed.x, bed.w), DisplacementLayer).y + surf;
 
 }

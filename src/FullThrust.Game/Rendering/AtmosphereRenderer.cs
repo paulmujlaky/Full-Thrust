@@ -33,6 +33,11 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private const int AerialHeight = 108;
     private const int AerialSlices = 64;
 
+    // Mirrors SurfaceSkyLutSize in atmosphere.glsl.
+    private const int SurfaceSkyWidth = 64;
+    private const int SurfaceSkyHeight = 48;
+    private const int SurfaceSkySlices = 32;
+
     private const double MarchFromAltitude = 12_000;
     private const double MarchBlend = 8_000;
 
@@ -40,8 +45,8 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
 
-    private const int MaxTables = 5;
-    private const int MaxOutputs = 7;
+    private const int MaxTables = 6;
+    private const int MaxOutputs = 8;
 
     private readonly VkSampler _sampler;
     private readonly VkDescriptorPool _pool;
@@ -50,6 +55,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private readonly Table _multiScatter;
     private readonly Table _irradiance;
     private readonly Table _skyView;
+    private readonly Table _surfaceSky;
     private readonly Table _aerialPerspective;
 
     private CelestialBody? _body;
@@ -81,6 +87,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         _multiScatter = new Table(this, shaders, frames, "multiscatter_lut.comp", new Output("MultiScatterLut", 32, 32, 1, GlobalBindings.MultiScatterLut));
         _irradiance = new Table(this, shaders, frames, "irradiance_lut.comp", new Output("IrradianceLut", 64, 16, 1, GlobalBindings.IrradianceLut));
         _skyView = new Table(this, shaders, frames, "skyview_lut.comp", new Output("SkyViewLut", 192, 108, 1, GlobalBindings.SkyViewLut));
+        _surfaceSky = new Table(this, shaders, frames, "surface_sky_lut.comp", new Output("SurfaceSkyLut", SurfaceSkyWidth, SurfaceSkyHeight, SurfaceSkySlices, GlobalBindings.SurfaceSkyLut));
 
         _aerialPerspective = new Table(this, shaders, frames, "aerial_perspective.comp",
             new Output("AerialPerspective", AerialWidth, AerialHeight, AerialSlices, GlobalBindings.AerialPerspective),
@@ -184,6 +191,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         _multiScatter.Prepare(cmd);
         _irradiance.Prepare(cmd);
         _skyView.Prepare(cmd);
+        _surfaceSky.Prepare(cmd);
         _aerialPerspective.Prepare(cmd);
 
         if (_body is null || !Active) {
@@ -209,6 +217,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         }
 
         _skyView.Dispatch(cmd, frame.FrameSet, GroupSize, 1);
+        _surfaceSky.Dispatch(cmd, frame.FrameSet, GroupSize, SurfaceSkySlices);
         _aerialPerspective.Dispatch(cmd, frame.FrameSet, GroupSize, 1);
         Barriers.ComputeToShaders(cmd);
 
@@ -220,6 +229,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         _multiScatter.Dispose();
         _irradiance.Dispose();
         _skyView.Dispose();
+        _surfaceSky.Dispose();
         _aerialPerspective.Dispose();
 
         _device.DestroyDescriptorPool(_pool, null);

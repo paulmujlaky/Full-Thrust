@@ -13,7 +13,7 @@ public struct LightingUniforms {
     // rgb its light above the atmosphere in lux, for its phase; w 1 when it is the key light, which the shadow maps follow, instead of the sun.
     public float4 MoonIlluminance;
 
-    // Moonlit sky, starlight, airglow and skyglow in lux: rgb on a surface facing up, then on one facing down.
+    // Starlight, airglow and skyglow in lux, the same the whole night side over: rgb on a surface facing up, then on one facing down.
     public float4 NightSkyUp;
     public float4 NightSkyDown;
 

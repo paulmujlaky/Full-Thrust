@@ -204,6 +204,60 @@ public class ScatterTests {
     }
 
     [Fact]
+    public void PlannerGivesGroundOutOfViewOnlyItsReserveAndEvictsItForTheView() {
+
+        var planner = new ScatterPlanner(Catalog(File()), 8, 14, 2);
+        var behind = Chunk(1, 15, 200) with { Visible = false };
+        var further = Chunk(2, 15, 300) with { Visible = false };
+
+        planner.Plan([Chunk(0, 15, 100), behind, further], 1);
+
+        Assert.Equal(3, planner.Generations.Length);
+        Assert.Equal(planner.PoolCapacity / 4, planner.PoolFree);
+
+        var chunks = new[] { Chunk(0, 15, 100), behind, further, Chunk(3, 15, 150), Chunk(4, 15, 160) };
+        var placed = new List<int>();
+
+        for (var frame = 2; frame < 12; frame++) {
+
+            planner.Plan(chunks, frame);
+
+            foreach (var generation in planner.Generations) {
+
+                placed.Add(generation.Chunk);
+
+            }
+
+        }
+
+        Assert.Equal([3, 4], placed);
+        Assert.Equal(3, planner.Active.Length);
+        Assert.Equal(0, planner.Starved);
+
+    }
+
+    [Fact]
+    public void PlannerWaitsForChunksFarWiderThanTheLayerRange() {
+
+        var catalog = Catalog(File());
+        var layer = catalog.Layers[0];
+        var planner = new ScatterPlanner(catalog, 64, 22, 2);
+        var fine = layer.CellLevel;
+
+        while (fine > 0 && ScatterCatalog.CellsPerSide(layer, fine - 1) * layer.CellSize <= planner.CoarseChunkRanges * layer.Range) {
+
+            fine--;
+
+        }
+
+        planner.Plan([Chunk(0, fine - 1, 10), Chunk(1, fine, 10)], 1);
+
+        Assert.Single(planner.Generations.ToArray());
+        Assert.Equal(1, planner.Generations[0].Chunk);
+
+    }
+
+    [Fact]
     public void PlannerDoesNotAllocatePerFrame() {
 
         var planner = new ScatterPlanner(Catalog(File()), 256, 22, 2);
