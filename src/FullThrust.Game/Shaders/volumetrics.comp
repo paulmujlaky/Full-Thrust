@@ -10,14 +10,36 @@ layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D volumeColor;
 layout(set = 1, binding = 5, r32f) uniform writeonly image2D volumeDepth;
 layout(set = 1, binding = 6, rg32f) uniform writeonly image2D volumeDistance;
 
+layout(push_constant) uniform Push {
+
+    // xy: which pixel of each 2x2 block is marched this frame; z: 2 when only that one is, 1 when every pixel is.
+    ivec4 interleave;
+
+} pc;
+
 const int MaxSegments = 8;
 
 // Half resolution: each invocation marches the ray through the centre of its 2x2 block, the same every frame, in front-to-back order of primitives.
 void main() {
 
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(volumeColor);
+    int stride = pc.interleave.z;
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * stride + pc.interleave.xy * (stride - 1);
 
-    if (any(greaterThanEqual(pixel, imageSize(volumeColor)))) {
+    // Interleaved, the block's other pixels still need this frame's depth for the composite.
+    for (int i = 0; i < stride * stride; i++) {
+
+        ivec2 texel = ivec2(gl_GlobalInvocationID.xy) * stride + ivec2(i % stride, i / stride);
+
+        if (all(lessThan(texel, size))) {
+
+            imageStore(volumeDepth, texel, vec4(texelFetch(sceneDepth, min(texel * 2, ivec2(frame.viewport.xy) - 1), 0).r));
+
+        }
+
+    }
+
+    if (any(greaterThanEqual(pixel, size))) {
 
         return;
 
@@ -25,8 +47,6 @@ void main() {
 
     ivec2 full = min(pixel * 2, ivec2(frame.viewport.xy) - 1);
     float depth = texelFetch(sceneDepth, full, 0).r;
-
-    imageStore(volumeDepth, pixel, vec4(depth));
 
     int count = min(volumes.count.x, volumes.items.length());
 

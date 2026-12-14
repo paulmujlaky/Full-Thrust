@@ -20,7 +20,11 @@ layout(push_constant) uniform Push {
     vec4 motion;
 
     // Inverse of the craft's rotation since last frame, applied about the render-local origin.
+    // Inverse of the craft's rotation since last frame, applied about the render-local origin.
     vec4 craftTurn;
+
+    // xy: the pixel of each 2x2 block the march took this frame; z: 2 when it took only that one, 1 when it took them all.
+    ivec4 interleave;
 
 } pc;
 
@@ -76,7 +80,41 @@ vec4 ClipTowards(vec4 previous, vec4 mean, vec4 extent) {
 
 }
 
-// Temporal accumulation: history reprojected through where the volume was seen, clipped to this frame's neighbourhood.
+// The pixel nearest p on this frame's lattice of marched pixels.
+ivec2 Marched(ivec2 p, ivec2 size) {
+
+    int stride = pc.interleave.z;
+    ivec2 anchor = p / stride * stride + pc.interleave.xy * (stride - 1);
+
+    return anchor - stride * ivec2(greaterThan(anchor, size - 1));
+
+}
+
+// This frame's march at p: its own sample, or between the marched pixels around it.
+vec4 Current(ivec2 p, ivec2 size) {
+
+    ivec2 anchor = Marched(p, size);
+    ivec2 offset = p - anchor;
+
+    if (offset == ivec2(0)) {
+
+        return Compress(texelFetch(current, p, 0));
+
+    }
+
+    ivec2 across = clamp(anchor + ivec2(sign(offset.x) * 2, 0), ivec2(0), size - 1);
+    ivec2 down = clamp(anchor + ivec2(0, sign(offset.y) * 2), ivec2(0), size - 1);
+    ivec2 diagonal = clamp(anchor + sign(offset) * 2, ivec2(0), size - 1);
+    vec2 f = vec2(abs(offset)) * 0.5;
+
+    vec4 top = mix(Compress(texelFetch(current, anchor, 0)), Compress(texelFetch(current, across, 0)), f.x);
+    vec4 bottom = mix(Compress(texelFetch(current, down, 0)), Compress(texelFetch(current, diagonal, 0)), f.x);
+
+    return mix(top, bottom, f.y);
+
+}
+
+// Temporal accumulation: history reprojected through where the volume was seen, clipped to this frame's neighbourhood. Interleaved, each pixel is marched every fourth frame and holds its history in between.
 void main() {
 
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -88,11 +126,14 @@ void main() {
 
     }
 
-    vec4 now = texelFetch(current, pixel, 0);
+    int stride = pc.interleave.z;
+    ivec2 anchor = Marched(pixel, size);
+    bool fresh = anchor == pixel;
+    vec4 sharp = Current(pixel, size);
 
     if (pc.originShift.w >= 1.0) {
 
-        imageStore(resolved, pixel, now);
+        imageStore(resolved, pixel, Expand(sharp));
 
         return;
 
@@ -101,11 +142,13 @@ void main() {
     vec4 sum = vec4(0.0);
     vec4 squares = vec4(0.0);
 
+    // Statistics over this frame's marched pixels only: interleaved, they lie two apart.
     for (int y = -1; y <= 1; y++) {
 
         for (int x = -1; x <= 1; x++) {
 
-            vec4 neighbour = Compress(texelFetch(current, clamp(pixel + ivec2(x, y), ivec2(0), size - 1), 0));
+            ivec2 tap = clamp(anchor + ivec2(x, y) * stride, ivec2(0), size - 1);
+            vec4 neighbour = Compress(texelFetch(current, Marched(tap, size), 0));
 
             sum += neighbour;
             squares += neighbour * neighbour;
@@ -119,10 +162,7 @@ void main() {
     vec4 spread = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * 1.5;
 
     // Time averages the march's dither; the neighbourhood steadies what the first frames of new ground show, but settled history keeps the frame's own edges, or every cloud outline blurred across three texels.
-    vec4 sharp = Compress(now);
-
-    now = mix(sharp, mean, 0.4);
-
+    vec4 now = mix(sharp, mean, 0.4);
     // History lives on the centres of the 2x2 blocks, where the march casts its rays: a still camera reads it texel for texel, never resampled.
     vec2 centre = vec2(pixel) * 2.0 + 1.0;
     vec2 ndc = centre * frame.viewport.zw * 2.0 - 1.0;
@@ -175,6 +215,13 @@ void main() {
     // Last frame resolved onto the same block centres.
     vec2 historyUv = uv * frame.viewport.xy / (2.0 * vec2(size));
     vec4 previous = ClipTowards(Compress(HistorySample(historyUv, vec2(size))), mean, spread);
+
+    // Between its marches a pixel mostly keeps its history, taking a little of the marched pixels around it.
+    if (!fresh) {
+
+        weight *= 0.25;
+
+    }
 
     // Cloud uncovered from behind a ridge or a hull has no history worth keeping; a change no larger than the dither's own spread is only noise, and resetting on it flickers thin cloud.
     weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a) - spread.a) * 0.6);

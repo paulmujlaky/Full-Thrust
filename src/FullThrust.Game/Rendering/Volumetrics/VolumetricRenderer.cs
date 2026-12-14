@@ -21,6 +21,9 @@ public struct ResolvePush {
     // Inverse of the craft's rotation since last frame, for history that turns with it.
     public float4 CraftTurn;
 
+    // xy: the pixel of each 2x2 block marched this frame; z: 2 when only it was, 1 when all were.
+    public int4 Interleave;
+
 }
 
 // Ray-marches every volume source at half resolution after the opaque scene, accumulates it over frames, and Composite blends it in.
@@ -33,6 +36,9 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     // Each frame keeps a tenth of the new march and nine tenths of the reprojected history.
     private const float NewFrameWeight = 0.1f;
+
+    // Interleaved, the 2x2 block's pixels take turns diagonally first, so each frame's marches spread evenly.
+    private static readonly int2[] Phases = [new(0, 0), new(1, 1), new(1, 0), new(0, 1)];
 
     private const int HullHeaderBytes = 16;
 
@@ -72,6 +78,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     // History texture this frame resolved into, which the composite reads.
     private int _written;
     private bool _historyValid;
+    private int _phase;
     private float4x4 _previousViewProjection;
     private double3 _previousOrigin;
     private float3 _previousCraftPosition;
@@ -143,7 +150,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        _march = new ComputeKernel(device, shaders, "volumetrics.comp", frames.SetLayout, _setLayout, ByteSize.Zero);
+        _march = new ComputeKernel(device, shaders, "volumetrics.comp", frames.SetLayout, _setLayout, ByteSize.Of<int4>());
 
         _resolveLayout = Descriptors.CreateLayout(device, [
 
@@ -188,6 +195,9 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     public bool Enabled { get; set; } = true;
 
     public int VolumeCount => _volumes.Count;
+
+    // Marches one pixel of each 2x2 block a frame, a quarter of the cost, and lets the resolve fill the others from history.
+    public bool Interleaved { get; set; }
 
     public VolumeNoise Noise => _noise;
 
@@ -331,11 +341,14 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
+        var stride = Interleaved ? 2 : 1;
+        var phase = Interleaved ? Phases[_phase++ % Phases.Length] : default;
+        var interleave = new int4(phase.X, phase.Y, stride, 0);
         var x = ComputeKernel.Groups(_color.Width, GroupSize);
         var y = ComputeKernel.Groups(_color.Height, GroupSize);
 
         Barriers.ShadersToCompute(cmd);
-        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], x, y, 1);
+        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], interleave, ComputeKernel.Groups(_color.Width, GroupSize * stride), ComputeKernel.Groups(_color.Height, GroupSize * stride), 1);
         Barriers.ComputeToShaders(cmd);
 
         _written = 1 - _written;
@@ -348,6 +361,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             OriginShift = new float4(SpaceMath.ToFloat(origin - _previousOrigin), _historyValid ? NewFrameWeight : 1.0f),
             Motion = new float4(_previousCraftPosition - Rotate(turn, CraftPosition), GroundBody),
             CraftTurn = ToFloat4(turn),
+            Interleave = interleave,
 
         };
 
