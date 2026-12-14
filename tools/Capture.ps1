@@ -42,17 +42,18 @@ if ($View -contains 'all') {
 
 }
 
-foreach ($name in $View) {
+# Not $name: variables ignore case, so it would overwrite -Name.
+foreach ($key in $View) {
 
-    $flags = $views.$name
+    $flags = $views.$key
 
     if (-not $flags) {
 
-        throw "Unknown view '$name'. Known: $($views.PSObject.Properties.Name -join ', ')"
+        throw "Unknown view '$key'. Known: $($views.PSObject.Properties.Name -join ', ')"
 
     }
 
-    $shots[$name] = $flags
+    $shots[$key] = $flags
 
 }
 
