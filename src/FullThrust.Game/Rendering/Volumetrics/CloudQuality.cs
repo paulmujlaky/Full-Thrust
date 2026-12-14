@@ -31,8 +31,8 @@ public static class CloudPresets {
 
     }
 
-    // Below high the march takes one pixel of each 2x2 block a frame and the resolve keeps the rest: a quarter of the cost, with motion settling over four frames instead of one.
-    public static bool Interleaved(CloudQuality quality) => quality != CloudQuality.High;
+    // At low the march takes one pixel of each 2x2 block a frame and the resolve keeps the rest: a quarter of the cost, but cloud edges moving with the wind go jagged and soft.
+    public static bool Interleaved(CloudQuality quality) => quality == CloudQuality.Low;
 
     public static int ShadowSize(CloudQuality quality) {
 
