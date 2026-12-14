@@ -99,7 +99,7 @@ public sealed class CoastLayer(TerrainLayerData data, uint seed) : ITerrainLayer
 public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLayer {
 
     private const int MassifOctaves = 5;
-    private const int GullyOctaves = 6;
+    private const int GullyOctaves = 7;
 
     // How far a gully turns the slope the finer ones follow: at full strength they chase each other into whorls.
     private const double Turning = 0.3;
@@ -115,6 +115,10 @@ public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLa
     private readonly double _warp = data.Get("warp", 14_000);
     private readonly double _gullies = data.Get("gullies", 0.13);
     private readonly double _gullyCell = data.Get("gullyCell", 7_000);
+
+    // Depth each finer set of gullies keeps of the last: higher scores the slopes with more, sharper channels.
+    private readonly double _gullyFalloff = data.Get("gullyFalloff", 0.45);
+
     private readonly double _rough = data.Get("roughness", 1.0);
     private readonly double _limit = data.Get("maxAmplitude", 4_600);
 
@@ -208,7 +212,7 @@ public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLa
 
             }
 
-            depth *= 0.45;
+            depth *= _gullyFalloff;
             cell *= 0.5;
 
         }

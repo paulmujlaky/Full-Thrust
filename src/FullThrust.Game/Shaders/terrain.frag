@@ -248,6 +248,11 @@ void main() {
     float weights[8] = float[](vWeights0.x, vWeights0.y, vWeights0.z, vWeights0.w, vWeights1.x, vWeights1.y, vWeights1.z, vWeights1.w);
     int layers[8] = int[](body.layers0.x, body.layers0.y, body.layers0.z, body.layers0.w, body.layers1.x, body.layers1.y, body.layers1.z, body.layers1.w);
 
+    // Ground patchiness about zero, from kilometres down to a few metres: the drier the ground runs, the higher. Only the fine part moves borders, so whole fields never change material.
+    float fine = (DetailNoise(110.0, 19.0, metresPerPixel) - 0.5) * 0.25 + (DetailNoise(27.0, 23.0, metresPerPixel) - 0.5) * 0.2 + (DetailNoise(6.5, 29.0, metresPerPixel) - 0.5) * 0.15;
+    float patchy = fine + (DetailNoise(1600.0, 3.0, metresPerPixel) - 0.5) * 0.5 + (DetailNoise(420.0, 11.0, metresPerPixel) - 0.5) * 0.35;
+    bool weathered = body.deepWater.w > -0.5;
+
     // Under forest the floor is the cover's own ground, such as litter, with patches of the channels showing through.
     float forestShare = clamp(vCanopy, 0.0, 1.0);
     int groundSlot = GroundSlot(body, vCover);
@@ -255,7 +260,10 @@ void main() {
     if (groundSlot >= 0 && forestShare > 0.0) {
 
         float patches = DetailNoise(24.0, 41.0, metresPerPixel) * 0.65 + DetailNoise(6.0, 5.0, metresPerPixel) * 0.35;
-        float laid = forestShare * mix(0.4, 1.0, smoothstep(0.35, 0.6, patches));
+
+        // Litter reaches out under the outer crowns in tongues and grass reaches into the clearings, rather than meeting along the canopy's smooth ramp.
+        float ragged = clamp(forestShare + 4.0 * forestShare * (1.0 - forestShare) * (1.5 * d + fine), 0.0, 1.0);
+        float laid = ragged * mix(0.4, 1.0, smoothstep(0.35, 0.6, patches));
 
         for (int c = 0; c < 8; c++) {
 
@@ -275,32 +283,129 @@ void main() {
 
     }
 
-    // Rock and broken ground stand metres proud; turf and sand lie nearly smooth.
+    for (int c = 0; c < 8; c++) {
+
+        weights[c] /= max(mottled, 1e-4);
+
+    }
+
     vec3 geometric = normalize(vNormal);
-    float steep = smoothstep(0.2, 0.55, 1.0 - dot(geometric, normalize(vUp)));
-    float rocky = clamp(max((weights[4] * 1.5 + weights[2] * 0.5 + weights[1] * 0.2 + weights[6] * 0.4 + weights[7] * 0.6) / max(mottled, 1e-4), steep), 0.0, 1.0);
-    float reliefMetres = mix(0.35, 3.5, rocky) * (1.0 - 0.8 * forestShare);
+    vec3 bodyNormal = normalize(vBodyNormal);
+    float tilt = 1.0 - dot(geometric, normalize(vUp));
+    float steep = smoothstep(0.2, 0.55, tilt);
+    float scree = 0.0;
+    float altitudeStep = fwidth(vAltitude);
+
+    if (weathered) {
+
+        // Bare soil shows through thin grass where the ground runs driest.
+        if (layers[1] >= 0) {
+
+            float bare = smoothstep(0.1, 0.25, fine + 0.6 * d) * 0.35 * weights[0];
+
+            weights[0] -= bare;
+            weights[1] += bare;
+
+        }
+
+        // Rock shed from the crags lies as scree on the slopes below them, at its angle of repose and gentler.
+        if (layers[2] >= 0) {
+
+            float alpine = clamp((weights[2] + weights[4] + weights[5]) * 1.5, 0.0, 1.0);
+
+            scree = alpine * smoothstep(0.06, 0.16, tilt) * (1.0 - smoothstep(0.3, 0.42, tilt)) * smoothstep(-0.05, 0.15, fine + d);
+
+            for (int c = 0; c < 8; c++) {
+
+                weights[c] *= 1.0 - scree;
+
+            }
+
+            weights[2] += scree;
+
+        }
+
+        // The cold decides where snow may lie, but it slides off slopes past about forty degrees, drifts into hollows and melts first from slopes facing the sun.
+        if (layers[4] >= 0 && layers[5] >= 0 && weights[5] > 0.0) {
+
+            vec3 pole = vec3(0.0, 1.0, 0.0) - bodyUp * bodyUp.y;
+            float sunward = -sign(bodyUp.y) * dot(bodyNormal, pole) * inversesqrt(max(dot(pole, pole), 1e-6));
+            float lying = 1.3 * weights[5] - 0.8 * sunward - 1.2 * d + 0.6 * patchy;
+            float snow = smoothstep(0.3, 0.7, lying) * (1.0 - smoothstep(0.17, 0.32, tilt - 0.4 * d));
+            float rest = 1.0 - weights[5];
+
+            // Ground that was all snow has rock under it.
+            float underneath = smoothstep(0.02, 0.15, rest);
+            float keep = underneath * (1.0 - snow) / max(rest, 1e-3);
+
+            for (int c = 0; c < 8; c++) {
+
+                weights[c] *= keep;
+
+            }
+
+            weights[4] += (1.0 - snow) * (1.0 - underneath);
+            weights[5] = snow;
+
+        }
+
+        // Borders between materials wander with the noise instead of following the smooth ramp between vertices; each channel leans on its own mix of the two fields.
+        float wandered = 0.0;
+
+        for (int c = 0; c < 8; c++) {
+
+            float angle = 2.4 * float(c);
+
+            weights[c] *= exp2(3.5 * (cos(angle) * fine + sin(angle) * d));
+            wandered += weights[c];
+
+        }
+
+        for (int c = 0; c < 8; c++) {
+
+            weights[c] /= max(wandered, 1e-4);
+
+        }
+
+    }
+
+    // Rock and broken ground stand metres proud; turf, sand and snow lie nearly smooth.
+    float rocky = clamp(max(weights[4] * 1.5 + weights[2] * 0.5 + weights[1] * 0.2 + weights[6] * 0.4 + weights[7] * 0.6, steep), 0.0, 1.0);
+    float reliefMetres = mix(0.35, 3.5, rocky) * (1.0 - 0.8 * forestShare) * (1.0 - 0.6 * weights[5]);
     vec3 r1 = cross(worldDy, geometric);
     vec3 r2 = cross(geometric, worldDx);
     float area = dot(worldDx, r1);
     float broadMetres = (0.015 + 0.1 * rocky) * (1.0 - 0.5 * forestShare);
     // Any sloping open ground is broken, not only what the palette calls rock: level fields stay smooth.
-    float broken = max(rocky, smoothstep(0.03, 0.2, 1.0 - dot(geometric, normalize(vUp)))) * (1.0 - 0.8 * forestShare);
+    float broken = max(rocky, smoothstep(0.03, 0.2, tilt)) * (1.0 - 0.8 * forestShare);
     vec2 creases = ruggedSlope * (0.3 * broken);
     vec2 slopes = reliefSlope * reliefMetres + creases + broadSlope * broadMetres;
     float tangentScale = sign(area) / max(abs(area), 1e-9);
     vec3 reliefGradient = (r1 * slopes.x + r2 * slopes.y) * tangentScale;
 
     // Where the ground stands steep the soil and snow slide off and leave crag. The slope is the mesh's own: the shading relief would lay the rock down in blotches.
-    float crag = layers[4] >= 0 && body.deepWater.w > -0.5 ? smoothstep(0.2, 0.6, 1.0 - dot(geometric, normalize(vUp)) + 0.15 * d) * (1.0 - 0.7 * forestShare) : 0.0;
+    float crag = layers[4] >= 0 && weathered ? smoothstep(0.2, 0.6, tilt + 0.15 * d) * (1.0 - 0.7 * forestShare) : 0.0;
+    vec3 rebuilt = vec3(0.0);
+    float known = 0.0;
 
     for (int c = 0; c < 8; c++) {
 
-        weights[c] = weights[c] / max(mottled, 1e-4) * (1.0 - crag) + (c == 4 ? crag : 0.0);
+        weights[c] = weights[c] * (1.0 - crag) + (c == 4 ? crag : 0.0);
+
+        if (layers[c] >= 0) {
+
+            rebuilt += body.palette[c].rgb * weights[c];
+            known += weights[c];
+
+        }
 
     }
 
-    macro = mix(macro, body.palette[4].rgb, crag);
+    // The vertex colour is the palette under the vertex weights: rebuilt from the weights as edited here, distant ground shows the same edits as near ground.
+    macro = weathered && known > 0.995 ? rebuilt : mix(macro, body.palette[4].rgb, crag);
+
+    // Ground that lost its snow here loses the snow's gloss with it.
+    float baseRoughness = clamp(vSurface.a + 0.4 * (vWeights1.y - weights[5]), 0.0, 1.0);
 
     // The heaviest channels that have a detail material; the rest keep the palette colour.
     int pick[Picks] = int[](-1, -1, -1);
@@ -331,7 +436,6 @@ void main() {
 
     }
 
-    vec3 bodyNormal = normalize(vBodyNormal);
     vec3 albedo = vec3(0.0);
     vec3 normalOffset = vec3(0.0);
     float roughness = 0.0;
@@ -444,12 +548,12 @@ void main() {
             float materialFade;
             float scale = pick[i] < 4 ? body.tileScale0[pick[i]] : body.tileScale1[pick[i] - 4];
 
-            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, vSurface.a, materialFade);
+            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, baseRoughness, materialFade);
             fade = max(fade, materialFade);
 
             // Heights sharpen transitions at the fine level only, so the broad copies never print.
             float contrast = 0.45 * TileFade(metresPerPixel, scale);
-            float breakup = (DetailNoise(32.0, float(pick[i]) * 17.0, metresPerPixel) - 0.5) * 0.5;
+            float breakup = (DetailNoise(32.0, float(pick[i]) * 17.0, metresPerPixel) - 0.5) * 0.5 + (DetailNoise(7.0, float(pick[i]) * 17.0 + 5.0, metresPerPixel) - 0.5) * 0.3;
 
             heightWeight[i] = pickWeight[i] + samples[i].height * contrast + breakup * contrast;
             top = max(top, heightWeight[i]);
@@ -459,10 +563,10 @@ void main() {
 
         float total = 0.0;
 
-        // Height blending: the material standing proud of the others wins near a transition.
+        // Height blending: the material standing proud of the others wins near a transition, over a band wide enough that the two still mingle.
         for (int i = 0; i < Picks; i++) {
 
-            heightWeight[i] = pick[i] < 0 ? 0.0 : max(heightWeight[i] - top + 0.25, 0.0);
+            heightWeight[i] = pick[i] < 0 ? 0.0 : max(heightWeight[i] - top + 0.35, 0.0);
             total += heightWeight[i];
 
         }
@@ -493,7 +597,7 @@ void main() {
 
     s.albedo = mix(macro, albedo, detail);
     s.metallic = 0.0;
-    s.roughness = mix(vSurface.a, roughness, detail);
+    s.roughness = mix(baseRoughness, roughness, detail);
     s.occlusion = mix(1.0, occlusion, detail);
     s.emissive = vec3(0.0);
     s.reflectance = 0.04;
@@ -516,6 +620,42 @@ void main() {
 
     s.albedo *= 1.0 + 0.6 * d;
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
+
+    if (weathered) {
+
+        // Grass yellows where the ground runs dry and grows dark and lush in the hollows.
+        s.albedo *= exp2(weights[0] * (vec3(1.4, 0.8, 0.1) * patchy + vec3(0.4, -0.1, 0.3) * d));
+
+        // Weathered rock is stained and lichened in patches; scree is paler, fresher stone.
+        s.albedo *= exp2(weights[4] * (1.0 * patchy - 0.6 * d));
+        s.albedo *= mix(vec3(1.0), vec3(1.15, 1.22, 1.35), scree);
+
+        // Wind packs, scours and dirties a snowfield, so even a distant one is not a flat sheet.
+        s.albedo *= 1.0 + weights[5] * (0.25 * patchy + 0.15 * d);
+
+        // Bedding: bands of harder and softer rock at fixed heights, folded over kilometres; each set settles to its mean once a band is under a pixel.
+        if (weights[4] > 0.01) {
+
+            float bedded = vAltitude + (DetailNoise(2400.0, 31.0, metresPerPixel) - 0.5) * 400.0 + (DetailNoise(500.0, 37.0, metresPerPixel) - 0.5) * 60.0;
+            float bands = 0.0;
+            float thickness = 90.0;
+            float strength = 0.5;
+
+            for (int k = 0; k < 3; k++) {
+
+                float bed = smoothstep(0.25, 0.75, ValueNoise(vec3(bedded / thickness, 3.7 * float(k), 0.5), DetailPeriod)) - 0.5;
+
+                bands += bed * strength * (1.0 - smoothstep(0.25 * thickness, 0.6 * thickness, altitudeStep));
+                thickness *= 0.31;
+                strength *= 0.7;
+
+            }
+
+            s.albedo *= exp2(1.2 * weights[4] * bands);
+
+        }
+
+    }
 
     // Body-fixed kilometres bridge the gap between the vertex colours and metre-scale detail; the noise volume is mip-mapped, so it settles with distance.
     vec3 regional = bodyUp * (body.shallowWater.w / 52000.0);
