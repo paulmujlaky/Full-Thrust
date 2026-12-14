@@ -38,6 +38,15 @@ foreach ($name in $Id) {
 
     }
 
+    # The glTF points at the JPEG diffuse alone, so cut-out plants need their coverage map fetched beside it.
+    $alpha = $files.Alpha.$Resolution.png
+
+    if ($null -ne $alpha) {
+
+        $downloads += @{ Url = $alpha.url; Path = 'textures/' + (Split-Path $alpha.url -Leaf) }
+
+    }
+
     foreach ($download in $downloads) {
 
         $target = Join-Path $folder $download.Path

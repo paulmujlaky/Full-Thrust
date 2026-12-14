@@ -56,6 +56,9 @@ public sealed class Recipe {
     // crop: where the trunk axis crosses the rotated source, as [x, z], used with sourceDiameter; omitted uses the bounds centre.
     public double[]? SourceAxis { get; set; }
 
+    // crop: a coverage map relative to data/models, written into the alpha of every cut-out material's base colour.
+    public string? Alpha { get; set; }
+
     // crop: textures larger than this are halved until they fit; 0 keeps them.
     public int MaxTextureSize { get; set; }
 

@@ -106,7 +106,7 @@ public static class SourceModel {
             Meshes = meshes.ToArray(),
             Instances = Enumerable.Range(0, meshes.Count).Select(m => new MeshInstance(m, float4x4.Identity)).ToArray(),
             Materials = source.Materials,
-            Textures = Shrink(source.Textures, recipe.MaxTextureSize),
+            Textures = Shrink(WithAlpha(source, recipe, modelsRoot), recipe.MaxTextureSize),
 
         };
 
@@ -120,6 +120,33 @@ public static class SourceModel {
         Fit(model, recipe);
 
         return model;
+
+    }
+
+    private static TextureData[] WithAlpha(ModelData source, Recipe recipe, string modelsRoot) {
+
+        if (recipe.Alpha is null) {
+
+            return source.Textures;
+
+        }
+
+        var textures = (TextureData[])source.Textures.Clone();
+        var path = Path.Combine(modelsRoot, recipe.Alpha);
+
+        foreach (var material in source.Materials) {
+
+            if (material.AlphaMode != AlphaMode.Opaque && material.BaseColorTexture >= 0) {
+
+                textures[material.BaseColorTexture] = Coverage.Merge(source.Textures[material.BaseColorTexture], path);
+                material.AlphaMode = AlphaMode.Mask;
+                material.AlphaCutoff = 0.5f;
+
+            }
+
+        }
+
+        return textures;
 
     }
 

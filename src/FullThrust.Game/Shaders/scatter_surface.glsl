@@ -7,6 +7,7 @@ bool ScatterCoverage(ScatterMaterial material, out vec4 base) {
 
     // Mip averaging thins alpha; boosting it with the level keeps distant foliage as full as it is near.
     float level = textureQueryLod(scatterTextures[nonuniformEXT(material.textures.x)], vUv).x;
+    float alpha = base.a * (1.0 + max(level, 0.0) * 0.45);
     float noise = FadeNoise(gl_FragCoord.xy, views.time.x);
 
     if (noise < vFade.x || noise >= vFade.y) {
@@ -15,7 +16,17 @@ bool ScatterCoverage(ScatterMaterial material, out vec4 base) {
 
     }
 
-    return (material.textures.w & 1) == 0 || base.a * (1.0 + max(level, 0.0) * 0.45) >= material.params.z;
+    if ((material.textures.w & 1) == 0) {
+
+        return true;
+
+    }
+
+    // Coverage over the pixel the edge crosses, dithered per frame so the temporal resolve smooths a magnified cut-out edge instead of stepping it.
+    float coverage = clamp((alpha - material.params.z) / max(fwidth(alpha), 1e-3) + 0.5, 0.0, 1.0);
+    float threshold = pc.view.y >= 0 ? 0.5 : FadeNoise(gl_FragCoord.yx + vec2(23.0, 61.0), views.time.x);
+
+    return coverage > threshold;
 
 }
 

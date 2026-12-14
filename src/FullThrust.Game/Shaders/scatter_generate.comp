@@ -139,6 +139,34 @@ float StandFactor(uint kind, vec2 metres) {
 
 }
 
+// Each woody species waxes and wanes across the land on its own, so one stretch of forest is oak with a few palms and the next the reverse, rather than every hectare the same mix.
+float Dominance(uint kind, vec2 metres, uint species) {
+
+    if (kind != KindTree && kind != KindPalm && kind != KindShrub) {
+
+        return 1.0;
+
+    }
+
+    float n = StandNoise(metres, 380.0, 7200u + species * 31u) * 0.7 + StandNoise(metres, 110.0, 7201u + species * 31u) * 0.3;
+
+    return mix(0.15, 1.85, smoothstep(0.2, 0.8, n));
+
+}
+
+// Stands differ in age: trees across one patch run taller than across the next, so the canopy is a rolling surface rather than a flat one.
+float StandAge(uint kind, vec2 metres) {
+
+    if (kind != KindTree && kind != KindPalm) {
+
+        return 1.0;
+
+    }
+
+    return mix(0.78, 1.22, StandNoise(metres, 240.0, 7131u) * 0.75 + StandNoise(metres, 60.0, 7133u) * 0.25);
+
+}
+
 void main() {
 
     ScatterGeneration g = generations[pc.generation];
@@ -267,7 +295,10 @@ void main() {
         density *= slope;
         density *= mix(1.0, rule.cluster.z, shore);
         density *= mix(1.0, 2.0 * smoothstep(0.28, 0.72, clump), rule.cluster.y);
-        density *= StandFactor(uint(prototypes[rule.species.x].info.w) & 0xFFu, faceMetres);
+        uint ruleKind = uint(prototypes[rule.species.x].info.w) & 0xFFu;
+
+        density *= StandFactor(ruleKind, faceMetres);
+        density *= Dominance(ruleKind, faceMetres, rule.species.x);
         density = max(density, 0.0);
 
         densities[r] = density;
@@ -315,6 +346,8 @@ void main() {
         scale = rule.shape.z * pow(max(1.0 - Unit(h2.z) * spread, 1e-6), -1.0 / a);
 
     }
+
+    scale *= StandAge(uint(proto.info.w) & 0xFFu, faceMetres);
 
     // Upright, or following the ground, then leaning a little in a random direction.
     vec3 axis = normalize(mix(up, normal, proto.placement.y));

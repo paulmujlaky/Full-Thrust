@@ -6,7 +6,7 @@ namespace FullThrust.ModelGen;
 // Procedural foliage cards, bark and blade gradients. Each style always draws the same pixels, so every variant shares its textures.
 public static class PlantTextures {
 
-    private const int CardSize = 256;
+    private const int CardSize = 512;
 
     // Foliage card: the twig enters at the bottom centre and the spray reaches the top edge.
     public static TextureData Foliage(string style) {
@@ -416,80 +416,22 @@ public static class PlantTextures {
 
         }
 
-        // Colour bleeds into transparent texels, so mips and filtering do not fringe dark.
         public TextureData Texture(string name, float gain = 1) {
-
-            var filled = new float4[_pixels.Length];
-
-            Array.Copy(_pixels, filled, _pixels.Length);
-
-            for (var pass = 0; pass < 8; pass++) {
-
-                var source = (float4[])filled.Clone();
-
-                for (var y = 0; y < Size; y++) {
-
-                    for (var x = 0; x < Size; x++) {
-
-                        if (source[y * Size + x].W > 0) {
-
-                            continue;
-
-                        }
-
-                        var sum = float3.Zero;
-                        var count = 0;
-
-                        for (var dy = -1; dy <= 1; dy++) {
-
-                            for (var dx = -1; dx <= 1; dx++) {
-
-                                var nx = x + dx;
-                                var ny = y + dy;
-
-                                if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) {
-
-                                    continue;
-
-                                }
-
-                                var n = source[ny * Size + nx];
-
-                                if (n.W > 0 || n.X + n.Y + n.Z > 0) {
-
-                                    sum += new float3(n.X, n.Y, n.Z);
-                                    count++;
-
-                                }
-
-                            }
-
-                        }
-
-                        if (count > 0) {
-
-                            filled[y * Size + x] = new float4(sum / count, 0);
-
-                        }
-
-                    }
-
-                }
-
-            }
 
             var pixels = new byte[Size * Size * 4];
 
-            for (var i = 0; i < filled.Length; i++) {
+            for (var i = 0; i < _pixels.Length; i++) {
 
-                var p = filled[i];
+                var p = _pixels[i];
 
                 pixels[i * 4] = ToSrgb(p.X * gain);
                 pixels[i * 4 + 1] = ToSrgb(p.Y * gain);
                 pixels[i * 4 + 2] = ToSrgb(p.Z * gain);
-                pixels[i * 4 + 3] = (byte)MathF.Round(Math.Clamp(_pixels[i].W, 0, 1) * 255);
+                pixels[i * 4 + 3] = (byte)MathF.Round(Math.Clamp(p.W, 0, 1) * 255);
 
             }
+
+            Coverage.Bleed(pixels, Size, Size, 16);
 
             return new TextureData { Name = name, Width = Size, Height = Size, Pixels = pixels, Srgb = true };
 
