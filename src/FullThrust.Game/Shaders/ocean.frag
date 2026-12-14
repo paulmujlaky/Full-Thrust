@@ -12,6 +12,7 @@ layout(set = 1, binding = 3) uniform sampler2D underlayVelocity;
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec2 vPlane;
 layout(location = 2) in vec3 vUp;
+layout(location = 3) in float vSag;
 layout(location = 4) in vec4 vClip;
 layout(location = 5) in vec4 vPreviousClip;
 
@@ -23,6 +24,10 @@ const float RefractionReach = 6.0;
 
 // Metres of water over which the surface fades in from the ground at the waterline, so the edge the depth test cuts is soft.
 const float EdgeFilm = 0.02;
+
+// Metres of curvature lift past which a fragment may stand over land, and ground height above the sea counted dry there.
+const float DrySag = 0.1;
+const float DryLand = 0.15;
 
 // The sea over whatever the opaque pass drew behind it: the depth test alone decides where it stands, and the metres of water between it and the ground decide how it looks.
 void main() {
@@ -52,7 +57,15 @@ void main() {
     bool grounded = underDepth > 0.0;
     vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
     float underRange = grounded ? LinearDepth(underDepth) / max(dot(view, forward), 1e-3) : 1e7;
-    float measured = max(underRange - range, 0.0) * max(-dot(view, up), 1e-3);
+
+    // Height of that ground above the sea sphere, in the form that keeps its precision from orbit.
+    float rise = underRange * (underRange + 2.0 * b) + reach;
+    float groundHeight = rise / (sqrt(frame.waves[8].x * frame.waves[8].x + rise) + frame.waves[8].x);
+
+    // Rows lifted to meet the curved sea between them stand over low land beside it, which the sea never covers; their water is as deep as the ground lies under sea level, not under the lifted surface.
+    float lifted = smoothstep(DrySag * 0.5, DrySag, vSag);
+    bool dry = grounded && lifted > 0.0 && groundHeight > DryLand;
+    float measured = mix(max(underRange - range, 0.0) * max(-dot(view, up), 1e-3), max(-groundHeight, 0.0), lifted);
     float measuredStep = fwidth(measured);
 
     vec4 bed = Bathymetry(vPlane);
@@ -134,5 +147,12 @@ void main() {
 
     outColor = grounded ? mix(under, water, smoothstep(0.0, EdgeFilm, measured)) : water;
     outVelocity = ScreenVelocity(vClip, vPreviousClip);
+
+    // Dropped only at the end, so every derivative taken above still saw its whole quad.
+    if (dry) {
+
+        discard;
+
+    }
 
 }

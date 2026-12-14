@@ -1,8 +1,12 @@
 // Where the sea meets the beach: a rim of foam the last of the wash leaves along the waterline, broken into lace.
 
-// Metres of water over which the rim fades out, and screen pixels it spans at the least, so a far shore keeps a line rather than losing it.
+// Metres of water over which the rim fades out, at least and at most, and screen pixels it spans at the least, so a far shore draws an even line rather than speckle.
 const float RimDepth = 0.05;
+const float RimDepthMost = 0.5;
 const float RimPixels = 1.5;
+
+// Metres across the band of foam the wash leaves; a pixel wider than that holds only its share, so steep drops seen from orbit draw no lines.
+const float RimBand = 2.0;
 
 // Share of the rim a shore sheltered from the swell keeps.
 const float ShelteredRim = 0.3;
@@ -10,8 +14,11 @@ const float ShelteredRim = 0.3;
 // Foam along the waterline over water depth metres deep, which deepens by depthStep per pixel; exposure 0 to 1 to the swell, absolute in body-fixed plane metres, at a pixel metresPerPixel wide.
 float ShoreRim(float depth, float depthStep, float exposure, vec2 absolute, float time, float metresPerPixel) {
 
-    float width = max(RimDepth, RimPixels * depthStep);
-    float rim = exp(-max(depth, 0.0) / width);
+    // The band's depth is its width up the bed's slope, which the depth's step per pixel gives.
+    float pixel = max(metresPerPixel, 1e-3);
+    float slope = depthStep / pixel;
+    float width = clamp(slope * max(RimBand, RimPixels * pixel), RimDepth, RimDepthMost);
+    float rim = exp(-max(depth, 0.0) / width) * min(RimBand / pixel, 1.0);
 
     if (rim < 0.01) {
 
