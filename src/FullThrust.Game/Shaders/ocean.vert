@@ -7,6 +7,7 @@
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec2 vPlane;
 layout(location = 2) out vec3 vUp;
+layout(location = 3) out float vSag;
 layout(location = 4) out vec4 vClip;
 layout(location = 5) out vec4 vPreviousClip;
 
@@ -88,6 +89,7 @@ void main() {
     vWorld = position;
     vPlane = plane;
     vUp = local;
+    vSag = sag;
     vClip = frame.unjitteredViewProjection * vec4(position, 1.0);
     vPreviousClip = frame.previousViewProjection * vec4(PreviousTerrainPosition(OceanSlot(), previous), 1.0);
 

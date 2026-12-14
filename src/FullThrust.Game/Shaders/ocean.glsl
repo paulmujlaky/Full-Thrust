@@ -30,6 +30,9 @@ const vec3 TanninStain = vec3(0.45, 0.85, 1.7);
 const vec3 TanninDeep = vec3(0.010, 0.012, 0.006);
 const vec3 TanninShallow = vec3(0.030, 0.028, 0.014);
 
+// Sand the breakers stir into the surf scatters light back pale green-tan.
+const vec3 SurfSilt = vec3(0.055, 0.075, 0.06);
+
 // Water's index of refraction, and the reflectance it gives at normal incidence.
 const float WaterIor = 1.333;
 const float WaterF0 = 0.02;
@@ -441,6 +444,42 @@ float Caustics(WaveLayout w, vec2 plane, vec4 depthGains, float depth, float sla
 
 }
 
+// Fresnel's share averaged over facets the pixel cannot resolve, whose slopes spread by sigma along the view (Bruneton, Neyret and Holzschuch 2010): tilted towards the eye, they keep a grazing view under a mirror's reflectance.
+float MeanFresnel(float nv, float sigma) {
+
+    float spread = pow(1.0 - nv, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
+
+    return mix(WaterF0, 1.0, clamp(spread, 0.0, 1.0));
+
+}
+
+// Roughness past which the drawn sky is read no blurrier: a coarser texel would straddle the horizon and take in the sea below it.
+const float DrawnSkyRoughness = 0.22;
+
+// Camera height above the sea in metres past which its view of the sky no longer stands for the water's.
+const float DrawnSkyHeight = 2500.0;
+
+// The sky along r as the frame drew it, clouds and their sunlit edges included, from the camera's probe; a is the share of the lookup that is open sky. Sky lies far enough off that the camera's view of it serves water anywhere in sight.
+vec4 DrawnSky(vec3 r, vec3 up, float roughness) {
+
+    if (lighting.probe.x < 0.5) {
+
+        return vec4(0.0);
+
+    }
+
+    float lod = ProbeLod(min(roughness, DrawnSkyRoughness));
+    float span = 4.0 / lighting.probe.y * exp2(lod);
+    vec3 skyward = normalize(r + up * max(0.5 * span - dot(r, up), 0.0));
+    vec4 drawn = SampleProbe(skyward, lod);
+
+    // A camera among or above the clouds sees their tops, or space, where the water sees their bases.
+    float below = 1.0 - smoothstep(DrawnSkyHeight * 0.4, DrawnSkyHeight, frame.waves[7].w);
+
+    return vec4(drawn.rgb * lighting.history.y, smoothstep(0.5, 0.9, drawn.a / lighting.probe.w) * below);
+
+}
+
 // A light's glint off every facet the pixel holds, per lux of it.
 vec3 WaterGlint(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) {
 
@@ -478,7 +517,13 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     irradiance *= eclipse;
     sky = mix(sky, irradiance / PI, roughness * roughness) * eclipse;
 
-    float fresnel = FresnelSchlickRoughness(nv, f0, roughness).x;
+    // The analytic sky knows no cloud near the horizon, so far water mirrored a pale clear band under a cloudy sunset.
+    vec4 drawn = DrawnSky(r, up, roughness);
+
+    sky = mix(sky, drawn.rgb, drawn.a);
+
+    // Roughness squared is the GGX width, whose square is the unresolved slope variance over both axes.
+    float fresnel = MeanFresnel(nv, roughness * roughness * 0.7071);
     // The scene pyramid's coarse levels magnify into boxes under rough water: the scene stays sharp and the sky carries the blur.
     vec3 reflected = SceneReflection(p, r, min(roughness, 0.12), sky) * fresnel;
 
@@ -507,9 +552,11 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     vec3 bed = lit * column * exp(-extinction * volume.depth * sunSlant);
     vec3 scattered = water / PI * entering * (1.0 - column);
 
-    // Sunlight entering the back of a steep crest leaves its face as a green glow, thinned through a metre or so of water.
-    float through = pow(max(dot(v, -l), 0.0), 3.0) * sunHeight;
-    vec3 glow = key * shadow * (water * 6.0) * exp(-extinction * 1.5) * surface.crest * (0.3 + 4.0 * through) / PI;
+    // Light entering the sunward back of a steep crest leaves its face as a green glow, thinned through a metre or so of water; a low sun lights those backs squarely, so the glow peaks looking towards it.
+    vec3 back = normalize(2.0 * dot(n, up) * up - n);
+    float entry = max(dot(back, l), 0.0) * (1.0 - FresnelSchlick(max(dot(back, l), 0.0), f0).x);
+    float through = pow(max(dot(v, -l), 0.0), 4.0);
+    vec3 glow = key * shadow * (water * 6.0) * exp(-extinction * 1.5) * surface.crest * entry * (0.3 + 6.0 * through) / PI;
 
     vec3 transmitted = (bed + scattered + glow) * (1.0 - fresnel);
 
