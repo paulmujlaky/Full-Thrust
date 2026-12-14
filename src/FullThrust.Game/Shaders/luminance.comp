@@ -3,66 +3,86 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 
 layout(set = 0, binding = 0) uniform sampler2D hdr;
+layout(set = 0, binding = 1) uniform sampler2D depth;
 
-layout(std430, set = 0, binding = 1) writeonly buffer Sums {
+// Bins 0-127: weighted samples per bin of log2 luminance; 128-255: plain sample counts.
+layout(std430, set = 0, binding = 2) buffer Histogram {
 
-    vec4 groups[];
+    uint bins[];
 
-} sums;
+} histogram;
 
-// x, y: image size; z: 1 / exposure used for the image.
+// x, y: image size; z: 1 / exposure used for the image; w: weight of open sky against the ground.
 layout(push_constant) uniform Push {
 
     vec4 params;
 
 } pc;
 
-shared vec4 partial[256];
+const int Bins = 128;
+const float MinimumLog = -16.0;
+const float MaximumLog = 24.0;
 
-// Each workgroup covers 64x64 pixels, one sample per 4x4 block, and writes its weighted sums of log2 luminance and of luminance, the weight, and the plain sum of luminance.
+// Fixed-point scale of the per-sample weights.
+const float WeightScale = 64.0;
+
+shared uint weighted[Bins];
+shared uint counts[Bins];
+
+// One sample per 4x4 block, binned by log2 luminance in cd/m2.
 void main() {
+
+    uint index = gl_LocalInvocationIndex;
+
+    if (index < Bins) {
+
+        weighted[index] = 0u;
+        counts[index] = 0u;
+
+    }
+
+    barrier();
 
     ivec2 size = ivec2(pc.params.xy);
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * 4 + 1;
-    uint index = gl_LocalInvocationIndex;
-
-    vec4 value = vec4(0.0);
 
     if (all(lessThan(pixel, size))) {
 
         vec3 color = texelFetch(hdr, pixel, 0).rgb * pc.params.z;
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        float level = log2(max(luminance, 1e-12));
+        int bin = clamp(int((level - MinimumLog) / (MaximumLog - MinimumLog) * float(Bins)), 0, Bins - 1);
 
-        // The centre of the frame counts more, as a photographer's metering would.
+        // The centre counts more, as a photographer's metering would, and the ground more than open sky: a bright sunset sky must not leave the land black.
         vec2 centred = (vec2(pixel) / vec2(size) - 0.5) * 2.0;
         float weight = 1.0 - 0.6 * min(dot(centred, centred), 1.0);
 
-        // Black space does not count: at even a fiftieth of a pixel's weight, the space round a small planet outweighed it and blew it out. A frame with nothing brighter falls back to its plain mean.
-        weight *= smoothstep(1e-3, 1e-2, luminance);
+        if (texelFetch(depth, pixel, 0).r <= 0.0) {
 
-        value = vec4(log2(max(luminance, 1e-4)) * weight, weight, luminance * weight, luminance);
-
-    }
-
-    partial[index] = value;
-
-    barrier();
-
-    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
-
-        if (index < stride) {
-
-            partial[index] += partial[index + stride];
+            weight *= pc.params.w;
 
         }
 
-        barrier();
+        atomicAdd(weighted[bin], uint(weight * WeightScale + 0.5));
+        atomicAdd(counts[bin], 1u);
 
     }
 
-    if (index == 0u) {
+    barrier();
 
-        sums.groups[gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x] = partial[0];
+    if (index < Bins) {
+
+        if (weighted[index] > 0u) {
+
+            atomicAdd(histogram.bins[index], weighted[index]);
+
+        }
+
+        if (counts[index] > 0u) {
+
+            atomicAdd(histogram.bins[Bins + index], counts[index]);
+
+        }
 
     }
 

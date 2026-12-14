@@ -89,8 +89,8 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
     public bool Active { get; set; } = true;
 
-    // Share of each frame in the result; lower is steadier, higher follows change sooner.
-    public float NewFrameWeight { get; set; } = 0.08f;
+    // Share of each frame in a still pixel; lower is steadier, higher follows change sooner. Moving pixels take more.
+    public float NewFrameWeight { get; set; } = 0.05f;
 
     // Standard deviations of its neighbourhood that history may differ by before it is pulled back.
     public float ClipSpread { get; set; } = 1.25f;

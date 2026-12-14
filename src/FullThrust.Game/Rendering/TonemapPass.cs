@@ -25,12 +25,26 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
         public float Exposure;
         public float Scotopic;
 
+        public float Sharpness;
+        public float EdgeFilter;
+
+        public float Key;
+        public float ShadowContrast;
+        public float HighlightContrast;
+        public float MaximumLift;
+        public float MaximumCut;
+        public float LowestLevel;
+        public float LevelSpan;
+        public float GridScaleX;
+        public float GridScaleY;
+
     }
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
     private readonly SceneLighting _lighting;
     private readonly BloomPass _bloom;
+    private readonly LocalToneMapping _local;
 
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -40,12 +54,13 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
 
-    public TonemapPass(DeviceEx device, VkRenderPass renderPass, ShaderLibrary shaders, HdrTarget target, SceneLighting lighting, BloomPass bloom) {
+    public TonemapPass(DeviceEx device, VkRenderPass renderPass, ShaderLibrary shaders, HdrTarget target, SceneLighting lighting, BloomPass bloom, LocalToneMapping local) {
 
         _device = device;
         _target = target;
         _lighting = lighting;
         _bloom = bloom;
+        _local = local;
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -63,10 +78,11 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
-        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 3 }]);
+        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 }]);
         _set = Descriptors.Allocate(device, _pool, _setLayout);
 
         OnResize(target.Extent);
@@ -111,21 +127,59 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     // Night vision: in dim light colour drains and leans blue, as the eye's rods take over from its cones.
     public bool Scotopic { get; set; } = true;
 
+    // Contrast-adaptive sharpening of the resolved image, 0 for none: it restores what accumulating jittered frames softens.
+    public float Sharpness { get; set; } = 0.25f;
+
+    // A last edge filter for when no temporal resolve has anti-aliased the image; over one it only blurs.
+    public bool EdgeFilter { get; set; }
+
     public void OnResize(VkExtent2D extent) {
 
         Descriptors.WriteImage(_device, _set, 0, _target.PostView, _sampler, _target.PostLayout);
         Descriptors.WriteImage(_device, _set, 1, _bloom.View, _bloom.Sampler, VkImageLayout.General);
         Descriptors.WriteImage(_device, _set, 2, _bloom.GlareView, _bloom.Sampler, VkImageLayout.General);
+        Descriptors.WriteImage(_device, _set, 3, _local.View, _local.Sampler, VkImageLayout.General);
 
     }
 
     public void Record(in FrameContext frame) {
 
         var cmd = frame.CommandBuffer;
+        var local = _local.Enabled;
+
+        var push = new PushData {
+
+            BloomIntensity = _bloom.Intensity,
+
+            Flare = LensFlare,
+            Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f,
+            Vignette = Vignette,
+
+            WhiteRed = WhiteBalance.X,
+            WhiteGreen = WhiteBalance.Y,
+            WhiteBlue = WhiteBalance.Z,
+
+            Exposure = _lighting.Exposure,
+            Scotopic = Scotopic ? 1 : 0,
+
+            Sharpness = Sharpness,
+            EdgeFilter = EdgeFilter ? 1 : 0,
+
+            Key = _local.Key,
+            ShadowContrast = local ? _local.ShadowContrast : 1,
+            HighlightContrast = local ? _local.HighlightContrast : 1,
+            MaximumLift = _local.MaximumLift,
+            MaximumCut = _local.MaximumCut,
+            LowestLevel = _local.LowestLevel,
+            LevelSpan = _local.LevelSpan,
+            GridScaleX = _local.Scale.X,
+            GridScaleY = _local.Scale.Y,
+
+        };
 
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, _set, []);
-        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new PushData { BloomIntensity = _bloom.Intensity, Flare = LensFlare, Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f, Vignette = Vignette, WhiteRed = WhiteBalance.X, WhiteGreen = WhiteBalance.Y, WhiteBlue = WhiteBalance.Z, Exposure = _lighting.Exposure, Scotopic = Scotopic ? 1 : 0 });
+        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, push);
         cmd.Draw(3, 1, 0, 0);
 
     }
