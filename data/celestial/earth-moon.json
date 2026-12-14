@@ -18,7 +18,7 @@
         "type": "continental", "seed": 33, "ocean": true, "orbitalDetailScale": 1.65,
         "colors": {
           "deepWater": [0.006, 0.02, 0.045], "shallowWater": [0.02, 0.07, 0.09], "beach": [0.42, 0.39, 0.33],
-          "lowland": [0.07, 0.12, 0.035], "dry": [0.32, 0.26, 0.15], "highland": [0.2, 0.17, 0.12],
+          "lowland": [0.075, 0.105, 0.046], "dry": [0.32, 0.26, 0.15], "highland": [0.2, 0.17, 0.12],
           "rock": [0.22, 0.2, 0.18], "snow": [0.85, 0.87, 0.9]
         },
         "materials": [
@@ -46,7 +46,7 @@
         "scatter": "earth.json",
         // Generator stages in order (Core/Terrain/TerrainLayers.cs); the smoothed real landmass only sets continents, coasts and broad heights.
         "layers": [
-          { "type": "landmass" }, { "type": "climate" }, { "type": "coast" }, { "type": "mountains" }, { "type": "hills" }, { "type": "valleys" },
+          { "type": "landmass" }, { "type": "climate" }, { "type": "coast" }, { "type": "mountains", "gullies": 0.17, "gullyFalloff": 0.52 }, { "type": "hills" }, { "type": "valleys" },
           { "type": "lakes", "cell": 9000, "chance": 0.6, "smallest": 300, "largest": 2600, "depth": 0.015 },
           { "type": "lakes", "seed": 1, "cell": 2600, "chance": 0.4, "smallest": 60, "largest": 450, "depth": 0.03 }
         ]
