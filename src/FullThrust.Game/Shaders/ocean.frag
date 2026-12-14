@@ -49,8 +49,8 @@ void main() {
     float b = (frame.waves[8].x + height) * dot(view, cameraUp);
     float root = b * b - reach;
     vec2 calm = root > 0.0 && b < 0.0 ? WavePlane(frame.cameraPosition.xyz + view * (reach / (-b + sqrt(root)))) : vPlane;
-    vec2 dx = dFdx(calm);
-    vec2 dy = dFdy(calm);
+    vec2 dx = dFdx(calm) * frame.outputSize.z;
+    vec2 dy = dFdy(calm) * frame.outputSize.z;
     float footprint = sqrt(length(dx) * length(dy));
 
     // The ground behind this pixel and the metres of water standing over it; sky behind leaves the map's depth.

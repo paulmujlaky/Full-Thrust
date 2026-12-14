@@ -52,7 +52,10 @@ public readonly struct FrameContext {
 
     public readonly int FrameIndex;
 
+    // The scene's resolution; Post and Overlay draw at OutputExtent.
     public readonly VkExtent2D Extent;
+
+    public readonly VkExtent2D OutputExtent;
 
     public readonly float4x4 View;
     public readonly float4x4 Projection;
@@ -60,11 +63,12 @@ public readonly struct FrameContext {
     // Set 0 for any pipeline built against FrameResources.SetLayout.
     public readonly VkDescriptorSet FrameSet;
 
-    public FrameContext(CommandBuffer commandBuffer, int frameIndex, VkExtent2D extent, float4x4 view, float4x4 projection, VkDescriptorSet frameSet) {
+    public FrameContext(CommandBuffer commandBuffer, int frameIndex, VkExtent2D extent, VkExtent2D outputExtent, float4x4 view, float4x4 projection, VkDescriptorSet frameSet) {
 
         CommandBuffer = commandBuffer;
         FrameIndex = frameIndex;
         Extent = extent;
+        OutputExtent = outputExtent;
         View = view;
         Projection = projection;
         FrameSet = frameSet;

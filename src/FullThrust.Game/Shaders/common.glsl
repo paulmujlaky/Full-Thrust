@@ -89,6 +89,9 @@ layout(set = 0, binding = 0) uniform Frame {
     // x: the terrain slot of the body the volumes hang over, or -1.
     vec4 volumeBody;
 
+    // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered.
+    vec4 outputSize;
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;

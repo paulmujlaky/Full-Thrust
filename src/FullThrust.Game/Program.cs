@@ -62,9 +62,16 @@ options.DisabledPasses = Value("--disable-pass")?.Replace(" ", "").Split(',', St
 options.Ev100 = Number("--ev100", double.NaN);
 options.Sun = Value("--sun");
 options.Moon = Value("--moon");
-options.LightingQuality = Value("--lighting-quality");
-options.WaterQuality = Value("--water-quality");
-options.CloudQuality = Value("--cloud-quality");
+
+// --quality stands in for each quality flag not given, and sets the render scale unless --render-scale does.
+var quality = Value("--quality") ?? GameOptions.DefaultQuality;
+
+options.LightingQuality = Value("--lighting-quality") ?? quality;
+options.WaterQuality = Value("--water-quality") ?? quality;
+options.CloudQuality = Value("--cloud-quality") ?? quality;
+options.ScatterQuality = Value("--scatter-quality") ?? quality;
+options.RenderScale = (float)Number("--render-scale", GameOptions.RenderScaleFor(quality));
+
 options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
 options.CameraSpeed = Number("--camera-speed", 0);

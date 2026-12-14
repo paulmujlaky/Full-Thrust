@@ -73,7 +73,7 @@ float DetailNoise(float wavelength, float offset, float metresPerPixel) {
 // Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel. x: soft variation about zero; y: the same octaves creased into ridges, in metres, each as steep as the last, which is what broken rock looks like at any range.
 vec2 Detail(vec3 p) {
 
-    float footprint = length(fwidth(p));
+    float footprint = length(fwidth(p)) * frame.outputSize.z;
     vec2 sum = vec2(0.0);
     float amplitude = 0.5;
     float scale = 1.0 / 128.0;
@@ -183,7 +183,7 @@ void main() {
     // Derivatives are taken here, in uniform control flow, for the texture fetches inside branches below.
     vec3 detailDx = dFdx(vDetail);
     vec3 detailDy = dFdy(vDetail);
-    float metresPerPixel = length(abs(detailDx) + abs(detailDy));
+    float metresPerPixel = length(abs(detailDx) + abs(detailDy)) * frame.outputSize.z;
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
     bool ocean = body.deepWater.w > 0.5;
 

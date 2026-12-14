@@ -96,7 +96,7 @@ void main() {
     }
 
     vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
-    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    float depth = textureLod(sceneDepth, uv, 0.0).r;
     float sceneDistance = depth > 0.0 ? frame.projection[3][2] / depth : 1e30;
 
     if (pc.params.z > 0.0) {

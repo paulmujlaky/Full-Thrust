@@ -57,7 +57,7 @@ void main() {
         vec2 centred = (vec2(pixel) / vec2(size) - 0.5) * 2.0;
         float weight = 1.0 - 0.6 * min(dot(centred, centred), 1.0);
 
-        if (texelFetch(depth, pixel, 0).r <= 0.0) {
+        if (texelFetch(depth, pixel * textureSize(depth, 0) / size, 0).r <= 0.0) {
 
             weight *= pc.params.w;
 

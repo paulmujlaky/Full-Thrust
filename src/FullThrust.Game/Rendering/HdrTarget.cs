@@ -21,7 +21,7 @@ public sealed class HdrTarget : IDisposable {
     private ImageEx? _velocity;
     private ImageViewEx _velocityView;
 
-    public HdrTarget(DeviceEx device, VkExtent2D extent) {
+    public HdrTarget(DeviceEx device, VkExtent2D extent, VkExtent2D output) {
 
         _device = device;
 
@@ -85,6 +85,8 @@ public sealed class HdrTarget : IDisposable {
 
         });
 
+        OutputExtent = output;
+
         Create(extent);
 
     }
@@ -101,7 +103,10 @@ public sealed class HdrTarget : IDisposable {
 
     public VkFramebuffer Framebuffer { get; private set; }
 
+    // The scene's resolution; temporal anti-aliasing resolves it to OutputExtent, which the effects after it work at.
     public VkExtent2D Extent { get; private set; }
+
+    public VkExtent2D OutputExtent { get; private set; }
 
     public VkImageView ColorView => _colorView.VkImageView;
 
@@ -122,7 +127,9 @@ public sealed class HdrTarget : IDisposable {
 
     }
 
-    public void Resize(VkExtent2D extent) {
+    public void Resize(VkExtent2D extent, VkExtent2D output) {
+
+        OutputExtent = output;
 
         DestroyTargets();
         Create(extent);

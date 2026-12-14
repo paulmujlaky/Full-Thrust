@@ -49,7 +49,7 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
 
         _set = Descriptors.Allocate(device, _pool, _setLayout);
         _kernel = new ComputeKernel(device, shaders, "post_effects.comp", frames.SetLayout, _setLayout, ByteSize.Of<float4>());
-        _result = new RenderTexture(device, "PostEffects", HdrTarget.ColorFormat, target.Extent.Width, target.Extent.Height);
+        _result = new RenderTexture(device, "PostEffects", HdrTarget.ColorFormat, target.OutputExtent.Width, target.OutputExtent.Height);
 
         WriteDescriptors();
 
@@ -94,7 +94,7 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
 
     public void OnResize(VkExtent2D extent) {
 
-        _result.Resize(extent.Width, extent.Height);
+        _result.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
 
         WriteDescriptors();
 

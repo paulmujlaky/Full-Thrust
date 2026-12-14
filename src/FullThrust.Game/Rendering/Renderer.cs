@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
@@ -8,6 +9,8 @@ namespace FullThrust.Game.Rendering;
 public sealed class Renderer : IDisposable {
 
     public const int FramesInFlight = 2;
+
+    public const float MinimumRenderScale = 0.25f;
 
     private const int ShadowResolution = 2048;
 
@@ -26,6 +29,9 @@ public sealed class Renderer : IDisposable {
 
     private int _frame;
 
+    // Swapchain image submitted last frame and not yet presented, or -1.
+    private int _pendingImage = -1;
+
     private bool _recreateRequested;
     private bool _vsync;
 
@@ -33,7 +39,7 @@ public sealed class Renderer : IDisposable {
     private float2 _previousJitter;
     private bool _hasPrevious;
 
-    public Renderer(VulkanContext context, int2 framebufferSize, bool vsync, SceneLighting lighting) {
+    public Renderer(VulkanContext context, int2 framebufferSize, bool vsync, SceneLighting lighting, float renderScale) {
 
         _context = context;
         _vsync = vsync;
@@ -43,7 +49,8 @@ public sealed class Renderer : IDisposable {
         var device = context.Device;
 
         Swapchain = new Swapchain(context, framebufferSize, vsync);
-        Hdr = new HdrTarget(device, Swapchain.Extent);
+        RenderScale = Math.Clamp(renderScale, MinimumRenderScale, 1.0f);
+        Hdr = new HdrTarget(device, Scaled(Swapchain.Extent), Swapchain.Extent);
         Frames = new FrameResources(device);
         Shadows = new ShadowMaps(device, ShadowResolution);
         Prepass = new DepthPrepass();
@@ -88,6 +95,9 @@ public sealed class Renderer : IDisposable {
 
     public Swapchain Swapchain { get; }
 
+    // Share of the output's width and height the scene renders at; temporal anti-aliasing upscales the rest.
+    public float RenderScale { get; }
+
     public HdrTarget Hdr { get; }
 
     public FrameResources Frames { get; }
@@ -121,6 +131,11 @@ public sealed class Renderer : IDisposable {
     public IReadOnlyList<IRenderPass> Passes => _passes;
 
     public long FramesRendered { get; private set; }
+
+    // Milliseconds the last frame spent blocked on the GPU: its fence and image acquire, and presentation.
+    public double WaitMs { get; private set; }
+
+    public double PresentMs { get; private set; }
 
     public long SwapchainRecreations { get; private set; }
 
@@ -182,6 +197,7 @@ public sealed class Renderer : IDisposable {
         }
 
         var fence = _inFlight[_frame];
+        var waitStart = Stopwatch.GetTimestamp();
 
         device.WaitForFences([fence], true, -1);
 
@@ -207,11 +223,13 @@ public sealed class Renderer : IDisposable {
 
         }
 
+        WaitMs = Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds;
+
         device.ResetFences([fence]);
 
         var unjittered = view * projection;
         var offset = Jitter?.Offset(FramesRendered) ?? default;
-        var jitter = new float2(2 * offset.X / Swapchain.Extent.Width, 2 * offset.Y / Swapchain.Extent.Height);
+        var jitter = new float2(2 * offset.X / Hdr.Extent.Width, 2 * offset.Y / Hdr.Extent.Height);
 
         // Clip x and y move by the jitter times w, which shifts every pixel by the same fraction.
         projection.Z.X += jitter.X * projection.Z.W;
@@ -238,8 +256,8 @@ public sealed class Renderer : IDisposable {
 
         Profiler.BeginFrame(cmd, _frame);
 
-        var extent = Swapchain.Extent;
-        var frame = new FrameContext(cmd, _frame, extent, view, projection, Frames.Set(_frame));
+        var extent = Hdr.Extent;
+        var frame = new FrameContext(cmd, _frame, extent, Swapchain.Extent, view, projection, Frames.Set(_frame));
 
         for (var i = 0; i < _passes.Count; i++) {
 
@@ -255,13 +273,13 @@ public sealed class Renderer : IDisposable {
 
         // Reverse-Z: the far plane is depth 0.
         BeginRenderPass(cmd, Hdr.DepthPass, Hdr.DepthFramebuffer, extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0, 0, 0, 0) } }, new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 0.0f } }]);
-        RecordStages(frame, RenderStage.Depth, RenderStage.Depth);
+        RecordStages(frame, RenderStage.Depth, RenderStage.Depth, extent);
         cmd.EndRenderPass();
 
         RecordOutside(frame, RenderStage.AfterDepth);
 
         BeginRenderPass(cmd, Hdr.OpaquePass, Hdr.Framebuffer, extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = ClearColor } }]);
-        RecordStages(frame, RenderStage.Opaque, RenderStage.Opaque);
+        RecordStages(frame, RenderStage.Opaque, RenderStage.Opaque, extent);
         cmd.EndRenderPass();
 
         RecordOutside(frame, RenderStage.Water);
@@ -270,15 +288,15 @@ public sealed class Renderer : IDisposable {
         if (AnyEnabled(RenderStage.Transparent)) {
 
             BeginRenderPass(cmd, Hdr.TransparentPass, Hdr.Framebuffer, extent, []);
-            RecordStages(frame, RenderStage.Transparent, RenderStage.Transparent);
+            RecordStages(frame, RenderStage.Transparent, RenderStage.Transparent, extent);
             cmd.EndRenderPass();
 
         }
 
         RecordOutside(frame, RenderStage.PostProcess);
 
-        BeginRenderPass(cmd, Swapchain.RenderPass, Swapchain.Framebuffer(imageIndex), extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0, 0, 0, 1) } }]);
-        RecordStages(frame, RenderStage.Post, RenderStage.Overlay);
+        BeginRenderPass(cmd, Swapchain.RenderPass, Swapchain.Framebuffer(imageIndex), Swapchain.Extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0, 0, 0, 1) } }]);
+        RecordStages(frame, RenderStage.Post, RenderStage.Overlay, frame.OutputExtent);
         cmd.EndRenderPass();
 
         if (Capture.IsPending && Swapchain.SupportsCapture) {
@@ -291,11 +309,13 @@ public sealed class Renderer : IDisposable {
 
         cmd.End();
 
-        var renderFinished = _renderFinished[imageIndex];
+        // Presenting can block until its frame has finished on the GPU, so the last frame goes out only now, once this one is recorded and ready to follow it.
+        PresentPending();
 
-        _context.GraphicsQueue.Submit([_imageAvailable[_frame]], [VkPipelineStageFlags.ColorAttachmentOutputBit], [cmd], [renderFinished], fence);
+        _context.GraphicsQueue.Submit([_imageAvailable[_frame]], [VkPipelineStageFlags.ColorAttachmentOutputBit], [cmd], [_renderFinished[imageIndex]], fence);
 
-        Present(renderFinished, imageIndex);
+        _pendingImage = imageIndex;
+
         Capture.CompleteAfterSubmit();
 
         _frame = (_frame + 1) % FramesInFlight;
@@ -305,10 +325,9 @@ public sealed class Renderer : IDisposable {
 
     }
 
-    private void RecordStages(in FrameContext frame, RenderStage first, RenderStage last) {
+    private void RecordStages(in FrameContext frame, RenderStage first, RenderStage last, VkExtent2D extent) {
 
         var cmd = frame.CommandBuffer;
-        var extent = frame.Extent;
 
         cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = extent.Width, Height = extent.Height, MinDepth = 0, MaxDepth = 1 }]);
         cmd.SetScissor(0, [new VkRect2D(extent)]);
@@ -388,7 +407,8 @@ public sealed class Renderer : IDisposable {
 
             Exposure = new float4(lighting.Exposure, lighting.Ev100, (float)Math.Clamp(double.IsNaN(_previousSeconds) ? 0 : Seconds - _previousSeconds, 0, 0.25), (float)(Seconds % 3600.0)),
 
-            Viewport = new float4(Swapchain.Extent.Width, Swapchain.Extent.Height, 1.0f / Swapchain.Extent.Width, 1.0f / Swapchain.Extent.Height),
+            Viewport = new float4(Hdr.Extent.Width, Hdr.Extent.Height, 1.0f / Hdr.Extent.Width, 1.0f / Hdr.Extent.Height),
+            OutputSize = new float4(Swapchain.Extent.Width, Swapchain.Extent.Height, Hdr.Extent.Height / (float)Swapchain.Extent.Height, 0),
 
             PreviousViewProjection = _previousViewProjection,
             UnjitteredViewProjection = unjittered,
@@ -486,21 +506,45 @@ public sealed class Renderer : IDisposable {
 
     }
 
+    private VkExtent2D Scaled(VkExtent2D output) {
+
+        return new VkExtent2D { Width = Math.Max(1, (int)MathF.Round(output.Width * RenderScale)), Height = Math.Max(1, (int)MathF.Round(output.Height * RenderScale)) };
+
+    }
+
+    private void PresentPending() {
+
+        var start = Stopwatch.GetTimestamp();
+
+        if (_pendingImage >= 0) {
+
+            Present(_renderFinished[_pendingImage], _pendingImage);
+
+            _pendingImage = -1;
+
+        }
+
+        PresentMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+    }
+
     private void Recreate(int2 framebufferSize) {
+
+        PresentPending();
 
         Swapchain.Recreate(framebufferSize, _vsync);
 
-        var extent = Swapchain.Extent;
+        var output = Swapchain.Extent;
 
-        if (extent.Width != Hdr.Extent.Width || extent.Height != Hdr.Extent.Height) {
+        if (output.Width != Hdr.OutputExtent.Width || output.Height != Hdr.OutputExtent.Height) {
 
-            Hdr.Resize(extent);
+            Hdr.Resize(Scaled(output), output);
 
             for (var i = 0; i < _passes.Count; i++) {
 
                 if (_passes[i] is IResizeListener listener) {
 
-                    listener.OnResize(extent);
+                    listener.OnResize(Hdr.Extent);
 
                 }
 

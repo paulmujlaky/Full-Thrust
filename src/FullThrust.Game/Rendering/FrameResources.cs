@@ -114,6 +114,9 @@ public struct FrameUniforms {
     // x: the terrain slot of the body the volumes hang over, or -1; TAA moves cloud with that body's ground.
     public float4 VolumeBody;
 
+    // xy: the output's size; z: render pixels per output pixel.
+    public float4 OutputSize;
+
 }
 
 [InlineArray(MaxBodies)]

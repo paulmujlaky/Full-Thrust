@@ -65,8 +65,25 @@ public sealed class GameOptions {
     // low, medium or high: how fine the sea's mesh is and whether it refracts the floor.
     public string? WaterQuality;
 
-    // low, medium or high: steps through the cloud layer and the cloud shadow map's resolution.
+    // low, medium or high: the default for every quality flag not given, and for the render scale. High is the full look; medium renders at two thirds scale and trades a little detail for about half the GPU time.
+    public const string DefaultQuality = "medium";
+
+    // Share of the window's width and height the scene renders at before temporal anti-aliasing upscales it.
+    public float RenderScale = 1.0f;
+
+    public static float RenderScaleFor(string quality) => quality.ToLowerInvariant() switch {
+
+        "high" => 1.0f,
+        "low" => 0.5f,
+        _ => 0.67f,
+
+    };
+
+    // low, medium or high: steps through the cloud layer, whether each pixel is marched every frame or every fourth, and the cloud shadow map's resolution.
     public string? CloudQuality;
+
+    // low, medium or high: how far vegetation keeps its finer mesh levels and how far small plants cast shadows.
+    public string? ScatterQuality;
 
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
@@ -242,7 +259,8 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting);
+        VulkanContext.SetRenderScale(options.RenderScale);
+        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting, options.RenderScale);
         _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain) { Visible = options.Overlay };
         _uploader = new GpuUploader(_vulkan);
 
@@ -362,6 +380,7 @@ public sealed class GameApp : IDisposable {
         if (_options.Scatter && scatterCatalog.Bodies.Count > 0) {
 
             _scatter = new ScatterRenderer(_vulkan, _uploader, shaders, _renderer, _terrain, scatterCatalog, _origin, _camera.Camera, Path.Combine(AppContext.BaseDirectory, _options.ModelsDirectory));
+            ScatterPresets.Apply(ScatterPresets.Parse(_options.ScatterQuality), _scatter);
             _renderer.AddPass(_scatter);
 
         }
@@ -667,6 +686,7 @@ public sealed class GameApp : IDisposable {
         if (!excluded) {
 
             _profile.Accumulate(a1 - a0, a2 - a1, a3 - a2);
+            _profile.Measure(_renderer.WaitMs, _renderer.PresentMs);
 
         }
 
@@ -790,13 +810,17 @@ public sealed class GameApp : IDisposable {
         Log.Info($"Smoke: {_stats.FrameCount} frames, avg {_stats.AverageMs:F2} ms ({_stats.Fps:F0} FPS), max {_stats.MaxMs:F2} ms");
         Log.Info($"Smoke: after {warmupFrames} warmup frames ({SmokeWarmupSeconds} s), {_options.SmokeFrames - captureFrames} measured frames allocated {allocatedAfterWarmup} B on the main thread ({captureFrames} capture and post-capture frames excluded)");
         Log.Info($"Smoke: allocations by section: sim {_profile.SimulationBytes} B, ui {_profile.UiBytes} B, render {_profile.RenderBytes} B");
+
+        var measured = Math.Max(_profile.Measured, 1);
+
+        Log.Info($"Smoke: CPU sim {_profile.SimulationSum / measured:F2} ms, ui {_profile.UiSum / measured:F2} ms, render {_profile.RecordSum / measured:F2} ms, GPU wait {_profile.WaitSum / measured:F2} ms, present {_profile.PresentSum / measured:F2} ms, GC {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}");
         Log.Info($"Smoke: UT {_clock.UniversalTime / 86400:F3} d, warp x{_warp.Rate:F0} ({_warp.Mode}), time scale x{_clock.TimeScale:F1}, origin shifts {_origin.ShiftCount}");
         Log.Info($"Smoke: terrain chunks built {_terrain?.ChunksBuilt}");
 
         var profiler = _renderer.Profiler;
         var extent = _renderer.Swapchain.Extent;
 
-        Log.Info($"Smoke: GPU {extent.Width}x{extent.Height}, frame {profiler.AverageFrameMs:F2} ms");
+        Log.Info($"Smoke: GPU {extent.Width}x{extent.Height}, frame {profiler.AverageFrameMs:F2} ms, scene {_renderer.Hdr.Extent.Width}x{_renderer.Hdr.Extent.Height}");
         Log.Info($"Smoke: volumes {_volumetrics?.VolumeCount ?? 0}");
 
         for (var i = 0; i < _renderer.Passes.Count && i < GpuProfiler.MaxScopes; i++) {
