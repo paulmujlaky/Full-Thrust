@@ -103,9 +103,26 @@ struct Fields {
     float bands;
     float meso;
     float cells;
+    float regime;
     vec3 wind;
 
 };
+
+// Flow along the sphere with no divergence: a potential's gradient turned a quarter round the vertical, so fields carried on it wind into eddies and spirals instead of bunching.
+vec3 CurlFlow(vec3 p, vec3 offset) {
+
+    const float Scale = 3.2;
+    const float Probe = 0.01;
+
+    vec3 east = normalize(vec3(p.z, 0.0, -p.x) + vec3(1e-4, 0.0, 0.0));
+    vec3 north = cross(p, east);
+    float here = Fractal(p * Scale + offset, 2);
+    float eastward = Fractal((p + east * Probe) * Scale + offset, 2);
+    float northward = Fractal((p + north * Probe) * Scale + offset, 2);
+
+    return cross(p, east * (eastward - here) + north * (northward - here)) / Probe;
+
+}
 
 // The noise fields as carried downstream for some seconds; two such phases cross-fade so the drift never shears without bound.
 Fields Drifted(float latitude, float longitude, float seconds) {
@@ -119,24 +136,35 @@ Fields Drifted(float latitude, float longitude, float seconds) {
 
     vec3 air = normalize(p + 0.16 * f.wind);
 
-    // Systems a few thousand kilometres across, swirled by a warp of their own and drawn out east to west as the westerlies and trades stretch them into bands; they renew over days.
-    vec3 q = air * 2.3 + Evolve(KEY.evolve.x, 0.25);
-    vec3 swirl = vec3(Fractal(q * 1.4 + 11.0, 2), Fractal(q * 1.4 + 23.0, 2), Fractal(q * 1.4 + 37.0, 2));
+    // Traced a few steps upstream through eddies a thousand kilometres across, every field below is wound into the spirals and filaments of real systems.
+    vec3 flow = air;
+    vec3 eddies = vec3(17.0, 5.0, 29.0) + Evolve(KEY.evolve.x, 0.3);
 
-    q += swirl * 1.6;
+    for (int i = 0; i < 3; i++) {
+
+        flow = normalize(flow + CurlFlow(flow, eddies) * 0.045);
+
+    }
+
+    // Systems a few thousand kilometres across, drawn out east to west as the westerlies and trades stretch them into bands; they renew over days.
+    vec3 q = flow * 2.3 + Evolve(KEY.evolve.x, 0.25);
+
     f.synoptic = Fractal(vec3(q.x, q.y * 1.8, q.z), 4);
 
-    // Finer, flatter noise on the same swirled frame: its zero lines are drawn out into the bands and filaments a system's thickest cloud lies along.
+    // Finer, flatter noise on the same wound frame: its zero lines are drawn out into the bands and filaments a system's thickest cloud lies along.
     f.bands = Fractal(vec3(q.x * 2.7, q.y * 4.2, q.z * 2.7) + 41.0, 3);
 
-    // Mesoscale groups of hundreds of kilometres and cells within them ride the same swirl, so they line up along the systems' bands.
-    vec3 m = air * 10.0 + Evolve(KEY.evolve.y, 0.2) + swirl * 3.0;
+    // Mesoscale groups of hundreds of kilometres and cells within them ride the same flow, so they line up along the systems' bands.
+    vec3 m = flow * 10.0 + Evolve(KEY.evolve.y, 0.2);
 
     f.meso = Fractal(vec3(m.x, m.y * 1.5, m.z), 3);
 
-    vec3 c = air * 34.0 + Evolve(KEY.evolve.z, 0.15) + swirl * 6.0;
+    vec3 c = flow * 34.0 + Evolve(KEY.evolve.z, 0.15);
 
     f.cells = Fractal(c, 2);
+
+    // Which way shallow convection organises itself, over regions a thousand kilometres across.
+    f.regime = Fractal(flow * 5.0 + vec3(59.0, 13.0, 7.0) + Evolve(KEY.evolve.y, 0.2), 2);
 
     return f;
 
@@ -181,6 +209,7 @@ void main() {
     float filaments = 1.0 - smoothstep(0.0, 0.1, abs(mix(b.bands, a.bands, blend) * restore));
     float meso = mix(b.meso, a.meso, blend) * restore;
     float cells = mix(b.cells, a.cells, blend) * restore;
+    float regime = Spread(mix(b.regime, a.regime, blend) * restore);
 
     // The ground below: dry land holds far less cloud than wet forest, and cold seas off western coasts lie under decks.
     vec4 below = CloudFloor(p);
@@ -227,6 +256,7 @@ void main() {
     // Lows from WeatherModel: comma heads and trailing cold fronts swept round each centre, an ice shield ahead.
     float fronts = 0.0;
     float shield = 0.0;
+    float coldAir = 0.0;
     float hurricane = 0.0;
     float eye = 0.0;
 
@@ -287,17 +317,39 @@ void main() {
         fronts = max(fronts, info.x * max(breaks * taper * Gauss(trail, across), 0.85 * head));
         shield = max(shield, info.x * taper * Gauss(trail - 0.2, across + 0.2));
 
+        // Cold air pouring in behind the trailing front fills with open cells of deeper cumulus (the shield lies on the other, warm side).
+        float behind = smoothstep(-0.06, -0.3, trail) * (1.0 - smoothstep(-1.5, -0.9, trail));
+
+        coldAir = max(coldAir, info.x * behind * smoothstep(-1.9, -0.9, local.x) * (1.0 - smoothstep(0.5, 1.2, local.x)) * (1.0 - smoothstep(1.3, 2.1, range)));
+
     }
 
     // The model's travelling lows add their own fronts and hurricanes, so storms cross the climatology rather than sit in it.
     AddCloud(fronts, 0.75, 0.35, total, weighted);
     AddCloud(hurricane, 0.95, 0.8, total, weighted);
+    AddCloud(coldAir * mix(0.55, 0.2, land) * smoothstep(0.2, 0.6, Spread(cells)), 0.42, 1.0, total, weighted);
 
-    // Shallow cumulus fill whatever sky the systems leave: trade cumulus over warm sea, fair-weather cumulus over moist land, few over deserts and ice. Placed by the same fields everywhere on the globe, so the sky round any site is the one orbit shows.
-    float fairUsual = mix(0.24 + 0.06 * itcz, 0.34 * wet, land) * (1.0 - 0.75 * polar);
-    float fair = clamp(fairUsual * mix(0.25, 1.75, Spread((cells * 0.7 + meso * 0.5) / 0.86)), 0.0, 0.6) * (1.0 - total);
+    // Trade cumulus organise by regime (Stevens 2020): scattered sugar, gravel of deeper cells, flowers clustered with clear sky between, and long fish-bone bands.
+    float trades = Gauss(band - 16.0, 11.0) * (1.0 - land) * (1.0 - itcz);
+    float sugar = 1.0 - smoothstep(0.3, 0.45, regime);
+    float gravel = smoothstep(0.3, 0.45, regime) * (1.0 - smoothstep(0.55, 0.68, regime));
+    float flowers = smoothstep(0.55, 0.68, regime) * (1.0 - smoothstep(0.78, 0.88, regime));
+    float fish = smoothstep(0.78, 0.88, regime);
+    float clumps = Spread((cells * 0.7 + meso * 0.5) / 0.86);
 
-    AddCloud(fair, 0.18 + 0.12 * Spread(cells), 1.0, total, weighted);
+    AddCloud(trades * flowers * smoothstep(0.6, 0.78, clumps) * 0.85, 0.3, 0.45, total, weighted);
+    AddCloud(trades * fish * filaments * 0.8, 0.28, 0.5, total, weighted);
+
+    // Shallow cumulus fill whatever sky the systems leave, but not evenly: none in the cores of the highs, where the air sinks, and the rest gathered into clusters with clear sky between. Placed by the same fields everywhere on the globe, so the sky round any site is the one orbit shows.
+    float subsidence = smoothstep(0.04, 0.4, field);
+    float fairUsual = mix(0.22 + 0.06 * itcz + 0.08 * trades, 0.34 * wet, land) * (1.0 - 0.75 * polar);
+    float scattered = mix(1.0, mix(0.4, 0.3, flowers), trades * (sugar + flowers));
+    float fair = clamp(fairUsual * mix(0.1, 2.3, clumps * clumps) * subsidence * scattered, 0.0, 0.6) * (1.0 - total);
+
+    AddCloud(fair, 0.16 + 0.1 * Spread(cells) + 0.18 * gravel * trades, 1.0, total, weighted);
+
+    // Low stratus over the polar seas in summer and winter alike.
+    AddCloud(polar * (1.0 - land) * 0.6 * smoothstep(0.3, 0.6, Spread(meso)), 0.12, 0.1, total, weighted);
 
     float cover = total * (1.0 - eye);
     float depth = weighted.y / max(weighted.x, 1e-4);
