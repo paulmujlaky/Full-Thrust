@@ -766,7 +766,7 @@ public static class TreeScan {
 
         }
 
-        Dilate(albedo, size);
+        Coverage.Bleed(albedo, size, size, 8);
 
         return new CardLibrary {
 
@@ -968,73 +968,6 @@ public static class TreeScan {
         }
 
         return result;
-
-    }
-
-    // Bleeds colour into empty texels so mip levels do not darken towards the black background.
-    private static void Dilate(byte[] pixels, int size) {
-
-        var filled = new bool[size * size];
-
-        for (var i = 0; i < filled.Length; i++) {
-
-            filled[i] = pixels[i * 4 + 3] > 0;
-
-        }
-
-        for (var pass = 0; pass < 8; pass++) {
-
-            var next = (bool[])filled.Clone();
-
-            for (var y = 0; y < size; y++) {
-
-                for (var x = 0; x < size; x++) {
-
-                    var i = y * size + x;
-
-                    if (filled[i]) {
-
-                        continue;
-
-                    }
-
-                    var sum = float3.Zero;
-                    var count = 0;
-
-                    for (var k = 0; k < 4; k++) {
-
-                        var nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0);
-                        var ny = y + (k == 2 ? 1 : k == 3 ? -1 : 0);
-
-                        if (nx < 0 || ny < 0 || nx >= size || ny >= size || !filled[ny * size + nx]) {
-
-                            continue;
-
-                        }
-
-                        var o = (ny * size + nx) * 4;
-
-                        sum += new float3(pixels[o], pixels[o + 1], pixels[o + 2]);
-                        count++;
-
-                    }
-
-                    if (count > 0) {
-
-                        pixels[i * 4] = (byte)(sum.X / count);
-                        pixels[i * 4 + 1] = (byte)(sum.Y / count);
-                        pixels[i * 4 + 2] = (byte)(sum.Z / count);
-                        next[i] = true;
-
-                    }
-
-                }
-
-            }
-
-            filled = next;
-
-        }
 
     }
 
