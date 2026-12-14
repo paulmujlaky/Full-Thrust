@@ -70,6 +70,9 @@ void main() {
     vec4 sum = vec4(0.0);
     float weights = 0.0;
     float matched = 0.0;
+    float unmatched = 1.0;
+    vec4 low = vec4(1e30);
+    vec4 high = vec4(-1e30);
 
     for (int y = 0; y < 2; y++) {
 
@@ -78,12 +81,45 @@ void main() {
             ivec2 tap = clamp(base + ivec2(x, y), ivec2(0), size - 1);
             float bilinear = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
             float match = DepthMatch(tap, distance, spread);
+            vec4 colour = texelFetch(volumeColor, tap, 0);
 
-            sum += texelFetch(volumeColor, tap, 0) * (bilinear * match);
+            sum += colour * (bilinear * match);
             weights += bilinear * match;
             matched = max(matched, match);
+            unmatched = min(unmatched, match);
+            low = min(low, colour);
+            high = max(high, colour);
 
         }
+
+    }
+
+    // Where all four samples saw this pixel's surface (open sky, most of all), Catmull-Rom over the sixteen round them keeps cloud edges as sharp as the half-resolution march drew them, where a bilinear blend softened them by a texel; held within the four, it cannot ring.
+    if (unmatched > 0.9) {
+
+        vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+        vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+        vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+        vec2 w3 = f * f * (-0.5 + 0.5 * f);
+        vec4 cubic = vec4(0.0);
+
+        for (int y = 0; y < 4; y++) {
+
+            float wy = y == 0 ? w0.y : y == 1 ? w1.y : y == 2 ? w2.y : w3.y;
+
+            for (int x = 0; x < 4; x++) {
+
+                float wx = x == 0 ? w0.x : x == 1 ? w1.x : x == 2 ? w2.x : w3.x;
+
+                cubic += texelFetch(volumeColor, clamp(base + ivec2(x - 1, y - 1), ivec2(0), size - 1), 0) * (wx * wy);
+
+            }
+
+        }
+
+        outColor = clamp(cubic, low, high);
+
+        return;
 
     }
 
