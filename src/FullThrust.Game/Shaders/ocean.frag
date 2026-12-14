@@ -126,7 +126,8 @@ void main() {
     float lagoon = BathymetryLagoon(bed);
     float turbidity = clamp(0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.4 * lagoon, 0.0, 1.0);
     vec3 deep = mix(ocean.deepColor.rgb, TanninDeep, lagoon);
-    vec3 shallow = mix(ocean.shallowColor.rgb, TanninShallow, lagoon);
+    float surf = (1.0 - smoothstep(0.5, 4.0, depth)) * bed.w * (1.0 - lagoon);
+    vec3 shallow = mix(mix(ocean.shallowColor.rgb, SurfSilt, 0.6 * surf), TanninShallow, lagoon);
     WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, TanninStain * 0.5 * lagoon, deep, shallow);
 
     vec4 water = SceneOutput(ShadeWater(surface, volume, vWorld, up, v, shadow), vWorld, gl_FragCoord.xy);
