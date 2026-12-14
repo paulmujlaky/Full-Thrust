@@ -8,6 +8,9 @@ param(
     [string]$Shot,
     [string]$Name = 'shot',
 
+    # Game flags added to every shot, e.g. '--render-scale 0.67' to compare a setting across views.
+    [string]$Extra,
+
     [ValidatePattern('^[1-9][0-9]*x[1-9][0-9]*$')]
     [string]$Window = '1280x720',
 
@@ -90,7 +93,7 @@ foreach ($name in $shots.Keys) {
 
     Remove-Item -Recurse -Force $frames, $png, "$log.err" -ErrorAction SilentlyContinue
 
-    $flags = "$($shots[$name]) --window $Window --capture-fps 60 --no-vsync --capture-dir `"$frames`""
+    $flags = "$($shots[$name]) $Extra --window $Window --capture-fps 60 --no-vsync --capture-dir `"$frames`""
     $flags += if ($Tail -gt 0) { " --capture-tail $Tail" } else { ' --capture-last' }
 
     if (-not $Overlay) {
