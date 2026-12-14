@@ -192,6 +192,7 @@ public sealed class TerrainMaterials : IDisposable {
             AnisotropyEnable = anisotropy > 1,
             // Every pixel takes up to a dozen triplanar fetches, so 16x costs two thirds more terrain time than 4x; 8x keeps grazing ground sharp for half that.
             MaxAnisotropy = Math.Min(anisotropy, 8.0f),
+            MipLodBias = VulkanContext.MaterialLodBias,
             MaxLod = 32,
 
         }, null);

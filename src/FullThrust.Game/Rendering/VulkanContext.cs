@@ -32,6 +32,9 @@ public sealed class VulkanContext : IDisposable {
     // 1 when anisotropic filtering is unavailable.
     public float SamplerAnisotropy { get; }
 
+    // TAA's jitter averages the extra aliasing back out, so material textures can afford half a mip of extra detail.
+    public const float MaterialLodBias = -0.5f;
+
     public unsafe VulkanContext(GlfwWindow window, bool enableValidation) {
 
         var extensions = new HashSet<string>();

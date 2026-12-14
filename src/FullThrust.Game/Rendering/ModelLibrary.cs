@@ -251,6 +251,7 @@ public sealed class ModelLibrary : IDisposable {
             AddressModeW = VkSamplerAddressMode.Repeat,
             AnisotropyEnable = anisotropy > 1,
             MaxAnisotropy = anisotropy,
+            MipLodBias = VulkanContext.MaterialLodBias,
             MaxLod = 32,
 
         }, null);

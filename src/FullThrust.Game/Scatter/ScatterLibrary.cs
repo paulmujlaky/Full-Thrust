@@ -197,6 +197,7 @@ public sealed class ScatterLibrary : IDisposable {
             AddressModeW = VkSamplerAddressMode.Repeat,
             AnisotropyEnable = context.SamplerAnisotropy > 1,
             MaxAnisotropy = context.SamplerAnisotropy,
+            MipLodBias = VulkanContext.MaterialLodBias,
             MaxLod = 32,
 
         }, null);
