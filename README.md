@@ -38,7 +38,7 @@ For example, a scripted run that captures a frame every 450:
 sh run.sh --camera-site 28.5,-80.6,300 --camera-yaw 60 --weather fair --frames 3600 --capture-every 450
 ```
 
-`--focus <n>` starts orbiting a body (system order) with `--camera-distance`, `--camera-yaw` and `--camera-pitch`. `--weather clear|fair|overcast|storm|fog` with `--weather-seed` and `--weather-hours` fixes the weather, `--lighting-quality low|medium|high` sets the cost of reflections and soft shadows, `--water-quality low|medium|high` the fineness of the sea's mesh and whether it refracts the sea floor, and `--cloud-quality low|medium|high` the steps through the cloud layer and the resolution of its shadows. Each defaults to high.
+`--focus <n>` starts orbiting a body (system order) with `--camera-distance`, `--camera-yaw` and `--camera-pitch`. `--weather clear|fair|overcast|storm|fog` with `--weather-seed` and `--weather-hours` fixes the weather, `--lighting-quality low|medium|high` sets the cost of reflections and soft shadows, `--water-quality low|medium|high` the fineness of the sea's mesh and whether it refracts the sea floor, `--cloud-quality low|medium|high` the steps through the cloud layer, the resolution of its shadows and, at low, a march of a quarter of its pixels a frame, and `--scatter-quality low|medium|high` how far out grass and plants keep full detail and cast shadows. `--render-scale <0.25-1>` renders the scene at a fraction of the window's resolution and lets TAA upscale it. `--quality low|medium|high` sets the default for all of these; it is medium, which renders at 0.67 scale, and `--quality high` gives the full-cost image at native resolution.
 
 `--camera-site <lat>,<lon>,<height>` pins the camera above a place, and `--camera-speed <m/s>` flies it along `--camera-yaw` at that height above the ground, which streams terrain hard. `--affinity <hex mask>` pins the game to chosen logical processors. On the dev machine's i9-13900K (old microcode), the P-cores corrupt memory under boost, and P-core 0 does it most often. Until the BIOS is updated, use `--affinity FFFF0000` (E-cores only). At 1440p it costs about 0.3 ms a frame.
 
@@ -68,7 +68,7 @@ Clouds are procedural. The weather map is a ring of keyframes in a 3D texture, h
 ./tools/Capture.ps1 -Shot '--camera-site 28.5,-80.6,300 --debug-view levels' -Name lod
 ```
 
-`-Window 2560x1440`, `-Output captures/before`, `-Tail 8` (last 8 frames, for flicker), `-Overlay` (include the debug UI), `-NoBuild`. Set `FULLTHRUST_AFFINITY=FFFF0000` to pin every capture to the E-cores. Add a view by adding a line to `tools/capture-views.json`.
+`-Window 2560x1440`, `-Output captures/before`, `-Tail 8` (last 8 frames, for flicker), `-Overlay` (include the debug UI), `-NoBuild`, `-Extra '<flags>'` (added to every shot, e.g. `--quality high`). Set `FULLTHRUST_AFFINITY=FFFF0000` to pin every capture to the E-cores. Add a view by adding a line to `tools/capture-views.json`.
 
 Useful game flags in a shot: `--sun <azimuth>,<elevation>`, `--ev100 <n>`, `--debug-view ao|cascades|levels`, `--disable-pass CloudShadows,ShadowMaps`, `--no-taa`, `--no-scatter`. F12 saves a screenshot in an interactive session.
 

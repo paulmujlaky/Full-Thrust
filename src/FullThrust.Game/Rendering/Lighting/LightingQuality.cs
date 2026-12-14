@@ -8,7 +8,7 @@ public enum LightingQuality {
 
 }
 
-// The costlier lighting features by quality: screen-space reflections, contact-hardening and contact shadows, and lamp beams in the air.
+// The costlier lighting features by quality: screen-space reflections, contact-hardening and contact shadows, how often shadow cascades are redrawn, and lamp beams in the air.
 public static class LightingPresets {
 
     public static LightingQuality Parse(string? value) {
@@ -24,6 +24,9 @@ public static class LightingPresets {
         local.ReflectionMaxRoughness = quality == LightingQuality.High ? 0.4f : 0.3f;
 
         shadows.SoftShadows = quality >= LightingQuality.Medium;
+
+        // Below high the second cascade is kept between redraws too, as the farther ones always are.
+        shadows.FirstCachedCascade = quality == LightingQuality.High ? 2 : 1;
         shadows.ContactShadowSteps = quality switch {
 
             LightingQuality.High => 10,

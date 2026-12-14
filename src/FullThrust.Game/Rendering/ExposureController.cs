@@ -141,10 +141,10 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         // This frame's fence has been waited on, so the histogram written the last time this slot was used is ready.
         Adapt(index);
 
-        var groupsX = ComputeKernel.Groups(frame.Extent.Width, GroupPixels);
-        var groupsY = ComputeKernel.Groups(frame.Extent.Height, GroupPixels);
+        var groupsX = ComputeKernel.Groups(frame.OutputExtent.Width, GroupPixels);
+        var groupsY = ComputeKernel.Groups(frame.OutputExtent.Height, GroupPixels);
 
-        _kernel.Dispatch(frame.CommandBuffer, default, _sets[index], new float4(frame.Extent.Width, frame.Extent.Height, 1.0f / exposure, SkyWeight), groupsX, groupsY, 1);
+        _kernel.Dispatch(frame.CommandBuffer, default, _sets[index], new float4(frame.OutputExtent.Width, frame.OutputExtent.Height, 1.0f / exposure, SkyWeight), groupsX, groupsY, 1);
         _written[index] = true;
 
     }

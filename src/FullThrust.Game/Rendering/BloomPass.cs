@@ -111,8 +111,8 @@ public sealed class BloomPass : IRenderPass, IResizeListener {
 
     public void OnResize(VkExtent2D extent) {
 
-        var width = extent.Width;
-        var height = extent.Height;
+        var width = _target.OutputExtent.Width;
+        var height = _target.OutputExtent.Height;
 
         for (var i = 0; i < Levels; i++) {
 

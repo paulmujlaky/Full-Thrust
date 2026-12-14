@@ -32,8 +32,11 @@ public sealed class VulkanContext : IDisposable {
     // 1 when anisotropic filtering is unavailable.
     public float SamplerAnisotropy { get; }
 
-    // TAA's jitter averages the extra aliasing back out, so material textures can afford half a mip of extra detail.
-    public const float MaterialLodBias = -0.5f;
+    // TAA's jitter averages the extra aliasing back out, so material textures can afford half a mip of extra detail, and more when it upscales.
+    public static float MaterialLodBias { get; private set; } = -0.5f;
+
+    // Samplers take the bias when created, so this comes before any material loads.
+    public static void SetRenderScale(float scale) => MaterialLodBias = -0.5f + MathF.Log2(Math.Clamp(scale, 0.25f, 1.0f));
 
     public unsafe VulkanContext(GlfwWindow window, bool enableValidation) {
 
@@ -151,7 +154,6 @@ public sealed class VulkanContext : IDisposable {
         });
 
         GraphicsQueue = Device.GetQueue(GraphicsFamily, 0);
-
     }
 
     private (PhysicalDevice Device, int Family) PickPhysicalDevice() {

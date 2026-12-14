@@ -19,6 +19,9 @@ layout(location = 5) in vec4 vPreviousClip;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec2 outVelocity;
 
+// Sea behind the ground is rejected before shading; a discard would hold the depth test back until after it.
+layout(early_fragment_tests) in;
+
 // Refraction shifts the floor by at most this many metres of water, so deep water never reaches across the screen for it.
 const float RefractionReach = 6.0;
 
@@ -46,8 +49,8 @@ void main() {
     float b = (frame.waves[8].x + height) * dot(view, cameraUp);
     float root = b * b - reach;
     vec2 calm = root > 0.0 && b < 0.0 ? WavePlane(frame.cameraPosition.xyz + view * (reach / (-b + sqrt(root)))) : vPlane;
-    vec2 dx = dFdx(calm);
-    vec2 dy = dFdy(calm);
+    vec2 dx = dFdx(calm) * frame.outputSize.z;
+    vec2 dy = dFdy(calm) * frame.outputSize.z;
     float footprint = sqrt(length(dx) * length(dy));
 
     // The ground behind this pixel and the metres of water standing over it; sky behind leaves the map's depth.
@@ -148,10 +151,11 @@ void main() {
     outColor = grounded ? mix(under, water, smoothstep(0.0, EdgeFilm, measured)) : water;
     outVelocity = ScreenVelocity(vClip, vPreviousClip);
 
-    // Dropped only at the end, so every derivative taken above still saw its whole quad.
+    // Dry ground keeps its own colour and motion; the depth written is the lifted sea's, within a pixel of the land at that range.
     if (dry) {
 
-        discard;
+        outColor = under;
+        outVelocity = texelFetch(underlayVelocity, pixel, 0).rg;
 
     }
 

@@ -73,8 +73,8 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
         _resolve = new ComputeKernel(device, shaders, "taa.comp", frames.SetLayout, _resolveLayout, ByteSize.Of<float4>());
         _copy = new ComputeKernel(device, shaders, "copy.comp", _copyLayout, ByteSize.Zero);
 
-        _resolved = new RenderTexture(device, "TaaResolved", HdrTarget.ColorFormat, target.Extent.Width, target.Extent.Height);
-        _history = new RenderTexture(device, "TaaHistory", HdrTarget.ColorFormat, target.Extent.Width, target.Extent.Height);
+        _resolved = new RenderTexture(device, "TaaResolved", HdrTarget.ColorFormat, target.OutputExtent.Width, target.OutputExtent.Height);
+        _history = new RenderTexture(device, "TaaHistory", HdrTarget.ColorFormat, target.OutputExtent.Width, target.OutputExtent.Height);
 
         WriteDescriptors();
 
@@ -143,8 +143,8 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
     public void OnResize(VkExtent2D extent) {
 
-        _resolved.Resize(extent.Width, extent.Height);
-        _history.Resize(extent.Width, extent.Height);
+        _resolved.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
+        _history.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
         _historyValid = false;
 
         WriteDescriptors();

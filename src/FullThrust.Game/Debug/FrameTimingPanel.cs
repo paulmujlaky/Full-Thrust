@@ -103,11 +103,37 @@ public sealed class FrameProfile {
 
     }
 
+    // Milliseconds summed over measured frames: the render share excludes waits on the GPU, counted apart.
+    public double SimulationSum;
+    public double UiSum;
+    public double RecordSum;
+    public double WaitSum;
+    public double PresentSum;
+    public int Measured;
+
+    public void Measure(double waitMs, double presentMs) {
+
+        SimulationSum += SimulationMs;
+        UiSum += UiMs;
+        RecordSum += RenderMs - waitMs - presentMs;
+        WaitSum += waitMs;
+        PresentSum += presentMs;
+        Measured++;
+
+    }
+
     public void ResetAllocations() {
 
         SimulationBytes = 0;
         UiBytes = 0;
         RenderBytes = 0;
+
+        SimulationSum = 0;
+        UiSum = 0;
+        RecordSum = 0;
+        WaitSum = 0;
+        PresentSum = 0;
+        Measured = 0;
 
     }
 

@@ -69,7 +69,7 @@ public sealed class LocalToneMapping : IRenderPass, IResizeListener {
         _grid = new ComputeKernel(device, shaders, "local_tone_grid.comp", _gridLayout, ByteSize.Of<float4>());
         _blur = new ComputeKernel(device, shaders, "local_tone_blur.comp", _blurLayout, ByteSize.Zero);
 
-        var cells = Cells(target.Extent, out _step);
+        var cells = Cells(target.OutputExtent, out _step);
 
         _raw = new RenderTexture(device, "LocalToneGrid", VkFormat.R16G16B16A16SFloat, cells.X, cells.Y, Bins);
         _blurred = new RenderTexture(device, "LocalToneGridBlurred", VkFormat.R16G16B16A16SFloat, cells.X, cells.Y, Bins);
@@ -137,7 +137,7 @@ public sealed class LocalToneMapping : IRenderPass, IResizeListener {
 
     public void OnResize(VkExtent2D extent) {
 
-        var cells = Cells(extent, out _step);
+        var cells = Cells(_target.OutputExtent, out _step);
 
         _raw.Resize(cells.X, cells.Y, Bins);
         _blurred.Resize(cells.X, cells.Y, Bins);
@@ -150,7 +150,7 @@ public sealed class LocalToneMapping : IRenderPass, IResizeListener {
 
         var tile = GroupSize * _step;
 
-        Scale = new float2(_target.Extent.Width / (float)(tile * _raw.Width), _target.Extent.Height / (float)(tile * _raw.Height));
+        Scale = new float2(_target.OutputExtent.Width / (float)(tile * _raw.Width), _target.OutputExtent.Height / (float)(tile * _raw.Height));
 
         Descriptors.WriteImage(_device, _gridSet, 0, _target.PostView, _pointSampler, _target.PostLayout);
         Descriptors.WriteStorageImage(_device, _gridSet, 1, _raw.View);

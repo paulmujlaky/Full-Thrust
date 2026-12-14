@@ -186,7 +186,7 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
 
         }
 
-        CreateGrid(target.Extent);
+        CreateGrid(target.OutputExtent);
         CreateFramebuffer();
         WriteDescriptors();
 
@@ -232,7 +232,7 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
         _device.DestroyFramebuffer(_framebuffer, null);
         _indices.Dispose();
 
-        CreateGrid(extent);
+        CreateGrid(_target.OutputExtent);
         CreateFramebuffer();
         WriteDescriptors();
 

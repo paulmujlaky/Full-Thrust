@@ -152,7 +152,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             BloomIntensity = _bloom.Intensity,
 
             Flare = LensFlare,
-            Fringe = ChromaticFringe * frame.Extent.Height / 1080.0f,
+            Fringe = ChromaticFringe * frame.OutputExtent.Height / 1080.0f,
             Vignette = Vignette,
 
             WhiteRed = WhiteBalance.X,
