@@ -118,8 +118,10 @@ void main() {
     vec4 mean = sum / 9.0;
     vec4 spread = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * 1.5;
 
-    // Time averages the march's dither; a little of the neighbourhood steadies what the first frames of new ground show.
-    now = mix(Compress(now), mean, 0.4);
+    // Time averages the march's dither; the neighbourhood steadies what the first frames of new ground show, but settled history keeps the frame's own edges, or every cloud outline blurred across three texels.
+    vec4 sharp = Compress(now);
+
+    now = mix(sharp, mean, 0.4);
 
     // History lives on the centres of the 2x2 blocks, where the march casts its rays: a still camera reads it texel for texel, never resampled.
     vec2 centre = vec2(pixel) * 2.0 + 1.0;
@@ -177,6 +179,8 @@ void main() {
     // Cloud uncovered from behind a ridge or a hull has no history worth keeping; a change no larger than the dither's own spread is only noise, and resetting on it flickers thin cloud.
     weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a) - spread.a) * 0.6);
 
-    imageStore(resolved, pixel, Expand(mix(previous, now, weight)));
+    vec4 incoming = mix(mix(sharp, mean, 0.12), now, smoothstep(0.12, 0.5, weight));
+
+    imageStore(resolved, pixel, Expand(mix(previous, incoming, weight)));
 
 }
