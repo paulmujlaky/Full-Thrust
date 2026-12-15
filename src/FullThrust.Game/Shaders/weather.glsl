@@ -1,21 +1,28 @@
-// Weather any shader can read (via atmosphere.glsl): the state round the camera, derived map fields, fog, overcast light and airglow.
+// Weather state, biome fog, overcast lighting, and airglow shared across scene shaders (included via atmosphere.glsl).
+
+const int MaxLightningBolts = 4;
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 27) buffer WeatherBlock {
+layout(std430, set = 0, binding = 28) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 27) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 28) readonly buffer WeatherBlock {
 #endif
 
     vec4 local;
     vec4 nearby;
+    vec4 localStorm;
+    vec4 localClimate;
 
     vec4 wind;
+    vec4 upperWind;
     vec4 fog;
-    vec4 lightning;
+    vec4 fogTint;
+    vec4 surface;
 
     vec4 region;
     vec4 regionWeather;
+    vec4 regionStorm;
     vec4 regionExtra;
 
     vec4 keyframe;
@@ -26,22 +33,32 @@ layout(std430, set = 0, binding = 27) readonly buffer WeatherBlock {
     vec4 moonDirection;
     vec4 moonIlluminance;
 
+    vec4 lightningPos[MaxLightningBolts];
+    vec4 lightningColor[MaxLightningBolts];
+
 } weather;
 
-// Rain rate from 0 to 1 for a weather map texel: showers under deep convection, steady rain from thick stratiform decks.
-float WeatherPrecipitation(vec4 systems) {
+// Precipitation rate 0..1 combining storm-map rain cores and general cloud depth.
+float WeatherPrecipitation(vec4 systems, vec4 storm) {
 
-    float convective = smoothstep(0.58, 0.9, systems.r) * smoothstep(0.35, 0.8, systems.a);
-    float stratiform = smoothstep(0.42, 0.7, systems.r) * smoothstep(0.88, 1.0, systems.a) * (1.0 - systems.b);
+    float coreRain = smoothstep(0.18, 0.85, storm.a) * (0.45 + 0.55 * storm.g);
+    float anvilRain = smoothstep(0.45, 0.9, storm.r) * smoothstep(0.3, 0.8, storm.a) * 0.45;
+    float convective = smoothstep(0.55, 0.88, systems.r) * smoothstep(0.35, 0.8, systems.a);
+    float stratiform = smoothstep(0.38, 0.68, systems.r) * smoothstep(0.84, 1.0, systems.a) * (1.0 - systems.b);
 
-    return clamp(max(convective, 0.6 * stratiform), 0.0, 1.0);
+    return clamp(max(max(coreRain, anvilRain), max(convective * 0.85, stratiform * 0.65)), 0.0, 1.0);
 
 }
 
-// Precipitation, cover, cumuliform share and depth at the camera, from weather_local.comp.
 vec4 LocalWeather() {
 
     return weather.local;
+
+}
+
+vec4 LocalStorm() {
+
+    return weather.localStorm;
 
 }
 
@@ -51,55 +68,85 @@ vec3 WeatherWind() {
 
 }
 
-// 0 dry to 1 soaked, for surfaces that darken and gloss when wet.
 float WeatherWetness() {
+
+    return weather.surface.x;
+
+}
+
+float WeatherPuddleFill() {
+
+    return weather.surface.y;
+
+}
+
+float WeatherSnowCover() {
+
+    return weather.surface.z;
+
+}
+
+float WeatherDustFilm() {
+
+    return weather.surface.w;
+
+}
+
+float WeatherSnowFraction() {
+
+    return weather.fogTint.w;
+
+}
+
+float WeatherDustFraction() {
 
     return weather.fog.w;
 
 }
 
-// Wet ground absorbs more and reflects as a film: darker albedo, smoother surface (Lagarde 2013, simplified).
 vec3 WeatherWetAlbedo(vec3 albedo, float porosity) {
 
     float wet = WeatherWetness();
 
-    return albedo * mix(1.0, mix(0.85, 0.45, porosity), wet);
+    return albedo * mix(1.0, mix(0.84, 0.42, porosity), wet);
 
 }
 
 float WeatherWetRoughness(float roughness) {
 
-    return mix(roughness, min(roughness, 0.12), WeatherWetness() * 0.85);
+    return mix(roughness, min(roughness, 0.14), WeatherWetness() * 0.82);
 
 }
 
-// How much of the sky a weather map texel's cloud hides from below: broken cumulus leaves most of it, a deck all of it.
-float OvercastAmount(vec4 systems) {
+float OvercastAmount(vec4 systems, vec4 storm) {
 
-    return smoothstep(0.55, 0.97, systems.a) * mix(1.0, 0.55, systems.b);
+    float base = smoothstep(0.52, 0.96, systems.a) * mix(1.0, 0.58, systems.b);
+    float canopy = smoothstep(0.25, 0.85, max(storm.r * 0.85, storm.g));
+
+    return clamp(max(base, canopy * 0.92), 0.0, 1.0);
 
 }
 
-// Share of the global (sun plus sky) light a deck passes on as diffuse light: a conservative slab with g = 0.85 (Bohren 1987).
-float OvercastDiffuse(vec4 systems) {
+float OvercastDiffuse(vec4 systems, vec4 storm) {
 
-    float tau = mix(10.0, 140.0, systems.r * systems.r);
+    float depth = max(systems.r, max(storm.g, storm.r * 0.85));
+    float tau = mix(8.0, 56.0, depth * depth);
 
     return 1.0 / (1.0 + 0.75 * (1.0 - 0.85) * tau);
 
 }
 
-// Sky irradiance under the cloud of a weather map texel; direct is the clear-sky sunlight on a level surface, which a deck turns into diffuse light.
-vec3 OvercastSky(vec3 sky, vec3 direct, vec4 systems, float under) {
+vec3 OvercastSky(vec3 sky, vec3 direct, vec4 systems, vec4 storm, float under) {
 
     vec3 global = sky + direct;
-    vec3 grey = vec3(dot(global, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.97, 1.0, 1.04);
+    float stormTint = clamp(storm.g * 0.55 + storm.b * 0.4, 0.0, 1.0);
+    vec3 cloudTone = mix(vec3(0.97, 1.0, 1.03), vec3(0.84, 0.90, 0.96), stormTint);
+    vec3 grey = vec3(dot(global, vec3(0.2126, 0.7152, 0.0722))) * cloudTone;
 
-    return mix(sky, grey * OvercastDiffuse(systems), OvercastAmount(systems) * under);
+    return mix(sky, grey * OvercastDiffuse(systems, storm), OvercastAmount(systems, storm) * under);
 
 }
 
-// The point on the camera's ray to worldPosition with half the fog's optical depth on each side: from high above, the fog lies down by the ground.
 vec3 FogCentre(vec3 worldPosition) {
 
     vec3 camera = frame.cameraPosition.xyz;
@@ -114,14 +161,13 @@ vec3 FogCentre(vec3 worldPosition) {
 
     }
 
-    // Density falls as exp(-h / scale); the height with equal fog above and below, taken from the lower end so nothing overflows.
     float middle = min(near, far) - scale * log(0.5 * (1.0 + exp(-abs(rise) / scale)));
 
     return mix(camera, worldPosition, clamp((middle - near) / rise, 0.0, 1.0));
 
 }
 
-// Height fog of the boundary layer around the camera; radiance is before exposure, positions render-local.
+// Spherical boundary-layer fog supporting biome tints: coastal mist, rain haze, blizzard whiteout, and desert dust storms.
 vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyIrradiance, vec3 sunIlluminance) {
 
     float density = weather.fog.x;
@@ -138,10 +184,8 @@ vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyI
     vec3 direction = offset / max(distance, 1e-3);
     vec3 origin = camera - frame.atmosphereCenter.xyz;
     float bottom = frame.atmosphereCenter.w;
-    float height = length(origin) - bottom;
     float scale = max(weather.fog.y, 1.0);
 
-    // Spherical fog shell so grazing horizon rays curve out of the layer instead of integrating across a flat slab.
     float top = bottom + 12.0 * scale;
     float b = dot(origin, direction);
     float c = dot(origin, origin) - top * top;
@@ -200,20 +244,40 @@ vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyI
     depth *= density;
     float transmittance = exp(-depth);
 
-    // Droplets scatter forward strongly, so fog glows towards the sun.
+    float dust = weather.fog.w;
     float cosTheta = dot(direction, frame.sunDirection.xyz);
-    float g = 0.75;
+    float g = mix(0.76, 0.62, dust);
     float phase = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4), 1.5));
     vec3 inscatter = skyIrradiance / (4.0 * PI) + sunIlluminance * (0.35 * phase + 0.65 / (4.0 * PI));
 
-    // Many scatterings inside the fog mix sun and sky into an almost neutral white.
-    inscatter = mix(inscatter, vec3(dot(inscatter, vec3(0.2126, 0.7152, 0.0722))), 0.7);
+    // Active lightning flashes illuminate nearby rain/mist fog.
+    int bolts = int(weather.keyframe.w + 0.5);
+
+    for (int i = 0; i < MaxLightningBolts && i < bolts; i++) {
+
+        float flash = weather.lightningPos[i].w;
+
+        if (flash > 0.01) {
+
+            vec3 midPos = camera + direction * (0.5 * (a + end));
+            float d = length(weather.lightningPos[i].xyz - midPos);
+            float rad = max(weather.lightningColor[i].w, 1000.0);
+
+            inscatter += weather.lightningColor[i].rgb * exp(-d / (rad * 1.4)) * (0.04 / PI);
+
+        }
+
+    }
+
+    float neutralBlend = mix(0.7, 0.25, dust);
+
+    inscatter = mix(inscatter, vec3(dot(inscatter, vec3(0.2126, 0.7152, 0.0722))), neutralBlend);
+    inscatter *= weather.fogTint.rgb;
 
     return radiance * transmittance + inscatter * (1.0 - transmittance) * opacity;
 
 }
 
-// Natural airglow of the mesopause (OI 557.7 nm, Na and OH bands): a faint shell 85 to 100 km up, brightest where a ray runs along it (van Rhijn).
 vec3 Airglow(vec3 origin, vec3 direction, float bottomRadius) {
 
     const float ZenithLuminance = 7.0e-5;
@@ -251,7 +315,6 @@ vec3 Airglow(vec3 origin, vec3 direction, float bottomRadius) {
 
     }
 
-    // Rays that meet the ground stop there and see only the near part of the shell.
     float groundDisc = b * b - r2 + bottomRadius * bottomRadius;
 
     if (groundDisc > 0.0 && -b - sqrt(groundDisc) > 0.0) {

@@ -198,13 +198,13 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
     public double Wind => _wind;
 
     // Crests sharpen as the sea grows (Scatterer's 0.9 to 2.3).
-    public static double Choppiness(double wind) => Math.Clamp(0.6 + 0.07 * wind, 0.9, 2.0);
+    public static double Choppiness(double wind) => Math.Clamp(0.65 + 0.075 * wind, 0.9, 2.15);
 
-    // Whitecaps start near force 3 (Monahan); stronger winds break crests that fold less.
-    public static double BreakingJacobian(double wind) => double.Lerp(-0.2, 0.55, Math.Clamp((wind - 3.5) / 12, 0, 1));
+    // Whitecaps stay concentrated on genuinely folding crests so rough seas never bloat into flat smudges.
+    public static double BreakingJacobian(double wind) => double.Lerp(-0.15, 0.34, Math.Clamp((wind - 4.5) / 16.0, 0, 1));
 
-    // Open coasts nearly always carry some swell from weather far off, a little higher when the local wind is up.
-    public static OceanSwell Swell(double wind) => new(Math.Clamp(0.6 + 0.05 * wind, 0.7, 2.0), 110, 0.45);
+    // Open coasts nearly always carry some swell from weather far off, building significantly in rough seas.
+    public static OceanSwell Swell(double wind) => new(Math.Clamp(0.6 + 0.075 * wind, 0.7, 2.8), 110, 0.45);
 
     private static float4[] Generate(double wind) {
 
@@ -356,7 +356,7 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
         var push = new WavePush {
 
             Patches = new float4((float)Patches[0], (float)Patches[1], (float)Patches[2], (float)Patches[3]),
-            Shape = new float4((float)Choppiness(_wind), _ready ? _step : 0, (float)BreakingJacobian(_wind), 2.5f),
+            Shape = new float4((float)Choppiness(_wind), _ready ? _step : 0, (float)BreakingJacobian(_wind), 1.8f),
 
         };
 

@@ -77,6 +77,34 @@ vec4 SampleMap(vec4 map, float layer, vec2 plane, vec4 outside) {
 
 }
 
+// Fast hardware-filtered bathymetry lookup for coastal gradients and normal estimation (1 texture tap vs 4 texelFetch).
+vec4 SampleMapFast(vec4 map, float layer, vec2 plane, vec4 outside) {
+
+    if (map.w < 0.5) {
+
+        return outside;
+
+    }
+
+    vec2 uv = (plane - map.xy) / map.z + 0.5;
+    float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;
+
+    if (edge >= 1.0) {
+
+        return outside;
+
+    }
+
+    return mix(textureLod(bathymetry, vec3(uv, layer), 0.0), outside, smoothstep(0.8, 1.0, edge));
+
+}
+
+vec4 BathymetryFast(vec2 plane) {
+
+    return SampleMapFast(ocean.nearMap, 0.0, plane, SampleMapFast(ocean.farMap, 1.0, plane, OpenSea));
+
+}
+
 // The sea floor at plane: bed depth, openness, metres offshore and exposure, the near map within the far one.
 vec4 Bathymetry(vec2 plane) {
 

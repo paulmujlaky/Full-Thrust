@@ -9,20 +9,22 @@ public static class OceanShore {
     // Bed depth below which water counts as sheltered flats, whatever its share of sea.
     public const double ShelteredDepth = 4;
 
-    private const float Straight = 1;
-    private const float Diagonal = 1.41421356f;
-
     // Least magnitude a texel's height is pushed to, so its sign agrees with its sea share.
     private const float LevelEpsilon = 1e-5f;
 
-    // Signed metres from each texel to the waterline, capped: positive at sea, negative inland. Between a sea texel and a land texel the line lies where their heights cross sea level, so it follows the coast rather than the texel grid. A two-pass chamfer transform from those crossings, so a map costs two sweeps.
+    // Exact sub-texel Euclidean vector distance transform: eliminates octagonal chamfer corners so refracted shore waves bend smoothly around curved bays and headlands.
     public static void Offshore(ReadOnlySpan<float> sea, ReadOnlySpan<float> height, int side, double texel, double cap, Span<float> offshore) {
 
-        var steps = new float[side * side];
+        var count = side * side;
+        var nearestX = new float[count];
+        var nearestY = new float[count];
+        var distSq = new float[count];
 
-        for (var i = 0; i < steps.Length; i++) {
+        for (var i = 0; i < count; i++) {
 
-            steps[i] = float.MaxValue;
+            nearestX[i] = float.NaN;
+            nearestY[i] = float.NaN;
+            distSq[i] = float.MaxValue;
 
         }
 
@@ -34,13 +36,13 @@ public static class OceanShore {
 
                 if (x + 1 < side) {
 
-                    Cross(sea, height, i, i + 1, steps);
+                    Cross(sea, height, i, i + 1, x, y, x + 1, y, nearestX, nearestY, distSq);
 
                 }
 
                 if (y + 1 < side) {
 
-                    Cross(sea, height, i, i + side, steps);
+                    Cross(sea, height, i, i + side, x, y, x, y + 1, nearestX, nearestY, distSq);
 
                 }
 
@@ -48,11 +50,12 @@ public static class OceanShore {
 
         }
 
-        Sweep(steps, side);
+        SweepEuclidean(nearestX, nearestY, distSq, side);
 
-        for (var i = 0; i < steps.Length; i++) {
+        for (var i = 0; i < count; i++) {
 
-            var metres = (float)Math.Min(steps[i] * texel, cap);
+            var dist = distSq[i] < float.MaxValue ? MathF.Sqrt(distSq[i]) : float.MaxValue;
+            var metres = (float)Math.Min(dist * texel, cap);
 
             offshore[i] = sea[i] >= 0.5f ? metres : -metres;
 
@@ -60,8 +63,7 @@ public static class OceanShore {
 
     }
 
-    // Where the waterline crosses the edge between two neighbouring texels, as a share of a texel from each, if it does.
-    private static void Cross(ReadOnlySpan<float> sea, ReadOnlySpan<float> height, int a, int b, float[] steps) {
+    private static void Cross(ReadOnlySpan<float> sea, ReadOnlySpan<float> height, int a, int b, int ax, int ay, int bx, int by, float[] nearestX, float[] nearestY, float[] distSq) {
 
         var wetA = sea[a] >= 0.5f;
         var wetB = sea[b] >= 0.5f;
@@ -75,30 +77,78 @@ public static class OceanShore {
         var levelA = Level(height[a], wetA);
         var levelB = Level(height[b], wetB);
         var share = levelA / (levelA - levelB);
+        var cx = ax + (bx - ax) * share;
+        var cy = ay + (by - ay) * share;
 
-        steps[a] = Math.Min(steps[a], share);
-        steps[b] = Math.Min(steps[b], 1 - share);
+        TryUpdate(a, ax, ay, cx, cy, nearestX, nearestY, distSq);
+        TryUpdate(b, bx, by, cx, cy, nearestX, nearestY, distSq);
 
     }
 
     private static float Level(float height, bool wet) => wet ? Math.Min(height, -LevelEpsilon) : Math.Max(height, LevelEpsilon);
 
-    // Two chamfer sweeps carry the distances out from wherever they are known.
-    private static void Sweep(float[] steps, int side) {
+    private static void TryUpdate(int i, int x, int y, float cx, float cy, float[] nearestX, float[] nearestY, float[] distSq) {
+
+        if (float.IsNaN(cx)) {
+
+            return;
+
+        }
+
+        var dx = x - cx;
+        var dy = y - cy;
+        var d2 = dx * dx + dy * dy;
+
+        if (d2 < distSq[i]) {
+
+            distSq[i] = d2;
+            nearestX[i] = cx;
+            nearestY[i] = cy;
+
+        }
+
+    }
+
+    private static void SweepEuclidean(float[] nearestX, float[] nearestY, float[] distSq, int side) {
 
         for (var y = 0; y < side; y++) {
 
             for (var x = 0; x < side; x++) {
 
                 var i = y * side + x;
-                var d = steps[i];
 
-                d = x > 0 ? Math.Min(d, steps[i - 1] + Straight) : d;
-                d = y > 0 ? Math.Min(d, steps[i - side] + Straight) : d;
-                d = x > 0 && y > 0 ? Math.Min(d, steps[i - side - 1] + Diagonal) : d;
-                d = x + 1 < side && y > 0 ? Math.Min(d, steps[i - side + 1] + Diagonal) : d;
+                if (x > 0) {
 
-                steps[i] = d;
+                    TryUpdate(i, x, y, nearestX[i - 1], nearestY[i - 1], nearestX, nearestY, distSq);
+
+                }
+
+                if (y > 0) {
+
+                    TryUpdate(i, x, y, nearestX[i - side], nearestY[i - side], nearestX, nearestY, distSq);
+
+                    if (x > 0) {
+
+                        TryUpdate(i, x, y, nearestX[i - side - 1], nearestY[i - side - 1], nearestX, nearestY, distSq);
+
+                    }
+
+                    if (x + 1 < side) {
+
+                        TryUpdate(i, x, y, nearestX[i - side + 1], nearestY[i - side + 1], nearestX, nearestY, distSq);
+
+                    }
+
+                }
+
+            }
+
+            // Reverse horizontal pass within the row catches horizontal propagation in one sweep.
+            for (var x = side - 2; x >= 0; x--) {
+
+                var i = y * side + x;
+
+                TryUpdate(i, x, y, nearestX[i + 1], nearestY[i + 1], nearestX, nearestY, distSq);
 
             }
 
@@ -109,14 +159,38 @@ public static class OceanShore {
             for (var x = side - 1; x >= 0; x--) {
 
                 var i = y * side + x;
-                var d = steps[i];
 
-                d = x + 1 < side ? Math.Min(d, steps[i + 1] + Straight) : d;
-                d = y + 1 < side ? Math.Min(d, steps[i + side] + Straight) : d;
-                d = x + 1 < side && y + 1 < side ? Math.Min(d, steps[i + side + 1] + Diagonal) : d;
-                d = x > 0 && y + 1 < side ? Math.Min(d, steps[i + side - 1] + Diagonal) : d;
+                if (x + 1 < side) {
 
-                steps[i] = d;
+                    TryUpdate(i, x, y, nearestX[i + 1], nearestY[i + 1], nearestX, nearestY, distSq);
+
+                }
+
+                if (y + 1 < side) {
+
+                    TryUpdate(i, x, y, nearestX[i + side], nearestY[i + side], nearestX, nearestY, distSq);
+
+                    if (x + 1 < side) {
+
+                        TryUpdate(i, x, y, nearestX[i + side + 1], nearestY[i + side + 1], nearestX, nearestY, distSq);
+
+                    }
+
+                    if (x > 0) {
+
+                        TryUpdate(i, x, y, nearestX[i + side - 1], nearestY[i + side - 1], nearestX, nearestY, distSq);
+
+                    }
+
+                }
+
+            }
+
+            for (var x = 1; x < side; x++) {
+
+                var i = y * side + x;
+
+                TryUpdate(i, x, y, nearestX[i - 1], nearestY[i - 1], nearestX, nearestY, distSq);
 
             }
 

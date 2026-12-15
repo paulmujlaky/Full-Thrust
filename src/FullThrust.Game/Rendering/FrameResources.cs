@@ -175,19 +175,22 @@ public static class GlobalBindings {
     // How far the half-resolution volume march saw cloud along each ray, so TAA can move cloud with the ground it hangs over.
     public const int CloudDistance = 24;
 
-    // What the ground does to the weather above it: Rendering/Weather/CloudFloor.cs.
-    public const int CloudFloor = 25;
+    // Surface climate atlas for biome-driven weather and cloud base heights: Rendering/Weather/ClimateAtlas.cs.
+    public const int ClimateAtlas = 25;
 
     // The sky seen from sea level for any height of the sun, which surfaces far from the camera reflect.
     public const int SurfaceSkyLut = 26;
 
+    // Storm structure ring map: anvil canopy, convective core, shelf/scud, and precipitation/charge.
+    public const int StormMap = 27;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 27;
+    public const int Count = 28;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 27;
+    public const int Weather = 28;
 
 }
 

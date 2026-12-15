@@ -5,73 +5,113 @@ using FullThrust.Core.Atmosphere.Weather;
 
 namespace FullThrust.Game.Rendering.Weather;
 
-[InlineArray(WeatherModel.Count)]
+[InlineArray(StormWeatherModel.CycloneCount)]
 public struct CycloneVectors {
 
     private float4 _element;
 
 }
 
-// Mirrors MapKey in Shaders/planet_weather.comp (std430): the weather at one keyframe of the map.
-[StructLayout(LayoutKind.Sequential)]
-public struct WeatherKey {
+[InlineArray(StormWeatherModel.ConvectiveCount)]
+public struct ConvectiveVectors {
 
-    // Advection cycle: x seconds into phase A, y into phase B, z weight of A, w the cycle length.
-    public float4 Flow;
-
-    // Offsets in [0, 1) that move the climate noise through itself, so systems form and decay: synoptic, mesoscale, cells, steering.
-    public float4 Evolve;
-
-    // x map layer, y first row, z rows written by this dispatch.
-    public float4 Build;
-
-    // xyz unit centre in the weather frame, w angular radius.
-    public CycloneVectors Cyclones;
-
-    // x strength, y hemisphere, z seed, w 1 for a tropical storm.
-    public CycloneVectors CycloneInfo;
+    private float4 _element;
 
 }
 
-// Mirrors WeatherBlock in Shaders/weather.glsl (std430). The first two vectors come from weather_local.comp; the CPU writes the rest.
+[InlineArray(LightningModel.MaxBolts)]
+public struct LightningVectors {
+
+    private float4 _element;
+
+}
+
+// Mirrors MapKey in Shaders/weather_grid.comp (std430).
+[StructLayout(LayoutKind.Sequential)]
+public struct WeatherKey {
+
+    // x phase A seconds, y phase B seconds, z blend weight of A, w cycle length.
+    public float4 Flow;
+
+    // Noise evolution phases in [0, 1): synoptic, mesoscale, cells, steering.
+    public float4 Evolve;
+
+    // x ring layer, y first row, z rows written, w 0 for WeatherMap or 1 for StormMap.
+    public float4 Build;
+
+    // xyz unit centre in weather frame, w angular radius.
+    public CycloneVectors Cyclones;
+
+    // x strength, y hemisphere, z seed, w 1 if tropical.
+    public CycloneVectors CycloneInfo;
+
+    // xyz unit centre in weather frame, w core angular radius.
+    public ConvectiveVectors CellCenters;
+
+    // x anvil angular radius, y intensity, z maturity, w shelf strength.
+    public ConvectiveVectors CellParams;
+
+    // xyz upper-level shear unit vector in weather frame, w archetype + seed hash.
+    public ConvectiveVectors CellShear;
+
+}
+
+// Mirrors WeatherBlock in Shaders/weather.glsl (std430).
 [StructLayout(LayoutKind.Sequential)]
 public struct WeatherState {
 
-    // Around the camera: cover, cumuliform share, depth and precipitation.
+    // Written by weather_probe.comp: cover, cumuliform, depth, precipitation.
     public float4 Local;
 
-    // x heaviest precipitation within about 25 km, y mean cover there, z cloud base and w cloud top in metres above the surface.
+    // Written by weather_probe.comp: nearby max precip, nearby mean cover, cloud base m, cloud top m.
     public float4 Nearby;
 
-    // xyz surface wind at the camera in render-local metres per second, w gustiness.
+    // Written by weather_probe.comp: anvil canopy, storm core, shelf/scud, electrical charge.
+    public float4 LocalStorm;
+
+    // Written by weather_probe.comp: base lift m, temperature C, moisture, dust potential.
+    public float4 LocalClimate;
+
+    // xyz surface wind (render-local m/s), w gustiness.
     public float4 Wind;
 
-    // x fog extinction per metre at the surface, y its scale height in metres, z boundary-layer humidity, w ground wetness.
+    // xyz upper-tropospheric shear direction (weather frame), w shear speed (m/s).
+    public float4 UpperWind;
+
+    // x fog extinction (1/m), y scale height (m), z humidity (0..1), w dust fraction (0..1).
     public float4 Fog;
 
-    // xyz render-local position of the current flash, w its brightness from 0 to 1.
-    public float4 Lightning;
+    // rgb biome fog/dust/blizzard tint, w snow fraction (0..1).
+    public float4 FogTint;
 
-    // The preset's region in the weather frame: xyz unit centre, w angular radius.
+    // x ground wetness, y puddle fill, z dynamic snow cover, w dust film.
+    public float4 Surface;
+
+    // Preset region in weather frame: xyz unit centre, w angular radius.
     public float4 Region;
 
-    // What the region holds: cover, depth, cumuliform share, cirrus.
+    // Region cloud overrides: cover, depth, cumuliform, cirrus.
     public float4 RegionWeather;
 
-    // x how strongly the region overrides the climate, y the planet radius, zw unused.
+    // Region storm overrides: anvil, stormCore, shelf, precipitation.
+    public float4 RegionStorm;
+
+    // x override strength, y planet radius, z archetype id, w region storm seed.
     public float4 RegionExtra;
 
-    // x: where the weather map is sampled through its ring of keyframes, as a texture coordinate in depth.
+    // x keyframe depth coord, y wrapped time seconds, z puddle scale, w active bolt count.
     public float4 Keyframe;
 
-    // xyz: offsets in [0, 1) of the cloud billow and wisp noise as they overturn; w: cosine (shape) and sine (detail) of the layer's turn east round the body's axis.
     public float4 ShapeDrift;
     public float4 DetailDrift;
 
-    // xyz render-local direction to the moon, w the cosine of its angular radius.
     public float4 MoonDirection;
-
-    // rgb moonlight at the top of the atmosphere in lux.
     public float4 MoonIlluminance;
+
+    // Active lightning flashes: xyz render-local glow position, w brightness 0..1.
+    public LightningVectors LightningPos;
+
+    // rgb HDR tint * intensity scale, w scatter radius in metres.
+    public LightningVectors LightningColor;
 
 }

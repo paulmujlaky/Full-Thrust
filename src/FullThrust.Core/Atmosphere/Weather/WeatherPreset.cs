@@ -1,53 +1,277 @@
 namespace FullThrust.Core.Atmosphere.Weather;
 
-// Weather forced over a region around a site; Climate leaves the global model alone.
 public enum WeatherPreset {
 
-    Climate,
+    Auto,
     Clear,
     Fair,
+    PartlyCloudy,
     Overcast,
-    Storm,
-    Fog,
+    Rain,
+    Thunderstorm,
+    Supercell,
+    SquallLine,
+    Blizzard,
+    DustStorm,
+    CoastalFog,
 
 }
 
-// What a preset holds over its region. Cover, depth, cumuliform share and cirrus match the weather map's channels.
+public enum StormArchetype {
+
+    None,
+    ToweringCumulus,
+    Multicell,
+    Supercell,
+    SquallLine,
+    TropicalCyclone,
+    BlizzardFront,
+    DustHaboob,
+
+}
+
 public readonly record struct WeatherRegime {
 
     public double Cover { get; init; }
-
-    // 0 a shallow stratus sheet, 1 cumulonimbus filling the troposphere.
     public double Depth { get; init; }
-
     public double Cumuliform { get; init; }
-
     public double Cirrus { get; init; }
 
-    // Extinction per metre of ground fog at the surface.
-    public double Fog { get; init; }
+    public double Anvil { get; init; }
+    public double StormCore { get; init; }
+    public double ShelfCloud { get; init; }
+    public double Precipitation { get; init; }
 
+    public double FogDensity { get; init; }
     public double FogHeight { get; init; }
+    public double DustDensity { get; init; }
+    public double SnowBias { get; init; }
 
-    // Relative humidity of the boundary layer, which swells its haze.
     public double Humidity { get; init; }
-
-    // 0 dry ground to 1 soaked.
     public double Wetness { get; init; }
+    public double Puddles { get; init; }
+    public double WindSpeed { get; init; }
 
-    // Surface wind speed in metres per second, on top of the prevailing flow.
-    public double Wind { get; init; }
-
-    // Flashes per minute within the region.
-    public double Lightning { get; init; }
+    public double LightningRate { get; init; }
+    public StormArchetype Archetype { get; init; }
 
     public static WeatherRegime For(WeatherPreset preset) => preset switch {
 
-        WeatherPreset.Clear => new WeatherRegime { Cover = 0.02, Depth = 0.15, Cumuliform = 1.0, Cirrus = 0.04, Humidity = 0.45, Wind = 3 },
-        WeatherPreset.Fair => new WeatherRegime { Cover = 0.3, Depth = 0.2, Cumuliform = 1.0, Cirrus = 0.3, Humidity = 0.6, Wind = 5 },
-        WeatherPreset.Overcast => new WeatherRegime { Cover = 0.97, Depth = 0.3, Cumuliform = 0.15, Cirrus = 0.35, Humidity = 0.85, Wetness = 0.2, Wind = 7 },
-        WeatherPreset.Storm => new WeatherRegime { Cover = 0.88, Depth = 1.0, Cumuliform = 0.85, Cirrus = 0.75, Humidity = 0.95, Wetness = 1.0, Wind = 14, Lightning = 12, Fog = 0.0004, FogHeight = 600 },
-        WeatherPreset.Fog => new WeatherRegime { Cover = 0.55, Depth = 0.08, Cumuliform = 0.0, Cirrus = 0.1, Humidity = 0.98, Wetness = 0.45, Wind = 1, Fog = 0.012, FogHeight = 90 },
+        WeatherPreset.Clear => new WeatherRegime {
+
+            Cover = 0.03,
+            Depth = 0.12,
+            Cumuliform = 1.0,
+            Cirrus = 0.06,
+
+            Humidity = 0.42,
+            WindSpeed = 3.5,
+
+        },
+
+        WeatherPreset.Fair => new WeatherRegime {
+
+            Cover = 0.28,
+            Depth = 0.2,
+            Cumuliform = 0.95,
+            Cirrus = 0.24,
+
+            Humidity = 0.56,
+            WindSpeed = 5.5,
+
+        },
+
+        WeatherPreset.PartlyCloudy => new WeatherRegime {
+
+            Cover = 0.52,
+            Depth = 0.36,
+            Cumuliform = 0.85,
+            Cirrus = 0.35,
+
+            Humidity = 0.65,
+            WindSpeed = 7.0,
+            Archetype = StormArchetype.ToweringCumulus,
+
+        },
+
+        WeatherPreset.Overcast => new WeatherRegime {
+
+            Cover = 0.95,
+            Depth = 0.34,
+            Cumuliform = 0.14,
+            Cirrus = 0.4,
+
+            FogDensity = 0.00008,
+            FogHeight = 900,
+            Humidity = 0.88,
+            Wetness = 0.25,
+            Puddles = 0.08,
+            WindSpeed = 8.0,
+
+        },
+
+        WeatherPreset.Rain => new WeatherRegime {
+
+            Cover = 0.92,
+            Depth = 0.62,
+            Cumuliform = 0.35,
+            Cirrus = 0.5,
+
+            Anvil = 0.2,
+            StormCore = 0.42,
+            ShelfCloud = 0.18,
+            Precipitation = 0.72,
+
+            FogDensity = 0.00009,
+            FogHeight = 1000,
+            Humidity = 0.90,
+            Wetness = 0.92,
+            Puddles = 0.72,
+            WindSpeed = 11.5,
+
+            LightningRate = 1.5,
+            Archetype = StormArchetype.Multicell,
+
+        },
+
+        WeatherPreset.Thunderstorm => new WeatherRegime {
+
+            Cover = 0.86,
+            Depth = 0.94,
+            Cumuliform = 0.88,
+            Cirrus = 0.78,
+
+            Anvil = 0.85,
+            StormCore = 0.88,
+            ShelfCloud = 0.65,
+            Precipitation = 0.92,
+
+            FogDensity = 0.00008,
+            FogHeight = 950,
+            Humidity = 0.91,
+            Wetness = 1.0,
+            Puddles = 0.9,
+            WindSpeed = 16.5,
+
+            LightningRate = 16.0,
+            Archetype = StormArchetype.Multicell,
+
+        },
+
+        WeatherPreset.Supercell => new WeatherRegime {
+
+            Cover = 0.82,
+            Depth = 1.0,
+            Cumuliform = 0.96,
+            Cirrus = 0.9,
+
+            Anvil = 1.0,
+            StormCore = 1.0,
+            ShelfCloud = 0.95,
+            Precipitation = 1.0,
+
+            FogDensity = 0.00007,
+            FogHeight = 900,
+            Humidity = 0.90,
+            Wetness = 1.0,
+            Puddles = 0.98,
+            WindSpeed = 22.0,
+
+            LightningRate = 26.0,
+            Archetype = StormArchetype.Supercell,
+
+        },
+
+        WeatherPreset.SquallLine => new WeatherRegime {
+
+            Cover = 0.9,
+            Depth = 0.92,
+            Cumuliform = 0.78,
+            Cirrus = 0.82,
+
+            Anvil = 0.78,
+            StormCore = 0.85,
+            ShelfCloud = 1.0,
+            Precipitation = 0.95,
+
+            FogDensity = 0.00009,
+            FogHeight = 880,
+            Humidity = 0.91,
+            Wetness = 1.0,
+            Puddles = 0.92,
+            WindSpeed = 24.0,
+
+            LightningRate = 20.0,
+            Archetype = StormArchetype.SquallLine,
+
+        },
+
+        WeatherPreset.Blizzard => new WeatherRegime {
+
+            Cover = 0.96,
+            Depth = 0.56,
+            Cumuliform = 0.25,
+            Cirrus = 0.55,
+
+            Anvil = 0.15,
+            StormCore = 0.45,
+            ShelfCloud = 0.3,
+            Precipitation = 0.95,
+
+            FogDensity = 0.0022,
+            FogHeight = 450,
+            SnowBias = 1.0,
+            Humidity = 0.92,
+            Wetness = 0.15,
+            Puddles = 0.0,
+            WindSpeed = 21.0,
+
+            LightningRate = 0.3,
+            Archetype = StormArchetype.BlizzardFront,
+
+        },
+
+        WeatherPreset.DustStorm => new WeatherRegime {
+
+            Cover = 0.32,
+            Depth = 0.34,
+            Cumuliform = 0.45,
+            Cirrus = 0.25,
+
+            Anvil = 0.12,
+            StormCore = 0.25,
+            ShelfCloud = 0.55,
+            Precipitation = 0.82,
+
+            FogDensity = 0.0018,
+            FogHeight = 520,
+            DustDensity = 1.0,
+            Humidity = 0.2,
+            Wetness = 0.0,
+            Puddles = 0.0,
+            WindSpeed = 22.5,
+
+            LightningRate = 1.2,
+            Archetype = StormArchetype.DustHaboob,
+
+        },
+
+        WeatherPreset.CoastalFog => new WeatherRegime {
+
+            Cover = 0.62,
+            Depth = 0.12,
+            Cumuliform = 0.05,
+            Cirrus = 0.12,
+
+            FogDensity = 0.0085,
+            FogHeight = 130,
+            Humidity = 0.98,
+            Wetness = 0.48,
+            Puddles = 0.12,
+            WindSpeed = 2.5,
+
+        },
+
         _ => default,
 
     };

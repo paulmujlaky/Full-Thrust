@@ -41,6 +41,9 @@ struct Medium {
 };
 
 vec4 WeatherSystems(vec3 body);
+vec4 StormSystems(vec3 body);
+vec4 ClimateLayer0(vec3 body);
+vec4 ClimateLayer1(vec3 body);
 float CloudShadow(vec3 worldPosition, float blur);
 float CloudShadow(vec3 worldPosition);
 vec3 QuaternionRotate(vec4 q, vec3 v);
@@ -62,22 +65,23 @@ Haze MeanHaze() {
 
 }
 
-// Relative humidity from the weather overhead: cloudy air is moist, clear air between systems dry.
+// Relative humidity from the biome climate and weather overhead: deserts stay crisp and dry, storms and coastal fog saturate.
 float Humidity(vec3 worldPosition) {
 
     if (frame.cloudShell.w <= 0.0) {
 
-        return 0.7;
+        return 0.65;
 
     }
 
-    float cover = WeatherSystems(QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz)).a;
+    vec3 body = QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz);
+    float cover = WeatherSystems(body).a;
+    float moisture = ClimateLayer0(body).b;
+    float biomeBase = mix(0.24, 0.62, moisture);
+    float climate = clamp(biomeBase + 0.34 * sqrt(cover), 0.16, 0.88);
+    float near = 1.0 - smoothstep(50000.0, 200000.0, length(worldPosition - frame.cameraPosition.xyz));
 
-    // A map texel averages clear and cloudy air, so it never reaches the saturated humidity of the cloud itself; fog and rain near the camera do.
-    float climate = clamp(0.45 + 0.42 * sqrt(cover), 0.35, 0.85);
-    float near = 1.0 - smoothstep(60000.0, 220000.0, length(worldPosition - frame.cameraPosition.xyz));
-
-    return max(climate, weather.fog.z * near);
+    return mix(climate, weather.fog.z, near * 0.85);
 
 }
 
@@ -692,19 +696,21 @@ vec3 AtmosphereIrradianceFrom(vec3 worldPosition, vec3 n, vec3 lightDirection, v
     float view = BottomRadius() / max(r, BottomRadius());
     vec3 albedo = frame.groundAlbedo.rgb;
 
-    // Under a deck the sky dims and greys; above it the deck itself is a bright floor.
+    // Under a deck or storm anvil the sky dims and greys; above it the cloud tops are a bright floor.
     if (frame.cloudShell.w > 0.0) {
 
         vec3 relative = worldPosition - frame.cloudShell.xyz;
         float shell = length(relative);
-        vec4 systems = WeatherSystems(QuaternionRotate(frame.cloudRotation, relative));
-        float under = 1.0 - smoothstep(frame.cloudShell.w, mix(frame.cloudShell.w, frame.cloudWeather.x, 0.5), shell);
+        vec3 body = QuaternionRotate(frame.cloudRotation, relative);
+        vec4 systems = WeatherSystems(body);
+        vec4 storm = StormSystems(body);
+        float under = 1.0 - smoothstep(frame.cloudShell.w, mix(frame.cloudShell.w, frame.cloudWeather.x, 0.45), shell);
         vec3 direct = Transmittance(r, sunCos) * SunVisibility(r, sunCos) * max(sunCos, 0.0) * sun;
 
-        sky = OvercastSky(sky, direct, systems, under);
-        groundSky = OvercastSky(groundSky, groundSun, systems, under);
-        groundSun *= 1.0 - OvercastAmount(systems) * under;
-        albedo = mix(albedo, vec3(0.72), systems.a * frame.cloudWeather.y * (1.0 - under));
+        sky = OvercastSky(sky, direct, systems, storm, under);
+        groundSky = OvercastSky(groundSky, groundSun, systems, storm, under);
+        groundSun *= 1.0 - OvercastAmount(systems, storm) * under;
+        albedo = mix(albedo, vec3(0.74), max(systems.a, storm.r * 0.9) * frame.cloudWeather.y * (1.0 - under));
 
     }
 
@@ -718,6 +724,18 @@ vec3 AtmosphereIrradianceFrom(vec3 worldPosition, vec3 n, vec3 lightDirection, v
 vec3 AtmosphereIrradiance(vec3 worldPosition, vec3 n) {
 
     return AtmosphereIrradianceFrom(worldPosition, n, frame.sunDirection.xyz, frame.sunIlluminance.rgb);
+
+}
+
+// Clear-sky irradiance above the cloud deck, preventing overcast ground attenuation from double-darkening cloud tops and horizon bases.
+vec3 AtmosphereClearSkyIrradiance(vec3 worldPosition, vec3 lightDirection, vec3 lightIlluminance) {
+
+    vec3 p = PlanetRelative(worldPosition);
+    float r = length(p);
+    vec3 up = p / r;
+    float sunCos = dot(up, lightDirection);
+
+    return texture(irradianceLut, IrradianceUv(r, sunCos)).rgb * lightIlluminance;
 
 }
 
@@ -903,7 +921,7 @@ vec3 FroxelAerialPerspective(vec3 radiance, float distance, vec2 fragCoord, floa
 
 vec3 NightIrradiance(vec3 p, vec3 n);
 
-// Ground fog and rain haze, lit by the sky and sun where along the ray most of it lies: lit at the camera, a camera in sunlight above the night side lit the fog below into a veil.
+// Ground fog and rain haze, lit consistently within the local boundary layer so terrain, ocean, horizon sky, and distant clouds converge to one seamless horizon color.
 vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
 
     if (weather.fog.x <= 0.0 || !AtmosphereEnabled()) {
@@ -912,10 +930,14 @@ vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
 
     }
 
-    vec3 lit = FogCentre(worldPosition);
+    vec3 camera = frame.cameraPosition.xyz;
+    vec3 toTarget = worldPosition - camera;
+    float dist = length(toTarget);
+    vec3 clampedTarget = camera + toTarget * (min(dist, 12000.0) / max(dist, 1e-3));
+    vec3 lit = FogCentre(clampedTarget);
     vec3 up = normalize(PlanetRelative(lit));
     vec3 sky = AtmosphereIrradiance(lit, up) + NightIrradiance(lit, up);
-    vec3 sun = SunIlluminanceAt(lit) * CloudShadow(lit);
+    vec3 sun = SunIlluminanceAt(lit) * CloudShadow(lit, 0.85);
 
     return ApplyWeatherFog(radiance, worldPosition, opacity, sky, sun);
 

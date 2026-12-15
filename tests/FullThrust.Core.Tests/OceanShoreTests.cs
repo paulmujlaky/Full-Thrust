@@ -162,4 +162,24 @@ public class OceanShoreTests {
 
     }
 
+    [Fact]
+    public void OffshoreDistanceIsEuclideanAlongDiagonals() {
+
+        var sea = Enumerable.Repeat(1f, Side * Side).ToArray();
+        var height = Enumerable.Repeat(-1f, Side * Side).ToArray();
+        var offshore = new float[Side * Side];
+
+        // Single land texel at (24, 24); crossings lie 0.5 texels away along the four cardinal edges.
+        sea[24 * Side + 24] = 0;
+        height[24 * Side + 24] = 1;
+
+        OceanShore.Offshore(sea, height, Side, 10, 1000, offshore);
+
+        // At (34, 34), nearest crossing is (24.5, 24) or (24, 24.5): exact Euclidean distance sqrt(9.5^2 + 10^2) * 10 = 137.93 m (chamfer gave ~141.4 m).
+        var expected = MathF.Sqrt(9.5f * 9.5f + 10f * 10f) * 10f;
+
+        Assert.Equal(expected, offshore[34 * Side + 34], 1);
+
+    }
+
 }

@@ -174,6 +174,7 @@ public sealed class OceanBathymetry : IDisposable {
         });
 
         OceanShore.Offshore(sea, height, Side, texel, OffshoreCap, offshore);
+        SmoothOffshore(offshore, Side);
 
         // Openness and exposure are read on a coarser grid reaching past the map, so water near its edge still finds the land enclosing it and the deep water beyond.
         var coarse = Math.Max(texel, OpennessTexel);
@@ -220,6 +221,54 @@ public sealed class OceanBathymetry : IDisposable {
         }
 
         return texels;
+
+    }
+
+    // Separable Gaussian smoothing eliminates 8 m texel stair-stepping from offshore contours without shifting straight coastlines.
+    private static void SmoothOffshore(float[] offshore, int side) {
+
+        var temp = new float[side * side];
+
+        for (var y = 0; y < side; y++) {
+
+            var row = y * side;
+
+            for (var x = 0; x < side; x++) {
+
+                var x0 = Math.Max(x - 2, 0);
+                var x1 = Math.Max(x - 1, 0);
+                var x3 = Math.Min(x + 1, side - 1);
+                var x4 = Math.Min(x + 2, side - 1);
+
+                temp[row + x] = offshore[row + x0] * 0.0625f
+                    + offshore[row + x1] * 0.25f
+                    + offshore[row + x] * 0.375f
+                    + offshore[row + x3] * 0.25f
+                    + offshore[row + x4] * 0.0625f;
+
+            }
+
+        }
+
+        for (var y = 0; y < side; y++) {
+
+            var y0 = Math.Max(y - 2, 0) * side;
+            var y1 = Math.Max(y - 1, 0) * side;
+            var y2 = y * side;
+            var y3 = Math.Min(y + 1, side - 1) * side;
+            var y4 = Math.Min(y + 2, side - 1) * side;
+
+            for (var x = 0; x < side; x++) {
+
+                offshore[y2 + x] = temp[y0 + x] * 0.0625f
+                    + temp[y1 + x] * 0.25f
+                    + temp[y2 + x] * 0.375f
+                    + temp[y3 + x] * 0.25f
+                    + temp[y4 + x] * 0.0625f;
+
+            }
+
+        }
 
     }
 

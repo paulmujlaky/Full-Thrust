@@ -23,8 +23,8 @@ layout(push_constant) uniform Push {
 
 const int Steps = 24;
 
-// A grazing sun crosses hundreds of kilometres of layer; past this the light is gone anyway.
-const float MaxCrossing = 14000.0;
+// A grazing sun crosses deep storm anvils and towers; past this the light is gone anyway.
+const float MaxCrossing = 22000.0;
 
 // Each texel marches its line of sunlight through the layer on the sun side of its base and stores the transmittance.
 void main() {

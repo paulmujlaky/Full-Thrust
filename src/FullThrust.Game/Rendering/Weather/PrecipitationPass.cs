@@ -9,11 +9,14 @@ namespace FullThrust.Game.Rendering.Weather;
 [StructLayout(LayoutKind.Sequential)]
 public struct PrecipitationPush {
 
+    // x wrapped seconds, y intensity 0..1, z radians per pixel, w mode blend (0 rain, 1 snow, 2 dust).
     public float4 Params;
+
+    // x snowFraction, y dustFraction, z gustiness, w rainFraction.
+    public float4 Weights;
 
 }
 
-// Rain falling past the camera, drawn over the scene where it is nearer than the surface behind it.
 public sealed class PrecipitationPass : IRenderPass, IResizeListener {
 
     private readonly DeviceEx _device;
@@ -54,7 +57,6 @@ public sealed class PrecipitationPass : IRenderPass, IResizeListener {
 
         ], null);
 
-        // Premultiplied over the scene: the streaks' light plus the scene times what they leave uncovered.
         var attachment = new VkPipelineColorBlendAttachmentState {
 
             BlendEnable = true,
@@ -96,10 +98,15 @@ public sealed class PrecipitationPass : IRenderPass, IResizeListener {
 
     public void Record(in FrameContext frame) {
 
-        // Rain only falls past a camera below the cloud base.
-        var rate = _weather.RainRate * (float)Math.Clamp((_weather.Nearby.Z - _weather.Altitude) / 300, 0, 1);
+        var belowCloud = (float)Math.Clamp((_weather.Nearby.Z - _weather.Altitude) / 350.0, 0.0, 1.0);
+        var lowAltitude = (float)Math.Clamp((2200.0 - _weather.Altitude) / 700.0, 0.0, 1.0);
 
-        if (rate < 0.02f) {
+        var rainRate = _weather.RainRate * belowCloud;
+        var snowRate = _weather.SnowRate * belowCloud;
+        var dustRate = _weather.DustRate * lowAltitude;
+        var total = Math.Max(Math.Max(rainRate, snowRate), dustRate);
+
+        if (total < 0.015f) {
 
             return;
 
@@ -108,10 +115,17 @@ public sealed class PrecipitationPass : IRenderPass, IResizeListener {
         var cmd = frame.CommandBuffer;
         var pixel = 2.0f / (MathF.Abs(frame.Projection.Y.Y) * frame.Extent.Height);
 
+        var push = new PrecipitationPush {
+
+            Params = new float4((float)(_weather.Time % 600.0), total, pixel, 0),
+            Weights = new float4(snowRate, dustRate, _weather.Gustiness, rainRate),
+
+        };
+
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frame.FrameSet, []);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 1, _set, []);
-        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new PrecipitationPush { Params = new float4((float)(_weather.Time % 600), rate, pixel, 0) });
+        cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, push);
         cmd.Draw(3, 1, 0, 0);
 
     }

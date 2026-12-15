@@ -7,11 +7,11 @@ using FullThrust.Core.Terrain;
 
 namespace FullThrust.Game.Rendering.Weather;
 
-// CloudFloorMap on the GPU for the body whose weather is mapped: baked at load for the first cloudy body, rebaked off the render thread if the weather moves to another.
-public sealed class CloudFloor : IDisposable {
+public sealed class ClimateAtlas : IDisposable {
 
     public const int Width = 1024;
     public const int Height = 512;
+    public const int Layers = SurfaceClimateMap.Layers;
 
     private const int TexelBytes = 8;
 
@@ -24,18 +24,18 @@ public sealed class CloudFloor : IDisposable {
     private CelestialBody? _body;
     private Task<Half[]>? _building;
 
-    public CloudFloor(GpuUploader uploader, CelestialSystem system) {
+    public ClimateAtlas(GpuUploader uploader, CelestialSystem system) {
 
         _device = uploader.Device;
 
         _image = _device.CreateImage(new ImageEx.CreateInfo {
 
-            Name = "CloudFloor",
+            Name = "ClimateAtlas",
             ImageType = VkImageType._2D,
             ImageFormat = VkFormat.R16G16B16A16SFloat,
             ImageExtent = new VkExtent3D { Width = Width, Height = Height, Depth = 1 },
             ImageMipLevels = 1,
-            ImageArrayLayers = 1,
+            ImageArrayLayers = Layers,
             ImageSamples = VkSampleCountFlags._1Bit,
             ImageTiling = VkImageTiling.Optimal,
             ImageUsage = VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferDstBit,
@@ -43,12 +43,12 @@ public sealed class CloudFloor : IDisposable {
 
         });
 
-        _view = _image.CreateImageView(VkImageViewType._2D, _image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+        _view = _image.CreateImageView(VkImageViewType._2DArray, _image.GetFullRange(VkImageAspectFlags.ColorBit), null);
 
         _staging = _device.CreateBuffer(new BufferEx.CreateInfo {
 
-            Name = "CloudFloorStaging",
-            BufferSize = new ByteSize((nuint)(Width * Height * TexelBytes)),
+            Name = "ClimateAtlasStaging",
+            BufferSize = new ByteSize((nuint)(Width * Height * Layers * TexelBytes)),
             BufferUsage = VkBufferUsageFlags.TransferSrcBit,
             AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
 
@@ -56,7 +56,6 @@ public sealed class CloudFloor : IDisposable {
 
         _stagingMapped = _staging.Map();
 
-        // The first keyframes of the weather are built on the first frame, so the floor under them is there before it.
         foreach (var body in system.Bodies) {
 
             if (body.Clouds is not null) {
@@ -82,7 +81,6 @@ public sealed class CloudFloor : IDisposable {
 
     public VkImageView View => _view.VkImageView;
 
-    // Starts a bake when the mapped weather has moved to another body.
     public void Update(CelestialBody? body) {
 
         if (body is null || body == _body || _building is not null) {
@@ -96,7 +94,6 @@ public sealed class CloudFloor : IDisposable {
 
     }
 
-    // Copies in a finished bake, before anything this frame samples the floor.
     public void Upload(CommandBuffer cmd) {
 
         if (_building is not { IsCompleted: true } building) {
@@ -121,10 +118,10 @@ public sealed class CloudFloor : IDisposable {
 
     }
 
-    // A body without a landmass leaves the base level and the ground all sea.
     private static Half[] Bake(CelestialBody? body) {
 
-        var texels = new Half[Width * Height * CloudFloorMap.Channels];
+        var total = Width * Height * SurfaceClimateMap.ChannelsPerLayer * Layers;
+        var texels = new Half[total];
 
         if (body?.Terrain is not PlanetTerrain terrain || body.Clouds is not { } clouds) {
 
@@ -132,11 +129,11 @@ public sealed class CloudFloor : IDisposable {
 
         }
 
-        var floor = CloudFloorMap.Build(terrain.Landmass, terrain.Climate, body.Radius, Width, Height, clouds.WeatherLongitudeDeg * Math.PI / 180);
+        var map = SurfaceClimateMap.Build(terrain.Landmass, terrain.Climate, body.Radius, Width, Height, clouds.WeatherLongitudeDeg * Math.PI / 180);
 
         for (var i = 0; i < texels.Length; i++) {
 
-            texels[i] = (Half)floor[i];
+            texels[i] = (Half)map[i];
 
         }
 
@@ -146,12 +143,23 @@ public sealed class CloudFloor : IDisposable {
 
     private void Copy(CommandBuffer cmd) {
 
-        cmd.CopyBufferToImage(_staging.VkBuffer, _image.VkImage, VkImageLayout.TransferDstOptimal, [new VkBufferImageCopy {
+        var layerBytes = (ulong)(Width * Height * TexelBytes);
 
-            ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = 0, BaseArrayLayer = 0, LayerCount = 1 },
-            ImageExtent = new VkExtent3D { Width = Width, Height = Height, Depth = 1 },
+        Span<VkBufferImageCopy> regions = stackalloc VkBufferImageCopy[Layers];
 
-        }]);
+        for (var layer = 0; layer < Layers; layer++) {
+
+            regions[layer] = new VkBufferImageCopy {
+
+                BufferOffset = new ByteSize64((ulong)layer * layerBytes),
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = 0, BaseArrayLayer = layer, LayerCount = 1 },
+                ImageExtent = new VkExtent3D { Width = Width, Height = Height, Depth = 1 },
+
+            };
+
+        }
+
+        cmd.CopyBufferToImage(_staging.VkBuffer, _image.VkImage, VkImageLayout.TransferDstOptimal, regions);
 
     }
 

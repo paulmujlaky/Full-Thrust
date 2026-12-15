@@ -3,31 +3,28 @@ using FullThrust.Core.Terrain;
 
 namespace FullThrust.Core.Atmosphere.Weather;
 
-// What the ground does to the weather above it, on the weather map's latitude-longitude grid: how far the cloud base rises over high and dry ground, the land's share, the air's moisture, and where a cold sea off a western coast lays a stratocumulus deck. Every field is smooth over a hundred kilometres, so a cloud base never steps from one texel to the next.
-public static class CloudFloorMap {
+public static class SurfaceClimateMap {
 
-    public const int Channels = 4;
+    public const int Layers = 2;
+    public const int ChannelsPerLayer = 4;
+    public const double MaxLift = 5200;
 
-    // The most the base rises, which the cloud layer's shell must leave room for.
-    public const double MaxLift = 5000;
+    // Cumulus LCL climbs rapidly over arid land and high terrain.
+    private const double DryLift = 2100;
+    private const double GroundSmoothingKm = 50;
+    private const double PeakReachKm = 85;
 
-    // A cumulus base stands at the lifting condensation level, about 125 m above the ground per degree between temperature and dew point: low over wet ground, kilometres up over deserts.
-    private const double DryLift = 1900;
+    private const double DeckReachKm = 2800;
+    private const double DeckFullKm = 650;
 
-    // Kilometres the ground is smoothed over, and the reach of the highest ground the base clears.
-    private const double GroundSmoothing = 55;
-    private const double PeakReach = 90;
-
-    // Coasts within this reach to the east lay a deck on the cold sea west of them, strongest under the subtropical highs.
-    private const double DeckReach = 2800;
-    private const double DeckFull = 700;
-
-    // Fields are on the weather frame's grid: u east from the antimeridian, v south from the north pole, as WeatherSystems samples them. longitudeOffset turns the weather frame to the body's, in radians.
+    // Layer 0: (baseLiftMetres, surfaceTempC, moisture, landShare). Layer 1: (marineDeck, dustPotential, convectivePotential, normalizedBiomeId).
     public static float[] Build(Landmass landmass, Climate? climate, double radius, int width, int height, double longitudeOffset) {
 
-        var ground = new float[width * height];
-        var land = new float[width * height];
-        var moisture = new float[width * height];
+        var cells = width * height;
+        var ground = new float[cells];
+        var land = new float[cells];
+        var moisture = new float[cells];
+        var temp = new float[cells];
 
         Parallel.For(0, height, y => {
 
@@ -42,30 +39,51 @@ public static class CloudFloorMap {
                 ground[i] = (float)Math.Max(elevation, 0);
                 land[i] = elevation > 0 ? 1 : 0;
                 moisture[i] = climate is null ? 0.5f : (float)climate.Moisture(direction);
+                temp[i] = (float)Climate.Temperature(direction, Math.Max(elevation, 0));
 
             }
 
         });
 
         var texelKm = Math.PI * radius / height / 1000;
-        var mean = Blur(ground, width, height, GroundSmoothing / texelKm);
-        var peaks = Blur(Dilate(ground, width, height, PeakReach / texelKm), width, height, GroundSmoothing / texelKm);
-        var share = Blur(land, width, height, 40 / texelKm);
-        var deck = Blur(Decks(share, width, height, texelKm), width, height, 260 / texelKm);
-        var result = new float[width * height * Channels];
+        var meanGround = Blur(ground, width, height, GroundSmoothingKm / texelKm);
+        var peaks = Blur(Dilate(ground, width, height, PeakReachKm / texelKm), width, height, GroundSmoothingKm / texelKm);
+        var landShare = Blur(land, width, height, 38 / texelKm);
+        var smoothTemp = Blur(temp, width, height, 65 / texelKm);
+        var marineDeck = Blur(MarineDecks(landShare, width, height, texelKm), width, height, 240 / texelKm);
 
-        for (var i = 0; i < width * height; i++) {
+        var layerStride = cells * ChannelsPerLayer;
+        var result = new float[layerStride * Layers];
 
-            // The base follows the broad lie of the land, nearer its high ground than its mean, so only peaks stand into it; over dry ground it climbs further.
-            var dry = 1 - Math.Clamp(moisture[i], 0, 1);
-            var lift = 0.6 * mean[i] + 0.4 * peaks[i] + share[i] * DryLift * dry * dry;
+        Parallel.For(0, height, y => {
 
-            result[i * Channels] = (float)Math.Min(lift, MaxLift);
-            result[i * Channels + 1] = share[i];
-            result[i * Channels + 2] = moisture[i];
-            result[i * Channels + 3] = deck[i];
+            var latDeg = Latitude(y, height) * 180 / Math.PI;
 
-        }
+            for (var x = 0; x < width; x++) {
+
+                var i = y * width + x;
+                var dry = 1.0 - Math.Clamp(moisture[i], 0.0, 1.0);
+                var lift = 0.58 * meanGround[i] + 0.42 * peaks[i] + landShare[i] * DryLift * dry * dry;
+                var biome = BiomeClassifier.Classify(latDeg, meanGround[i], smoothTemp[i], moisture[i], landShare[i]);
+                var dust = BiomeClassifier.DustPotential(latDeg, smoothTemp[i], moisture[i], landShare[i]);
+                var convective = BiomeClassifier.ConvectivePotential(latDeg, meanGround[i], smoothTemp[i], moisture[i], landShare[i]);
+
+                var o0 = i * ChannelsPerLayer;
+                var o1 = layerStride + o0;
+
+                result[o0] = (float)Math.Min(lift, MaxLift);
+                result[o0 + 1] = smoothTemp[i];
+                result[o0 + 2] = moisture[i];
+                result[o0 + 3] = landShare[i];
+
+                result[o1] = marineDeck[i];
+                result[o1 + 1] = (float)dust;
+                result[o1 + 2] = (float)convective;
+                result[o1 + 3] = (float)((int)biome / 16.0);
+
+            }
+
+        });
 
         return result;
 
@@ -75,8 +93,7 @@ public static class CloudFloorMap {
 
     public static double Longitude(int x, int width) => ((x + 0.5) / width - 0.5) * 2 * Math.PI;
 
-    // Same convention as CelestialSystem.BodyFixedPoint.
-    private static double3 Direction(double latitude, double longitude) {
+    public static double3 Direction(double latitude, double longitude) {
 
         var c = Math.Cos(latitude);
 
@@ -84,17 +101,18 @@ public static class CloudFloorMap {
 
     }
 
-    // Marine stratocumulus: sea under the subtropical highs with a continent close to its east, where upwelling cools the water under subsiding air.
-    private static float[] Decks(float[] share, int width, int height, double texelKm) {
+    private static float[] MarineDecks(float[] share, int width, int height, double texelKm) {
 
         var deck = new float[width * height];
 
         Parallel.For(0, height, y => {
 
             var band = Math.Abs(Latitude(y, height)) * 180 / Math.PI;
-            var subtropical = SmoothStep(6, 14, band) * (1 - SmoothStep(28, 37, band));
+            var subtropical = SmoothStep(7, 15, band) * (1 - SmoothStep(29, 39, band));
+            var highLat = SmoothStep(44, 56, band) * 0.42;
+            var strength = Math.Max(subtropical, highLat);
 
-            if (subtropical <= 0) {
+            if (strength <= 0) {
 
                 return;
 
@@ -102,8 +120,8 @@ public static class CloudFloorMap {
 
             var cosine = Math.Max(Math.Cos(Latitude(y, height)), 0.05);
             var stepKm = texelKm * cosine;
-            var steps = (int)Math.Ceiling(DeckReach / stepKm);
-            var continent = (int)Math.Ceiling(500 / stepKm);
+            var steps = (int)Math.Ceiling(DeckReachKm / stepKm);
+            var continent = (int)Math.Ceiling(450 / stepKm);
 
             for (var x = 0; x < width; x++) {
 
@@ -121,15 +139,13 @@ public static class CloudFloorMap {
 
                     }
 
-                    // An island is no coast: keep scanning past narrow islands so they never cast straight horizontal gaps across decks.
                     if (share[y * width + Wrap(x + s + continent, width)] < 0.5f) {
 
                         continue;
 
                     }
 
-                    deck[y * width + x] = (float)(subtropical * (1 - SmoothStep(DeckFull, DeckReach, s * stepKm)));
-
+                    deck[y * width + x] = (float)(strength * (1 - SmoothStep(DeckFullKm, DeckReachKm, s * stepKm)));
                     break;
 
                 }
@@ -142,7 +158,6 @@ public static class CloudFloorMap {
 
     }
 
-    // The highest value within reach texels north and south, and as many kilometres east and west.
     private static float[] Dilate(float[] values, int width, int height, double reach) {
 
         var across = new float[values.Length];
@@ -191,7 +206,6 @@ public static class CloudFloorMap {
 
     }
 
-    // Gaussian of sigma texels north and south, widened east and west towards the poles so it spans the same ground.
     private static float[] Blur(float[] values, int width, int height, double sigma) {
 
         var across = new float[values.Length];
@@ -243,7 +257,6 @@ public static class CloudFloorMap {
 
     }
 
-    // One side of a normalised Gaussian, centre first.
     private static float[] Kernel(double sigma) {
 
         var radius = Math.Max((int)Math.Ceiling(sigma * 2.5), 1);
@@ -273,9 +286,9 @@ public static class CloudFloorMap {
 
     private static double SmoothStep(double edge0, double edge1, double x) {
 
-        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
 
-        return t * t * (3 - 2 * t);
+        return t * t * (3.0 - 2.0 * t);
 
     }
 

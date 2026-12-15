@@ -215,6 +215,13 @@ void main() {
 
     weight = max(weight, mix(weight, 0.25, smoothstep(2.0, 16.0, speed)));
 
+    // Shorten temporal memory briefly during lightning flashes so internal cloud glow snaps cleanly without ghosting.
+    if (weather.keyframe.w > 0.5) {
+
+        weight = max(weight, 0.48);
+
+    }
+
     if (clip.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 
         imageStore(resolved, pixel, Expand(now));

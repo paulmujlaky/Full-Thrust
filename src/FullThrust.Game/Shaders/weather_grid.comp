@@ -1,0 +1,506 @@
+#version 450
+
+#include "common.glsl"
+#include "tiling_noise.glsl"
+
+// Generates both planetary keyframe maps: mode 0 writes WeatherMap (depth, cirrus, cumuliform, cover), mode 1 writes StormMap (anvil, core, shelf/scud, precip/charge).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int CycloneCount = 20;
+const int ConvectiveCount = 16;
+
+layout(set = 1, binding = 0, rgba8) uniform writeonly image3D weatherTarget;
+layout(set = 1, binding = 1, rgba8) uniform writeonly image3D stormTarget;
+
+struct MapKey {
+
+    vec4 flow;
+    vec4 evolve;
+    vec4 build;
+
+    vec4 cyclones[CycloneCount];
+    vec4 cycloneInfo[CycloneCount];
+
+    vec4 cellCenters[ConvectiveCount];
+    vec4 cellParams[ConvectiveCount];
+    vec4 cellShear[ConvectiveCount];
+
+};
+
+layout(std430, set = 1, binding = 2) readonly buffer Keys { MapKey keys[]; };
+
+layout(push_constant) uniform Push {
+
+    // x key index, y mode (0 weather, 1 storm), z storm first row, w storm rows.
+    ivec4 params;
+
+} pc;
+
+#define KEY keys[pc.params.x]
+
+const mat3 OctaveTurn = mat3(0.7986, 0.6018, 0.0, -0.3622, 0.4806, 0.7986, 0.4806, -0.6378, 0.6018);
+
+float Signed(vec3 p) {
+
+    return PeriodicPerlin(p + 4096.0, 65536) * 2.0 - 1.0;
+
+}
+
+float Fractal(vec3 p, int octaves) {
+
+    float sum = 0.0;
+    float amplitude = 1.0;
+    float total = 0.0;
+
+    for (int i = 0; i < octaves; i++) {
+
+        sum += Signed(p) * amplitude;
+        total += amplitude;
+        p = OctaveTurn * p * 2.07 + vec3(3.1, 7.7, 1.3);
+        amplitude *= 0.54;
+
+    }
+
+    return sum / total;
+
+}
+
+float Spread(float x) {
+
+    return smoothstep(-0.27, 0.27, x);
+
+}
+
+vec3 Evolve(float phase, float reach) {
+
+    return vec3(cos(6.2832 * phase), 0.0, sin(6.2832 * phase)) * reach;
+
+}
+
+float Gauss(float x, float width) {
+
+    return exp(-(x * x) / (width * width));
+
+}
+
+vec3 GeoDirection(float latitude, float longitude) {
+
+    return vec3(cos(latitude) * cos(longitude), sin(latitude), -cos(latitude) * sin(longitude));
+
+}
+
+float PrevailingEast(float latitude) {
+
+    float band = abs(degrees(latitude));
+
+    return -7.0 * Gauss(band - 15.0, 13.0) + 12.0 * Gauss(band - 47.0, 14.0) - 4.5 * Gauss(band - 75.0, 9.0);
+
+}
+
+vec3 CurlFlow(vec3 p, vec3 offset) {
+
+    const float Scale = 1.65;
+    const float Probe = 0.01;
+
+    vec3 east = normalize(vec3(p.z, 0.0, -p.x) + vec3(1e-4, 0.0, 0.0));
+    vec3 north = cross(p, east);
+    float here = Fractal(p * Scale + offset, 2);
+    float eastward = Fractal((p + east * Probe) * Scale + offset, 2);
+    float northward = Fractal((p + north * Probe) * Scale + offset, 2);
+
+    return cross(p, east * (eastward - here) + north * (northward - here)) / Probe;
+
+}
+
+struct Fields {
+
+    float synoptic;
+    float bands;
+    float meso;
+    float cells;
+    float regime;
+    vec3 wind;
+
+};
+
+Fields Drifted(float latitude, float longitude, float seconds) {
+
+    float shift = PrevailingEast(latitude) * seconds / (weather.regionExtra.y * max(cos(latitude), 0.3));
+    vec3 p = GeoDirection(latitude, longitude - shift);
+
+    Fields f;
+
+    f.wind = textureLod(cloudNoise, p * 0.47 + 0.71 + vec3(KEY.evolve.w, 0.0, 0.0), 0).gba - 0.5;
+
+    vec3 air = normalize(p + 0.11 * f.wind);
+    float midLat = Gauss(abs(degrees(latitude)) - 48.0, 22.0);
+    float curlGain = mix(0.036, 0.082, midLat);
+    vec3 eddies = vec3(17.0, 5.0, 29.0) + Evolve(KEY.evolve.x, 0.3);
+    vec3 flow = normalize(air + CurlFlow(air, eddies) * curlGain);
+
+    vec3 q = flow * 2.0 + Evolve(KEY.evolve.x, 0.25);
+
+    f.synoptic = Fractal(vec3(q.x, q.y * 1.75, q.z), 5);
+    f.bands = Fractal(vec3(q.x * 2.4, q.y * 3.1, q.z * 2.4) + 41.0, 4);
+
+    vec3 m = flow * 9.5 + Evolve(KEY.evolve.y, 0.2);
+
+    f.meso = Fractal(vec3(m.x, m.y * 1.4, m.z), 4);
+
+    vec3 c = flow * 28.0 + Evolve(KEY.evolve.z, 0.15);
+
+    f.cells = Fractal(c, 3);
+    f.regime = Fractal(flow * 5.0 + vec3(59.0, 13.0, 7.0) + Evolve(KEY.evolve.y, 0.2), 2);
+
+    return f;
+
+}
+
+void AddCloud(float cover, float depth, float cumuliform, inout float total, inout vec3 weighted) {
+
+    total = 1.0 - (1.0 - total) * (1.0 - cover);
+    weighted += vec3(cover, cover * depth, cover * cumuliform);
+
+}
+
+// Evaluates a convective storm cell's core, downwind-sheared anvil canopy, leading shelf/arcus collar, and rain/charge shaft.
+void EvalConvectiveCell(vec3 air, vec3 center, float coreRadius, float anvilRadius, float intensity, float maturity, float shelfStrength, vec3 shear, float archetypeCode, float meso, float cells, inout float anvil, inout float core, inout float shelf, inout float precip) {
+
+    if (intensity <= 0.01) {
+
+        return;
+
+    }
+
+    float maxReach = max(anvilRadius * 2.1, coreRadius * 3.2);
+
+    if (dot(center, air) < cos(maxReach)) {
+
+        return;
+
+    }
+
+    vec3 tangent = air - center * dot(air, center);
+    vec3 shearDir = normalize(shear - center * dot(shear, center) + vec3(1e-5));
+    vec3 acrossDir = cross(center, shearDir);
+
+    // Local coordinates normalized by core radius: x along upper shear (downwind), y perpendicular.
+    float along = dot(tangent, shearDir);
+    float across = dot(tangent, acrossDir);
+
+    float warpX = (meso * 0.28 + cells * 0.14) * coreRadius;
+    float warpY = (cells * 0.24 - meso * 0.2) * coreRadius;
+
+    along += warpX;
+    across += warpY;
+
+    float archetype = floor(archetypeCode + 0.01);
+    float isSquall = step(3.5, archetype) * (1.0 - step(4.5, archetype));
+    float isSupercell = step(2.5, archetype) * (1.0 - step(3.5, archetype));
+
+    // Squall lines elongate perpendicular to shear into a bowing convective line; supercells stay compact with a hooked inflow notch.
+    float coreX = along / max(coreRadius * mix(1.0, 0.72, isSquall), 1e-5);
+    float coreY = across / max(coreRadius * mix(1.0, 2.9, isSquall), 1e-5);
+    float bowOffset = isSquall * 0.18 * coreY * coreY;
+    float coreDist = length(vec2(coreX - bowOffset, coreY));
+
+    float cellCore = intensity * (1.0 - smoothstep(0.35, 1.25, coreDist)) * (0.72 + 0.28 * Spread(cells * 1.4));
+
+    // Anvil spreads far downwind along +shear, fanning wider with distance and feathering organically along its ice plume rim.
+    float anvilLen = max(anvilRadius * mix(1.35, 1.85, isSupercell), coreRadius * 1.8);
+    float anvilBack = coreRadius * 0.9;
+    float uAlong = (along + anvilBack) / (anvilLen + anvilBack);
+    float fanWidth = mix(coreRadius * mix(1.15, 2.8, isSquall), anvilRadius * mix(0.85, 1.15, isSupercell), smoothstep(0.0, 0.85, uAlong));
+    float yNorm = abs(across) / max(fanWidth, 1e-5);
+    float lengthwise = smoothstep(0.0, 0.18, uAlong) * (1.0 - smoothstep(0.55, 1.0, uAlong));
+    float widthwise = 1.0 - smoothstep(0.45, 1.05, yNorm + 0.18 * meso);
+    float cellAnvil = intensity * smoothstep(0.18, 0.65, maturity) * lengthwise * widthwise * (0.76 + 0.24 * Spread(meso + cells * 0.5));
+
+    // Leading shelf / arcus collar juts forward along the storm's gust front ahead of the rain core.
+    float gustLead = coreX - bowOffset - mix(0.85, 0.72, isSquall);
+    float shelfArc = exp(-gustLead * gustLead / 0.22) * (1.0 - smoothstep(0.65, 1.35, abs(coreY)));
+    float cellShelf = shelfStrength * shelfArc * (0.68 + 0.32 * Spread(cells));
+
+    // Heavy rain & hail shaft hangs directly under the updraft core and trails slightly into the stratiform rear.
+    float rainDist = length(vec2((coreX - bowOffset + 0.22) * 0.82, coreY * 0.92));
+    float cellPrecip = intensity * max(1.0 - smoothstep(0.28, 1.38, rainDist), cellAnvil * 0.28);
+
+    anvil = max(anvil, clamp(cellAnvil, 0.0, 1.0));
+    core = max(core, clamp(cellCore, 0.0, 1.0));
+    shelf = max(shelf, clamp(cellShelf, 0.0, 1.0));
+    precip = max(precip, clamp(cellPrecip, 0.0, 1.0));
+
+}
+
+void main() {
+
+    ivec2 size = imageSize(weatherTarget).xy;
+    int firstRow = int(KEY.build.y);
+    int rowCount = int(KEY.build.z);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + firstRow);
+
+    if (pixel.x >= size.x || pixel.y >= size.y || int(gl_GlobalInvocationID.y) >= rowCount) {
+
+        return;
+
+    }
+
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    float latitude = (0.5 - uv.y) * PI;
+    float longitude = (uv.x - 0.5) * (2.0 * PI);
+    vec3 p = GeoDirection(latitude, longitude);
+    float lat = degrees(latitude);
+    float band = abs(lat);
+
+    Fields a = Drifted(latitude, longitude, KEY.flow.x);
+    Fields b = Drifted(latitude, longitude, KEY.flow.y);
+    float blend = KEY.flow.z;
+    float restore = inversesqrt(blend * blend + (1.0 - blend) * (1.0 - blend));
+
+    vec3 wind = mix(b.wind, a.wind, blend);
+    vec3 air = normalize(p + 0.14 * wind);
+    float synoptic = mix(b.synoptic, a.synoptic, blend) * restore;
+    float plume = Spread(mix(b.bands, a.bands, blend) * restore);
+    float meso = mix(b.meso, a.meso, blend) * restore;
+    float cells = mix(b.cells, a.cells, blend) * restore;
+    float regime = Spread(mix(b.regime, a.regime, blend) * restore);
+
+    // Biome-driven surface climate from ClimateAtlas.
+    vec4 clim0 = ClimateLayer0(p);
+    vec4 clim1 = ClimateLayer1(p);
+    float tempC = clim0.g;
+    float moisture = clim0.b;
+    float land = clim0.a;
+    float marineDeck = clim1.r;
+    float dustPot = clim1.g;
+    float convPot = clim1.b;
+
+    float itcz = Gauss(lat - 5.0 - 4.0 * sin(longitude * 2.0 + 0.6) - 8.0 * wind.x, 5.8);
+    float subtropics = Gauss(band - 25.0, 9.5);
+    float storms = Gauss(band - 52.0, 13.0);
+    float polar = smoothstep(63.0, 77.0, band);
+    float wet = smoothstep(0.14, 0.72, moisture);
+    float cold = 1.0 - smoothstep(-6.0, 4.0, tempC);
+
+    // Arid deserts stay open and clear; wet rainforests and maritime storm belts hold rich cloud fields.
+    float desertSuppress = 1.0 - 0.82 * dustPot;
+    float usual = clamp((0.30 + 0.28 * itcz - 0.28 * subtropics + 0.38 * storms + 0.12 * polar) * mix(1.0, mix(0.14, 1.08, wet), land) * desertSuppress, 0.01, 0.88);
+
+    float field = Spread((synoptic * 0.74 + meso * 0.28 + cells * 0.12) / 0.84);
+    float envelope = smoothstep(1.0 - usual - 0.16, 1.0 - usual + 0.24, field);
+    float coreStart = min(1.0 - usual + 0.02, 0.96);
+    float coreMask = smoothstep(coreStart, min(coreStart + 0.34, 1.0), field);
+    float wisps = mix(0.35 + 0.65 * plume, 1.0, coreMask);
+    float systems = clamp(envelope * wisps * mix(0.55, 1.0, Spread(meso)) + coreMask * 0.24, 0.0, 1.0);
+
+    // Deep tropical and warm-continental convection.
+    float clusters = smoothstep(0.42, 0.78, Spread((meso * 0.6 + cells * 0.5) / 0.82));
+    float convective = clamp(max(itcz * mix(0.75, 1.0, wet), convPot * 0.95) * clusters * (1.0 - 0.75 * cold), 0.0, 1.0);
+
+    // Marine stratocumulus decks over cool coastal shelves.
+    float deckSea = marineDeck * (1.0 - land);
+    float deckCells = smoothstep(0.24, 0.78, Spread((cells * 0.55 + meso * 0.55) / 0.82));
+    float deck = deckSea * smoothstep(0.2, 0.68, Spread((meso * 0.55 + synoptic * 0.45) / 0.78) * 0.6 + deckSea * 0.4) * mix(0.38, 0.85, deckCells);
+
+    float total = 0.0;
+    vec3 weighted = vec3(0.0);
+    float solid = max(plume * 0.75, coreMask * coreMask);
+
+    AddCloud(systems * mix(0.72, 1.0, solid), 0.22 + 0.44 * coreMask + 0.18 * plume + 0.16 * itcz, 0.56 - 0.32 * coreMask + 0.28 * itcz - 0.24 * polar, total, weighted);
+    AddCloud(convective, 0.80 + 0.20 * clusters, 0.92, total, weighted);
+    AddCloud(deck, 0.16 + 0.1 * deckCells, 0.22, total, weighted);
+
+    // Synoptic cyclones (extratropical fronts + tropical hurricanes).
+    float fronts = 0.0;
+    float frontConv = 0.0;
+    float shield = 0.0;
+    float coldAir = 0.0;
+    float hurricane = 0.0;
+    float eye = 0.0;
+
+    for (int i = 0; i < CycloneCount; i++) {
+
+        vec4 info = KEY.cycloneInfo[i];
+
+        if (info.x <= 0.0) {
+
+            continue;
+
+        }
+
+        vec3 centre = KEY.cyclones[i].xyz;
+        float radius = KEY.cyclones[i].w;
+
+        if (dot(centre, air) < cos(radius * 2.2)) {
+
+            continue;
+
+        }
+
+        float hemisphere = info.y;
+        float seed = info.z;
+        vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), centre));
+        vec3 north = cross(centre, east);
+        vec2 local = vec2(dot(air, east), dot(air, north)) / radius;
+        float range = length(local);
+
+        if (info.w > 0.5) {
+
+            float angle = atan(local.y, local.x) * hemisphere;
+            float spiral = sin(angle * 2.0 + 5.5 * log(max(range, 0.02)) + seed);
+            float bands = smoothstep(0.1, 0.9, spiral * 0.5 + 0.5) * smoothstep(0.3, 0.7, Spread(Fractal(vec3(local * 2.3, seed), 2)));
+            float hCore = 1.0 - smoothstep(0.25, 0.55, range);
+            float hCover = max(hCore, bands * (1.0 - smoothstep(0.9, 2.0, range)));
+
+            hurricane = max(hurricane, info.x * hCover);
+            eye = max(eye, info.x * (1.0 - smoothstep(0.03, 0.07, range)));
+
+            continue;
+
+        }
+
+        float turn = hemisphere * (1.0 + 4.8 * exp(-1.7 * range * range)) + seed * 1.73;
+
+        local = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * local;
+        local += vec2(synoptic, meso) * 0.26;
+
+        float trail = local.y - 0.28 * local.x * local.x + 0.1;
+        float across = 0.085 + 0.15 * smoothstep(-1.0, 0.35, local.x);
+        float reachFade = 1.0 - smoothstep(1.45, 2.12, range);
+        float taper = smoothstep(-2.1, -0.65, local.x) * (1.0 - smoothstep(0.35, 1.05, local.x)) * reachFade;
+        float lanes = Spread(Fractal(vec3(local.x * 1.3, local.y * 2.1, seed * 0.19) + 0.22 * wind, 3));
+        float breaks = 0.24 + 0.86 * smoothstep(0.24, 0.74, lanes);
+        float head = exp(-2.2 * range * range) * smoothstep(0.28, 0.66, Spread(Fractal(vec3(local * 2.1, seed), 3)));
+
+        float frontBand = clamp(info.x * 1.15 * breaks * taper * Gauss(trail, across), 0.0, 1.0);
+
+        fronts = max(fronts, max(frontBand, clamp(info.x * 0.98 * head, 0.0, 1.0)));
+        frontConv = max(frontConv, frontBand * smoothstep(0.35, 0.78, lanes));
+        shield = max(shield, info.x * taper * Gauss(trail - 0.18, across + 0.24) * (0.5 + 0.5 * lanes));
+
+        float behind = smoothstep(-0.08, -0.35, trail) * (1.0 - smoothstep(-1.6, -0.95, trail));
+
+        coldAir = max(coldAir, info.x * behind * smoothstep(-2.0, -0.9, local.x) * (1.0 - smoothstep(0.45, 1.15, local.x)) * reachFade);
+
+    }
+
+    // Mesoscale convective storm cells: anvils, updraft towers, shelf clouds, and heavy rain cores.
+    float anvil = clamp(max(convective * 0.72 * (1.0 - 0.6 * cold), max(hurricane * 0.92, frontConv * 0.55)), 0.0, 1.0);
+    float stormCore = clamp(max(convective * 0.75 * smoothstep(0.5, 0.88, clusters), max(hurricane * 0.88 * (1.0 - eye), frontConv * 0.65)), 0.0, 1.0);
+    float shelf = clamp(frontConv * 0.55 * (1.0 - cold * 0.5), 0.0, 1.0);
+    float precip = clamp(max(stormCore * 0.9, max(fronts * 0.62, hurricane * 0.95)), 0.0, 1.0);
+
+    for (int i = 0; i < ConvectiveCount; i++) {
+
+        vec4 c = KEY.cellCenters[i];
+        vec4 cp = KEY.cellParams[i];
+        vec4 cs = KEY.cellShear[i];
+
+        // Biome modulates natural storm cells: arid deserts damp liquid storms, moist warm regions amplify them.
+        float biomeGain = mix(0.22, 1.18, max(convPot, (1.0 - land) * 0.65)) * (1.0 - 0.8 * dustPot) * (1.0 - 0.85 * cold);
+
+        EvalConvectiveCell(air, c.xyz, c.w, cp.x, cp.y * biomeGain, cp.z, cp.w * biomeGain, cs.xyz, cs.w, meso, cells, anvil, stormCore, shelf, precip);
+
+    }
+
+    AddCloud(fronts, 0.74, 0.36, total, weighted);
+    AddCloud(hurricane, 0.96, 0.82, total, weighted);
+    AddCloud(max(stormCore, anvil * 0.75), max(0.88, anvil), mix(0.65, 0.95, stormCore), total, weighted);
+    AddCloud(coldAir * mix(0.55, 0.2, land) * smoothstep(0.2, 0.6, Spread(cells)), 0.4, 1.0, total, weighted);
+
+    // Trade cumulus patterns & fair weather puffs.
+    float trades = Gauss(band - 16.0, 11.0) * (1.0 - land) * (1.0 - itcz);
+    float sugar = 1.0 - smoothstep(0.3, 0.45, regime);
+    float gravel = smoothstep(0.3, 0.45, regime) * (1.0 - smoothstep(0.55, 0.68, regime));
+    float flowers = smoothstep(0.55, 0.68, regime) * (1.0 - smoothstep(0.78, 0.88, regime));
+    float fish = smoothstep(0.78, 0.88, regime);
+    float clumps = Spread((cells * 0.7 + meso * 0.5) / 0.86);
+
+    AddCloud(trades * flowers * smoothstep(0.6, 0.78, clumps) * 0.85, 0.28, 0.48, total, weighted);
+    AddCloud(trades * fish * plume * 0.7, 0.26, 0.52, total, weighted);
+
+    float subsidence = smoothstep(0.1, 0.46, field);
+    float fairUsual = mix(0.16 + 0.06 * itcz + 0.07 * trades, 0.28 * wet, land) * (1.0 - 0.72 * polar) * desertSuppress;
+    float scattered = mix(1.0, mix(0.38, 0.28, flowers), trades * (sugar + flowers));
+    float fair = clamp(fairUsual * mix(0.05, 2.3, clumps * clumps) * subsidence * scattered, 0.0, 0.55) * (1.0 - total);
+
+    AddCloud(fair, 0.14 + 0.1 * Spread(cells) + 0.16 * gravel * trades, 1.0, total, weighted);
+    AddCloud(polar * (1.0 - land) * 0.62 * smoothstep(0.28, 0.62, Spread(meso)), 0.14, 0.12, total, weighted);
+
+    float cover = total * (1.0 - eye);
+    float depth = weighted.y / max(weighted.x, 1e-4);
+    float cumuliform = weighted.z / max(weighted.x, 1e-4);
+
+    float jet = Gauss(band - 40.0, 12.0);
+    float streaks = (jet * 0.45 + 0.08) * smoothstep(0.55, 0.85, Spread((meso * 0.8 + synoptic * 0.4) / 0.9));
+    float cirrus = clamp(max(max(anvil * 0.95, shield * 0.82), max(hurricane * 0.92, max(streaks, systems * coreMask * itcz * 0.55))), 0.0, 1.0);
+
+    // Region preset override: builds a structured local storm system instead of a uniform flat cover.
+    float angle = acos(clamp(dot(p, weather.region.xyz), -1.0, 1.0));
+    float near = 1.0 - smoothstep(weather.region.w, weather.region.w * 1.85, angle);
+    float hold = weather.regionExtra.x * near;
+
+    if (hold > 0.0) {
+
+        vec4 rw = weather.regionWeather;
+        vec4 rs = weather.regionStorm;
+        float groups = Spread((meso * 0.5 + cells * 0.5) / 0.7);
+        float variation = rw.x < 0.88 ? 0.68 + 0.64 * smoothstep(0.22, 0.78, groups) : 0.92 + 0.16 * groups;
+
+        float regAnvil = 0.0;
+        float regCore = 0.0;
+        float regShelf = 0.0;
+        float regPrecip = 0.0;
+
+        if (rs.x + rs.y + rs.z + rs.w > 0.05) {
+
+            // Place the primary storm cell slightly upwind so its anvil canopy and shelf cloud sweep dramatically overhead.
+            vec3 shear = length(weather.upperWind.xyz) > 0.1 ? normalize(weather.upperWind.xyz) : normalize(cross(vec3(0.0, 1.0, 0.0), weather.region.xyz));
+            vec3 across = cross(weather.region.xyz, shear);
+            float cellCoreR = weather.region.w * 0.24;
+            float cellAnvilR = weather.region.w * 0.68;
+            vec3 mainCenter = normalize(weather.region.xyz - shear * (cellCoreR * 0.55));
+
+            EvalConvectiveCell(p, mainCenter, cellCoreR, cellAnvilR, max(rs.y, 0.35), 0.78, rs.z, shear, weather.regionExtra.z, meso, cells, regAnvil, regCore, regShelf, regPrecip);
+
+            // Secondary companion cell offset laterally for varied multi-cell horizon silhouettes.
+            vec3 sideCenter = normalize(weather.region.xyz + across * (cellCoreR * 1.95) - shear * (cellCoreR * 0.35));
+
+            EvalConvectiveCell(p, sideCenter, cellCoreR * 0.82, cellAnvilR * 0.78, rs.y * 0.82, 0.62, rs.z * 0.7, shear, weather.regionExtra.z, meso * 0.9, cells, regAnvil, regCore, regShelf, regPrecip);
+
+            regAnvil = max(regAnvil, rs.x * (0.35 + 0.55 * groups) * near);
+            regPrecip = max(regPrecip, rs.w * (0.45 + 0.55 * groups));
+
+        }
+
+        cover = mix(cover, clamp(max(rw.x * variation, max(regCore, regAnvil * 0.85)), 0.0, 1.0), hold);
+        depth = mix(depth, clamp(max(rw.y * (0.82 + 0.32 * Spread(cells)), max(regCore, regAnvil * 0.92)), 0.0, 1.0), hold);
+        cumuliform = mix(cumuliform, rw.z, hold);
+        cirrus = mix(cirrus, clamp(max(rw.w * (0.55 + 0.8 * smoothstep(0.3, 0.7, Spread(meso))), regAnvil * 0.92), 0.0, 1.0), hold);
+
+        anvil = mix(anvil, clamp(regAnvil, 0.0, 1.0), hold);
+        stormCore = mix(stormCore, clamp(regCore, 0.0, 1.0), hold);
+        shelf = mix(shelf, clamp(regShelf, 0.0, 1.0), hold);
+        precip = mix(precip, clamp(regPrecip, 0.0, 1.0), hold);
+
+    }
+
+    int layer = int(KEY.build.x);
+
+    imageStore(weatherTarget, ivec3(pixel, layer), clamp(vec4(depth, cirrus, cumuliform, cover), 0.0, 1.0));
+
+    // Write the half-resolution StormMap in the same pass so curl/fractal noise is never evaluated twice.
+    if ((pixel.x & 1) == 0 && (pixel.y & 1) == 0) {
+
+        ivec2 stormSize = imageSize(stormTarget).xy;
+        ivec2 stormPixel = pixel >> 1;
+
+        if (stormPixel.x < stormSize.x && stormPixel.y < stormSize.y) {
+
+            imageStore(stormTarget, ivec3(stormPixel, layer), clamp(vec4(anvil, stormCore, shelf, precip), 0.0, 1.0));
+
+        }
+
+    }
+
+}

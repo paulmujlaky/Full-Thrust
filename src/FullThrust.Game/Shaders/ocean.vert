@@ -3,6 +3,7 @@
 #include "common.glsl"
 #include "ocean.glsl"
 #include "ocean_surface.glsl"
+#include "shore.glsl"
 
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec2 vPlane;
@@ -75,6 +76,19 @@ void main() {
 
     vec3 shift = WaveDisplacement(waves, plane, spacing, gains, DisplacementLayer);
     vec3 before = WaveDisplacement(waves, plane, spacing, gains, PreviousLayer);
+
+    // Refracted shoaling waves and physical beach swash run-up displace both current and previous frames for crisp TAA motion vectors.
+    if (bed.z < ShoreZoneReach && bed.z > -18.0 && bed.w > 0.015) {
+
+        float now = frame.exposure.w;
+        float prev = now - frame.exposure.z;
+        ShoreDisplacementResult shoreNow = EvaluateShoreDisplacement(plane, bed, wind, now, spacing);
+        ShoreDisplacementResult shorePrev = EvaluateShoreDisplacement(plane, bed, wind, prev, spacing);
+
+        shift += shoreNow.shift;
+        before += shorePrev.shift;
+
+    }
 
     float lift = shift.y + sag;
     float lifted = before.y + sag;

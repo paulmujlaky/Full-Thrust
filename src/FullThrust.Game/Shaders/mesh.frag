@@ -133,6 +133,22 @@ void main() {
 
     }
 
+    // Rain wets upward-facing surfaces on spacecraft and structures with a thin clear-coat film.
+    float rainWet = WeatherWetness();
+
+    if (rainWet > 0.02 && AtmosphereEnabled()) {
+
+        vec3 planetUp = normalize(PlanetRelative(vWorldPosition));
+        float upward = smoothstep(-0.1, 0.45, dot(geometric, planetUp));
+        float wet = rainWet * upward;
+
+        s.albedo = mix(s.albedo, WeatherWetAlbedo(s.albedo, 0.45 * (1.0 - s.metallic)), wet);
+        s.roughness = mix(s.roughness, WeatherWetRoughness(s.roughness), wet);
+        layers.clearCoat = max(layers.clearCoat, wet * 0.65);
+        layers.clearCoatRoughness = mix(layers.clearCoatRoughness, 0.08, wet * 0.65);
+
+    }
+
     s.roughness = FilteredRoughness(n, s.roughness);
     layers.clearCoatRoughness = FilteredRoughness(geometric, layers.clearCoatRoughness);
 

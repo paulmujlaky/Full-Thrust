@@ -283,6 +283,7 @@ public sealed class GameApp : IDisposable {
         _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer, _vulkan));
         _debugUi.AddPanel(new WorldPanel(_bodies, _orbitDraw, _camera, _warp, _clock));
         _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
+        _debugUi.AddPanel(new WeatherPanel(_weather!, _clouds!));
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -394,6 +395,7 @@ public sealed class GameApp : IDisposable {
         _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin);
         _renderer.AddPass(_volumetrics);
         _renderer.AddPass(_volumetrics.CompositePass);
+        _renderer.AddPass(new LightningPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _origin, _weather));
         _renderer.AddPass(new PrecipitationPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
 
         var cloudQuality = CloudPresets.Parse(_options.CloudQuality);
@@ -652,7 +654,7 @@ public sealed class GameApp : IDisposable {
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         _lighting.SiteLights.Clear();
-        _weather?.AddLightning(_lighting.SiteLights);
+        _weather?.AddLightningLights(_lighting.SiteLights);
         _renderer.Seconds = _clock.UniversalTime;
         _terrain?.Prepare(_camera.Camera.Position, _clock.UniversalTime);
 

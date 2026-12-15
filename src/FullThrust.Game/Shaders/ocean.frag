@@ -95,10 +95,22 @@ void main() {
     vec4 gains = DepthGains(depth, bed.w);
     WaterSurface surface = SampleWaves(waves, vPlane, dx, dy, gains, shadeUp, wind, 1.0);
 
-    // Open-sea whitecaps need deep water under them; at the waterline the wash leaves its own rim.
-    float rim = grounded ? ShoreRim(measured, measuredStep, bed.w, AnchoredPlane(vPlane), time, footprint) : 0.0;
+    // Open-sea whitecaps need deep water under them; along coastlines, refracted shoaling waves, breakers, foam lace, swash, and cliff surge take over.
+    ShoreSurface shore = EvaluateShoreSurface(vPlane, AnchoredPlane(vPlane), bed, depth, measuredStep, wind, time, footprint);
 
-    surface.foam = max(surface.foam * smoothstep(1.0, 8.0, depth), rim);
+    if (dot(shore.slope, shore.slope) > 1e-8) {
+
+        vec3 shoreSlope3 = frame.waves[0].xyz * shore.slope.x + frame.waves[1].xyz * shore.slope.y;
+
+        shoreSlope3 -= shadeUp * dot(shoreSlope3, shadeUp);
+        surface.normal = normalize(surface.normal - shoreSlope3);
+
+    }
+
+    surface.roughness = clamp(surface.roughness + shore.roughnessBoost, 0.03, 1.0);
+    surface.crest = clamp(max(surface.crest * smoothstep(0.6, 5.0, depth), shore.crest), 0.0, 1.0);
+    surface.foam = clamp(max(surface.foam * smoothstep(1.2, 8.5, depth), shore.foam), 0.0, 1.0);
+    surface.foamShade = mix(1.0, shore.foamShade, step(surface.foam * 0.5, shore.foam));
 
     // The floor seen through the surface, bent by refraction where the floor there still lies behind it and holds light.
     vec3 refracted = refract(view, surface.normal, 1.0 / WaterIor);
@@ -148,17 +160,20 @@ void main() {
 
     }
 
-    // Sea the swell never reaches is a brackish lagoon fed by swamps, half stained like a lake; the shallows cloud it with silt.
+    // Sea the swell never reaches is a brackish lagoon fed by swamps, half stained like a lake; breaking coastal surf stirs up pale green-tan sand silt.
     float lagoon = BathymetryLagoon(bed);
-    float turbidity = clamp(0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.4 * lagoon, 0.0, 1.0);
+    float turbidity = clamp(0.35 * (1.0 - smoothstep(1.0, 12.0, depth)) * bed.w + 0.52 * shore.turbidity + 0.4 * lagoon, 0.0, 1.0);
     vec3 deep = mix(ocean.deepColor.rgb, TanninDeep, lagoon);
-    float surf = (1.0 - smoothstep(0.5, 4.0, depth)) * bed.w * (1.0 - lagoon);
-    vec3 shallow = mix(mix(ocean.shallowColor.rgb, SurfSilt, 0.6 * surf), TanninShallow, lagoon);
+    float surf = clamp((1.0 - smoothstep(0.5, 4.5, depth)) * bed.w + shore.turbidity * 0.85, 0.0, 1.0) * (1.0 - lagoon);
+    vec3 shallow = mix(mix(ocean.shallowColor.rgb, SurfSilt, 0.68 * surf), TanninShallow, lagoon);
     WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, TanninStain * 0.5 * lagoon, deep, shallow);
 
     vec4 water = SceneOutput(ShadeWater(surface, volume, shadeWorld, shadeUp, v, shadow), shadeWorld, gl_FragCoord.xy);
 
-    outColor = grounded ? mix(under, water, smoothstep(0.0, EdgeFilm, measured)) : water;
+    // Foamy swash blends softly over the wet beach instead of cutting a hard line at the depth edge.
+    float edgeBlend = smoothstep(0.0, mix(EdgeFilm, 0.08, shore.foam), measured);
+
+    outColor = grounded ? mix(under, water, max(edgeBlend, shore.foam * smoothstep(0.0, 0.015, measured))) : water;
     outColor.a = 1.0;
     outVelocity = ScreenVelocity(vClip, vPreviousClip);
 

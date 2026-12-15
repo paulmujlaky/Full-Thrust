@@ -70,6 +70,8 @@ float DetailNoise(float wavelength, float offset, float metresPerPixel) {
 
 }
 
+#include "ground_weather.glsl"
+
 // Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel. x: soft variation about zero; y: the same octaves creased into ridges, in metres, each as steep as the last, which is what broken rock looks like at any range.
 vec2 Detail(vec3 p) {
 
@@ -764,15 +766,22 @@ void main() {
 
     }
 
-    // Sand the wash reaches stays dark and damp, unless trees stand on it. The builder measures the water's edge across the ground, so low flats inland stay dry however near the water's level they lie.
-    if (ocean && shore >= 0.0 && shore < WetRise && vShore.y < WetReach) {
+    // Wet beach wash & dynamic glistening swash film: wet sand mirrors the sky right after each wave recedes and dries slowly higher up the beach.
+    if (ocean && shore >= 0.0 && shore < WetRise * 1.45 && vShore.y < WetReach) {
 
-        float damp = (1.0 - smoothstep(0.3 * WetRise, WetRise, shore)) * (1.0 - smoothstep(0.5 * WetReach, WetReach, vShore.y)) * (1.0 - forestShare);
+        float wavePulse = 0.5 + 0.5 * sin(frame.exposure.w * 0.72 + (DetailNoise(48.0, 13.0, metresPerPixel) - 0.5) * 4.5);
+        float washLimit = WetRise * (0.95 + 0.45 * wavePulse);
+        float damp = (1.0 - smoothstep(0.2 * washLimit, washLimit, shore)) * (1.0 - smoothstep(0.45 * WetReach, WetReach, vShore.y)) * (1.0 - forestShare);
+        float glossSheet = (1.0 - smoothstep(0.0, 0.42 * washLimit, shore)) * (1.0 - smoothstep(0.18, 0.35, tilt)) * damp;
 
-        s.albedo *= 1.0 - 0.4 * damp;
-        s.roughness = mix(s.roughness, 0.6, damp);
+        s.albedo *= 1.0 - 0.44 * damp;
+        s.roughness = mix(s.roughness, mix(0.42, 0.06, glossSheet), damp);
+        s.reflectance = mix(s.reflectance, 0.02, glossSheet * 0.7);
+        n = normalize(mix(n, normalize(vUp), glossSheet * 0.35));
 
     }
+
+    ApplyGroundWeather(s, n, vWorldPosition, vDetail, normalize(vUp), bodyUp, mat3(pc.model), tilt, d, patchy, shore, forestShare, weights[5], weights[3], weights[4], metresPerPixel, weathered);
 
     if (pc.detail.w > 0.0) {
 

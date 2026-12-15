@@ -16,8 +16,8 @@ const int PreviousLayer = 8;
 // The wavelength each cascade's energy centres on, which needs about a twelfth of it in depth to run unhindered.
 const vec4 WaveTypical = vec4(160.0, 30.0, 2.5, 0.2);
 
-// How much of each cascade's breaking shows as foam: whitecaps are the long waves' crests, which the short ones only fleck.
-const vec4 WhitecapShare = vec4(1.0, 0.9, 0.3, 0.0);
+// How much of each cascade's breaking shows as foam: mid-scale crests carry crisp heads instead of Cascade 0's 21 m blobs.
+const vec4 WhitecapShare = vec4(0.58, 0.95, 0.48, 0.0);
 
 // A lake's short fetch and sheltered shores raise only short, low waves.
 const float LakeFetch = 0.35;
@@ -46,6 +46,35 @@ const vec3 TurbidExtinction = vec3(0.55, 0.45, 0.5);
 int OceanSlot() {
 
     return int(frame.waves[2].z);
+
+}
+
+// Fast 2D hash for crisp open-sea whitecap froth and wind-aligned spume streaks.
+float OceanHash2(ivec2 cell) {
+
+    uvec2 v = uvec2(cell) * uvec2(1664525u, 1013904223u);
+
+    v.x += v.y * 2246822519u;
+    v.y += v.x * 3266489917u;
+    v ^= v >> 16u;
+    v.x += v.y * 668265263u;
+
+    return float(v.x & 0xFFFFu) / 65535.0;
+
+}
+
+float OceanNoise2(vec2 p) {
+
+    ivec2 i = ivec2(floor(p));
+    vec2 f = p - vec2(i);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+
+    float a = OceanHash2(i);
+    float b = OceanHash2(i + ivec2(1, 0));
+    float c = OceanHash2(i + ivec2(0, 1));
+    float d = OceanHash2(i + ivec2(1, 1));
+
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 
 }
 
@@ -290,6 +319,9 @@ struct WaterSurface {
     // 0 to 1 where crests crowd and sharpen, thin enough for light to shine through.
     float crest;
 
+    // Subtle 3D relief shading multiplier for thick breaking surf rollers.
+    float foamShade;
+
 };
 
 // The surface's normal, roughness and whitecaps at plane, filtered over the pixel's footprint (dx, dy); east, north and up in render-local axes.
@@ -361,9 +393,53 @@ WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthG
 
     // Foam already averaged over the pixel holds the coverage; past the last cascade only the whitecap statistics remain.
     float resolved = 1.0 - smoothstep(WavePatches[2] * 0.2, WavePatches[1] * 0.5, footprint);
+    float openFoam = foam;
+    float openShade = 1.0;
 
-    s.foam = mix(WhitecapCoverage(wind) * fetch, foam, resolved);
+    // Break up smooth FFT whitecap blobs into ragged aerated froth and downwind Langmuir spume streaks in rough seas.
+    float detailFade = 1.0 - smoothstep(0.6, 12.0, footprint);
+    float roughWind = smoothstep(7.5, 19.0, wind) * fetch;
+
+    if (detailFade > 0.005 && (openFoam > 0.008 || roughWind > 0.02)) {
+
+        vec2 absolute = AnchoredPlane(plane);
+        vec2 windDir = frame.waves[2].xy;
+        vec2 crossDir = vec2(-windDir.y, windDir.x);
+        float time = frame.exposure.w;
+
+        // Drift foam slowly downwind so breaking crests shed trailing bubble wakes and windrows.
+        vec2 drifted = absolute - windDir * (time * (0.35 + 0.06 * wind));
+        vec2 windFrame = vec2(dot(drifted, windDir), dot(drifted, crossDir));
+        float fineFade = 1.0 - smoothstep(0.18, 2.2, footprint);
+
+        float warp = (OceanNoise2(windFrame * vec2(0.08, 0.22) + vec2(3.1, 7.4)) - 0.5) * 4.2;
+        vec2 frothP = windFrame + vec2(warp * 0.35, warp);
+
+        float bubbleMid = OceanNoise2(frothP * vec2(0.32, 0.58) + vec2(11.3, 1.7));
+        float bubbleFine = mix(0.5, OceanNoise2(frothP * vec2(1.35, 1.85) + vec2(5.2, 19.8)), fineFade);
+        float ridge = pow(clamp(1.0 - abs(bubbleFine * 2.0 - 1.0), 0.0, 1.0), 2.8);
+        float frothPattern = clamp(bubbleMid * 0.52 + bubbleFine * 0.32 + ridge * 0.36, 0.0, 1.0);
+
+        // Carve crisp ragged breaking heads out of coarse FFT foam so whitecaps read as frothy turbulence, not blurry spots.
+        float headFoam = smoothstep(0.24, 0.82, openFoam * (0.58 + 0.92 * frothPattern) - (1.0 - frothPattern) * 0.22);
+        float laceTrail = smoothstep(0.10, 0.65, openFoam) * smoothstep(0.38, 0.86, ridge * 0.72 + bubbleMid * 0.42) * 0.52;
+        float detailedCaps = max(headFoam * 0.92, laceTrail);
+
+        // Wind-aligned spume streaks (Langmuir windrows) in rough seas, strongest near steep wave backs and crests.
+        float streakWide = OceanNoise2(vec2(windFrame.x * 0.018, windFrame.y * 0.14 + warp * 0.12) + vec2(0.0, 23.7));
+        float streakThin = OceanNoise2(vec2(windFrame.x * 0.045, windFrame.y * 0.42 + warp * 0.28) + vec2(14.1, 9.3));
+        float streakLine = pow(clamp(1.0 - abs(streakThin * 2.0 - 1.0), 0.0, 1.0), 3.6);
+        float crestAffinity = clamp(0.38 + 0.45 * openFoam + 0.40 * clamp(folds, 0.0, 1.0), 0.0, 1.0);
+        float spume = roughWind * smoothstep(0.38, 0.84, streakWide) * streakLine * (0.45 + 0.55 * bubbleFine) * crestAffinity * 0.46;
+
+        openFoam = mix(openFoam, clamp(max(detailedCaps, spume), 0.0, 0.95), detailFade);
+        openShade = mix(1.0, mix(0.84, 1.12, frothPattern), detailFade * clamp(openFoam * 1.4, 0.0, 1.0));
+
+    }
+
+    s.foam = mix(WhitecapCoverage(wind) * fetch, openFoam, resolved);
     s.crest = clamp(folds * 1.5, 0.0, 1.0) * resolved;
+    s.foamShade = openShade;
 
     return s;
 
@@ -536,6 +612,24 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
 
     }
 
+    // Active lightning bolts and nearby engine plumes glint across the ocean waves.
+    for (int i = 0; i < int(frame.lightCount.x); i++) {
+
+        vec3 toLight = frame.lightPositions[i].xyz - p;
+        float distSq = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
+        vec3 pl = toLight * inversesqrt(max(dot(toLight, toLight), 1e-6));
+
+        if (dot(up, pl) > 0.0) {
+
+            float beam = BeamWeight(i, pl);
+            float pointRough = sqrt(clamp(roughness * roughness + frame.lightPositions[i].w * inversesqrt(distSq) * 0.5, 0.0, 1.0));
+
+            glint += WaterGlint(n, v, pl, pointRough, f0) * frame.lightIntensities[i].rgb / distSq * beam;
+
+        }
+
+    }
+
     // Light entering the water: the key light along its refracted path, and the sky's.
     float sunHeight = max(dot(up, l), 0.0);
     vec3 overhead = key * sunHeight * shadow + secondary * max(dot(up, secondaryDirection), 0.0);
@@ -560,10 +654,14 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
 
     vec3 transmitted = (bed + scattered + glow) * (1.0 - fresnel);
 
-    // Foam scatters like a matt white surface lying on the water.
-    vec3 foam = vec3(0.8) / PI * (overhead + irradiance);
+    // Foam scatters softly with subtle 3D relief; thin frothy streaks let water glare shine through while thick heads stay crisp diffuse froth.
+    float foamAlpha = clamp(surface.foam, 0.0, 1.0);
+    vec3 foamTint = mix(vec3(0.76, 0.85, 0.86), vec3(0.90, 0.92, 0.94), smoothstep(0.18, 0.72, foamAlpha));
+    vec3 foam = foamTint * surface.foamShade / PI * (overhead + irradiance);
+    vec3 baseWater = reflected + transmitted;
+    vec3 waterWithFoam = mix(baseWater, foam, foamAlpha) + glint * (1.0 - 0.82 * foamAlpha * foamAlpha);
 
-    return mix(reflected + glint + transmitted, foam, clamp(surface.foam, 0.0, 1.0));
+    return waterWithFoam;
 
 }
 

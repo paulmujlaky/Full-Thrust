@@ -110,10 +110,13 @@ layout(set = 0, binding = 13) uniform sampler2DShadow horizonShadowMap;
 layout(set = 0, binding = 14) uniform sampler2DArrayShadow lightShadowMap;
 layout(set = 0, binding = 15) uniform sampler2DArray oceanWaves;
 
-// What the ground does to the weather above it, on the weather map's grid (Rendering/Weather/CloudFloor.cs).
-layout(set = 0, binding = 25) uniform sampler2D cloudFloor;
+// Surface climate atlas (Layer 0: lift, tempC, moisture, land; Layer 1: marineDeck, dust, convective, biome).
+layout(set = 0, binding = 25) uniform sampler2DArray climateAtlas;
 
 layout(set = 0, binding = 26) uniform sampler3D surfaceSkyLut;
+
+// Storm structure ring map: r anvil canopy, g convective core, b shelf/scud, a precip/charge.
+layout(set = 0, binding = 27) uniform sampler3D stormMap;
 
 const float PI = 3.14159265359;
 
@@ -971,20 +974,43 @@ vec4 WeatherSystems(vec3 body) {
 
 }
 
-// The ground under the weather at a point of the weather frame, smooth over a hundred kilometres: r metres the cloud base rises over high or dry ground, g land share, b how moist the air is, a how strongly a cold sea off a western coast lays a stratocumulus deck.
-vec4 CloudFloor(vec3 body) {
+// Storm structure at a body-fixed point, from weather_grid.comp: r anvil canopy, g convective core, b shelf/scud, a precip/charge.
+vec4 StormSystems(vec3 body) {
+
+    vec3 p = normalize(body);
+    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
+    vec2 size = vec2(textureSize(stormMap, 0).xy);
+
+    uv.y = clamp(uv.y, 0.5 / size.y, 1.0 - 0.5 / size.y);
+
+    return textureLod(stormMap, vec3(uv, weather.keyframe.x), 0.0);
+
+}
+
+// Surface climate Layer 0: r base lift (m), g temperature (C), b moisture (0..1), a land share (0..1).
+vec4 ClimateLayer0(vec3 body) {
 
     vec3 p = normalize(body);
     vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
 
-    return textureLod(cloudFloor, uv, 0.0);
+    return textureLod(climateAtlas, vec3(uv, 0.0), 0.0);
+
+}
+
+// Surface climate Layer 1: r marine deck, g dust potential, b convective potential, a normalized biome id.
+vec4 ClimateLayer1(vec3 body) {
+
+    vec3 p = normalize(body);
+    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
+
+    return textureLod(climateAtlas, vec3(uv, 1.0), 0.0);
 
 }
 
 float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, float coverage) {
 
     vec3 coord = body * inverseScale + vec3(drift, 0.0, 0.0);
-    float cover = WeatherSystems(body).a;
+    float cover = max(WeatherSystems(body).a, max(StormSystems(body).r * 0.9, StormSystems(body).g));
     float billow = texture(noise, coord).r;
 
     return clamp(cover * coverage * (0.7 + 0.6 * billow), 0.0, 1.0);
