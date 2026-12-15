@@ -165,18 +165,19 @@ public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLa
             var n = Noise.Gradient(q, seed + 211 + (uint)i * 0x9E3779B9u, out var g);
 
             // A crest rounded to what the sample spacing can draw: a sharp one aliases into sawteeth along the mesh.
-            var soft = Math.Clamp(point.Resolution * 1.5 / wavelength, 0.06, 0.3);
+            var soft = Math.Clamp(point.Resolution * 1.85 / wavelength, 0.025, 0.28);
             var round = Math.Sqrt(n * n + soft * soft);
             var ridge = 1 + soft - round;
-            // Only the great ranges crest; below them a crease along every zero line of the noise reads as welts across the slopes, and the gullies carve the ridges there instead.
-            var plain = Noise.SmoothStep(0.5, 2.5, i);
-            var value = double.Lerp((ridge * ridge - 0.42) * weight, 0.6 * n, plain);
-            var gradient = Noise.RotateBack(double.Lerp(-2 * ridge * (n / round) * weight, 0.6, plain) * g, i) / wavelength;
+            // Keep ridged alpine geometry into secondary spurs while bounding fine-octave delta so LOD transitions stay smooth.
+            var plain = Noise.SmoothStep(1.0, 3.0, i);
+            var ridgeTerm = (ridge * ridge - 0.42) * weight * (i == 0 ? 1.0 : 0.82);
+            var value = double.Lerp(ridgeTerm, 0.6 * n, plain);
+            var gradient = Noise.RotateBack(double.Lerp(-2 * ridge * (n / round) * weight * (i == 0 ? 1.0 : 0.82), 0.6, plain) * g, i) / wavelength;
 
             sum += a * band * value;
             slope += a * band * (gradient - up * double3.Dot(gradient, up));
 
-            weight = double.Lerp(Math.Clamp(ridge * ridge * 1.7, 0.15, 1), 1, plain);
+            weight = double.Lerp(Math.Clamp(ridge * ridge * 1.75, 0.16, 1), 1, plain);
             a *= 0.47;
             wavelength *= 0.5;
             q = Noise.Rotate(q) * 2;
@@ -218,7 +219,7 @@ public sealed class MountainLayer(TerrainLayerData data, uint seed) : ITerrainLa
         }
 
         // Bare rock is rough where it is steep; valley floors and gentle shoulders fill with scree and soil.
-        var rugged = _rough * (0.35 + Noise.SmoothStep(0.15, 0.8, slope.Length()));
+        var rugged = _rough * (0.4 + 1.15 * Noise.SmoothStep(0.12, 0.65, slope.Length()));
 
         for (var i = 0; i < RoughOctaves; i++) {
 
@@ -265,7 +266,7 @@ public sealed class HillLayer(TerrainLayerData data, uint seed) : ITerrainLayer 
     public void Apply(ref TerrainPoint point) {
 
         var land = Noise.SmoothStep(-20, 40, point.Base);
-        var amplitude = land * (_flat + _scale * Math.Min(point.Relief, 3000)) + (1 - land) * Math.Min(_seaFloor, 0.04 * Math.Max(-point.Base, 0));
+        var amplitude = land * (_flat + _scale * Math.Min(point.Relief, 3000) * (1 - 0.65 * point.Mountain)) + (1 - land) * Math.Min(_seaFloor, 0.04 * Math.Max(-point.Base, 0));
 
         // Faded out towards the coast the layers before drew, so the shore leaves the water as their slope does: added in full, a hill stood as a cliff its own height along the waterline, stepping round the mesh's triangles.
         var coast = Math.Abs(point.Height);
@@ -330,10 +331,11 @@ public sealed class ValleyLayer(TerrainLayerData data, uint seed) : ITerrainLaye
         var main = Math.Abs(Noise.Fbm(p + warp * 0.7, seed + 511, 3, 0.3));
         var side = Math.Abs(Noise.Fbm(p * 4.3 + warp * 2.1, seed + 521, 3, 0.3));
 
-        // Dry plateaus keep their rims: the walls stand steep over a flat floor instead of easing into a vale.
+        // Dry plateaus keep canyon rims; alpine ranges widen into glacial U-shaped valleys instead of narrow V-creases.
         var canyon = _canyon * (1 - Noise.SmoothStep(0.1, 0.26, point.Moisture)) * (1 - point.Mountain);
-        var a = Profile(main, _width, canyon);
-        var b = 0.45 * Profile(side, _width * 0.8, canyon);
+        var glacial = point.Mountain * 0.65;
+        var a = Profile(main, _width * (1 + 0.35 * glacial), canyon, glacial);
+        var b = 0.45 * Profile(side, _width * 0.85, canyon, glacial * 0.5);
 
         // The deeper of the two, rounded where they meet: a plain maximum leaves a crease along every junction.
         var meet = Math.Max(0.12 - Math.Abs(a - b), 0) / 0.12;
@@ -358,12 +360,17 @@ public sealed class ValleyLayer(TerrainLayerData data, uint seed) : ITerrainLaye
     }
 
     // 1 on the line easing to 0 at width, level at both ends so neither the floor nor the rim creases.
-    private static double Profile(double distance, double width, double canyon) {
+    private static double Profile(double distance, double width, double canyon, double glacial) {
 
         var t = 1 - Math.Clamp(distance / width, 0, 1);
         var steep = Math.Clamp((t - 0.3) / 0.4, 0, 1);
+        var vale = t * t * (3 - 2 * t);
 
-        return double.Lerp(t * t * (3 - 2 * t), steep * steep * (3 - 2 * steep), canyon);
+        // Glacial troughs flatten across the floor and rise smoothly into broad U-shaped walls.
+        var uFloor = Math.Clamp(t / 0.72, 0, 1);
+        var trough = uFloor * uFloor * (3 - 2 * uFloor);
+
+        return double.Lerp(double.Lerp(vale, trough, glacial), steep * steep * (3 - 2 * steep), canyon);
 
     }
 

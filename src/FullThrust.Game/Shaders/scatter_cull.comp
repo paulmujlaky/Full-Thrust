@@ -196,33 +196,31 @@ void main() {
     uint lod = slots;
     bool second = false;
     float scale = views.camera.w;
+    bool inCamera = InView(0u, center, radius);
 
-    for (uint i = 0u; i < meshLods; i++) {
+    if (inCamera) {
 
-        float boundary = p.lods[i] * scale;
+        for (uint i = 0u; i < meshLods; i++) {
 
-        if (distanceToCamera < boundary) {
+            float boundary = p.lods[i] * scale;
 
-            lod = i;
+            if (distanceToCamera < boundary) {
 
-            float band = max(1.5, 0.1 * boundary);
+                lod = i;
 
-            second = i + 1u < slots && distanceToCamera > boundary - band;
+                float band = max(1.5, 0.1 * boundary);
 
-            break;
+                second = i + 1u < slots && distanceToCamera > boundary - band;
+
+                break;
+
+            }
 
         }
 
-    }
+        if (lod == slots) {
 
-    if (lod == slots) {
-
-        lod = slots - 1u;
-
-        if (p.info.y < 0) {
-
-            // The last mesh level ends with the layer's range.
-            lod = meshLods - 1u;
+            lod = p.info.y < 0 ? meshLods - 1u : slots - 1u;
 
         }
 
@@ -230,7 +228,7 @@ void main() {
 
     uint mask = 0u;
 
-    if (InView(0u, center, radius)) {
+    if (inCamera) {
 
         mask |= 1u | (lod << 1u) | (second ? 8u : 0u);
 
@@ -241,23 +239,29 @@ void main() {
     // Grass and small plants shade the ground only up close, where the first cascade resolves them.
     if (!casts && layer.params.w < 0.5 && distanceToCamera < views.shadows.x && views.counts.x > 1u && InView(1u, center, radius)) {
 
-        mask |= (1u | (min(lod + 1u, slots - 1u) << 1u)) << 4u;
+        uint smallLod = inCamera ? min(lod + 1u, slots - 1u) : slots - 1u;
+
+        mask |= (1u | (smallLod << 1u)) << 4u;
 
     }
 
     if (casts && layer.params.w < 0.5) {
 
-        // Shadows switch levels at the middle of the camera's crossfade.
-        uint shadowLod = lod;
+        // Shadows use compact LOD transitions so extending on-screen 3D detail does not bloat shadow map cost.
+        uint shadowLod = p.info.y < 0 ? meshLods - 1u : slots - 1u;
+        float shadowScale = 0.5 * scale;
 
-        if (second && distanceToCamera > p.lods[lod] * scale - 0.5 * max(1.5, 0.1 * p.lods[lod] * scale)) {
+        for (uint i = 0u; i < meshLods; i++) {
 
-            shadowLod = lod + 1u;
+            if (distanceToCamera < p.lods[i] * shadowScale) {
+
+                shadowLod = min(i + 1u, slots - 1u);
+
+                break;
+
+            }
 
         }
-
-        // Soft sun shadows hide the difference, so they draw one level coarser.
-        shadowLod = min(shadowLod + 1u, slots - 1u);
 
         for (uint v = 1u; v < views.counts.x; v++) {
 

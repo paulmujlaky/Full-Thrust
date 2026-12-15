@@ -46,7 +46,7 @@
         "scatter": "earth.json",
         // Generator stages in order (Core/Terrain/TerrainLayers.cs); the smoothed real landmass only sets continents, coasts and broad heights.
         "layers": [
-          { "type": "landmass" }, { "type": "climate" }, { "type": "coast" }, { "type": "mountains", "gullies": 0.17, "gullyFalloff": 0.52 }, { "type": "hills" }, { "type": "valleys" },
+          { "type": "landmass" }, { "type": "climate" }, { "type": "coast" }, { "type": "mountains", "reliefStart": 75, "reliefFull": 550, "gullies": 0.17, "gullyFalloff": 0.52 }, { "type": "hills", "flat": 6, "scale": 0.45 }, { "type": "valleys" },
           { "type": "lakes", "cell": 9000, "chance": 0.6, "smallest": 300, "largest": 2600, "depth": 0.015 },
           { "type": "lakes", "seed": 1, "cell": 2600, "chance": 0.4, "smallest": 60, "largest": 450, "depth": 0.03 }
         ]

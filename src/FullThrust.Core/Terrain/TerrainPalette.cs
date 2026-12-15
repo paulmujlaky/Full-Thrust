@@ -115,9 +115,9 @@ public sealed class TerrainPalette {
         var highland = Step(3, -1, temperature) * (1 - dry * 0.5f);
         // Sand along the sea's own shore, ending where the ground climbs away from it: low ground inland is no beach.
         var beach = sample.WaterLevel == 0 && sample.Water < 0.5f ? Step(PlanetTerrain.BeachReach, 0.4f * PlanetTerrain.BeachReach, sample.ShoreDistance) * Step(4, 2, height) : 0;
-        var steep = Math.Clamp(Step(0.14f, 0.6f, slope) + sample.Feature * 0.15f * Step(0.08f, 0.2f, slope), 0, 1);
+        var steep = Math.Clamp(Step(0.09f, 0.34f, slope) + sample.Feature * 0.22f * Step(0.05f, 0.15f, slope), 0, 1);
         // A broad snowline and only the steepest slopes shed here: the shader breaks both up by slope, aspect and drift per pixel.
-        var snow = Step(-1f, -7f, temperature) * (1 - Step(0.3f, 0.55f, slope));
+        var snow = Step(-1f, -7f, temperature) * (1 - Step(0.22f, 0.44f, slope));
 
         weights = TerrainWeights.Only(channel == TerrainChannel.Beach ? TerrainChannel.Lowland : channel);
         weights.Lerp(TerrainChannel.Dry, dry * (channel == TerrainChannel.Lowland ? 1 : 0.5f));

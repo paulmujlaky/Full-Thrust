@@ -101,10 +101,10 @@ vec2 Detail(vec3 p) {
 
 }
 
-// Relief between what the mesh carries and what Detail adds, in metres per unit of slope: a chunk's vertices drop everything shorter than a few of their spacings, and towards its far edge a few of its parent's.
-float Relief(vec3 p, float spacing, float metresPerPixel) {
+// Relief between what the mesh carries and what Detail adds, in metres per unit of slope: x smooth variation, y ridged alpine creases for distant mountains and valleys.
+vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
-    float sum = 0.0;
+    vec2 sum = vec2(0.0);
     float wavelength = 4096.0;
 
     for (int octave = 0; octave < 5; octave++) {
@@ -113,7 +113,9 @@ float Relief(vec3 p, float spacing, float metresPerPixel) {
 
         if (carried > 0.0) {
 
-            sum += (ValueNoise(p / wavelength + 7.0 * float(octave), DetailPeriod / wavelength) - 0.5) * wavelength * carried;
+            float n = ValueNoise(p / wavelength + 7.0 * float(octave), DetailPeriod / wavelength) - 0.5;
+
+            sum += vec2(n, 0.25 - abs(n)) * (wavelength * carried);
 
         }
 
@@ -192,13 +194,24 @@ void main() {
     float d = variation.x;
     vec2 reliefSlope = vec2(dFdx(d), dFdy(d));
     vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y));
-    float broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
-    vec2 broadSlope = vec2(dFdx(broad), dFdy(broad));
+    vec2 broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
+    vec2 broadSlope = vec2(dFdx(broad.x), dFdy(broad.x));
+    vec2 broadCreaseSlope = vec2(dFdx(broad.y), dFdy(broad.y));
     vec3 worldDx = dFdx(vWorldPosition);
     vec3 worldDy = dFdy(vWorldPosition);
 
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
     float shore = vShore.x;
+
+    // Coarse terrain chords sag below the sea sphere, so alpha tells ocean.frag whether the ground is dry or its true depth.
+    float terrainSpacing = pc.morph.w * (1.0 + vMorph);
+    float terrainSag = terrainSpacing * terrainSpacing / (4.0 * max(pc.morph.z, 1.0));
+    bool sagged = ocean && terrainSag > 0.01;
+
+    // Coarse orbital triangles sag kilometres below the sphere, which piles clamped sea-level haze into every quad centre.
+    vec3 bodyCenter = (pc.model * vec4(-pc.center.xyz, 1.0)).xyz;
+    vec3 spherePos = bodyCenter + normalize(vUp) * (pc.morph.z + vAltitude);
+    vec3 shadePos = mix(vWorldPosition, spherePos, smoothstep(0.5, 5.0, terrainSag));
 
     // A lake's mesh is its level surface, standing above the sea and over its own bed; under the sea the mesh is the floor, where shore and altitude agree. Lagoons lie lower than any fixed height, and the faces joining a lake to the sea carry the lake's depth down towards it.
     bool lake = ocean && shore < 0.0 && vAltitude > 0.0 && vAltitude - shore > LakeRise;
@@ -217,7 +230,13 @@ void main() {
         // No light comes back up through this much water, so the bed is not worth lighting.
         if (floorDepth > SeaFloorSeen) {
 
-            outColor = SceneOutput(vec3(0.0), vWorldPosition, gl_FragCoord.xy);
+            outColor = SceneOutput(vec3(0.0), shadePos, gl_FragCoord.xy);
+
+            if (sagged) {
+
+                outColor.a = -min(floorDepth, 60000.0);
+
+            }
 
             return;
 
@@ -225,9 +244,15 @@ void main() {
 
         vec3 floorNormal;
         vec3 bed = SeaFloor(body, floorDepth, detailDx, detailDy, metresPerPixel, floorNormal);
-        float shadow = SunShadow(vWorldPosition, normalize(vNormal));
+        float shadow = SunShadow(shadePos, normalize(vNormal));
 
-        outColor = SceneOutput(BedLight(bed, vWorldPosition, floorNormal, shadow, ScreenOcclusion(gl_FragCoord.xy, bed)), vWorldPosition, gl_FragCoord.xy);
+        outColor = SceneOutput(BedLight(bed, shadePos, floorNormal, shadow, ScreenOcclusion(gl_FragCoord.xy, bed)), shadePos, gl_FragCoord.xy);
+
+        if (sagged) {
+
+            outColor.a = -max(floorDepth, 1e-4);
+
+        }
 
         return;
 
@@ -237,9 +262,15 @@ void main() {
     if (lake) {
 
         vec3 lakeUp = normalize(vUp);
-        vec3 radiance = ShadeLake(lakePlane, lakeDx, lakeDy, -shore, mix(macro, vec3(0.07, 0.055, 0.035), 0.8), vWorldPosition, lakeUp, v);
+        vec3 radiance = ShadeLake(lakePlane, lakeDx, lakeDy, -shore, mix(macro, vec3(0.07, 0.055, 0.035), 0.8), shadePos, lakeUp, v);
 
-        outColor = SceneOutput(radiance, vWorldPosition, gl_FragCoord.xy);
+        outColor = SceneOutput(radiance, shadePos, gl_FragCoord.xy);
+
+        if (sagged) {
+
+            outColor.a = 2.0;
+
+        }
 
         return;
 
@@ -253,8 +284,14 @@ void main() {
     float patchy = fine + (DetailNoise(1600.0, 3.0, metresPerPixel) - 0.5) * 0.5 + (DetailNoise(420.0, 11.0, metresPerPixel) - 0.5) * 0.35;
     bool weathered = body.deepWater.w > -0.5;
 
-    // Under forest the floor is the cover's own ground, such as litter, with patches of the channels showing through.
-    float forestShare = clamp(vCanopy, 0.0, 1.0);
+    vec3 geometric = normalize(vNormal);
+    vec3 bodyNormal = normalize(vBodyNormal);
+    float tilt = 1.0 - dot(geometric, normalize(vUp));
+    float steep = smoothstep(0.12, 0.38, tilt);
+
+    // Trees cannot hold onto steep rocky cliffs; shedding canopy by slope lets exposed mountain rock and strata break through naturally.
+    float slopeShed = 1.0 - smoothstep(0.075, 0.20, tilt + 0.04 * patchy);
+    float forestShare = clamp(vCanopy, 0.0, 1.0) * slopeShed;
     int groundSlot = GroundSlot(body, vCover);
 
     if (groundSlot >= 0 && forestShare > 0.0) {
@@ -289,10 +326,6 @@ void main() {
 
     }
 
-    vec3 geometric = normalize(vNormal);
-    vec3 bodyNormal = normalize(vBodyNormal);
-    float tilt = 1.0 - dot(geometric, normalize(vUp));
-    float steep = smoothstep(0.2, 0.55, tilt);
     float scree = 0.0;
     float altitudeStep = fwidth(vAltitude);
 
@@ -308,12 +341,12 @@ void main() {
 
         }
 
-        // Rock shed from the crags lies as scree on the slopes below them, at its angle of repose and gentler.
+        // Rock shed from the crags lies as scree on the slopes below them, never punching through deep snowfields.
         if (layers[2] >= 0) {
 
-            float alpine = clamp((weights[2] + weights[4] + weights[5]) * 1.5, 0.0, 1.0);
+            float alpine = clamp((weights[2] + weights[4]) * 1.35, 0.0, 1.0) * (1.0 - smoothstep(0.25, 0.75, weights[5]));
 
-            scree = alpine * smoothstep(0.06, 0.16, tilt) * (1.0 - smoothstep(0.3, 0.42, tilt)) * smoothstep(-0.05, 0.15, fine + d);
+            scree = alpine * smoothstep(0.06, 0.15, tilt) * (1.0 - smoothstep(0.24, 0.36, tilt)) * smoothstep(0.0, 0.22, fine + d);
 
             for (int c = 0; c < 8; c++) {
 
@@ -330,8 +363,8 @@ void main() {
 
             vec3 pole = vec3(0.0, 1.0, 0.0) - bodyUp * bodyUp.y;
             float sunward = -sign(bodyUp.y) * dot(bodyNormal, pole) * inversesqrt(max(dot(pole, pole), 1e-6));
-            float lying = 1.3 * weights[5] - 0.8 * sunward - 1.2 * d + 0.6 * patchy;
-            float snow = smoothstep(0.3, 0.7, lying) * (1.0 - smoothstep(0.17, 0.32, tilt - 0.4 * d));
+            float lying = 1.25 * weights[5] - 0.6 * sunward - 0.45 * d - 0.45 * fine + 0.4 * patchy;
+            float snow = smoothstep(0.22, 0.78, lying) * (1.0 - smoothstep(0.15, 0.38, tilt - 0.08 * fine - 0.05 * d));
             float rest = 1.0 - weights[5];
 
             // Ground that was all snow has rock under it.
@@ -355,8 +388,9 @@ void main() {
         for (int c = 0; c < 8; c++) {
 
             float angle = 2.4 * float(c);
+            float wander = c == 5 ? 1.4 : 3.5;
 
-            weights[c] *= exp2(3.5 * (cos(angle) * fine + sin(angle) * d));
+            weights[c] *= exp2(wander * (cos(angle) * fine + sin(angle) * d));
             wandered += weights[c];
 
         }
@@ -370,21 +404,25 @@ void main() {
     }
 
     // Rock and broken ground stand metres proud; turf, sand and snow lie nearly smooth.
-    float rocky = clamp(max(weights[4] * 1.5 + weights[2] * 0.5 + weights[1] * 0.2 + weights[6] * 0.4 + weights[7] * 0.6, steep), 0.0, 1.0);
-    float reliefMetres = mix(0.35, 3.5, rocky) * (1.0 - 0.8 * forestShare) * (1.0 - 0.6 * weights[5]);
+    float rocky = clamp(max(weights[4] * 1.5 + weights[2] * 0.65 + weights[1] * 0.3 + weights[6] * 0.4 + weights[7] * 0.6, steep), 0.0, 1.0);
+    float reliefMetres = mix(0.35, 2.8, rocky) * (1.0 - 0.8 * forestShare) * (1.0 - 0.5 * weights[5]);
     vec3 r1 = cross(worldDy, geometric);
     vec3 r2 = cross(geometric, worldDx);
     float area = dot(worldDx, r1);
-    float broadMetres = (0.015 + 0.1 * rocky) * (1.0 - 0.5 * forestShare);
+    float broadMetres = (0.03 + 0.16 * rocky) * (1.0 - 0.5 * forestShare);
     // Any sloping open ground is broken, not only what the palette calls rock: level fields stay smooth.
-    float broken = max(rocky, smoothstep(0.03, 0.2, tilt)) * (1.0 - 0.8 * forestShare);
-    vec2 creases = ruggedSlope * (0.3 * broken);
+    float broken = max(rocky, smoothstep(0.03, 0.18, tilt)) * (1.0 - 0.75 * forestShare);
+    float broadBroken = max(rocky, smoothstep(0.02, 0.14, tilt)) * (1.0 - 0.65 * forestShare) * (1.0 - 0.45 * weights[5]);
+    vec2 creases = ruggedSlope * (0.24 * broken) + broadCreaseSlope * (0.24 * broadBroken);
     vec2 slopes = reliefSlope * reliefMetres + creases + broadSlope * broadMetres;
     float tangentScale = sign(area) / max(abs(area), 1e-9);
     vec3 reliefGradient = (r1 * slopes.x + r2 * slopes.y) * tangentScale;
 
-    // Where the ground stands steep the soil and snow slide off and leave crag. The slope is the mesh's own: the shading relief would lay the rock down in blotches.
-    float crag = layers[4] >= 0 && weathered ? smoothstep(0.2, 0.6, tilt + 0.15 * d) * (1.0 - 0.7 * forestShare) : 0.0;
+    // Soft-clamp screen-derivative normal perturbation so steep grazing cliff faces never amplify 2x2 quad blocks.
+    reliefGradient /= 1.0 + length(reliefGradient) * 1.25;
+
+    // Where the ground stands steep the soil and snow slide off and leave crag, extending rocky hillsides to mid-range slopes without spotting snowfields.
+    float crag = layers[4] >= 0 && weathered ? smoothstep(0.095, 0.30, tilt + 0.055 * fine + 0.03 * patchy) * (1.0 - 0.55 * forestShare) * (1.0 - 0.65 * weights[5]) : 0.0;
     vec3 rebuilt = vec3(0.0);
     float known = 0.0;
 
@@ -626,6 +664,13 @@ void main() {
         // Grass yellows where the ground runs dry and grows dark and lush in the hollows.
         s.albedo *= exp2(weights[0] * (vec3(1.4, 0.8, 0.1) * patchy + vec3(0.4, -0.1, 0.3) * d));
 
+        // Dry basins and highland valleys vary between pale scree, ochre dust and darker vegetated draws so distant valleys never read as flat clay.
+        float basinMottle = patchy * 0.75 + fine * 0.65;
+        float ridgeTone = clamp(broad.y / max(pc.morph.w * (1.0 + vMorph) * 1.5, 40.0), -0.5, 0.5);
+
+        s.albedo *= exp2(weights[1] * (vec3(0.55, 0.42, 0.25) * basinMottle + vec3(-0.35, -0.22, -0.1) * ridgeTone));
+        s.albedo *= exp2(weights[2] * (vec3(-0.35, 0.15, -0.25) * basinMottle + vec3(0.45, 0.4, 0.35) * (ridgeTone + 0.5 * d)));
+
         // Weathered rock is stained and lichened in patches; scree is paler, fresher stone.
         s.albedo *= exp2(weights[4] * (1.0 * patchy - 0.6 * d));
         s.albedo *= mix(vec3(1.0), vec3(1.15, 1.22, 1.35), scree);
@@ -634,7 +679,9 @@ void main() {
         s.albedo *= 1.0 + weights[5] * (0.25 * patchy + 0.15 * d);
 
         // Bedding: bands of harder and softer rock at fixed heights, folded over kilometres; each set settles to its mean once a band is under a pixel.
-        if (weights[4] > 0.01) {
+        float rockBed = clamp(weights[4] + 0.55 * weights[2] * smoothstep(0.05, 0.18, tilt), 0.0, 1.0);
+
+        if (rockBed > 0.01) {
 
             float bedded = vAltitude + (DetailNoise(2400.0, 31.0, metresPerPixel) - 0.5) * 400.0 + (DetailNoise(500.0, 37.0, metresPerPixel) - 0.5) * 60.0;
             float bands = 0.0;
@@ -651,7 +698,7 @@ void main() {
 
             }
 
-            s.albedo *= exp2(1.2 * weights[4] * bands);
+            s.albedo *= exp2(1.2 * rockBed * bands);
 
         }
 
@@ -684,7 +731,9 @@ void main() {
         float resolved = 1.0 - smoothstep(3.0, 12.0, metresPerPixel);
         float shading = mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
 
-        s.albedo = mix(s.albedo, body.canopy.rgb * shading, canopy);
+        vec3 canopyTint = body.canopy.rgb * exp2(patchy * vec3(0.35, 0.22, -0.15) + tone * vec3(0.3, 0.2, 0.1));
+
+        s.albedo = mix(s.albedo, canopyTint * shading, canopy);
         s.roughness = mix(s.roughness, 0.9, canopy);
 
         // Crowns shade the gaps between them, which a flat surface cannot.
@@ -744,9 +793,16 @@ void main() {
     s.occlusion *= ScreenOcclusion(gl_FragCoord.xy, s.albedo);
     s.albedo *= CascadeTint(vWorldPosition);
 
-    float shadow = SunShadow(vWorldPosition, normalize(vNormal)) * parallaxShadow;
-    vec3 radiance = ShadeSurface(s, vWorldPosition, n, v, shadow);
+    vec3 shadeView = normalize(frame.cameraPosition.xyz - shadePos);
+    float shadow = SunShadow(shadePos, normalize(vNormal)) * parallaxShadow;
+    vec3 radiance = ShadeSurface(s, shadePos, n, shadeView, shadow);
 
-    outColor = SceneOutput(radiance, vWorldPosition, gl_FragCoord.xy);
+    outColor = SceneOutput(radiance, shadePos, gl_FragCoord.xy);
+
+    if (sagged) {
+
+        outColor.a = 2.0;
+
+    }
 
 }

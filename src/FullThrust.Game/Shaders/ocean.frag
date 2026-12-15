@@ -48,10 +48,18 @@ void main() {
     float reach = height * (2.0 * frame.waves[8].x + height);
     float b = (frame.waves[8].x + height) * dot(view, cameraUp);
     float root = b * b - reach;
-    vec2 calm = root > 0.0 && b < 0.0 ? WavePlane(frame.cameraPosition.xyz + view * (reach / (-b + sqrt(root)))) : vPlane;
+    bool hitSphere = root > 0.0 && b < 0.0;
+    float sphereRange = hitSphere ? reach / (-b + sqrt(root)) : range;
+    vec3 sphereWorld = frame.cameraPosition.xyz + view * sphereRange;
+    vec2 calm = hitSphere ? WavePlane(sphereWorld) : vPlane;
     vec2 dx = dFdx(calm) * frame.outputSize.z;
     vec2 dy = dFdy(calm) * frame.outputSize.z;
     float footprint = sqrt(length(dx) * length(dy));
+
+    // From orbit, grid chord lift would oscillate per cell through the lower atmosphere, so shade on the smooth sphere.
+    float smoothSphere = hitSphere ? smoothstep(0.5, 5.0, vSag) : 0.0;
+    vec3 shadeWorld = mix(vWorld, sphereWorld, smoothSphere);
+    vec3 shadeUp = normalize(mix(up, normalize(view * sphereRange + cameraUp * (frame.waves[8].x + height)), smoothSphere));
 
     // The ground behind this pixel and the metres of water standing over it; sky behind leaves the map's depth.
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -67,8 +75,10 @@ void main() {
 
     // Rows lifted to meet the curved sea between them stand over low land beside it, which the sea never covers; their water is as deep as the ground lies under sea level, not under the lifted surface.
     float lifted = smoothstep(DrySag * 0.5, DrySag, vSag);
-    bool dry = grounded && lifted > 0.0 && groundHeight > DryLand;
-    float measured = mix(max(underRange - range, 0.0) * max(-dot(view, up), 1e-3), max(-groundHeight, 0.0), lifted);
+    bool terrainDry = grounded && under.a > 1.5;
+    bool terrainWet = grounded && under.a < 0.0;
+    bool dry = terrainDry || (grounded && lifted > 0.0 && groundHeight > DryLand);
+    float measured = terrainWet ? -under.a : mix(max(underRange - range, 0.0) * max(-dot(view, shadeUp), 1e-3), max(-groundHeight, 0.0), lifted);
     float measuredStep = fwidth(measured);
 
     vec4 bed = Bathymetry(vPlane);
@@ -80,10 +90,10 @@ void main() {
     vec2 bedDx = dFdx(bedPlane);
     vec2 bedDy = dFdy(bedPlane);
 
-    float wind = OceanWind(OceanBodyDirection(up));
+    float wind = OceanWind(OceanBodyDirection(shadeUp));
     WaveLayout waves = LayWaves(vPlane, wind, 1.0);
     vec4 gains = DepthGains(depth, bed.w);
-    WaterSurface surface = SampleWaves(waves, vPlane, dx, dy, gains, up, wind, 1.0);
+    WaterSurface surface = SampleWaves(waves, vPlane, dx, dy, gains, shadeUp, wind, 1.0);
 
     // Open-sea whitecaps need deep water under them; at the waterline the wash leaves its own rim.
     float rim = grounded ? ShoreRim(measured, measuredStep, bed.w, AnchoredPlane(vPlane), time, footprint) : 0.0;
@@ -124,13 +134,13 @@ void main() {
     }
 
     // The screen's shadow mask holds the floor's, not this surface's, so the surface takes its own.
-    float shadow = CascadeSunShadow(vWorld, up);
+    float shadow = CascadeSunShadow(shadeWorld, shadeUp);
 
     // The waves focus the sunlight reaching the floor, where the sun reaches it: those its ray crossed on the way down, their net softened by scattering with depth.
     if (grounded && depth < SeaFloorSeen && shadow > 0.0) {
 
-        vec3 down = refract(-KeyLightDirection(), up, 1.0 / WaterIor);
-        float sunSlant = 1.0 / max(-dot(down, up), 0.2);
+        vec3 down = refract(-KeyLightDirection(), shadeUp, 1.0 / WaterIor);
+        float sunSlant = 1.0 / max(-dot(down, shadeUp), 0.2);
         vec2 entry = WavePlane(bedPoint) - WavePlane(down) * depth * sunSlant;
         float caustics = mix(1.0, Caustics(waves, entry, gains, depth, sunSlant, length(abs(bedDx) + abs(bedDy))), exp(-depth / 15.0));
 
@@ -146,15 +156,16 @@ void main() {
     vec3 shallow = mix(mix(ocean.shallowColor.rgb, SurfSilt, 0.6 * surf), TanninShallow, lagoon);
     WaterVolume volume = WaterVolume(floorLight, vec3(0.0), path, depth, turbidity, TanninStain * 0.5 * lagoon, deep, shallow);
 
-    vec4 water = SceneOutput(ShadeWater(surface, volume, vWorld, up, v, shadow), vWorld, gl_FragCoord.xy);
+    vec4 water = SceneOutput(ShadeWater(surface, volume, shadeWorld, shadeUp, v, shadow), shadeWorld, gl_FragCoord.xy);
 
     outColor = grounded ? mix(under, water, smoothstep(0.0, EdgeFilm, measured)) : water;
+    outColor.a = 1.0;
     outVelocity = ScreenVelocity(vClip, vPreviousClip);
 
     // Dry ground keeps its own colour and motion; the depth written is the lifted sea's, within a pixel of the land at that range.
     if (dry) {
 
-        outColor = under;
+        outColor = vec4(under.rgb, 1.0);
         outVelocity = texelFetch(underlayVelocity, pixel, 0).rg;
 
     }

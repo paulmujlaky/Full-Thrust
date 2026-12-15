@@ -144,7 +144,7 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         var groupsX = ComputeKernel.Groups(frame.OutputExtent.Width, GroupPixels);
         var groupsY = ComputeKernel.Groups(frame.OutputExtent.Height, GroupPixels);
 
-        _kernel.Dispatch(frame.CommandBuffer, default, _sets[index], new float4(frame.OutputExtent.Width, frame.OutputExtent.Height, 1.0f / exposure, SkyWeight), groupsX, groupsY, 1);
+        _kernel.Dispatch(frame.CommandBuffer, default, _sets[index], new float4(frame.OutputExtent.Width, frame.OutputExtent.Height, 1.0f / MathF.Max(exposure, 1e-12f), SkyWeight), groupsX, groupsY, 1);
         _written[index] = true;
 
     }
@@ -188,7 +188,7 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         var target = Math.Clamp(Meter.TargetEv(luminance) - Compensation, MinimumEv, MaximumEv);
 
         // Where the metered scene lands once adapted, so a clamped exposure leaves a dark scene dark.
-        Key = (float)(Math.Log2(luminance / 1.2) - target);
+        Key = (float)(Math.Log2(Math.Max(luminance, 1e-12) / 1.2) - target);
 
         var blend = 1 - Math.Exp(-Math.Min(seconds, 0.25) / Math.Max(AdaptationTime, 0.01));
 

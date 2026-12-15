@@ -17,15 +17,15 @@ public sealed class ExposureMeter {
 
     public double HighPercentile { get; init; } = 0.9;
 
-    // The brightest few percent of the frame may sit at most this many stops above the metered level: the tonemapper's shoulder and the local operator hold about that much.
+    // The brightest few percent of the frame may sit at most this many stops above the metered level so sunlit planets and clouds keep highlight detail.
     public double HighlightPercentile { get; init; } = 0.97;
 
-    public double HighlightStops { get; init; } = 6.5;
+    public double HighlightStops { get; init; } = 4.5;
 
-    // Below this luminance a sample is black space; a frame with less than this share of anything brighter meters on its plain mean.
+    // Below this luminance a sample is black space; keep the share low enough that a distant planet past lunar range still meters on its disc.
     public double SubjectLuminance { get; init; } = 1e-3;
 
-    public double SubjectShare { get; init; } = 0.002;
+    public double SubjectShare { get; init; } = 0.0001;
 
     // Below this luminance the eye adapts only part of the way: each stop darker leaves the image this share of a stop darker, up to the cap, so moonlight reads as night rather than a dim day.
     public double DimLuminance { get; init; } = 1.0;

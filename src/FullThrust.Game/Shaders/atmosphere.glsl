@@ -108,9 +108,9 @@ Medium SampleMedium(float height, float sunCos, Haze haze) {
     float depth = max(frame.groundAlbedo.w, 1.0) * mix(1.0, mix(0.4, 1.3, smoothstep(-0.05, 0.6, sunCos)), haze.diurnal);
     float packed = pow(max(frame.groundAlbedo.w, 1.0) / depth, 0.6);
 
-    // Extra boundary-layer aerosol (mieExtinction.w times sea level) thins out over the top half of the layer.
+    // Extra boundary-layer aerosol decays smoothly with altitude instead of cutting off at a hard lid.
     float background = exp(-height / frame.mieScattering.w);
-    float boundary = frame.mieExtinction.w * packed * (1.0 - smoothstep(0.5, 1.0, height / depth));
+    float boundary = frame.mieExtinction.w * packed * exp(-height / (depth * 0.65));
     float dry = background + boundary;
 
     // Water taken up by the particles scatters; it does not absorb, and the free troposphere above the layer grows less.
@@ -160,8 +160,9 @@ float MiePhase(float cosTheta) {
 bool RaySphere(vec3 origin, vec3 direction, float radius, out float near, out float far) {
 
     float b = dot(origin, direction);
-    float c = dot(origin, origin) - radius * radius;
-    float discriminant = b * b - c;
+    vec3 perp = origin - direction * b;
+    float perpLength = length(perp);
+    float discriminant = (radius - perpLength) * (radius + perpLength);
 
     if (discriminant < 0.0) {
 
@@ -389,10 +390,12 @@ ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirect
     float end = topFar;
     float groundNear;
     float groundFar;
+    bool hitGround = false;
 
     if (RaySphere(origin, direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0) {
 
         end = min(end, groundNear);
+        hitGround = true;
 
     }
 
@@ -407,17 +410,25 @@ ScatteringResult IntegrateScattering(vec3 origin, vec3 direction, vec3 sunDirect
     float cosTheta = dot(direction, sunDirection);
     float rayleighPhase = RayleighPhase(cosTheta);
     float miePhase = MiePhase(cosTheta, haze);
-    float dt = (end - start) / float(samples);
+    float span = end - start;
     vec2 shadow = BodyShadow(origin, direction, sunDirection);
     vec3 lost = vec3(0.0);
+    bool crowdNear = start <= 0.0 && !hitGround;
+    float previous = 0.0;
 
     for (int i = 0; i < samples; i++) {
 
-        float t0 = start + float(i) * dt;
+        float u = float(i + 1) / float(samples);
+        float next = crowdNear ? u * u : u;
+        float t0 = start + previous * span;
+        float t1 = start + next * span;
+        float dt = t1 - t0;
         float middle;
-        float lit = LitShare(t0, t0 + dt, shadow, middle);
+        float lit = LitShare(t0, t1, shadow, middle);
 
-        ShadowedScatterStep(origin + direction * (t0 + 0.3 * dt), dt, origin + direction * middle, lit, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
+        ShadowedScatterStep(origin + direction * (t0 + (crowdNear ? 0.5 : 0.3) * dt), dt, origin + direction * middle, lit, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
+
+        previous = next;
 
     }
 
@@ -452,10 +463,12 @@ vec3 SkyLuminanceFrom(vec3 origin, vec3 direction, vec3 sunDirection, int sample
     float end = far;
     float groundNear;
     float groundFar;
+    bool hitGround = false;
 
     if (RaySphere(origin, direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0) {
 
         end = min(end, groundNear);
+        hitGround = true;
 
     }
 
@@ -472,19 +485,21 @@ vec3 SkyLuminanceFrom(vec3 origin, vec3 direction, vec3 sunDirection, int sample
     float miePhase = MiePhase(cosTheta, haze);
     vec2 shadow = BodyShadow(origin, direction, sunDirection);
     vec3 lost = vec3(0.0);
+    float power = hitGround ? 2.0 : 2.5;
     float previous = 0.0;
 
     for (int i = 1; i <= samples; i++) {
 
         float u = float(i) / float(samples);
+        float next = pow(u, power);
         float t0 = start + previous * span;
-        float t1 = start + u * u * span;
+        float t1 = start + next * span;
         float middle;
         float lit = LitShare(t0, t1, shadow, middle);
 
         ShadowedScatterStep(origin + direction * (0.5 * (t0 + t1)), t1 - t0, origin + direction * middle, lit, sunDirection, rayleighPhase, miePhase, 1.0, vec3(1.0), haze, result, lost);
 
-        previous = u * u;
+        previous = next;
 
     }
 

@@ -74,10 +74,12 @@ void main() {
 
     vUp = mat3(pc.model) * normalize(fromCentre);
 
+    // Compute altitude from the un-morphed sphere vertex so parent-chord sag never oscillates between even and odd vertices.
+    vec3 onSphere = pc.center.xyz + inPosition;
     float radius = pc.morph.z;
-    float r = length(fromCentre);
+    float r = length(onSphere);
 
-    vAltitude = (dot(fromCentre, fromCentre) - radius * radius) / (r + radius);
+    vAltitude = (dot(onSphere, onSphere) - radius * radius) / (r + radius);
 
     vClip = frame.unjitteredViewProjection * world;
     vPreviousClip = frame.previousViewProjection * vec4(PreviousTerrainPosition(TerrainSlot(), world.xyz), 1.0);

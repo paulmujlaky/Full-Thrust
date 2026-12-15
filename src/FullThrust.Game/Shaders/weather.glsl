@@ -135,19 +135,72 @@ vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyI
     vec3 camera = frame.cameraPosition.xyz;
     vec3 offset = worldPosition - camera;
     float distance = length(offset);
-    vec3 up = normalize(camera - frame.atmosphereCenter.xyz);
-    float height = length(camera - frame.atmosphereCenter.xyz) - frame.atmosphereCenter.w;
+    vec3 direction = offset / max(distance, 1e-3);
+    vec3 origin = camera - frame.atmosphereCenter.xyz;
+    float bottom = frame.atmosphereCenter.w;
+    float height = length(origin) - bottom;
     float scale = max(weather.fog.y, 1.0);
 
-    // Optical depth of exponential fog along a straight ray in closed form; both ends' densities stay at most one, so no term can overflow.
-    float near = max(height, 0.0);
-    float far = max(height + dot(offset, up), 0.0);
-    float mean = abs(far - near) > 1e-2 ? scale * (exp(-near / scale) - exp(-far / scale)) / (far - near) : exp(-near / scale);
-    float depth = density * distance * mean;
+    // Spherical fog shell so grazing horizon rays curve out of the layer instead of integrating across a flat slab.
+    float top = bottom + 12.0 * scale;
+    float b = dot(origin, direction);
+    float c = dot(origin, origin) - top * top;
+    float disc = b * b - c;
+
+    if (disc <= 0.0) {
+
+        return radiance;
+
+    }
+
+    float s = sqrt(disc);
+    float a = max(-b - s, 0.0);
+    float end = min(-b + s, distance);
+    float groundC = dot(origin, origin) - bottom * bottom;
+    float groundDisc = b * b - groundC;
+
+    if (groundDisc > 0.0) {
+
+        float groundNear = -b - sqrt(groundDisc);
+
+        if (groundNear > 0.0) {
+
+            end = min(end, groundNear);
+
+        }
+
+    }
+
+    if (end <= a) {
+
+        return radiance;
+
+    }
+
+    const int Steps = 8;
+
+    float span = end - a;
+    float depth = 0.0;
+    float previous = 0.0;
+    bool fromAbove = a > 0.0;
+
+    for (int i = 1; i <= Steps; i++) {
+
+        float u = float(i) / float(Steps);
+        float next = fromAbove ? 1.0 - (1.0 - u) * (1.0 - u) : u * u;
+        float t0 = a + previous * span;
+        float t1 = a + next * span;
+        float h = max(length(origin + direction * (0.5 * (t0 + t1))) - bottom, 0.0);
+
+        depth += exp(-h / scale) * (t1 - t0);
+        previous = next;
+
+    }
+
+    depth *= density;
     float transmittance = exp(-depth);
 
     // Droplets scatter forward strongly, so fog glows towards the sun.
-    vec3 direction = offset / max(distance, 1e-3);
     float cosTheta = dot(direction, frame.sunDirection.xyz);
     float g = 0.75;
     float phase = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4), 1.5));

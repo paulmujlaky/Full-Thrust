@@ -51,7 +51,7 @@ public static class CloudFloorMap {
         var mean = Blur(ground, width, height, GroundSmoothing / texelKm);
         var peaks = Blur(Dilate(ground, width, height, PeakReach / texelKm), width, height, GroundSmoothing / texelKm);
         var share = Blur(land, width, height, 40 / texelKm);
-        var deck = Blur(Decks(share, width, height, texelKm), width, height, 120 / texelKm);
+        var deck = Blur(Decks(share, width, height, texelKm), width, height, 260 / texelKm);
         var result = new float[width * height * Channels];
 
         for (var i = 0; i < width * height; i++) {
@@ -121,12 +121,14 @@ public static class CloudFloorMap {
 
                     }
 
-                    // An island is no coast: the land must run on for hundreds of kilometres.
-                    if (share[y * width + Wrap(x + s + continent, width)] >= 0.5f) {
+                    // An island is no coast: keep scanning past narrow islands so they never cast straight horizontal gaps across decks.
+                    if (share[y * width + Wrap(x + s + continent, width)] < 0.5f) {
 
-                        deck[y * width + x] = (float)(subtropical * (1 - SmoothStep(DeckFull, DeckReach, s * stepKm)));
+                        continue;
 
                     }
+
+                    deck[y * width + x] = (float)(subtropical * (1 - SmoothStep(DeckFull, DeckReach, s * stepKm)));
 
                     break;
 

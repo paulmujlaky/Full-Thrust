@@ -69,11 +69,34 @@ void main() {
     float sceneDistance = depth > 0.0 ? frame.projection[3][2] / depth * length(view) : 1e30;
     float groundNear;
     float groundFar;
+    bool hitsGround = AtmosphereEnabled() && RaySphere(PlanetRelative(origin), direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0;
 
     // Rays below the horizon end at sea level even where nothing wrote depth, rather than marching cloud on the planet's far side.
-    if (AtmosphereEnabled() && RaySphere(PlanetRelative(origin), direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0) {
+    if (hitsGround) {
 
         sceneDistance = min(sceneDistance, groundNear);
+
+    }
+
+    // From orbit, ocean chord-sag lift pushes the sea depth buffer kilometres above sea level; keep planet-surface depth from clipping clouds while foreground craft still occlude them.
+    float cloudSceneDistance = sceneDistance;
+
+    if (AtmosphereEnabled() && depth > 0.0) {
+
+        vec3 planetOrigin = PlanetRelative(origin);
+        float cameraHeight = length(planetOrigin) - BottomRadius();
+
+        if (cameraHeight > 40000.0) {
+
+            float hitHeight = length(planetOrigin + direction * sceneDistance) - BottomRadius();
+
+            if (hitHeight < max(12000.0, sceneDistance * 6e-4)) {
+
+                cloudSceneDistance = hitsGround ? groundNear : 1e30;
+
+            }
+
+        }
 
     }
 
@@ -93,7 +116,10 @@ void main() {
 
         }
 
-        exit = min(exit, sceneDistance);
+        int itemKind = volumes.items[i].kind.x;
+        float limit = (itemKind == VolumeCloudLayer || itemKind == VolumeCirrus) ? cloudSceneDistance : sceneDistance;
+
+        exit = min(exit, limit);
 
         if (exit <= enter || (segments == MaxSegments && enter >= enters[MaxSegments - 1])) {
 

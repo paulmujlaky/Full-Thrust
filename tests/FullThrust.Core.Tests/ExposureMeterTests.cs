@@ -102,4 +102,34 @@ public class ExposureMeterTests {
 
     }
 
+    [Fact]
+    public void DistantPlanetInBlackSpaceDoesNotBlowOut() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        // 0.05 % of the frame sunlit (Earth seen past lunar distance).
+        Add(weighted, counts, 0, 199900);
+        Add(weighted, counts, 10000, 100);
+
+        Assert.Equal(Math.Log2(10000), Math.Log2(Meter.Meter(weighted, counts)), 0.25);
+
+    }
+
+    [Fact]
+    public void CrescentPlanetHoldsBackExposureForSunlitLimb() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 0, 95000);
+        Add(weighted, counts, 0.01, 4500);
+        Add(weighted, counts, 12000, 500);
+
+        var level = Math.Log2(Meter.Meter(weighted, counts));
+
+        Assert.True(level >= Math.Log2(12000) - Meter.HighlightStops - 0.2);
+
+    }
+
 }

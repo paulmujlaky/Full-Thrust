@@ -22,7 +22,7 @@ public static class ScatterPresets {
         scatter.LodScale = quality switch {
 
             ScatterQuality.High => 1.0f,
-            ScatterQuality.Medium => 0.7f,
+            ScatterQuality.Medium => 0.75f,
             _ => 0.5f,
 
         };

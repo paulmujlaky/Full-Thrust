@@ -50,21 +50,26 @@ void main() {
 
         vec3 color = texelFetch(hdr, pixel, 0).rgb * pc.params.z;
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
-        float level = log2(max(luminance, 1e-12));
-        int bin = clamp(int((level - MinimumLog) / (MaximumLog - MinimumLog) * float(Bins)), 0, Bins - 1);
 
-        // The centre counts more, as a photographer's metering would, and the ground more than open sky: a bright sunset sky must not leave the land black.
-        vec2 centred = (vec2(pixel) / vec2(size) - 0.5) * 2.0;
-        float weight = 1.0 - 0.6 * min(dot(centred, centred), 1.0);
+        if (!isnan(luminance) && !isinf(luminance)) {
 
-        if (texelFetch(depth, pixel * textureSize(depth, 0) / size, 0).r <= 0.0) {
+            float level = log2(max(luminance, 1e-12));
+            int bin = clamp(int((level - MinimumLog) / (MaximumLog - MinimumLog) * float(Bins)), 0, Bins - 1);
 
-            weight *= pc.params.w;
+            // The centre counts more, as a photographer's metering would, and the ground more than open sky: a bright sunset sky must not leave the land black.
+            vec2 centred = (vec2(pixel) / vec2(size) - 0.5) * 2.0;
+            float weight = 1.0 - 0.6 * min(dot(centred, centred), 1.0);
+
+            if (texelFetch(depth, pixel * textureSize(depth, 0) / size, 0).r <= 0.0) {
+
+                weight *= pc.params.w;
+
+            }
+
+            atomicAdd(weighted[bin], uint(weight * WeightScale + 0.5));
+            atomicAdd(counts[bin], 1u);
 
         }
-
-        atomicAdd(weighted[bin], uint(weight * WeightScale + 0.5));
-        atomicAdd(counts[bin], 1u);
 
     }
 

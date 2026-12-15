@@ -41,7 +41,7 @@ float Signed(vec3 p) {
 
 }
 
-// Fractal gradient noise about zero, spread about 0.13. Smooth noise rather than cells: thresholded, cellular noise reads as rings and holes from orbit.
+// Fractal gradient noise about zero. Smooth noise rather than cells: thresholded, cellular noise reads as rings and holes from orbit.
 float Fractal(vec3 p, int octaves) {
 
     float sum = 0.0;
@@ -53,7 +53,7 @@ float Fractal(vec3 p, int octaves) {
         sum += Signed(p) * amplitude;
         total += amplitude;
         p = OctaveTurn * p * 2.07 + vec3(3.1, 7.7, 1.3);
-        amplitude *= 0.5;
+        amplitude *= 0.54;
 
     }
 
@@ -111,7 +111,7 @@ struct Fields {
 // Flow along the sphere with no divergence: a potential's gradient turned a quarter round the vertical, so fields carried on it wind into eddies and spirals instead of bunching.
 vec3 CurlFlow(vec3 p, vec3 offset) {
 
-    const float Scale = 3.2;
+    const float Scale = 1.65;
     const float Probe = 0.01;
 
     vec3 east = normalize(vec3(p.z, 0.0, -p.x) + vec3(1e-4, 0.0, 0.0));
@@ -134,34 +134,34 @@ Fields Drifted(float latitude, float longitude, float seconds) {
 
     f.wind = textureLod(cloudNoise, p * 0.47 + 0.71 + vec3(KEY.evolve.w, 0.0, 0.0), 0).gba - 0.5;
 
-    vec3 air = normalize(p + 0.16 * f.wind);
+    vec3 air = normalize(p + 0.11 * f.wind);
 
-    // Traced a few steps upstream through eddies a thousand kilometres across, every field below is wound into the spirals and filaments of real systems.
+    // Smooth Rossby-wave eddies sweep synoptic moisture plumes into graceful organic curves.
+    float midLat = Gauss(abs(degrees(latitude)) - 48.0, 22.0);
+    float curlGain = mix(0.022, 0.048, midLat);
     vec3 flow = air;
     vec3 eddies = vec3(17.0, 5.0, 29.0) + Evolve(KEY.evolve.x, 0.3);
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 2; i++) {
 
-        flow = normalize(flow + CurlFlow(flow, eddies) * 0.045);
+        flow = normalize(flow + CurlFlow(flow, eddies) * curlGain);
 
     }
 
-    // Systems a few thousand kilometres across, drawn out east to west as the westerlies and trades stretch them into bands; they renew over days.
-    vec3 q = flow * 2.3 + Evolve(KEY.evolve.x, 0.25);
+    // Broad synoptic systems gently elongated by zonal flow without squashing into artificial stripes.
+    vec3 q = flow * 2.0 + Evolve(KEY.evolve.x, 0.25);
 
-    f.synoptic = Fractal(vec3(q.x, q.y * 1.8, q.z), 4);
+    f.synoptic = Fractal(vec3(q.x, q.y * 1.75, q.z), 5);
+    f.bands = Fractal(vec3(q.x * 2.4, q.y * 3.1, q.z * 2.4) + 41.0, 4);
 
-    // Finer, flatter noise on the same wound frame: its zero lines are drawn out into the bands and filaments a system's thickest cloud lies along.
-    f.bands = Fractal(vec3(q.x * 2.7, q.y * 4.2, q.z * 2.7) + 41.0, 3);
+    // Mesoscale groups and cells ride the same advected flow.
+    vec3 m = flow * 9.5 + Evolve(KEY.evolve.y, 0.2);
 
-    // Mesoscale groups of hundreds of kilometres and cells within them ride the same flow, so they line up along the systems' bands.
-    vec3 m = flow * 10.0 + Evolve(KEY.evolve.y, 0.2);
+    f.meso = Fractal(vec3(m.x, m.y * 1.4, m.z), 4);
 
-    f.meso = Fractal(vec3(m.x, m.y * 1.5, m.z), 3);
+    vec3 c = flow * 28.0 + Evolve(KEY.evolve.z, 0.15);
 
-    vec3 c = flow * 34.0 + Evolve(KEY.evolve.z, 0.15);
-
-    f.cells = Fractal(c, 2);
+    f.cells = Fractal(c, 3);
 
     // Which way shallow convection organises itself, over regions a thousand kilometres across.
     f.regime = Fractal(flow * 5.0 + vec3(59.0, 13.0, 7.0) + Evolve(KEY.evolve.y, 0.2), 2);
@@ -206,7 +206,7 @@ void main() {
     vec3 wind = mix(b.wind, a.wind, blend);
     vec3 air = normalize(p + 0.16 * wind);
     float synoptic = mix(b.synoptic, a.synoptic, blend) * restore;
-    float filaments = 1.0 - smoothstep(0.0, 0.1, abs(mix(b.bands, a.bands, blend) * restore));
+    float plume = Spread(mix(b.bands, a.bands, blend) * restore);
     float meso = mix(b.meso, a.meso, blend) * restore;
     float cells = mix(b.cells, a.cells, blend) * restore;
     float regime = Spread(mix(b.regime, a.regime, blend) * restore);
@@ -216,42 +216,43 @@ void main() {
     float land = below.g;
     float moisture = below.b;
 
-    // Climatology: the rising air of the ITCZ, the dry subtropical highs, the stormy fifties and the grey Arctic.
-    float itcz = Gauss(lat - 5.0 - 4.0 * sin(longitude * 2.0 + 0.6) - 9.0 * wind.x, 7.0);
-    float subtropics = Gauss(band - 25.0, 8.0);
+    // Climatology: narrow convective ITCZ, open subtropical highs, sweeping mid-latitude storm belts and polar decks.
+    float itcz = Gauss(lat - 5.0 - 4.0 * sin(longitude * 2.0 + 0.6) - 8.0 * wind.x, 5.8);
+    float subtropics = Gauss(band - 25.0, 9.5);
     float storms = Gauss(band - 52.0, 13.0);
-    float polar = smoothstep(62.0, 76.0, band);
-    float wet = smoothstep(0.1, 0.7, moisture);
+    float polar = smoothstep(63.0, 77.0, band);
+    float wet = smoothstep(0.12, 0.72, moisture);
 
-    // Share of sky the synoptic systems usually cover here.
-    float usual = clamp((0.4 + 0.25 * itcz - 0.3 * subtropics + 0.3 * storms + 0.12 * polar) * mix(1.0, mix(0.2, 1.1, wet), land), 0.02, 0.92);
+    float usual = clamp((0.31 + 0.28 * itcz - 0.3 * subtropics + 0.38 * storms + 0.1 * polar) * mix(1.0, mix(0.16, 1.05, wet), land), 0.01, 0.88);
 
-    // Systems: where the swirled field stands above the usual share, cloud; the deeper into it, the thicker and more layered. Their edges fray with the mesoscale cells.
-    float field = Spread((synoptic * 0.75 + meso * 0.35) / 0.83);
-    float systems = smoothstep(1.0 - usual - 0.07, 1.0 - usual + 0.07, field);
-    float core = smoothstep(1.0 - usual, min(1.0 - usual + 0.4, 1.0), field);
-    float fray = 4.0 * systems * (1.0 - systems);
+    // Cohesive, softly graded synoptic systems modulated by advected plumes rather than sharp zero-contour bands.
+    float fineCells = Spread(cells);
+    float field = Spread((synoptic * 0.74 + meso * 0.28 + cells * 0.12) / 0.84);
+    float envelope = smoothstep(1.0 - usual - 0.16, 1.0 - usual + 0.24, field);
+    // Keep core's lower edge strictly below 1 so smoothstep never inverts in dry subtropical highs where usual is near zero.
+    float coreStart = min(1.0 - usual + 0.02, 0.96);
+    float core = smoothstep(coreStart, min(coreStart + 0.34, 1.0), field);
+    float wisps = mix(0.35 + 0.65 * plume, 1.0, core);
+    float systems = clamp(envelope * wisps * mix(0.55, 1.0, Spread(meso)) + core * 0.25, 0.0, 1.0);
 
-    systems = clamp(systems + (Spread(cells) - 0.5) * 0.6 * fray, 0.0, 1.0);
-
-    // Over the ITCZ and wet tropical land the cloud is deep convection gathered into clusters hundreds of kilometres across, with clear lanes between.
-    float tropicalLand = land * smoothstep(0.55, 0.85, moisture) * Gauss(lat, 16.0);
-    float clusters = smoothstep(0.42, 0.72, Spread((meso * 0.6 + cells * 0.5) / 0.78));
+    // Over the ITCZ and wet tropical land the cloud is deep convection gathered into organic clusters with clear lanes between.
+    float tropicalLand = land * smoothstep(0.55, 0.85, moisture) * Gauss(lat, 15.0);
+    float clusters = smoothstep(0.45, 0.78, Spread((meso * 0.6 + cells * 0.5) / 0.82));
     float convective = clamp(max(itcz * mix(0.75, 1.0, wet), tropicalLand) * clusters, 0.0, 1.0);
 
-    // Marine stratocumulus: an unbroken deck close to the coast that breaks up westward, where trade cumulus take over.
+    // Marine stratocumulus: soft coastal sheets broken into cellular decks.
     float deckSea = below.a * (1.0 - land);
-    float deck = deckSea * smoothstep(0.15, 0.55, Spread((meso * 0.6 + synoptic * 0.5) / 0.78) * 0.5 + deckSea * 0.5);
+    float deckCells = smoothstep(0.24, 0.78, Spread((cells * 0.55 + meso * 0.55) / 0.82));
+    float deck = deckSea * smoothstep(0.2, 0.68, Spread((meso * 0.55 + synoptic * 0.45) / 0.78) * 0.6 + deckSea * 0.4) * mix(0.38, 0.82, deckCells);
 
     float total = 0.0;
     vec3 weighted = vec3(0.0);
 
-    // A system is not one even sheet: its thickest, brightest cloud lies along bands, with thinner cloud and lanes of clear sky between them outside its core.
-    float solid = max(filaments, core * core);
+    float solid = max(plume * 0.75, core * core);
 
-    AddCloud(systems * mix(0.8, 1.0, solid), 0.2 + 0.45 * core + 0.3 * filaments + 0.15 * itcz, 0.6 - 0.35 * core + 0.3 * itcz - 0.2 * polar, total, weighted);
-    AddCloud(convective, 0.8 + 0.2 * clusters, 0.88, total, weighted);
-    AddCloud(deck, 0.1 + 0.05 * Spread(meso), 0.1, total, weighted);
+    AddCloud(systems * mix(0.72, 1.0, solid), 0.24 + 0.45 * core + 0.2 * plume + 0.15 * itcz, 0.58 - 0.3 * core + 0.28 * itcz - 0.18 * polar, total, weighted);
+    AddCloud(convective, 0.82 + 0.18 * clusters, 0.9, total, weighted);
+    AddCloud(deck, 0.18 + 0.1 * deckCells, 0.25, total, weighted);
 
     // Lows from WeatherModel: comma heads and trailing cold fronts swept round each centre, an ice shield ahead.
     float fronts = 0.0;
@@ -302,25 +303,27 @@ void main() {
 
         }
 
-        // Cyclonic: anticlockwise in the north, clockwise in the south, winding tighter towards the centre.
-        float turn = hemisphere * (0.9 + 4.5 * exp(-2.0 * range * range)) + seed * 1.73;
+        // Cyclonic: anticlockwise in the north, clockwise in the south, winding into a soft comma head and organically warped front.
+        float turn = hemisphere * (1.0 + 4.8 * exp(-1.7 * range * range)) + seed * 1.73;
 
         local = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * local;
+        local += vec2(synoptic, meso) * 0.26;
 
-        float trail = local.y - 0.33 * local.x * local.x + 0.12;
-        float across = 0.07 + 0.14 * smoothstep(-0.8, 0.3, local.x);
-        float taper = smoothstep(-1.7, -0.6, local.x) * (1.0 - smoothstep(0.3, 0.95, local.x));
-        float lanes = Spread(Fractal(vec3(local.x * 1.1, local.y * 2.9, seed * 0.19) + 0.18 * wind, 2));
-        float breaks = 0.25 + 0.8 * smoothstep(0.3, 0.7, lanes);
-        float head = exp(-2.5 * range * range) * smoothstep(0.35, 0.65, Spread(Fractal(vec3(local * 1.7, seed), 2)));
+        float trail = local.y - 0.28 * local.x * local.x + 0.1;
+        float across = 0.085 + 0.15 * smoothstep(-1.0, 0.35, local.x);
+        float reachFade = 1.0 - smoothstep(1.45, 2.12, range);
+        float taper = smoothstep(-2.1, -0.65, local.x) * (1.0 - smoothstep(0.35, 1.05, local.x)) * reachFade;
+        float lanes = Spread(Fractal(vec3(local.x * 1.3, local.y * 2.1, seed * 0.19) + 0.22 * wind, 3));
+        float breaks = 0.24 + 0.86 * smoothstep(0.24, 0.74, lanes);
+        float head = exp(-2.2 * range * range) * smoothstep(0.28, 0.66, Spread(Fractal(vec3(local * 2.1, seed), 3)));
 
-        fronts = max(fronts, info.x * max(breaks * taper * Gauss(trail, across), 0.85 * head));
-        shield = max(shield, info.x * taper * Gauss(trail - 0.2, across + 0.2));
+        fronts = max(fronts, clamp(info.x * 1.15 * max(breaks * taper * Gauss(trail, across), 0.94 * head), 0.0, 1.0));
+        shield = max(shield, info.x * taper * Gauss(trail - 0.18, across + 0.24) * (0.5 + 0.5 * lanes));
 
-        // Cold air pouring in behind the trailing front fills with open cells of deeper cumulus (the shield lies on the other, warm side).
-        float behind = smoothstep(-0.06, -0.3, trail) * (1.0 - smoothstep(-1.5, -0.9, trail));
+        // Cold air pouring in behind the trailing front fills with speckled open cells of deeper cumulus.
+        float behind = smoothstep(-0.08, -0.35, trail) * (1.0 - smoothstep(-1.6, -0.95, trail));
 
-        coldAir = max(coldAir, info.x * behind * smoothstep(-1.9, -0.9, local.x) * (1.0 - smoothstep(0.5, 1.2, local.x)) * (1.0 - smoothstep(1.3, 2.1, range)));
+        coldAir = max(coldAir, info.x * behind * smoothstep(-2.0, -0.9, local.x) * (1.0 - smoothstep(0.45, 1.15, local.x)) * reachFade);
 
     }
 
@@ -338,13 +341,13 @@ void main() {
     float clumps = Spread((cells * 0.7 + meso * 0.5) / 0.86);
 
     AddCloud(trades * flowers * smoothstep(0.6, 0.78, clumps) * 0.85, 0.3, 0.45, total, weighted);
-    AddCloud(trades * fish * filaments * 0.8, 0.28, 0.5, total, weighted);
+    AddCloud(trades * fish * plume * 0.7, 0.28, 0.5, total, weighted);
 
-    // Shallow cumulus fill whatever sky the systems leave, but not evenly: none in the cores of the highs, where the air sinks, and the rest gathered into clusters with clear sky between. Placed by the same fields everywhere on the globe, so the sky round any site is the one orbit shows.
-    float subsidence = smoothstep(0.04, 0.4, field);
-    float fairUsual = mix(0.22 + 0.06 * itcz + 0.08 * trades, 0.34 * wet, land) * (1.0 - 0.75 * polar);
-    float scattered = mix(1.0, mix(0.4, 0.3, flowers), trades * (sugar + flowers));
-    float fair = clamp(fairUsual * mix(0.1, 2.3, clumps * clumps) * subsidence * scattered, 0.0, 0.6) * (1.0 - total);
+    // Shallow cumulus fill whatever sky the systems leave, leaving clear subtropical ocean highs open and gathering fair clouds into crisp patches.
+    float subsidence = smoothstep(0.1, 0.46, field);
+    float fairUsual = mix(0.16 + 0.06 * itcz + 0.07 * trades, 0.28 * wet, land) * (1.0 - 0.75 * polar);
+    float scattered = mix(1.0, mix(0.38, 0.28, flowers), trades * (sugar + flowers));
+    float fair = clamp(fairUsual * mix(0.05, 2.3, clumps * clumps) * subsidence * scattered, 0.0, 0.55) * (1.0 - total);
 
     AddCloud(fair, 0.16 + 0.1 * Spread(cells) + 0.18 * gravel * trades, 1.0, total, weighted);
 
