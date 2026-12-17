@@ -20,6 +20,9 @@ const float ZeroMagnitudeLux = 2.54e-6;
 // Ecliptic world frame (Y north, X towards the equinox) to J2000 equatorial (Z north).
 const float Obliquity = 0.40910518;
 
+// How much deeper than physical the sky's cloud-shadow shafts are drawn.
+const float ShaftStrength = 1.8;
+
 uvec3 Pcg3(uvec3 v) {
 
     v = v * 1664525u + 1013904223u;
@@ -278,8 +281,8 @@ void main() {
 
             if (frame.aerialPerspective.z > 0.5) {
 
-                // Near a low sun the froxels resolve the Mie peak better than the table, so what shadows take can exceed it.
-                sky = max(sky - texture(skyShafts, vUv).rgb, sky * 0.3);
+                // Near a low sun the froxels resolve the Mie peak better than the table, so what shadows take can exceed it. Shafts are deepened past the physical share so crepuscular rays read through haze.
+                sky = max(sky - texture(skyShafts, vUv).rgb * ShaftStrength, sky * 0.15);
 
             }
 

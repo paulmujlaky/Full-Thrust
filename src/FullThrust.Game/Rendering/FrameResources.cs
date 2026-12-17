@@ -111,10 +111,10 @@ public struct FrameUniforms {
     // The nearest sea's wave frame: see OceanWaves.Frame.
     public WaveVectors Waves;
 
-    // x: the terrain slot of the body the volumes hang over, or -1; TAA moves cloud with that body's ground.
+    // x: the terrain slot of the body the volumes hang over, or -1; TAA moves cloud with that body's ground. y: render pixels per march texel across.
     public float4 VolumeBody;
 
-    // xy: the output's size; z: render pixels per output pixel.
+    // xy: the output's size; z: render pixels per output pixel; w: frames rendered, wrapped.
     public float4 OutputSize;
 
 }

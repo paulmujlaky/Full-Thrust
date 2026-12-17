@@ -16,7 +16,7 @@ float ViewDistance(float depth) {
 
 }
 
-// How well a half-resolution sample stands for a full-resolution pixel: 1 on the same surface, 0 across a silhouette.
+// How well a reduced-resolution sample stands for a full-resolution pixel: 1 on the same surface, 0 across a silhouette.
 float DepthMatch(ivec2 tap, float distance, float spread) {
 
     float difference = abs(ViewDistance(texelFetch(volumeDepth, tap, 0).r) - distance) / (distance * 0.02 + 0.05 + spread);
@@ -25,7 +25,7 @@ float DepthMatch(ivec2 tap, float distance, float spread) {
 
 }
 
-// How far this surface's distance runs across a half-resolution texel; grazing water toward the horizon outruns the fixed share and would match nothing.
+// How far this surface's distance runs across a reduced-resolution texel; grazing water toward the horizon outruns the fixed share and would match nothing.
 float DepthSpread(ivec2 pixel, float depth, float distance) {
 
     if (depth <= 0.0) {
@@ -39,7 +39,8 @@ float DepthSpread(ivec2 pixel, float depth, float distance) {
 
     for (int axis = 0; axis < 2; axis++) {
 
-        ivec2 stride = axis == 0 ? ivec2(2, 0) : ivec2(0, 2);
+        int scale = int(VolumeScale());
+        ivec2 stride = axis == 0 ? ivec2(scale, 0) : ivec2(0, scale);
         float before = texelFetch(sceneDepth, clamp(pixel - stride, ivec2(0), limit), 0).r;
         float after = texelFetch(sceneDepth, clamp(pixel + stride, ivec2(0), limit), 0).r;
         float a = before > 0.0 ? abs(ViewDistance(before) - distance) : 1e30;
@@ -54,12 +55,12 @@ float DepthSpread(ivec2 pixel, float depth, float distance) {
 
 }
 
-// Depth-aware upsample of the half-resolution volumes; blending gives scene * transmittance + light.
+// Depth-aware upsample of the reduced-resolution volumes; blending gives scene * transmittance + light.
 void main() {
 
     ivec2 size = textureSize(volumeColor, 0);
-    // The resolved texels stand for the centres of their 2x2 blocks.
-    vec2 position = (gl_FragCoord.xy - 1.0) * 0.5;
+    // The resolved texels stand for the centres of their blocks.
+    vec2 position = gl_FragCoord.xy / VolumeScale() - 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 f = position - vec2(base);
 
@@ -94,7 +95,7 @@ void main() {
 
     }
 
-    // Where all four samples saw this pixel's surface (open sky, most of all), Catmull-Rom over the sixteen round them keeps cloud edges as sharp as the half-resolution march drew them, where a bilinear blend softened them by a texel; held within the four, it cannot ring.
+    // Where all four samples saw this pixel's surface (open sky, most of all), Catmull-Rom over the sixteen round them keeps cloud edges as sharp as the reduced-resolution march drew them, where a bilinear blend softened them by a texel; held within the four, it cannot ring.
     if (unmatched > 0.9) {
 
         vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));

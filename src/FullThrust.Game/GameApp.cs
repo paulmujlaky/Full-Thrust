@@ -403,6 +403,8 @@ public sealed class GameApp : IDisposable {
         _clouds = new CloudSource(_bodies, _origin, _weather);
         CloudPresets.Apply(cloudQuality, _clouds);
         _volumetrics.Interleaved = CloudPresets.Interleaved(cloudQuality);
+        _volumetrics.BudgetMs = CloudPresets.MarchBudgetMs(cloudQuality);
+        _volumetrics.RayBudget = CloudPresets.MarchRays(cloudQuality);
         _volumetrics.AddSource(_clouds);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
@@ -672,6 +674,18 @@ public sealed class GameApp : IDisposable {
         if (_volumetrics is not null && _terrain is not null) {
 
             _volumetrics.GroundBody = _terrain.SlotOf(_bodies.DominantBodyAt(_camera.Camera.Position, _clock.UniversalTime));
+
+        }
+
+        if (_volumetrics is not null) {
+
+            _volumetrics.MeasuredMs = _renderer.PassMs(_volumetrics);
+
+            if (_clouds is not null) {
+
+                _clouds.OverBudget = _volumetrics.OverBudget;
+
+            }
 
         }
 

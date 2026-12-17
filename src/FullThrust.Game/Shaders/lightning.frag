@@ -50,7 +50,8 @@ void main() {
     float airExtinction = weather.fog.x * 0.85 + rainScatter * 0.00018;
     float airTrans = exp(-boltDist * airExtinction);
     float coreClarity = clamp(cloudVisibility * airTrans, 0.0, 1.0);
-    float veilGlow = mix(pow(cloudVisibility, 0.45), 1.0, 0.12) * exp(-boltDist * airExtinction * 0.45);
+    // A channel buried in cloud shows only through the glow the volumetrics give it, never as a line drawn over the tops.
+    float veilGlow = pow(cloudVisibility, 0.6) * exp(-boltDist * airExtinction * 0.45);
 
     // Upper portion of a bolt softens naturally as it climbs up into the cloud base.
     float altitude = length(PlanetRelative(vWorldPos)) - BottomRadius();

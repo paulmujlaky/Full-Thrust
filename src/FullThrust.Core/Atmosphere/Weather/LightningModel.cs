@@ -27,9 +27,47 @@ public readonly record struct LightningSegment {
 
 }
 
+// A point on the simplified channel the cloud glow follows.
+public readonly record struct LightningKnot {
+
+    public double3 Position { get; init; }
+
+    public float Progress { get; init; }
+
+    // Starts a branch here instead of continuing from the previous knot.
+    public bool StartsBranch { get; init; }
+
+}
+
 public sealed class LightningBolt {
 
     public const int MaxSegments = 480;
+
+    // Trunk then branch knots, at most LightningModel.ChannelKnots.
+    public LightningKnot[] Channel { get; init; } = [];
+
+    // Metres the flash's light spreads through cloud round its channel.
+    public float GlowRadius { get; init; } = 3000;
+
+    // The latest return stroke by time, or -1 while the leader is still growing.
+    public int StrokeAt(double time) {
+
+        var since = time - StartTime - LeaderDuration;
+        var latest = -1;
+
+        for (var stroke = 0; stroke < StrokeCount; stroke++) {
+
+            if (since >= stroke * (0.07 + 0.06 * HashUnit(Seed, stroke + 17))) {
+
+                latest = stroke;
+
+            }
+
+        }
+
+        return latest;
+
+    }
 
     public LightningKind Kind { get; init; }
     public int BodyIndex { get; init; }
@@ -120,7 +158,12 @@ public sealed class LightningBolt {
 
 public sealed class LightningModel {
 
-    public const int MaxBolts = 4;
+    public const int MaxBolts = 8;
+
+    public const int ChannelKnots = 12;
+
+    private const int TrunkKnots = 6;
+    private const int ChannelBranches = 2;
 
     private readonly List<LightningBolt> _active = new(MaxBolts);
 
@@ -157,12 +200,17 @@ public sealed class LightningModel {
         var span = (endBody - startBody).Length();
         var mainWidth = kind == LightningKind.CloudToGround ? 1.45f : 1.1f;
 
-        BuildBranch(segments, startBody, endBody, upBody, span * 0.16, 6, mainWidth, 1.0f, 0, 0.0f, 1.0f, ref state);
+        // In-cloud channels spread sideways through the charge layers rather than wandering up and down through the whole storm.
+        var verticalKeep = kind == LightningKind.CloudToGround ? 1.0 : kind == LightningKind.Intracloud ? 0.45 : 0.25;
+
+        BuildBranch(segments, startBody, endBody, upBody, span * 0.16, 6, mainWidth, 1.0f, 0, 0.0f, 1.0f, verticalKeep, ref state);
 
         var strokes = 2 + (int)(NextUnit(ref state) * 2.9);
+
+        // In-cloud leaders creep at roughly 10^5 m/s, so a long crawler visibly travels across the anvil.
         var leaderDuration = kind == LightningKind.CloudToGround
             ? 0.055 + 0.035 * NextUnit(ref state)
-            : 0.085 + 0.055 * NextUnit(ref state);
+            : Math.Clamp(span / 1.1e5, 0.09, 0.5) * (0.8 + 0.4 * NextUnit(ref state));
 
         var duration = leaderDuration + 0.36 + 0.30 * NextUnit(ref state);
 
@@ -192,6 +240,8 @@ public sealed class LightningModel {
             CoronaColor = coronaColor,
 
             Segments = segments.ToArray(),
+            Channel = BuildChannel(segments),
+            GlowRadius = kind == LightningKind.CloudToGround ? 1500.0f : kind == LightningKind.Intracloud ? 1800.0f : 2100.0f,
 
         };
 
@@ -213,6 +263,7 @@ public sealed class LightningModel {
         int branchLevel,
         float p0,
         float p1,
+        double verticalKeep,
         ref ulong state) {
 
         if (output.Count >= LightningBolt.MaxSegments) {
@@ -259,11 +310,12 @@ public sealed class LightningModel {
         var ox = (NextUnit(ref state) * 2.0 - 1.0) * jitterScale;
         var oy = (NextUnit(ref state) * 2.0 - 1.0) * jitterScale;
         var along = 0.42 + 0.16 * NextUnit(ref state);
-        var mid = a + dir * along + sideA * ox + sideB * oy;
+        var offset = sideA * ox + sideB * oy;
+        var mid = a + dir * along + offset - up * (double3.Dot(offset, up) * (1.0 - verticalKeep));
         var pMid = p0 + (p1 - p0) * (float)along;
 
-        BuildBranch(output, a, mid, up, jitterScale * 0.56, depth - 1, width, intensity, branchLevel, p0, pMid, ref state);
-        BuildBranch(output, mid, b, up, jitterScale * 0.56, depth - 1, width * 0.96f, intensity, branchLevel, pMid, p1, ref state);
+        BuildBranch(output, a, mid, up, jitterScale * 0.56, depth - 1, width, intensity, branchLevel, p0, pMid, verticalKeep, ref state);
+        BuildBranch(output, mid, b, up, jitterScale * 0.56, depth - 1, width * 0.96f, intensity, branchLevel, pMid, p1, verticalKeep, ref state);
 
         if (branchLevel < 3 && depth >= 2 && output.Count < LightningBolt.MaxSegments - 24) {
 
@@ -273,16 +325,120 @@ public sealed class LightningModel {
 
                 var angle = NextUnit(ref state) * Math.Tau;
                 var spread = 0.28 + 0.48 * NextUnit(ref state);
-                var forkDir = double3.Normalize(axis * 0.8 + (sideA * Math.Cos(angle) + sideB * Math.Sin(angle)) * spread);
+                var forkDir = axis * 0.8 + (sideA * Math.Cos(angle) + sideB * Math.Sin(angle)) * spread;
+
+                forkDir = double3.Normalize(forkDir - up * (double3.Dot(forkDir, up) * (1.0 - verticalKeep)));
+
                 var forkLen = length * (0.36 + 0.42 * NextUnit(ref state));
                 var forkEnd = mid + forkDir * forkLen;
                 var forkEndProgress = Math.Min(pMid + (p1 - pMid) * 0.85f, 1.0f);
 
-                BuildBranch(output, mid, forkEnd, up, jitterScale * 0.46, Math.Max(depth - 2, 1), width * 0.48f, intensity * 0.56f, branchLevel + 1, pMid, forkEndProgress, ref state);
+                BuildBranch(output, mid, forkEnd, up, jitterScale * 0.46, Math.Max(depth - 2, 1), width * 0.48f, intensity * 0.56f, branchLevel + 1, pMid, forkEndProgress, verticalKeep, ref state);
 
             }
 
         }
+
+    }
+
+    // The trunk at even steps of progress, then the longest first-level forks as short polylines of their own.
+    private static LightningKnot[] BuildChannel(List<LightningSegment> segments) {
+
+        var knots = new List<LightningKnot>(ChannelKnots);
+        var target = 0;
+
+        for (var i = 0; i < segments.Count && target <= TrunkKnots - 1; i++) {
+
+            var segment = segments[i];
+
+            if (segment.BranchLevel != 0) {
+
+                continue;
+
+            }
+
+            if (knots.Count == 0) {
+
+                knots.Add(new LightningKnot { Position = segment.Start, Progress = segment.StartProgress });
+                target = 1;
+
+            }
+
+            if (segment.EndProgress >= target / (float)(TrunkKnots - 1) - 1e-4f) {
+
+                knots.Add(new LightningKnot { Position = segment.End, Progress = segment.EndProgress });
+                target++;
+
+            }
+
+        }
+
+        Span<(int First, int Last, double Reach)> forks = stackalloc (int, int, double)[ChannelBranches];
+        var forkCount = 0;
+        var runStart = -1;
+        var runEnd = -1;
+
+        for (var i = 0; i <= segments.Count; i++) {
+
+            // Finer forks are written between a fork's own pieces.
+            if (i < segments.Count && segments[i].BranchLevel >= 2) {
+
+                continue;
+
+            }
+
+            var continues = i < segments.Count && segments[i].BranchLevel == 1 && runEnd >= 0 && (segments[i].Start - segments[runEnd].End).LengthSquared() < 1.0;
+
+            if (continues) {
+
+                runEnd = i;
+
+                continue;
+
+            }
+
+            if (runStart >= 0) {
+
+                var reach = (segments[runEnd].End - segments[runStart].Start).Length();
+                var slot = forkCount < ChannelBranches ? forkCount++ : -1;
+
+                for (var f = 0; f < forkCount && slot < 0; f++) {
+
+                    if (forks[f].Reach < reach) {
+
+                        slot = f;
+
+                    }
+
+                }
+
+                if (slot >= 0) {
+
+                    forks[slot] = (runStart, runEnd, reach);
+
+                }
+
+            }
+
+            var starts = i < segments.Count && segments[i].BranchLevel == 1;
+
+            runStart = starts ? i : -1;
+            runEnd = starts ? i : -1;
+
+        }
+
+        for (var f = 0; f < forkCount; f++) {
+
+            var (first, last, _) = forks[f];
+            var middle = segments[(first + last) / 2];
+
+            knots.Add(new LightningKnot { Position = segments[first].Start, Progress = segments[first].StartProgress, StartsBranch = true });
+            knots.Add(new LightningKnot { Position = middle.End, Progress = middle.EndProgress });
+            knots.Add(new LightningKnot { Position = segments[last].End, Progress = segments[last].EndProgress });
+
+        }
+
+        return knots.ToArray();
 
     }
 

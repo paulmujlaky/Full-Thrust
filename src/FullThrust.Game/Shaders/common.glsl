@@ -86,10 +86,10 @@ layout(set = 0, binding = 0) uniform Frame {
     // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] each cascade's two lookups at the floating origin; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
     vec4 waves[10];
 
-    // x: the terrain slot of the body the volumes hang over, or -1.
+    // x: the terrain slot of the body the volumes hang over, or -1; y: render pixels per march texel across.
     vec4 volumeBody;
 
-    // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered.
+    // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered; w: frames rendered, wrapped.
     vec4 outputSize;
 
 } frame;
@@ -1065,6 +1065,32 @@ vec2 CloudShadowUv(vec3 worldPosition) {
 }
 
 // Sunlight left after crossing the cloud layer above a point: the shadow map near the camera, the weather map beyond it.
+// Render pixels per volume march texel across.
+float VolumeScale() {
+
+    return max(frame.volumeBody.y, 1.0);
+
+}
+
+// A per-pixel offset in [0, 1): interleaved gradient noise shifted to a fresh random place each frame, since a shift that advances steadily can keep pace with clouds sliding across the screen and leave its diagonal grain standing on them.
+float FrameDither(vec2 pixel) {
+
+    uvec3 v = uvec3(uint(frame.outputSize.w), 977u, 131u) * 1664525u + 1013904223u;
+
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+
+    vec2 p = pixel + vec2(v.xy & 255u);
+
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+
+}
+
 float CloudShadow(vec3 worldPosition) {
 
     return CloudShadow(worldPosition, 0.0);

@@ -26,6 +26,13 @@ public struct LightningVectors {
 
 }
 
+[InlineArray(LightningModel.MaxBolts * LightningModel.ChannelKnots)]
+public struct LightningKnotVectors {
+
+    private float4 _element;
+
+}
+
 // Mirrors MapKey in Shaders/weather_grid.comp (std430).
 [StructLayout(LayoutKind.Sequential)]
 public struct WeatherKey {
@@ -108,10 +115,16 @@ public struct WeatherState {
     public float4 MoonDirection;
     public float4 MoonIlluminance;
 
-    // Active lightning flashes: xyz render-local glow position, w brightness 0..1.
-    public LightningVectors LightningPos;
+    // Compacted flashes, then each one's channel: x brightness 0..1, y leader progress, z glow radius m, w stroke + seed fraction.
+    public LightningVectors LightningState;
 
-    // rgb HDR tint * intensity scale, w scatter radius in metres.
+    // rgb HDR tint * intensity, w channel knot count.
     public LightningVectors LightningColor;
+
+    // xyz render-local centre, w radius past which a flash lights nothing.
+    public LightningVectors LightningBounds;
+
+    // xyz render-local knot, w progress; a branch's first knot stores -(progress + 1).
+    public LightningKnotVectors LightningKnots;
 
 }

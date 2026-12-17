@@ -19,11 +19,13 @@ layout(push_constant) uniform Push {
 
 const int MaxSegments = 8;
 
-// Half resolution: each invocation marches the ray through the centre of its 2x2 block, the same every frame, in front-to-back order of primitives.
+// Reduced resolution: each invocation marches the ray through the centre of its block of render pixels, in front-to-back order of primitives.
 void main() {
 
     ivec2 size = imageSize(volumeColor);
     int stride = pc.interleave.z;
+    int scale = int(VolumeScale());
+    ivec2 inBlock = ivec2((scale - 1) / 2);
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * stride + pc.interleave.xy * (stride - 1);
 
     // Interleaved, the block's other pixels still need this frame's depth for the composite.
@@ -33,7 +35,7 @@ void main() {
 
         if (all(lessThan(texel, size))) {
 
-            imageStore(volumeDepth, texel, vec4(texelFetch(sceneDepth, min(texel * 2, ivec2(frame.viewport.xy) - 1), 0).r));
+            imageStore(volumeDepth, texel, vec4(texelFetch(sceneDepth, min(texel * scale + inBlock, ivec2(frame.viewport.xy) - 1), 0).r));
 
         }
 
@@ -45,7 +47,7 @@ void main() {
 
     }
 
-    ivec2 full = min(pixel * 2, ivec2(frame.viewport.xy) - 1);
+    ivec2 full = min(pixel * scale + inBlock, ivec2(frame.viewport.xy) - 1);
     float depth = texelFetch(sceneDepth, full, 0).r;
 
     int count = min(volumes.count.x, volumes.items.length());
@@ -59,8 +61,8 @@ void main() {
 
     }
 
-    // Through the centre of the 2x2 block, where the resolve keeps its history.
-    vec2 ndc = (vec2(pixel) * 2.0 + 1.0) * frame.viewport.zw * 2.0 - 1.0;
+    // Through the centre of the block, where the resolve keeps its history.
+    vec2 ndc = (vec2(pixel) + 0.5) * float(scale) * frame.viewport.zw * 2.0 - 1.0;
     vec3 view = vec3((ndc.x - frame.jitter.x) / frame.projection[0][0], (ndc.y - frame.jitter.y) / frame.projection[1][1], -1.0);
     vec3 direction = normalize(transpose(mat3(frame.view)) * view);
     vec3 origin = frame.cameraPosition.xyz;
@@ -150,8 +152,8 @@ void main() {
     float inverseDepth = 0.0;
     float depthWeight = 0.0;
 
-    // Each pixel starts its steps at its own offset, moved on every frame along the antialiasing sequence: the resolve then averages the steps away, where a fixed offset left their pattern standing on the screen while the clouds moved through it.
-    float jitter = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))) + frame.jitter.x * frame.viewport.x * 0.5 + 0.5);
+    // Each pixel starts its steps at its own offset, a fresh pattern every frame: the resolve then averages the steps away, where a fixed pattern stood on the screen as diagonal grain while the clouds moved through it.
+    float jitter = FrameDither(vec2(pixel));
 
     // What the pixel mostly shows moves with the craft (exhaust, plasma) or with the ground and air (clouds, smoke).
     float craftWeight = 0.0;

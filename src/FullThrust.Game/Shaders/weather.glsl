@@ -1,6 +1,7 @@
 // Weather state, biome fog, overcast lighting, and airglow shared across scene shaders (included via atmosphere.glsl).
 
-const int MaxLightningBolts = 4;
+const int MaxLightningBolts = 8;
+const int LightningKnots = 12;
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
@@ -33,10 +34,91 @@ layout(std430, set = 0, binding = 28) readonly buffer WeatherBlock {
     vec4 moonDirection;
     vec4 moonIlluminance;
 
-    vec4 lightningPos[MaxLightningBolts];
+    vec4 lightningState[MaxLightningBolts];
     vec4 lightningColor[MaxLightningBolts];
+    vec4 lightningBounds[MaxLightningBolts];
+    vec4 lightningKnots[MaxLightningBolts * LightningKnots];
 
 } weather;
+
+// How light diffuses from a channel through cloud, d in glow radii: a core that light scattered a few times keeps, under a broad halo that many-times-scattered light spreads kilometres wide.
+float LightningFalloff(float d) {
+
+    return 0.55 * exp(-1.4 * d) + 0.45 / pow(1.0 + 0.12 * d * d, 1.5);
+
+}
+
+// Light the flashing channels throw to p through cloud, rain and mist. Each stretch the leader has reached diffuses outwards from the channel itself, brightest round the advancing tip, and each return stroke relights the forks differently, so the glow travels and changes shape instead of blooming from a point. spread widens the diffusion, as optically thin ice and haze carry light further.
+vec3 LightningGlowAt(vec3 p, float spread) {
+
+    vec3 glow = vec3(0.0);
+    int count = int(weather.keyframe.w + 0.5);
+
+    for (int i = 0; i < MaxLightningBolts && i < count; i++) {
+
+        vec4 bounds = weather.lightningBounds[i];
+        vec3 offset = p - bounds.xyz;
+
+        float reachSquared = bounds.w * bounds.w * spread * spread;
+
+        if (dot(offset, offset) > reachSquared) {
+
+            continue;
+
+        }
+
+        vec4 state = weather.lightningState[i];
+        vec4 color = weather.lightningColor[i];
+        int knots = int(color.w + 0.5);
+        int first = i * LightningKnots;
+        float radius = state.z * spread;
+        float growing = 1.0 - step(0.999, state.y);
+        vec4 from = weather.lightningKnots[first];
+        float weight = 1.0;
+        float forks = 0.0;
+        float best = 0.0;
+
+        for (int k = 1; k < LightningKnots && k < knots; k++) {
+
+            vec4 to = weather.lightningKnots[first + k];
+
+            if (to.w < 0.0) {
+
+                forks += 1.0;
+                weight = 0.25 + 0.75 * fract(sin(forks * 17.13 + floor(state.w) * 5.71 + fract(state.w) * 91.7) * 43758.55);
+                from = vec4(to.xyz, -to.w - 1.0);
+
+                continue;
+
+            }
+
+            float reached = clamp((state.y - from.w) / max(to.w - from.w, 1e-4), 0.0, 1.0);
+
+            if (reached > 0.0) {
+
+                vec3 stretch = (to.xyz - from.xyz) * reached;
+                vec3 rel = p - from.xyz;
+                float h = clamp(dot(rel, stretch) / max(dot(stretch, stretch), 1.0), 0.0, 1.0);
+                float d = length(rel - stretch * h) / radius;
+                float tip = exp(-abs(state.y - mix(from.w, to.w, h * reached)) * 9.0);
+                float lit = weight * mix(1.0, 0.45 + 1.6 * tip, growing);
+
+                best = max(best, lit * LightningFalloff(d));
+
+            }
+
+            from = to;
+
+        }
+
+        // Faded out well inside the bolt's bounds, so the halo never ends on an edge.
+        glow += color.rgb * best * (1.0 - smoothstep(0.35, 1.0, dot(offset, offset) / reachSquared));
+
+    }
+
+    return glow;
+
+}
 
 // Precipitation rate 0..1 combining storm-map rain cores and general cloud depth.
 float WeatherPrecipitation(vec4 systems, vec4 storm) {
@@ -251,21 +333,9 @@ vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyI
     vec3 inscatter = skyIrradiance / (4.0 * PI) + sunIlluminance * (0.35 * phase + 0.65 / (4.0 * PI));
 
     // Active lightning flashes illuminate nearby rain/mist fog.
-    int bolts = int(weather.keyframe.w + 0.5);
+    if (weather.keyframe.w > 0.5) {
 
-    for (int i = 0; i < MaxLightningBolts && i < bolts; i++) {
-
-        float flash = weather.lightningPos[i].w;
-
-        if (flash > 0.01) {
-
-            vec3 midPos = camera + direction * (0.5 * (a + end));
-            float d = length(weather.lightningPos[i].xyz - midPos);
-            float rad = max(weather.lightningColor[i].w, 1000.0);
-
-            inscatter += weather.lightningColor[i].rgb * exp(-d / (rad * 1.4)) * (0.04 / PI);
-
-        }
+        inscatter += LightningGlowAt(camera + direction * (0.5 * (a + end)), 1.4) * (0.04 / PI);
 
     }
 

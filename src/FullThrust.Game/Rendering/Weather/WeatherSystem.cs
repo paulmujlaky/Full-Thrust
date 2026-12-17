@@ -11,6 +11,14 @@ public sealed class WeatherSystem {
     private const double LightningMinReach = 1200;
     private const double LightningMaxReach = 14000;
 
+    // Above this the eye sees storms across its horizon, and flashes spread over every storm in view rather than round its own ground point.
+    private const double StormWideAltitude = 30000;
+
+    // Flashes a minute from a fully developed convective cell, and the cloud base and top assumed for storms the probe cannot see.
+    private const double StormCellFlashRate = 20;
+    private const double StormBase = 1200;
+    private const double StormTop = 12500;
+
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
 
@@ -214,7 +222,7 @@ public sealed class WeatherSystem {
 
         var up = double3.Normalize(local);
 
-        SpawnBolt(centre, body, up, _manualSeed++ * 7919ul + (ulong)(Time * 1000), preferredKind);
+        SpawnBolt(body, up, _manualSeed++ * 7919ul + (ulong)(Time * 1000), preferredKind);
 
     }
 
@@ -286,6 +294,13 @@ public sealed class WeatherSystem {
 
     public void AddLightningLights(PointLights lights) {
 
+        // From high up the ground under a storm is hidden and the cloud glow carries the flash; a bare point light would mirror off the sea as a disc.
+        if (Altitude > StormWideAltitude) {
+
+            return;
+
+        }
+
         var bolts = Lightning.ActiveBolts;
 
         for (var i = 0; i < bolts.Count; i++) {
@@ -302,13 +317,13 @@ public sealed class WeatherSystem {
             var originLocal = BoltPointToLocal(bolt, bolt.GlowOriginBody);
             var intensity = bolt.CoreColor * (flash * 2.8e9f);
 
-            lights.Add(originLocal, 380.0f, intensity);
+            lights.Add(originLocal, 380.0f, intensity, default, true);
 
             if (bolt.Kind == LightningKind.CloudToGround && flash > 0.15f) {
 
                 var impactLocal = BoltPointToLocal(bolt, bolt.GroundImpactBody);
 
-                lights.Add(impactLocal, 120.0f, bolt.CoreColor * (flash * 6.5e8f));
+                lights.Add(impactLocal, 120.0f, bolt.CoreColor * (flash * 6.5e8f), default, true);
 
             }
 
@@ -321,30 +336,60 @@ public sealed class WeatherSystem {
         var bolts = Lightning.ActiveBolts;
         var count = 0;
 
-        for (var i = 0; i < LightningModel.MaxBolts; i++) {
+        // Shaders walk only the first Keyframe.W slots, so the flashing bolts are packed to the front.
+        for (var i = 0; i < bolts.Count && count < LightningModel.MaxBolts; i++) {
 
-            if (i < bolts.Count) {
+            var bolt = bolts[i];
+            var flash = bolt.EvaluateFlash(Time, out var leader, out _);
 
-                var bolt = bolts[i];
-                var flash = bolt.EvaluateFlash(Time);
-                var pos = BoltPointToLocal(bolt, bolt.GlowOriginBody);
-                var radius = bolt.Kind == LightningKind.AnvilCrawler ? 7500.0f : bolt.Kind == LightningKind.Intracloud ? 5500.0f : 4200.0f;
+            if (flash <= 0.01f || bolt.Channel.Length < 2) {
 
-                state.LightningPos[i] = new float4(pos, flash);
-                state.LightningColor[i] = new float4(bolt.CoronaColor * (flash * 140000.0f), radius);
-
-                if (flash > 0.01f) {
-
-                    count++;
-
-                }
-
-            } else {
-
-                state.LightningPos[i] = default;
-                state.LightningColor[i] = default;
+                continue;
 
             }
+
+            var knots = Math.Min(bolt.Channel.Length, LightningModel.ChannelKnots);
+            var first = count * LightningModel.ChannelKnots;
+            var centre = float3.Zero;
+
+            for (var k = 0; k < knots; k++) {
+
+                var knot = bolt.Channel[k];
+                var local = BoltPointToLocal(bolt, knot.Position);
+
+                state.LightningKnots[first + k] = new float4(local, knot.StartsBranch ? -(knot.Progress + 1.0f) : knot.Progress);
+                centre += local;
+
+            }
+
+            centre /= knots;
+
+            var reach = 0.0f;
+
+            for (var k = 0; k < knots; k++) {
+
+                var knot = state.LightningKnots[first + k];
+
+                reach = MathF.Max(reach, (new float3(knot.X, knot.Y, knot.Z) - centre).Length());
+
+            }
+
+            var stroke = bolt.StrokeAt(Time);
+            var seed = (float)LightningBolt.HashUnit(bolt.Seed, 31);
+
+            state.LightningState[count] = new float4(flash, leader, bolt.GlowRadius, Math.Max(stroke, 0) + seed);
+            state.LightningColor[count] = new float4(bolt.CoronaColor * (flash * 55000.0f), knots);
+            state.LightningBounds[count] = new float4(centre, reach + bolt.GlowRadius * 9.0f);
+
+            count++;
+
+        }
+
+        for (var i = count; i < LightningModel.MaxBolts; i++) {
+
+            state.LightningState[i] = default;
+            state.LightningColor[i] = default;
+            state.LightningBounds[i] = default;
 
         }
 
@@ -591,8 +636,8 @@ public sealed class WeatherSystem {
         var precip = Math.Max(Local.W, Nearby.X * 0.45f);
         var liquidRain = precip * (1.0f - SnowFraction) * (1.0f - DustFraction);
 
-        // Wetness rises quickly in liquid rain and dries slowly depending on biome warmth & aridity.
-        var drySeconds = CurrentBiome == WeatherBiome.AridDesert ? 900.0 : 5400.0;
+        // Wetness rises quickly in liquid rain and dries depending on biome warmth & aridity.
+        var drySeconds = CurrentBiome == WeatherBiome.AridDesert ? 600.0 : 1800.0;
         var targetWet = Math.Max(_regime.Wetness * region * (1.0 - SnowFraction) * (1.0 - DustFraction), Math.Min(liquidRain * 1.65, 1.0));
         var decayedWet = Wetness * Math.Exp(-dt / drySeconds);
 
@@ -600,10 +645,11 @@ public sealed class WeatherSystem {
             ? Math.Clamp(WetnessOverride, 0.0f, 1.0f)
             : (float)Math.Clamp(Math.Max(targetWet, decayedWet), 0.0, 1.0);
 
-        // Puddles fill more slowly than surface dampening and persist in flat hollows after heavy rain.
-        var targetPuddle = Math.Max(_regime.Puddles * region * (1.0 - SnowFraction) * (1.0 - DustFraction), Math.Clamp((liquidRain - 0.12) * 1.35 * profile.PuddleRetention, 0.0, 1.0));
+        // Puddles fill only from rain falling here, not a shower somewhere in the surrounding 25 km, more slowly than the ground dampens; they soak away within minutes of it stopping, the shallow sheets first.
+        var rainHere = Local.W * (1.0f - SnowFraction) * (1.0f - DustFraction);
+        var targetPuddle = Math.Max(_regime.Puddles * region * (1.0 - SnowFraction) * (1.0 - DustFraction), Math.Clamp((rainHere - 0.12) * 1.35 * profile.PuddleRetention, 0.0, 1.0));
         var puddleFillRate = dt > 0 ? 1.0 - Math.Exp(-dt / 45.0) : 1.0;
-        var puddleDrain = Math.Exp(-dt / (drySeconds * 0.7));
+        var puddleDrain = Math.Exp(-dt / (drySeconds * 0.25));
 
         if (PuddleOverride >= 0.0f) {
 
@@ -697,21 +743,9 @@ public sealed class WeatherSystem {
 
     private void UpdateLightning(double3 centre, CelestialBody body, double3 up, double altitude, double region) {
 
-        if (!AutoLightning || altitude > 65000) {
-
-            return;
-
-        }
-
-        var profile = BiomeClimateProfile.For(CurrentBiome);
-        var presetRate = _regime.LightningRate * region;
-        var convective = Math.Clamp((LocalStorm.W - 0.15) * 1.4, 0.0, 1.0) * Math.Clamp(LocalStorm.Y + LocalStorm.X * 0.5, 0.0, 1.0);
-        var stormRate = convective * 18.0 * profile.LightningScale * StormIntensityScale;
-        var rate = Math.Max(presetRate, stormRate) * Math.Clamp(LightningRateScale, 0.0f, 5.0f);
-
         var slot = Math.Floor(Time * 10);
 
-        if (rate <= 0 || slot == _flashSlot) {
+        if (!AutoLightning || slot == _flashSlot) {
 
             return;
 
@@ -719,21 +753,120 @@ public sealed class WeatherSystem {
 
         _flashSlot = slot;
 
-        var roll = Hash(slot, 1);
+        var wide = altitude > StormWideAltitude;
+        var horizon = Math.Acos(body.Radius / (body.Radius + Math.Max(altitude, 0.0)));
+        var rate = (wide ? StormWideRate(up, horizon) : LocalLightningRate(region)) * Math.Clamp(LightningRateScale, 0.0f, 5.0f);
+        var expected = rate / 600.0;
 
-        if (roll >= rate / 600.0) {
+        // A second flash a slot lets a horizon full of storms flicker faster than the slots tick.
+        for (var n = 0; n < 2; n++) {
 
-            return;
+            if (rate <= 0 || Hash(slot, 1 + n * 7) >= expected - n) {
+
+                continue;
+
+            }
+
+            var seed = (ulong)(long)slot * 0x9E3779B97F4A7C15ul ^ (ulong)Settings.Seed * 0xD1B54A32D192ED03ul ^ (ulong)n * 0x94D049BB133111EBul;
+
+            if (wide) {
+
+                var spot = StormWideSpot(up, horizon, seed);
+
+                SpawnBoltAt(body, spot, seed, null, StormBase, StormTop, 0.3);
+
+            } else {
+
+                SpawnBolt(body, up, seed, null);
+
+            }
 
         }
 
-        var seed = (ulong)(long)slot * 0x9E3779B97F4A7C15ul ^ (ulong)Settings.Seed * 0xD1B54A32D192ED03ul;
+    }
 
-        SpawnBolt(centre, body, up, seed, null);
+    private double LocalLightningRate(double region) {
+
+        var profile = BiomeClimateProfile.For(CurrentBiome);
+        var presetRate = _regime.LightningRate * region;
+        var convective = Math.Clamp((LocalStorm.W - 0.15) * 1.4, 0.0, 1.0) * Math.Clamp(LocalStorm.Y + LocalStorm.X * 0.5, 0.0, 1.0);
+
+        return Math.Max(presetRate, convective * 18.0 * profile.LightningScale * StormIntensityScale);
 
     }
 
-    private void SpawnBolt(double3 centre, CelestialBody body, double3 up, ulong seed, LightningKind? forcedKind) {
+    // Flashes a minute from the storms within reach of the eye: the preset region's and each convective cell's.
+    private double StormWideRate(double3 up, double horizon) {
+
+        var total = 0.0;
+
+        for (var i = 0; i <= StormWeatherModel.ConvectiveCount; i++) {
+
+            total += StormWeight(i, up, horizon, out _, out _);
+
+        }
+
+        return total;
+
+    }
+
+    private double3 StormWideSpot(double3 up, double horizon, ulong seed) {
+
+        var total = StormWideRate(up, horizon);
+        var pick = LightningBolt.HashUnit(seed, 11) * total;
+        var stormCentre = up;
+        var radius = 0.0;
+
+        for (var i = 0; i <= StormWeatherModel.ConvectiveCount; i++) {
+
+            pick -= StormWeight(i, up, horizon, out stormCentre, out radius);
+
+            if (pick <= 0) {
+
+                break;
+
+            }
+
+        }
+
+        var refAxis = Math.Abs(stormCentre.Y) < 0.9 ? double3.UnitY : double3.UnitX;
+        var east = double3.Normalize(double3.Cross(refAxis, stormCentre));
+        var north = double3.Cross(stormCentre, east);
+        var angle = LightningBolt.HashUnit(seed, 12) * Math.Tau;
+        var reach = radius * Math.Sqrt(LightningBolt.HashUnit(seed, 13));
+
+        return double3.Normalize(stormCentre + (east * Math.Cos(angle) + north * Math.Sin(angle)) * reach);
+
+    }
+
+    // Index ConvectiveCount is the preset region; the rest are the model's convective cells. Angles are radians on the unit sphere of the weather frame.
+    private double StormWeight(int index, double3 up, double horizon, out double3 stormCentre, out double radius) {
+
+        double weight;
+
+        if (index == StormWeatherModel.ConvectiveCount) {
+
+            stormCentre = _regionCentre;
+            radius = Settings.RegionRadius * 0.4;
+            weight = RegionStrength > 0 ? _regime.LightningRate * StormIntensityScale : 0.0;
+
+        } else {
+
+            var cell = Model.ConvectiveCells[index];
+
+            stormCentre = StormWeatherModel.Direction(cell.Latitude, cell.Longitude);
+            radius = cell.CoreRadius * 1.6;
+            weight = cell.Intensity * StormCellFlashRate * StormIntensityScale;
+
+        }
+
+        var angle = Math.Acos(Math.Clamp(double3.Dot(up, stormCentre), -1.0, 1.0));
+
+        return weight > 0 && angle < horizon + radius ? weight : 0.0;
+
+    }
+
+    private void SpawnBolt(CelestialBody body, double3 up, ulong seed, LightningKind? forcedKind) {
 
         var angle = LightningBolt.HashUnit(seed, 2) * Math.Tau;
         var reach = LightningMinReach + (LightningMaxReach - LightningMinReach) * Math.Sqrt(LightningBolt.HashUnit(seed, 3));
@@ -742,17 +875,26 @@ public sealed class WeatherSystem {
         var north = double3.Cross(up, east);
         var offset = (east * Math.Cos(angle) + north * Math.Sin(angle)) * reach;
         var spotDir = double3.Normalize(up * body.Radius + offset);
-        var toWorld = doubleQuat.Conjugate(WeatherFrame);
+        var baseAlt = Math.Max(Nearby.Z, 1100.0);
+
+        SpawnBoltAt(body, spotDir, seed, forcedKind, baseAlt, Math.Max(Nearby.W, baseAlt + 4500.0), 0.55);
+
+    }
+
+    // spotDir is a unit direction in the weather frame; groundShare is the share of flashes that reach the ground.
+    private void SpawnBoltAt(CelestialBody body, double3 spotDir, ulong seed, LightningKind? forcedKind, double baseAlt, double topAlt, double groundShare) {
+
+        var refAxis = Math.Abs(spotDir.Y) < 0.9 ? double3.UnitY : double3.UnitX;
+        var east = double3.Normalize(double3.Cross(refAxis, spotDir));
+        var north = double3.Cross(spotDir, east);
 
         var kindRoll = LightningBolt.HashUnit(seed, 4);
-        var kind = forcedKind ?? (kindRoll < 0.55
+        var kind = forcedKind ?? (kindRoll < groundShare
             ? LightningKind.CloudToGround
-            : kindRoll < 0.85
+            : kindRoll < groundShare + (1.0 - groundShare) * 0.6
                 ? LightningKind.Intracloud
                 : LightningKind.AnvilCrawler);
 
-        var baseAlt = Math.Max(Nearby.Z, 1100.0);
-        var topAlt = Math.Max(Nearby.W, baseAlt + 4500.0);
         var startHeight = kind == LightningKind.AnvilCrawler
             ? Math.Clamp(topAlt * 0.76, 6500.0, 10500.0)
             : baseAlt + 1200.0 + 2600.0 * LightningBolt.HashUnit(seed, 5);
@@ -767,22 +909,20 @@ public sealed class WeatherSystem {
 
             if (body.Terrain is PlanetTerrain terrain) {
 
-                var bodyDir = weatherToBody * spotDir;
-
-                groundAlt = Math.Max(terrain.GroundHeight(bodyDir), 0.0);
+                groundAlt = Math.Max(terrain.GroundHeight(weatherToBody * spotDir), 0.0);
 
             }
 
             var driftAngle = LightningBolt.HashUnit(seed, 6) * Math.Tau;
             var drift = (east * Math.Cos(driftAngle) + north * Math.Sin(driftAngle)) * (250.0 + 650.0 * LightningBolt.HashUnit(seed, 7));
-            var hitDir = double3.Normalize(spotDir * body.Radius + drift);
 
-            endLocal = hitDir * (body.Radius + groundAlt);
+            endLocal = double3.Normalize(spotDir * body.Radius + drift) * (body.Radius + groundAlt);
 
         } else {
 
+            // Intracloud flashes run several kilometres; anvil crawlers spread tens of kilometres through the canopy.
             var arcAngle = LightningBolt.HashUnit(seed, 6) * Math.Tau;
-            var arcSpan = kind == LightningKind.AnvilCrawler ? 3600.0 + 4800.0 * LightningBolt.HashUnit(seed, 7) : 1800.0 + 3200.0 * LightningBolt.HashUnit(seed, 7);
+            var arcSpan = kind == LightningKind.AnvilCrawler ? 12000.0 + 28000.0 * LightningBolt.HashUnit(seed, 7) : 4000.0 + 8000.0 * LightningBolt.HashUnit(seed, 7);
             var endDir = double3.Normalize(spotDir * body.Radius + (east * Math.Cos(arcAngle) + north * Math.Sin(arcAngle)) * arcSpan);
             var endHeight = startHeight + (LightningBolt.HashUnit(seed, 8) - 0.45) * 1800.0;
 

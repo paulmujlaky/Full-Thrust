@@ -26,7 +26,7 @@ public struct ResolvePush {
 
 }
 
-// Ray-marches every volume source at half resolution after the opaque scene, accumulates it over frames, and Composite blends it in.
+// Ray-marches every volume source at reduced resolution after the opaque scene, accumulates it over frames, and Composite blends it in.
 public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUniformsWriter {
 
     public const int Capacity = 96;
@@ -172,13 +172,15 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _resolveSets[1] = Descriptors.Allocate(device, _resolvePool, _resolveLayout);
         _resolve = new ComputeKernel(device, shaders, "volumetric_resolve.comp", frames.SetLayout, _resolveLayout, ByteSize.Of<ResolvePush>());
 
-        var half = Half(target.Extent);
+        _extent = target.Extent;
 
-        _color = new RenderTexture(device, "VolumeColor", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
-        _depth = new RenderTexture(device, "VolumeDepth", VkFormat.R32SFloat, half.Width, half.Height);
-        _distance = new RenderTexture(device, "VolumeDistance", VkFormat.R32G32SFloat, half.Width, half.Height);
-        _history[0] = new RenderTexture(device, "VolumeHistory0", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
-        _history[1] = new RenderTexture(device, "VolumeHistory1", VkFormat.R16G16B16A16SFloat, half.Width, half.Height);
+        var reduced = Reduced(target.Extent, Scale);
+
+        _color = new RenderTexture(device, "VolumeColor", VkFormat.R16G16B16A16SFloat, reduced.Width, reduced.Height);
+        _depth = new RenderTexture(device, "VolumeDepth", VkFormat.R32SFloat, reduced.Width, reduced.Height);
+        _distance = new RenderTexture(device, "VolumeDistance", VkFormat.R32G32SFloat, reduced.Width, reduced.Height);
+        _history[0] = new RenderTexture(device, "VolumeHistory0", VkFormat.R16G16B16A16SFloat, reduced.Width, reduced.Height);
+        _history[1] = new RenderTexture(device, "VolumeHistory1", VkFormat.R16G16B16A16SFloat, reduced.Width, reduced.Height);
 
         WriteDescriptors();
 
@@ -198,6 +200,17 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     // Marches one pixel of each 2x2 block a frame, a quarter of the cost, and lets the resolve fill the others from history.
     public bool Interleaved { get; set; }
+
+    // GPU milliseconds the march may take before the clouds shed sun steps, as above and inside storms; only the preset interleaves, as switching it with the eye's speed made the clouds' grain crawl and change.
+    public double BudgetMs { get; set; }
+
+    // The march's measured GPU time, fed each frame by whoever owns the profiler.
+    public double MeasuredMs { get; set; }
+
+    public bool OverBudget => _overBudget;
+
+    private bool _overBudget;
+    private int _budgetHold;
 
     public VolumeNoise Noise => _noise;
 
@@ -225,7 +238,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         Lights.Fill(ref uniforms, enabled);
-        uniforms.VolumeBody = new float4(GroundBody, 0, 0, 0);
+        uniforms.VolumeBody = new float4(GroundBody, Scale, 0, 0);
 
         foreach (var source in _sources) {
 
@@ -254,17 +267,52 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     }
 
-    private static VkExtent2D Half(VkExtent2D extent) => new() { Width = Math.Max(1, (extent.Width + 1) / 2), Height = Math.Max(1, (extent.Height + 1) / 2) };
+    // Render pixels per march texel across: two, or more on screens large enough that half resolution would cast more rays than RayBudget.
+    public int Scale { get; private set; } = 2;
+
+    // Rays a full march may cast; zero keeps half resolution.
+    public int RayBudget {
+
+        get => _rayBudget;
+
+        set {
+
+            _rayBudget = value;
+            OnResize(_extent);
+
+        }
+
+    }
+
+    private int _rayBudget;
+    private VkExtent2D _extent;
+
+    private static int ScaleFor(VkExtent2D extent, int rays) {
+
+        if (rays <= 0) {
+
+            return 2;
+
+        }
+
+        return Math.Max(2, (int)Math.Round(Math.Sqrt((double)extent.Width * extent.Height / rays)));
+
+    }
+
+    private static VkExtent2D Reduced(VkExtent2D extent, int scale) => new() { Width = Math.Max(1, (extent.Width + scale - 1) / scale), Height = Math.Max(1, (extent.Height + scale - 1) / scale) };
 
     public void OnResize(VkExtent2D extent) {
 
-        var half = Half(extent);
+        _extent = extent;
+        Scale = ScaleFor(extent, _rayBudget);
 
-        _color.Resize(half.Width, half.Height);
-        _depth.Resize(half.Width, half.Height);
-        _distance.Resize(half.Width, half.Height);
-        _history[0].Resize(half.Width, half.Height);
-        _history[1].Resize(half.Width, half.Height);
+        var reduced = Reduced(extent, Scale);
+
+        _color.Resize(reduced.Width, reduced.Height);
+        _depth.Resize(reduced.Width, reduced.Height);
+        _distance.Resize(reduced.Width, reduced.Height);
+        _history[0].Resize(reduced.Width, reduced.Height);
+        _history[1].Resize(reduced.Width, reduced.Height);
         _historyValid = false;
 
         WriteDescriptors();
@@ -341,6 +389,8 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
+        UpdateBudget();
+
         var stride = Interleaved ? 2 : 1;
         var phase = Interleaved ? Phases[_phase++ % Phases.Length] : default;
         var interleave = new int4(phase.X, phase.Y, stride, 0);
@@ -406,6 +456,41 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         var t = 2 * float3.Cross(axis, v);
 
         return v + q.W * t + float3.Cross(axis, t);
+
+    }
+
+    // A march with fewer sun steps costs about this share of a full one, which says whether a full march would fit again.
+    private const double SunShedCostShare = 0.8;
+
+    // Frames each budget decision holds, so the smoothed timing settles and the switch never flickers at the budget's edge.
+    private const int BudgetHoldFrames = 90;
+
+    private void UpdateBudget() {
+
+        if (BudgetMs <= 0 || Interleaved) {
+
+            _overBudget = false;
+
+            return;
+
+        }
+
+        if (_budgetHold > 0) {
+
+            _budgetHold--;
+
+            return;
+
+        }
+
+        var over = _overBudget ? MeasuredMs / SunShedCostShare > BudgetMs * 0.85 : MeasuredMs > BudgetMs;
+
+        if (over != _overBudget) {
+
+            _overBudget = over;
+            _budgetHold = BudgetHoldFrames;
+
+        }
 
     }
 

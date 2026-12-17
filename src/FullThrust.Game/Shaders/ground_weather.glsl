@@ -41,19 +41,25 @@ vec2 PuddleDropLayer(vec2 coord, float time, float rate, float scale) {
             vec2 center = vec2(float(x), float(y)) + 0.18 + 0.64 * PuddleHash2(neighbor + floor(time / cycle + rnd.y) * 19.0);
             vec2 delta = frac - center;
             float dist = length(delta);
-            float radius = phase * 0.78;
+            float radius = phase * 1.05;
             float ringDist = dist - radius;
 
-            // Two-crest capillary wave packet decaying smoothly over the drop's life.
-            float envelope = exp(-ringDist * ringDist * 130.0) * (1.0 - phase) * smoothstep(0.0, 0.08, phase) * smoothstep(0.01, 0.08, dist);
+            // Two-crest capillary wave packet that widens and decays as it spreads, so rings from neighbouring cells overlap and interfere.
+            float spreadWidth = mix(150.0, 60.0, phase);
+            float envelope = exp(-ringDist * ringDist * spreadWidth) * (1.0 - phase) * (1.0 - phase) * smoothstep(0.0, 0.05, phase) * smoothstep(0.01, 0.06, dist);
 
             if (envelope > 1e-4) {
 
-                float wave = cos(ringDist * 42.0) * envelope;
+                float wave = cos(ringDist * mix(46.0, 30.0, phase)) * envelope;
 
                 slope += (delta / max(dist, 1e-3)) * wave;
 
             }
+
+            // The impact crater and rebound jet, for the first instant of each drop.
+            float crown = exp(-dist * dist * 900.0) * (1.0 - smoothstep(0.0, 0.12, phase));
+
+            slope += delta * crown * 60.0;
 
         }
 
@@ -143,7 +149,9 @@ void ApplyGroundWeather(
 
     }
 
-    float rainFade = 1.0 - smoothstep(1.2, 12.0, metresPerPixel);
+    // Pools grow and merge as they fill, until the heaviest rain leaves sheet water on flat ground; the larger ones stay visible further out.
+    float flood = smoothstep(0.35, 1.0, puddleFill);
+    float rainFade = 1.0 - smoothstep(mix(1.2, 3.0, flood), mix(12.0, 40.0, flood), metresPerPixel);
     float drySandDrain = 1.0 - 0.65 * sandWeight;
     float snowSuppress = 1.0 - smoothstep(0.15, 0.55, snowWeight);
     float effectiveWet = wetness * snowSuppress * (1.0 - 0.35 * forestShare);
@@ -162,8 +170,8 @@ void ApplyGroundWeather(
 
     }
 
-    // Puddles pool only on flat or gently sloped terrain hollows, never on steep hillsides.
-    float flatness = 1.0 - smoothstep(0.012, 0.062, tilt);
+    // Puddles pool only on flat or gently sloped terrain hollows, never on steep hillsides; the soft edge keeps the mesh's facets out of their outlines.
+    float flatness = 1.0 - smoothstep(0.015, 0.16, tilt);
 
     if (flatness <= 0.005) {
 
@@ -171,14 +179,20 @@ void ApplyGroundWeather(
 
     }
 
-    // Multi-scale organic basins: keep threshold above 0.50 so puddles remain discrete realistic pools rather than flooding the entire ground.
-    float macroBasin = DetailNoise(26.0 / puddleScale, 3.0, metresPerPixel);
-    float midBasin = DetailNoise(8.5 / puddleScale, 17.0, metresPerPixel);
-    float fineBasin = DetailNoise(2.4 / puddleScale, 43.0, metresPerPixel);
-    float basinField = macroBasin * 0.45 + midBasin * 0.37 + fineBasin * 0.18 - reliefD * 0.55 - patchy * 0.12;
+    // Fixed basins that only fill: the rising water line spreads the pools and, past the middle, joins them into standing sheets. Rescaling the basins with the fill instead reshaped every puddle as it filled or drained.
+    float macroWavelength = 40.0 / puddleScale;
+    float midWavelength = 11.0 / puddleScale;
+    float macroBasin = DetailNoise(macroWavelength, 3.0, metresPerPixel) - 0.5;
+    float midBasin = DetailNoise(midWavelength, 17.0, metresPerPixel) - 0.5;
+    float fineBasin = DetailNoise(2.4 / puddleScale, 43.0, metresPerPixel) - 0.5;
+    // Summed value noise huddles round its mean, so the field is stretched back out before the fill threshold cuts it, by as much as the octaves a pixel still resolves have lost; otherwise each octave's fade with distance drew a ring where pools grew or shrank.
+    float macroShown = 0.45 * (1.0 - smoothstep(0.25 * macroWavelength, 0.5 * macroWavelength, metresPerPixel));
+    float midShown = 0.38 * (1.0 - smoothstep(0.25 * midWavelength, 0.5 * midWavelength, metresPerPixel));
+    float stretch = 1.6 * 0.589 / max(sqrt(macroShown * macroShown + midShown * midShown), 0.2);
+    float basinField = 0.5 + (macroBasin * 0.45 + midBasin * 0.38) * stretch + fineBasin * 0.12 - reliefD * 0.4 - patchy * 0.12;
 
-    float puddleSupply = clamp(puddleFill * flatness * snowSuppress * drySandDrain * (1.0 - 0.65 * forestShare), 0.0, 1.0);
-    float threshold = mix(0.76, 0.53, puddleSupply);
+    float puddleSupply = clamp(puddleFill * flatness * snowSuppress * drySandDrain * (1.0 - 0.35 * forestShare), 0.0, 1.0);
+    float threshold = mix(0.76, 0.53, puddleSupply) - 0.2 * flood * puddleSupply;
     float puddleDepth = clamp((basinField - threshold) / 0.15, 0.0, 1.0);
     float puddle = smoothstep(0.0, 0.6, puddleDepth) * rainFade;
 
@@ -196,7 +210,7 @@ void ApplyGroundWeather(
 
     // Level water normal with animated raindrop ripple rings and subtle wind-blown capillary ripples.
     vec3 waterNormal = up;
-    float rippleFade = 1.0 - smoothstep(0.06, 0.55, metresPerPixel);
+    float rippleFade = 1.0 - smoothstep(0.1, 1.1, metresPerPixel);
 
     if (rippleFade > 0.01) {
 
@@ -209,10 +223,19 @@ void ApplyGroundWeather(
 
         float dropRate = clamp(localRain * (1.0 - WeatherSnowFraction()) * (1.0 - WeatherDustFraction()), 0.0, 1.0);
 
+        // Heavy rain lands hundreds of drops a square metre a second: three sizes of cell keep every patch of water busy.
         if (dropRate > 0.03) {
 
-            rippleSlope += PuddleDropLayer(localPlane, rainTime, dropRate * 0.72, 1.55) * 0.075;
-            rippleSlope += PuddleDropLayer(localPlane + vec2(17.3, 9.1), rainTime * 1.18, dropRate * 0.58, 0.72) * 0.055;
+            float busy = clamp(dropRate * 1.3, 0.0, 1.0);
+
+            rippleSlope += PuddleDropLayer(localPlane, rainTime, busy, 3.4) * 0.07;
+            rippleSlope += PuddleDropLayer(localPlane + vec2(17.3, 9.1), rainTime * 1.18, busy * 0.9, 1.8) * 0.085;
+
+            if (rippleFade > 0.5) {
+
+                rippleSlope += PuddleDropLayer(localPlane + vec2(-5.7, 31.4), rainTime * 0.93, busy * 0.8, 0.95) * 0.07;
+
+            }
 
         }
 

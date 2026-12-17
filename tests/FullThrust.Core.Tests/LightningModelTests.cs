@@ -46,6 +46,33 @@ public class LightningModelTests {
     }
 
     [Fact]
+    public void ChannelFollowsTrunkThenBranchesWithinKnotBudget() {
+
+        var model = new LightningModel();
+        var bolt = model.Spawn(20.0, 7ul, LightningKind.AnvilCrawler, new double3(0, 9000, 0), new double3(30000, 9000, 0), double3.UnitY);
+        var channel = bolt.Channel;
+
+        Assert.InRange(channel.Length, 2, LightningModel.ChannelKnots);
+        Assert.False(channel[0].StartsBranch);
+        Assert.Equal(0f, channel[0].Progress);
+
+        var trunkEnd = Array.FindIndex(channel, k => k.StartsBranch);
+        var trunk = trunkEnd < 0 ? channel : channel[..trunkEnd];
+
+        Assert.Equal(1f, trunk[^1].Progress, 3);
+
+        for (var i = 1; i < trunk.Length; i++) {
+
+            Assert.True(trunk[i].Progress > trunk[i - 1].Progress);
+
+        }
+
+        // Crawlers spread through the canopy: the channel stays within a couple of kilometres of its height while running thirty across.
+        Assert.All(channel, k => Assert.InRange(k.Position.Y, 6000.0, 12000.0));
+
+    }
+
+    [Fact]
     public void ActiveBoltCountCapsAtMaxBolts() {
 
         var model = new LightningModel();

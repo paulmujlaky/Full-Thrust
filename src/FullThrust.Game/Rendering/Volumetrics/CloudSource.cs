@@ -47,6 +47,11 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
     public int SunSteps { get; set; } = 5;
 
+    // Steps towards the sun while the march is over its GPU budget: the first keep their places and the last spans the rest, so only light from deep inside coarsens.
+    public int BudgetSunSteps { get; set; } = 3;
+
+    public bool OverBudget { get; set; }
+
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         if (!enabled || !Visible || _nearestDistance == double.MaxValue) {
@@ -177,7 +182,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
         return new VolumePrimitive {
 
-            Kind = new int4((int)VolumeKind.CloudLayer, MarchSteps, SunSteps, 0),
+            Kind = new int4((int)VolumeKind.CloudLayer, MarchSteps, OverBudget ? Math.Min(BudgetSunSteps, SunSteps) : SunSteps, SunSteps),
             Position = new float4(_origin.ToLocal(center), outer),
             Axis = new float4((float)rotation.X, (float)rotation.Y, (float)rotation.Z, (float)rotation.W),
             Medium = new float4(1, 1, 1, (float)clouds.Extinction),

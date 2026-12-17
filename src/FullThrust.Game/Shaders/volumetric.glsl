@@ -680,6 +680,19 @@ float CloudOuter(VolumePrimitive v) {
 
 void CloudColumnFields(VolumePrimitive v, inout CloudColumn c, vec3 drifted, float r);
 
+// The anvil canopy's top in a column, before its billows: flat at the tropopause over tens of kilometres, swelling into the overshooting dome over the updraft and heaving gently with the mesoscale groups.
+float AnvilTop(CloudColumn c) {
+
+    return min(mix(0.86, 0.9, c.anvil) + 0.075 * smoothstep(0.55, 0.95, c.core) + (c.size - 0.5) * 0.05 + (c.grain - 0.5) * 0.03, 0.995);
+
+}
+
+float AnvilBottom(CloudColumn c) {
+
+    return mix(0.7, 0.56, c.anvil);
+
+}
+
 // The column over body, a point of the body-fixed frame at radius r; cover below 0.01 leaves the rest clear.
 CloudColumn CloudColumnAt(VolumePrimitive v, vec3 body, float r) {
 
@@ -784,7 +797,7 @@ void CloudColumnFields(VolumePrimitive v, inout CloudColumn c, vec3 drifted, flo
 
     // Standard fair/frontal clouds occupy the lower half of the 12.4 km troposphere shell; storm cores and anvils soar to the tropopause.
     float standardTop = mix(0.06, 0.56, depth * depth * 0.45 + depth * 0.55) * mix(1.0, (0.48 + 0.62 * towers) * mix(0.82, 1.15, size), heaped);
-    float stormTop = max(c.anvil * 0.93, c.core * (0.86 + 0.14 * smoothstep(0.35, 0.85, towers)));
+    float stormTop = max(c.anvil > 0.04 ? AnvilTop(c) + 0.035 : 0.0, c.core * (0.86 + 0.14 * smoothstep(0.35, 0.85, towers)));
 
     c.top = clamp(max(standardTop, stormTop), 0.06, 1.0);
 
@@ -940,9 +953,10 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
     vec3 drifted = CloudDrifted(QuaternionRotate(v.axis, relative));
     float scale = v.params2.z;
 
-    float billowWeight = cloudBillows ? 1.0 - smoothstep(0.08, 0.35, volumeFootprint * scale) : 0.0;
-    float heapWeight = 1.0 - smoothstep(0.1, 0.4, volumeFootprint * scale);
-    float detailWeight = cloudBillows ? 1.0 - smoothstep(0.15, 0.5, volumeFootprint * v.params2.w) : 0.0;
+    // Each octave gives way only once a pixel spans a third of its wavelength or more: fading features still several pixels across made the field reshape whenever the eye drew nearer or further.
+    float billowWeight = cloudBillows ? 1.0 - smoothstep(0.3, 0.65, volumeFootprint * scale) : 0.0;
+    float heapWeight = 1.0 - smoothstep(1.0, 2.0, volumeFootprint * scale);
+    float detailWeight = cloudBillows ? 1.0 - smoothstep(0.3, 0.65, volumeFootprint * v.params2.w) : 0.0;
 
     float heap = CloudHeap(v, column, drifted, r);
     float u = clamp(h / max(top, 0.02), 0.0, 1.0);
@@ -997,7 +1011,8 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
 
         if (column.core > 0.04 && h > -0.018 && h < 1.01) {
 
-            float coreTop = 0.84 + 0.16 * smoothstep(0.35, 0.92, column.core);
+            // Most of the core stops under the anvil; only its heart punches through as the overshooting dome.
+            float coreTop = mix(0.8, 0.88, smoothstep(0.35, 0.8, column.core)) + 0.1 * smoothstep(0.75, 0.98, column.core);
             float uCore = clamp((h + 0.015) / max(coreTop + 0.015, 0.1), 0.0, 1.0);
             float coreBase = smoothstep(0.0, 0.045, uCore);
 
@@ -1024,16 +1039,16 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
         // 3. Glaciated Anvil Canopy (Incus) & trailing Mammatus pouches.
         float anvilDensity = 0.0;
 
-        if (column.anvil > 0.04 && h > 0.46 && h < 0.98) {
+        if (column.anvil > 0.04 && h > 0.46 && h < 1.0) {
 
-            float anvilBottom = mix(0.66, 0.56, column.anvil);
-            float anvilTop = mix(0.84, 0.94, column.anvil);
+            float anvilBottom = AnvilBottom(column);
+            float anvilTop = AnvilTop(column);
 
             // Mammatus pouches: smooth downward-bulging cellular lobes hanging from the underside of mature anvils away from the updraft core.
             float mammatusMask = smoothstep(0.32, 0.82, column.anvil) * (1.0 - smoothstep(0.25, 0.65, column.core));
             float mammatusDrop = 0.0;
 
-            if (mammatusMask > 0.04 && h < 0.70 && billowWeight > 0.0) {
+            if (mammatusMask > 0.04 && h < 0.72 && billowWeight > 0.0) {
 
                 vec3 mamCoord = drifted * scale * 2.15;
                 float lobes = 1.0 - UniformWorley(ShapeNoise(CloudTurnB * mamCoord + 0.19, 2.15 * scale).g, ShapeBlur(2.15 * scale));
@@ -1042,10 +1057,11 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
 
             }
 
-            // Modulate anvil ceiling & base with 3D billows so the anvil top undulates organically instead of forming a razor-flat plane that slices into radial step bands.
-            float topUndulate = (shapeNoiseValue - 0.5) * 0.095;
-            float lowEdge = smoothstep(anvilBottom - mammatusDrop - 0.03, anvilBottom + 0.09, h - topUndulate * 0.5);
-            float flatCap = 1.0 - smoothstep(anvilTop - 0.13, anvilTop + 0.03, h + topUndulate);
+            // The top is a sharp lumpy surface a few hundred metres deep, boiling where the billows rise, rather than a haze that thins over kilometres.
+            float lumps = (shapeNoiseValue - 0.5) * 0.06;
+            float lowEdge = smoothstep(anvilBottom - mammatusDrop - 0.03, anvilBottom + 0.09, h - lumps * 0.5);
+            float below = anvilTop + lumps - h;
+            float flatCap = smoothstep(-0.004, 0.025, below);
 
             // Anvil ice fibres stretch downwind along upper-level shear rather than forming round cauliflower lumps.
             vec3 shear = length(weather.upperWind.xyz) > 0.1 ? normalize(weather.upperWind.xyz) : vec3(1.0, 0.0, 0.0);
@@ -1055,15 +1071,18 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
                 ? UniformPerlinWorley(ShapeNoise(CloudTurnA * shearedPos * 0.85 + 0.43, 0.85 * scale).r, ShapeBlur(0.85 * scale))
                 : 0.55;
 
-            float anvilEnv = column.anvil * lowEdge * flatCap * mix(0.72, 1.0, smoothstep(0.2, 0.8, heap));
+            // The cap cuts the canopy after its fibres are carved, so the top is a surface rather than kilometres of thinning fringe that grazing rays would wade through.
+            float anvilEnv = column.anvil * lowEdge * step(-0.004, below) * mix(0.72, 1.0, smoothstep(0.2, 0.8, heap));
 
             if (anvilEnv > 0.0) {
 
                 float fibrous = clamp(Remap(mix(shapeNoiseValue, iceFibres, 0.65), 1.0 - anvilEnv * 1.18, 1.0, 0.0, 1.0), 0.0, 1.0);
 
-                // Higher interior optical density converges rays above storm anvils in far fewer steps without losing soft wispy edges.
-                anvilDensity = fibrous * 1.18;
-                iceMix = max(iceMix, clamp(anvilDensity * 2.0, 0.0, 1.0));
+                // Glaciated ice is optically thin inside, so the fibres show from within; the top skin stays dense, so rays from above stop in it quickly.
+                float skin = 1.0 - smoothstep(0.015, 0.08, below);
+
+                anvilDensity = fibrous * flatCap * mix(0.6, 1.3, skin);
+                iceMix = max(iceMix, clamp(fibrous * 2.0, 0.0, 1.0));
                 stormDark = max(stormDark, mammatusMask * (1.0 - smoothstep(anvilBottom - 0.06, anvilBottom + 0.08, h)) * 0.4);
 
             }
@@ -1099,25 +1118,47 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
         cloudIce = iceMix;
         cloudStormDark = clamp(stormDark + column.precip * (1.0 - smoothstep(0.0, 0.28, h)) * 0.55, 0.0, 1.0);
 
-        if (density > 0.02 && detailWeight > 0.0) {
+        // Erosion past the pixel's reach keeps its mean depth rather than easing off, so cloud far off is cut back as much as the same cloud up close.
+        if (density > 0.02 && cloudBillows) {
 
-            vec3 d = drifted.zxy * v.params2.w + weather.detailDrift.zxy;
-            vec4 detail = DetailNoise(d, v.params2.w);
-            float fbm = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
-            float fineWeight = 1.0 - smoothstep(0.05, 0.18, volumeFootprint * v.params2.w);
+            float fbm = 0.5;
 
-            if (fineWeight > 0.0) {
+            if (detailWeight > 0.0) {
 
-                float fine = DetailNoise(CloudTurnA * d * 2.8 + 0.41, 2.8 * v.params2.w).r;
+                vec3 d = drifted.zxy * v.params2.w + weather.detailDrift.zxy;
+                vec4 detail = DetailNoise(d, v.params2.w);
 
-                fbm = mix(fbm, fbm * 0.58 + fine * 0.42, fineWeight);
+                fbm = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
+
+                float fineWeight = 1.0 - smoothstep(0.11, 0.23, volumeFootprint * v.params2.w);
+
+                if (fineWeight > 0.0) {
+
+                    float fine = DetailNoise(CloudTurnA * d * 2.8 + 0.41, 2.8 * v.params2.w).r;
+
+                    fbm = mix(fbm, fbm * 0.58 + fine * 0.42, fineWeight);
+
+                    // Within a kilometre or so, as when flying through a cloud, a still finer octave keeps the wisps from melting into a blur.
+                    float closeWeight = 1.0 - smoothstep(0.035, 0.076, volumeFootprint * v.params2.w);
+
+                    if (closeWeight > 0.0) {
+
+                        float close = DetailNoise(CloudTurnB * d * 8.5 + 0.77, 8.5 * v.params2.w).r;
+
+                        fbm = mix(fbm, fbm * 0.7 + close * 0.3, closeWeight);
+
+                    }
+
+                }
+
+                fbm = mix(0.5, fbm, detailWeight);
 
             }
 
             float crowned = smoothstep(0.08, 0.42, cloudHeight);
             float detailShape = mix(fbm, 1.0 - fbm, crowned);
             // Ice anvils keep softer fibrous erosion; liquid cumulus & storm turrets carve sharp cauliflower edges.
-            float erode = mix(mix(0.32, 0.56, heaped), 0.22, iceMix) * detailWeight;
+            float erode = mix(mix(0.32, 0.56, heaped), 0.22, iceMix);
 
             density = clamp(Remap(density, detailShape * erode * (1.0 - 0.35 * density), 1.0, 0.0, 1.0), 0.0, 1.0);
             density = smoothstep(0.0, mix(0.92, 0.84, heaped), density);
@@ -1573,6 +1614,12 @@ vec3 PointLightScattering(VolumePrimitive v, vec3 p) {
 
     for (int i = 0; i < int(frame.lightCount.x); i++) {
 
+        if (v.kind.x == VolumeCloudLayer && frame.lightIntensities[i].w > 0.5) {
+
+            continue;
+
+        }
+
         vec3 toLight = frame.lightPositions[i].xyz - p;
         float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
 
@@ -1609,6 +1656,13 @@ void AccumulateSample(VolumeSample s, vec3 light, vec3 albedo, float t, float dt
 float CloudStep(VolumePrimitive v, float t) {
 
     return clamp(t * 3.0 / float(max(v.kind.y, 1)), 24.0, CloudThickness(v) * 0.3);
+
+}
+
+// A step into cloud of this optical depth: set by the cloud's own density, not the distance, but never finer than half the pixel's cone or a few metres.
+float SkinStep(float extinction, float t, float pixelAngle) {
+
+    return max(0.5 / max(extinction, 1e-6), max(t * pixelAngle * 0.5, 6.0));
 
 }
 
@@ -1649,43 +1703,21 @@ CloudSky CloudSkyAt(vec3 p) {
 
 }
 
-// Internal multi-scattered lightning illumination inside storm clouds and anvils.
-vec3 CloudLightningGlow(vec3 p, float core) {
+// Flash light round the channels at a cloud sample, before the sample's own share: glaciated anvils carry it further than liquid cores.
+vec3 CloudLightningGlow(vec3 p, float ice) {
 
-    int count = int(weather.keyframe.w + 0.5);
-
-    if (count <= 0) {
+    if (weather.keyframe.w < 0.5) {
 
         return vec3(0.0);
 
     }
 
-    vec3 glow = vec3(0.0);
-
-    for (int i = 0; i < MaxLightningBolts && i < count; i++) {
-
-        float flash = weather.lightningPos[i].w;
-
-        if (flash <= 0.01) {
-
-            continue;
-
-        }
-
-        float d = length(weather.lightningPos[i].xyz - p);
-        float radius = max(weather.lightningColor[i].w, 1200.0);
-        float spread = exp(-d / radius) / (1.0 + 0.45 * (d / radius) * (d / radius));
-
-        glow += weather.lightningColor[i].rgb * spread * (0.55 + 0.65 * core);
-
-    }
-
-    return glow;
+    return LightningGlowAt(p, mix(0.85, 1.3, ice));
 
 }
 
-// Light a cloud sample scatters towards the eye: sunlit ice/water scattering, realistic multi-scattered ambient floor, and internal lightning glow.
-vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float sunDepth, float above, float core, float height, float cosTheta) {
+// Light a cloud sample scatters towards the eye: sunlit ice/water scattering, realistic multi-scattered ambient floor, and the flash glow the caller found round it.
+vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float sunDepth, float above, float core, float height, float cosTheta, vec3 flash) {
 
     // Lateral multiple scattering keeps deep 12 km storm undersides soft slate-grey rather than collapsing to black charcoal.
     float heightSky = mix(0.62, 1.0, smoothstep(0.0, 0.72, height));
@@ -1698,7 +1730,8 @@ vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float
     vec3 stormBaseTint = mix(vec3(1.0), vec3(0.84, 0.89, 0.94), cloudStormDark * 0.45);
     vec3 direct = CloudScattering(sunDepth, extinction, sky.sun, cosTheta, phaseG) * mix(1.0, 1.12, cloudIce);
 
-    return (direct + ambient) * stormBaseTint + PointLightScattering(v, p) + CloudLightningGlow(p, core);
+    // Dense cores glow hardest where the channel runs through them.
+    return (direct + ambient) * stormBaseTint + PointLightScattering(v, p) + flash * (0.55 + 0.65 * core);
 
 }
 
@@ -1712,6 +1745,8 @@ float CloudSunDepth(VolumePrimitive v, CloudColumn column, CloudSky sky, vec3 p)
     }
 
     int steps = max(v.kind.z, 1);
+    // Steps sit where the full count puts them even while the budget sheds some, the last stretching to the end: respaced, every self-shadow on screen moved when the budget switched.
+    int spacing = max(v.kind.w, steps);
     vec3 sun = sky.sunDirection;
     float footprint = volumeFootprint;
     bool savedBillows = cloudBillows;
@@ -1720,15 +1755,32 @@ float CloudSunDepth(VolumePrimitive v, CloudColumn column, CloudSky sky, vec3 p)
     float previous = 0.0;
     float depth = 0.0;
 
+    // In a broad anvil away from its tower the canopy is a slab: past the first step's own billows, light from above crosses only what is left of it, in closed form. Over storm tops this saves most of the sun's samples.
+    float thickness = CloudThickness(v);
+    float h = (length(p - v.params0.xyz) - (v.params0.w + v.params2.y + column.lift)) / thickness;
+    bool slab = column.anvil > 0.55 && column.core < 0.3 && h > AnvilBottom(column) + 0.03;
+
     for (int i = 0; i < steps; i++) {
 
-        float u = float(i + 1) / float(steps);
+        float u = i == steps - 1 ? 1.0 : float(i + 1) / float(spacing);
         float t = reach * u * u * u;
 
-        cloudBillows = (i == 0) && savedBillows;
+        // Billows only shade their neighbours where a pixel can see them.
+        cloudBillows = i == 0 && savedBillows;
         volumeFootprint = max(footprint, max((t - previous) * 0.35, i == 0 ? 95.0 : 220.0));
         depth += CloudDensity(v, column, p + sun * (previous + t) * 0.5).extinction * (t - previous);
         previous = t;
+
+        if (slab) {
+
+            float remaining = max(AnvilTop(column) - h - previous * slant / thickness, 0.0) * thickness / slant;
+            float skinPath = min(remaining, 0.05 * thickness / slant);
+
+            depth += CloudExtinction(v, column.heaped, column.core) * (0.25 * (remaining - skinPath) + 0.55 * skinPath);
+
+            break;
+
+        }
 
         if (depth > 18.0) {
 
@@ -1766,7 +1818,7 @@ bool CloudNear(VolumePrimitive v, CloudColumn column, vec3 p, float span) {
 
     CloudColumnFields(v, column, drifted, r);
 
-    if (h + reach <= minH || h - reach > column.top + 0.1) {
+    if (h + reach <= minH || h - reach > column.top + 0.03) {
 
         return false;
 
@@ -1776,7 +1828,7 @@ bool CloudNear(VolumePrimitive v, CloudColumn column, vec3 p, float span) {
     if (column.anvil > 0.04 && column.core < 0.04) {
 
         float lowerTop = max(mix(0.06, 0.58, column.depth * column.depth * 0.45 + column.depth * 0.55), 0.14 * step(0.04, column.shelf));
-        float anvilLow = mix(0.66, 0.56, column.anvil) - 0.09;
+        float anvilLow = AnvilBottom(column) - 0.09;
 
         if (h - reach > lowerTop + 0.02 && h + reach < anvilLow) {
 
@@ -1984,7 +2036,9 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     cloudIce = max(column.anvil * 0.9, column.core * 0.65) * (1.0 - under);
     cloudStormDark = max(column.shelf * 0.6, column.precip * 0.45) * under;
 
-    vec3 light = CloudLight(v, sky, p, inside * fraction, sunDepth, 0.0, 0.0, mix(0.45, 1.0, 1.0 - under), dot(direction, sky.sunDirection)) * bright;
+    // From afar a flash is the cloud it lights, so the sheet's relief and cover shape it rather than a smooth disc.
+    vec3 flash = CloudLightningGlow(p, cloudIce) * mix(0.5, 1.2, fraction) * (0.2 + 1.6 * pow(clamp(orbitalRelief, 0.0, 1.0), 1.5));
+    vec3 light = CloudLight(v, sky, p, inside * fraction, sunDepth, 0.0, 0.0, mix(0.45, 1.0, 1.0 - under), dot(direction, sky.sunDirection), flash) * bright;
     float weight = result.transmittance * (1.0 - transmittance);
 
     result.luminance += weight * v.medium.rgb * light;
@@ -1998,12 +2052,16 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 // Metres between the columns a march describes along its ray: the fields in them are several kilometres across and more.
 const float CloudColumnReach = 1500.0;
 
-// Clouds: strides probe for cloud and skip clear air, fine steps take over inside it, and the sun is traced from every second sample. Where a ray starts within its first step changes every frame, so the resolve averages the steps away instead of the eye seeing them crawl.
+// Climb and run after which a march finds its sun and sky again: a low sun dims by several per cent over a hundred metres of height, but hardly at all over kilometres of ground.
+const float CloudSkyRise = 150.0;
+const float CloudSkyReach = 4000.0;
+
+// Clouds: strides probe for cloud and skip clear air, fine steps take over inside it, and the sun is traced from every sample the eye still sees into, every third deeper in. Where a ray starts within its first step changes every frame, so the resolve averages the steps away instead of the eye seeing them crawl.
 void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
 
     const int Stride = 4;
 
-    float pixelAngle = 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
+    float pixelAngle = 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
     int budget = max(v.kind.y, 1);
 
     // A shell crossed in a few steps of the distance law is cut finer, or it would be all edge.
@@ -2024,13 +2082,19 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     float cosTheta = 0.0;
     float knot = -1e30;
     float reach = CloudColumnReach;
-    float skyAt = -1e30;
+    vec3 skyPoint = origin;
+    float skyRadius = -1e30;
     float sunDepth = 0.0;
+    vec3 lastLight = vec3(0.0);
+    VolumeSample last = VolumeSample(0.0, vec3(0.0));
     int sinceSun = 2;
     int clear = Stride;
     int lit = 0;
     float lastExtinction = 0.0;
     float clearStep = 0.0;
+    bool flashing = weather.keyframe.w > 0.5;
+    vec3 flash = vec3(0.0);
+    vec3 flashAt = vec3(1e30);
 
     for (int i = 0; i < budget + 128 && t < exit && lit < budget; i++) {
 
@@ -2039,10 +2103,11 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         float nearEnter = 1.0 - smoothstep(crossing * 0.5, crossing * 2.0, t - enter);
         float plain = mix(law, min(law, finest), nearEnter);
 
-        // Keep fine skin steps near one mean free path on entry, then accelerate quickly inside optically thick storm decks for high FPS above storms.
-        float skinStep = lastExtinction > 1e-6 ? mix(min(plain, 24.0 + t * 0.008), plain, smoothstep(0.2, 0.65, 1.0 - result.transmittance)) : plain;
+        // Steps into a cloud's skin hold about half an optical depth whatever the distance, so the light a pixel shows comes from the same depth near or far and each frame's offset lands in the same skin; once inside, they lengthen quickly through thick storm decks.
+        float skinStep = lastExtinction > 1e-6 ? mix(min(plain, SkinStep(lastExtinction, t, pixelAngle)), plain, smoothstep(0.2, 0.65, 1.0 - result.transmittance)) : plain;
         float fine = skinStep * (1.0 + 3.0 * (1.0 - result.transmittance));
-        float footprint = max(t * pixelAngle, min(law, shellFinest) * 0.15);
+        // Detail by distance alone: sized to the stretch of shell the ray crosses, the cloud reshaped whenever the eye moved within or past the layer.
+        float footprint = CloudFootprint(v, t, pixelAngle);
         bool probing = clear >= Stride;
         float span = probing ? plain * float(Stride) : fine;
         vec3 p = origin + direction * (probing ? min(t + 0.5 * span, exit) : t);
@@ -2102,7 +2167,7 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
             float lo = t - clearStep;
             float hi = t;
 
-            for (int r = 0; r < 2; r++) {
+            for (int r = 0; r < 3; r++) {
 
                 float midT = 0.5 * (lo + hi);
                 vec3 midP = origin + direction * midT;
@@ -2129,6 +2194,13 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         }
 
+        // The first sample in a cloud stands for no more than its skin, or its light would come from deeper the further off the cloud is.
+        if (lastExtinction <= 1e-6 && s.extinction > 1e-6) {
+
+            dt = min(dt, SkinStep(s.extinction, sampleAt, pixelAngle));
+
+        }
+
         t = sampleAt + dt;
 
         if (s.extinction <= 1e-6) {
@@ -2148,17 +2220,23 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         float ice = cloudIce;
         float stormDark = cloudStormDark;
 
-        if (t - skyAt > 4.0 * CloudColumnReach) {
+        float radius = length(PlanetRelative(p));
+        vec3 skyOffset = p - skyPoint;
+
+        // Sun and sky are found again wherever the march has climbed or sunk a little or run on a few kilometres: held over a stretch counted from the first cloud the ray met, far cloud took its light from a height that moved with the eye.
+        if (abs(radius - skyRadius) > CloudSkyRise || dot(skyOffset, skyOffset) > CloudSkyReach * CloudSkyReach) {
 
             sky = CloudSkyAt(p);
             cosTheta = dot(direction, sky.sunDirection);
-            skyAt = t;
+            skyPoint = p;
+            skyRadius = radius;
 
         }
 
-        int sunCadence = result.transmittance < 0.35 ? 3 : 2;
+        // Every sample traces its own sun while the cloud still shows: borrowing a neighbour's put bright and dark specks wherever each frame's offset made it borrow.
+        int sunCadence = result.transmittance > 0.35 ? 1 : 3;
 
-        if (sinceSun >= sunCadence || (result.transmittance > 0.45 && s.extinction * dt > 0.3)) {
+        if (sinceSun >= sunCadence) {
 
             sunDepth = CloudSunDepth(v, column, sky, p);
             sinceSun = 0;
@@ -2173,7 +2251,18 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         sinceSun++;
         lit++;
 
-        AccumulateSample(s, CloudLight(v, sky, p, s.extinction, sunDepth, above, core, height, cosTheta), v.medium.rgb, sampleAt, dt, result);
+        // Flash glow changes over the channel's kilometres, so it is found again only after the march moves a hundred and fifty metres.
+        if (flashing && dot(p - flashAt, p - flashAt) > 22500.0) {
+
+            flash = CloudLightningGlow(p, ice);
+            flashAt = p;
+
+        }
+
+        lastLight = CloudLight(v, sky, p, s.extinction, sunDepth, above, core, height, cosTheta, flash);
+        last = s;
+
+        AccumulateSample(s, lastLight, v.medium.rgb, sampleAt, dt, result);
 
         lastExtinction = s.extinction;
 
@@ -2188,10 +2277,12 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
     }
 
-    // Out of samples inside a cloud, the rest of it still stands before the sky and the sun: taken at the last sample's density across what is left of the layer's depth.
+    // Out of samples inside a cloud, the rest of it still stands before the sky and the sun, at the last sample's density and lit as it was across what is left of the layer's depth: left unlit, where the samples ran out showed as a dark seam that moved with the eye.
     if (lit >= budget && lastExtinction > 0.0 && t < exit) {
 
-        result.transmittance *= exp(-lastExtinction * min(exit - t, CloudThickness(v)));
+        float rest = min(exit - t, CloudThickness(v));
+
+        AccumulateSample(last, lastLight, v.medium.rgb, t + 0.5 * rest, rest, result);
 
     }
 
@@ -2211,7 +2302,7 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
     if (v.kind.x == VolumeCloudLayer) {
 
         // Once a pixel spans whole heaps the march only averages them, so far cloud is drawn as a sheet sooner for strong high-altitude FPS.
-        float footprint = enter * 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
+        float footprint = enter * 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
         float sheet = smoothstep(0.18, 0.32, footprint * v.params2.z);
 
         VolumeResult sheeted = result;
@@ -2239,7 +2330,7 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
 
     }
 
-    float pixelAngle = 4.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
+    float pixelAngle = 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
 
     // Shells step no finer than they need: 60 m up close, about a pixel's footprint further away.
     float stepLength = max(60.0, enter * pixelAngle * 0.35);

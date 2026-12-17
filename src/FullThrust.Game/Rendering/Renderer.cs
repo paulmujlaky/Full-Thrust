@@ -130,7 +130,19 @@ public sealed class Renderer : IDisposable {
 
     public IReadOnlyList<IRenderPass> Passes => _passes;
 
+    // Smoothed GPU milliseconds of a pass over recent frames, or zero for one not profiled.
+    public double PassMs(IRenderPass pass) {
+
+        var index = _passes.IndexOf(pass);
+
+        return index >= 0 && index < GpuProfiler.MaxScopes ? Profiler.ScopeMs(index) : 0;
+
+    }
+
     public long FramesRendered { get; private set; }
+
+    // Shaders see the frame count wrapped here, a multiple of every dither cycle and exact in a float.
+    private const int FrameIndexWrap = 1024;
 
     // Milliseconds the last frame spent blocked on the GPU: its fence and image acquire, and presentation.
     public double WaitMs { get; private set; }
@@ -408,7 +420,7 @@ public sealed class Renderer : IDisposable {
             Exposure = new float4(lighting.Exposure, lighting.Ev100, (float)Math.Clamp(double.IsNaN(_previousSeconds) ? 0 : Seconds - _previousSeconds, 0, 0.25), (float)(Seconds % 3600.0)),
 
             Viewport = new float4(Hdr.Extent.Width, Hdr.Extent.Height, 1.0f / Hdr.Extent.Width, 1.0f / Hdr.Extent.Height),
-            OutputSize = new float4(Swapchain.Extent.Width, Swapchain.Extent.Height, Hdr.Extent.Height / (float)Swapchain.Extent.Height, 0),
+            OutputSize = new float4(Swapchain.Extent.Width, Swapchain.Extent.Height, Hdr.Extent.Height / (float)Swapchain.Extent.Height, FramesRendered % FrameIndexWrap),
 
             PreviousViewProjection = _previousViewProjection,
             UnjitteredViewProjection = unjittered,

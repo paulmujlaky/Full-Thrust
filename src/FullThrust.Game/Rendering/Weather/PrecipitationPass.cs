@@ -3,6 +3,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Terrain;
 
 namespace FullThrust.Game.Rendering.Weather;
 
@@ -29,6 +30,13 @@ public sealed class PrecipitationPass : IRenderPass, IResizeListener {
     private readonly VkDescriptorSet _set;
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
+
+    private const double RateEaseSeconds = 1.2;
+
+    private float _rain;
+    private float _snow;
+    private double _lastTime;
+    private bool _started;
 
     public unsafe PrecipitationPass(DeviceEx device, ShaderLibrary shaders, HdrTarget target, VkDescriptorSetLayout frameLayout, WeatherSystem weather) {
 
@@ -98,11 +106,25 @@ public sealed class PrecipitationPass : IRenderPass, IResizeListener {
 
     public void Record(in FrameContext frame) {
 
-        var belowCloud = (float)Math.Clamp((_weather.Nearby.Z - _weather.Altitude) / 350.0, 0.0, 1.0);
-        var lowAltitude = (float)Math.Clamp((2200.0 - _weather.Altitude) / 700.0, 0.0, 1.0);
+        var altitude = _weather.Altitude;
+        var cloudBase = _weather.Nearby.Z;
 
-        var rainRate = _weather.RainRate * belowCloud;
-        var snowRate = _weather.SnowRate * belowCloud;
+        // Rain thins through the lowest few hundred metres of cloud, where it forms, rather than stopping dead at the base.
+        var falling = (float)(1.0 - Noise.SmoothStep(cloudBase - 600.0, cloudBase + 450.0, altitude));
+        var lowAltitude = (float)Math.Clamp((2200.0 - altitude) / 700.0, 0.0, 1.0);
+
+        // The probe reads back a frame late and steps between map texels; easing hides both as a shower building or passing.
+        var dt = Math.Clamp(_weather.Time - _lastTime, 0.0, 0.25);
+        var ease = _started ? (float)(1.0 - Math.Exp(-dt / RateEaseSeconds)) : 1.0f;
+
+        _started = true;
+
+        _lastTime = _weather.Time;
+        _rain += (_weather.RainRate * falling - _rain) * ease;
+        _snow += (_weather.SnowRate * falling - _snow) * ease;
+
+        var rainRate = _rain;
+        var snowRate = _snow;
         var dustRate = _weather.DustRate * lowAltitude;
         var total = Math.Max(Math.Max(rainRate, snowRate), dustRate);
 
