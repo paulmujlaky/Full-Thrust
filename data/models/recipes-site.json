@@ -1,0 +1,16 @@
+{
+  // Launch site structures (credits in site/NOTICE.md). Fetch the Poly Haven sources first, then regenerate with:
+  // dotnet run --project tools/FullThrust.ModelGen -- build data/models/recipes-site.json
+  "models": [
+    // Service tower framed in code, skinned with Poly Haven texture sets; its arm reaches along +X towards the pad.
+    { "output": "site/service-tower.glb", "type": "tower", "length": 60, "diameter": 8, "deckSpacing": 12, "reach": 10, "tileMetres": 2, "maxTextureSize": 2048, "materials": { "frame": "polyhaven/rusty_painted_metal", "deck": "polyhaven/metal_plate" } },
+
+    // Props cropped and simplified from Poly Haven models at their real size, stood on y = 0.
+    { "output": "site/work-light.glb", "type": "crop", "source": "polyhaven/flood_lights/flood_lights_1k.gltf", "cropMin": [-2.5, -0.1, -0.95], "cropMax": [-1.6, 2, 0.45], "fit": "ground", "decimate": 8000, "maxTextureSize": 512 },
+    { "output": "site/concrete-barrier.glb", "type": "crop", "source": "polyhaven/concrete_road_barrier/concrete_road_barrier_1k.gltf", "fit": "ground", "decimate": 3000, "maxTextureSize": 512 },
+    { "output": "site/utility-box.glb", "type": "crop", "source": "polyhaven/utility_box_01/utility_box_01_1k.gltf", "fit": "ground", "maxTextureSize": 512 },
+    { "output": "site/generator.glb", "type": "crop", "source": "polyhaven/portable_generator/portable_generator_1k.gltf", "fit": "ground", "decimate": 6000, "maxTextureSize": 512 },
+    { "output": "site/gas-bottle.glb", "type": "crop", "source": "polyhaven/propane_tank/propane_tank_1k.gltf", "fit": "ground", "maxTextureSize": 512 },
+    { "output": "site/barrel.glb", "type": "crop", "source": "polyhaven/Barrel_01/Barrel_01_1k.gltf", "fit": "ground", "maxTextureSize": 512 }
+  ]
+}

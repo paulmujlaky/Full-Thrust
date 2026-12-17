@@ -18,6 +18,9 @@ layout(push_constant) uniform Push {
 
 } pc;
 
+// How much brighter than the open sky an unseen direction may stay: sunlit cloud and lit ground beat the clear-sky model by a few times, stale daylight by thousands.
+const float UnseenCeiling = 16.0;
+
 void main() {
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
@@ -45,6 +48,12 @@ void main() {
     }
 
     vec4 result = mix(stored, fallback, pc.params.y);
+
+    // Unseen, a direction keeps what was last seen there, but never far brighter than the open sky now: daylight held through dusk or a time warp lit structures for a minute into the night.
+    float held = dot(result.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float ceiling = dot(fallback.rgb, vec3(0.2126, 0.7152, 0.0722)) * UnseenCeiling;
+
+    result.rgb *= held > ceiling ? ceiling / held : 1.0;
     vec4 clip = frame.viewProjection * vec4(direction, 0.0);
 
     if (clip.w > 0.0) {

@@ -12,7 +12,7 @@ public sealed class Recipe {
     // Relative to data/models.
     public string Output { get; set; } = "";
 
-    // crop, plant, scanned-tree.
+    // crop, plant, scanned-tree, tower.
     public string Type { get; set; } = "";
 
     public double Length { get; set; }
@@ -84,5 +84,17 @@ public sealed class Recipe {
 
     // scanned-tree: wood triangles whose edges are all shorter than this, in metres, are twigs and go into the cards; 0 keeps all wood as mesh.
     public double TwigEdge { get; set; }
+
+    // tower: a Poly Haven texture set folder per material slot (frame, deck), relative to data/models.
+    public Dictionary<string, string> Materials { get; set; } = [];
+
+    // tower: metres of surface one texture tile covers.
+    public double TileMetres { get; set; } = 2;
+
+    // tower: height between service decks; 0 for none.
+    public double DeckSpacing { get; set; }
+
+    // tower: length of the access arm reaching out along +X; 0 for none.
+    public double Reach { get; set; }
 
 }

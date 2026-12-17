@@ -1,6 +1,7 @@
 param(
-    # Poly Haven model ids (CC0) used as scatter sources; see data/models/scatter/NOTICE.md.
+    # Poly Haven model ids (CC0) used as scatter and launch site sources; see data/models/scatter/NOTICE.md and data/models/site/NOTICE.md.
     [string[]]$Id = @(
+        'flood_lights', 'concrete_road_barrier', 'utility_box_01', 'portable_generator', 'propane_tank', 'Barrel_01',
         'boulder_01', 'rock_07', 'rock_09', 'stone_01', 'rock_moss_set_01', 'rock_moss_set_02', 'namaqualand_boulder_02', 'namaqualand_boulder_05',
         'moon_rock_01', 'moon_rock_02', 'moon_rock_03', 'moon_rock_04', 'moon_rock_05', 'moon_rock_06', 'moon_rock_07',
         'dead_tree_trunk', 'tree_stump_01', 'tree_stump_02', 'dry_branches_medium_01', 'bark_debris_01',

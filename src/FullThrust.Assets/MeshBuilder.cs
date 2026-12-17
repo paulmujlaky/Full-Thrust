@@ -239,7 +239,7 @@ public sealed class MeshBuilder {
     }
 
     // A straight strut between two points with a square cross-section.
-    public void Strut(float3 from, float3 to, float width, int material) {
+    public void Strut(float3 from, float3 to, float width, int material, float uvMetres = 1) {
 
         var axis = to - from;
         var length = axis.Length();
@@ -255,7 +255,7 @@ public sealed class MeshBuilder {
         var matrix = float4x4.CreateFromQuaternion(rotation) * float4x4.CreateTranslation(from);
         var h = width * 0.5f;
 
-        Box(new float3(-h, 0, -h), new float3(h, length, h), material, matrix);
+        Box(new float3(-h, 0, -h), new float3(h, length, h), material, matrix, uvMetres);
 
     }
 

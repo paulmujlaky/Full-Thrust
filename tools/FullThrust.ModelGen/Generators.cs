@@ -13,6 +13,7 @@ public static class Generators {
             "crop" => SourceModel.Import(recipe, modelsRoot),
             "plant" => Botanical.Build(recipe),
             "scanned-tree" => TreeScan.Build(recipe, modelsRoot),
+            "tower" => Structures.Tower(recipe, modelsRoot),
             _ => throw new InvalidDataException($"{recipe.Output}: unknown recipe type '{recipe.Type}'."),
 
         };

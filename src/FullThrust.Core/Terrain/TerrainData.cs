@@ -119,6 +119,25 @@ public sealed class SiteData {
     // Areas kept clear of ground scatter: the pad, its roads and service yards.
     public List<ClearingData> Clearings { get; set; } = [];
 
+    // Models stood on the graded ground: towers, lights and service equipment.
+    public List<StructureData> Structures { get; set; } = [];
+
+}
+
+// A model placed in its site's frame, the one clearings use: x and z across the ground, y up, metres from the site centre.
+public sealed class StructureData {
+
+    // Defaults to the model's file name.
+    public string Name { get; set; } = "";
+
+    // Relative to data/models.
+    public string Model { get; set; } = "";
+
+    public double[] Position { get; set; } = [0, 0, 0];
+
+    // Turn about the site's up axis.
+    public double YawDeg { get; set; }
+
 }
 
 // One stage of a body's generator: its type picks the layer, the other properties tune it.

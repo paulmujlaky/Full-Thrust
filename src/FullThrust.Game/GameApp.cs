@@ -210,13 +210,6 @@ public sealed class GameApp : IDisposable {
 
         var system = CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, options.SystemFile)));
 
-        // Sites are graded for the structures that stand on them; with none placed the ground stays natural.
-        foreach (var definition in system.Bodies) {
-
-            definition.Terrain?.Sites.Clear();
-
-        }
-
         _bodies = CelestialSystemLoader.Build(system, new KeplerPropagator());
 
         if (!Glfw.Init()) {
@@ -266,6 +259,7 @@ public sealed class GameApp : IDisposable {
 
         _scene = new BodyScene(_bodies);
         _scene.Populate(_world, _clock.UniversalTime);
+        SiteScene.Populate(_world, _bodies, _models);
 
         _camera = new CameraController(_input, new Camera(), _bodies);
 
