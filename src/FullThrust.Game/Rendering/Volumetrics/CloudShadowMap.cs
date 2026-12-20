@@ -33,7 +33,8 @@ public sealed class CloudShadowMap : IRenderPass {
         _clouds = clouds;
         _size = size;
 
-        _texture = new RenderTexture(device, "CloudShadowMap", VkFormat.R16SFloat, size, size, 1);
+        // r: transmittance; g, b: where along the sunlight the cloud begins and ends, weighted by its opacity, so air above a cloud stays lit.
+        _texture = new RenderTexture(device, "CloudShadowMap", VkFormat.R16G16B16A16SFloat, size, size, 1);
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 

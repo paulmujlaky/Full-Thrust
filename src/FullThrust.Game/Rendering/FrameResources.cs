@@ -117,6 +117,9 @@ public struct FrameUniforms {
     // xy: the output's size; z: render pixels per output pixel; w: frames rendered, wrapped.
     public float4 OutputSize;
 
+    // x: 1 when the cloud march ran last frame, so CloudDistance holds what it saw and passes behind cloud may skip their shading; y: frames old its texels may be; z: time warp.
+    public float4 CloudCover;
+
 }
 
 [InlineArray(MaxBodies)]
@@ -184,13 +187,17 @@ public static class GlobalBindings {
     // Storm structure ring map: anvil canopy, convective core, shelf/scud, and precipitation/charge.
     public const int StormMap = 27;
 
+    // The air in front of the surface for high cameras, a texel per block of pixels: Rendering/SurfaceHaze.cs.
+    public const int SurfaceHaze = 28;
+    public const int SurfaceHazeTransmittance = 29;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 28;
+    public const int Count = 30;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 28;
+    public const int Weather = 30;
 
 }
 

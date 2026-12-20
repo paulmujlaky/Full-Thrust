@@ -212,26 +212,25 @@ DetailSample SampleDetail(int layer, vec3 position, vec3 dx, vec3 dy, vec3 norma
 
     w /= w.x + w.y;
 
-    vec4 albedo;
-    vec4 surface;
+    vec4 albedo = vec4(0.0);
+    vec4 surface = vec4(0.0);
+    vec3 normalOffset = vec3(0.0);
 
-    HexPlane(layer, PlaneCoords(position, major), PlaneCoords(dx, major), PlaneCoords(dy, major), scale, blur, sharpness, contrast, surfaced, albedo, surface);
+    // One call site for both planes: every inlined copy of the lattice and its six fetches costs registers across the whole shader.
+    int planes = w.y > 0.02 ? 2 : 1;
 
-    vec3 normalOffset = FromPlane(surface.xy, major) * w.x;
+    for (int k = 0; k < planes; k++) {
 
-    albedo *= w.x;
-    surface *= w.x;
+        int axis = k == 0 ? major : median;
+        float share = k == 0 ? w.x : w.y;
+        vec4 planeAlbedo;
+        vec4 planeSurface;
 
-    if (w.y > 0.02) {
+        HexPlane(layer, PlaneCoords(position, axis), PlaneCoords(dx, axis), PlaneCoords(dy, axis), scale, blur, sharpness, contrast, surfaced, planeAlbedo, planeSurface);
 
-        vec4 a2;
-        vec4 s2;
-
-        HexPlane(layer, PlaneCoords(position, median), PlaneCoords(dx, median), PlaneCoords(dy, median), scale, blur, sharpness, contrast, surfaced, a2, s2);
-
-        albedo += a2 * w.y;
-        surface += s2 * w.y;
-        normalOffset += FromPlane(s2.xy, median) * w.y;
+        albedo += planeAlbedo * share;
+        surface += planeSurface * share;
+        normalOffset += FromPlane(planeSurface.xy, axis) * share;
 
     }
 
@@ -272,31 +271,39 @@ DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 d
     result.roughness = baseRoughness;
     result.occlusion = 1.0;
 
-    if (far > 0.0) {
+    // Level 0 is the macro set, level 1 the fine one; a single SampleDetail call site serves both, which keeps the shader's register footprint down.
+    int first = far > 0.0 ? 0 : 1;
+    int last = near > 0.0 ? 1 : 0;
+
+    for (int level = first; level <= last; level++) {
+
+        bool fine = level == 1;
 
         // Only the macro set's broad variation is wanted, blended evenly and softly: on aerial sets height follows brightness, sharp seams would outline each copy, and so would its strong cavity occlusion.
-        DetailSample broad = SampleDetail(macroLayer, position, dx, dy, normal, macroScale, 2.5, 3.0, 0.0, near < 0.99, body.macroInverseMean[channel]);
-        vec3 excess = broad.albedo - 1.0;
-        float shifted = clamp(broad.roughness + (channel < 4 ? body.macroRoughnessShift0[channel] : body.macroRoughnessShift1[channel - 4]), 0.0, 1.0);
+        DetailSample s = SampleDetail(fine ? layer : macroLayer, position, dx, dy, normal, fine ? scale : macroScale, fine ? 1.0 : 2.5, fine ? 7.0 : 3.0, fine ? 0.6 : 0.0, fine || near < 0.99, fine ? body.inverseMean[channel] : body.macroInverseMean[channel]);
 
-        result.albedo = 1.0 + far * 0.5 * excess / (1.0 + 2.0 * abs(excess));
-        result.height = broad.height;
-        result.normal = broad.normal * far * 0.6;
-        result.roughness = mix(baseRoughness, shifted, far);
-        result.occlusion = mix(1.0, broad.occlusion, 0.3 * far);
+        if (!fine) {
 
-    }
+            vec3 excess = s.albedo - 1.0;
+            float shifted = clamp(s.roughness + (channel < 4 ? body.macroRoughnessShift0[channel] : body.macroRoughnessShift1[channel - 4]), 0.0, 1.0);
 
-    if (near > 0.0) {
+            result.albedo = 1.0 + far * 0.5 * excess / (1.0 + 2.0 * abs(excess));
+            result.height = s.height;
+            result.normal = s.normal * far * 0.6;
+            result.roughness = mix(baseRoughness, shifted, far);
+            result.occlusion = mix(1.0, s.occlusion, 0.3 * far);
 
-        DetailSample fine = SampleDetail(layer, position, dx, dy, normal, scale, 1.0, 7.0, 0.6, true, body.inverseMean[channel]);
-        vec3 carried = fine.albedo * mix(vec3(1.0), result.albedo, 0.6 * far);
+        } else {
 
-        result.albedo = mix(result.albedo, carried, near);
-        result.height = mix(result.height, fine.height, near);
-        result.normal = result.normal * (1.0 - 0.5 * near) + fine.normal * near;
-        result.roughness = mix(result.roughness, fine.roughness, near);
-        result.occlusion = mix(result.occlusion, fine.occlusion, near);
+            vec3 carried = s.albedo * mix(vec3(1.0), result.albedo, 0.6 * far);
+
+            result.albedo = mix(result.albedo, carried, near);
+            result.height = mix(result.height, s.height, near);
+            result.normal = result.normal * (1.0 - 0.5 * near) + s.normal * near;
+            result.roughness = mix(result.roughness, s.roughness, near);
+            result.occlusion = mix(result.occlusion, s.occlusion, near);
+
+        }
 
     }
 

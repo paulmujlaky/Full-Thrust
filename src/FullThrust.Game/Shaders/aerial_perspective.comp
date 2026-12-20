@@ -25,6 +25,12 @@ const float FineShadowEnd = 12000.0;
 // A quarter of the shadow map's smallest clouds: coarser steps land on their edges differently in every column and every time the eye moves, which drew a crawling lattice over the clouds and the sky.
 const float FineShadowStep = 250.0;
 
+// How much deeper than the shadow map's soft value cloud shadow is drawn in the air: partly shadowed air at half the sun shows as a third.
+const float ShaftDeepening = 0.35;
+
+// Share of the weather map's mean cloud shadow the haze takes.
+const float CoarseShaftShare = 0.75;
+
 // One thread per screen column marches its view ray once, storing in-scattering and mean transmittance at each slice end.
 void main() {
 
@@ -100,7 +106,13 @@ void main() {
                 vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
                 // The shadow map only where the steps resolve its clouds, the smooth weather map everywhere else, so what the haze shows never hangs on where the samples fall.
                 float fine = (1.0 - smoothstep(FineShadowStart, FineShadowEnd, t)) * (1.0 - smoothstep(FineShadowStep, 2.0 * FineShadowStep, dt));
-                float visibility = mix(CloudShadow(p + frame.atmosphereCenter.xyz, 1.0 - fine), 1.0, smoothstep(ShadowFadeStart, ShadowFadeEnd, t)) * dot(eclipse, vec3(1.0 / 3.0));
+                float clouded = mix(CloudShadow(p + frame.atmosphereCenter.xyz, 1.0 - fine), 1.0, smoothstep(ShadowFadeStart, ShadowFadeEnd, t));
+
+                // The shadow map's crisp shadows deepened past its soft value, so crepuscular beams read through the haze over land and sea; the sky's share of it comes from these same steps. The weather map's shadow is only the clouds' mean, spread over whole stretches of air: drawn in full, the sky beside the sun sank into a broad dark wedge.
+                clouded = max(clouded - ShaftDeepening * fine * (1.0 - clouded), 0.0);
+                clouded = mix(1.0, clouded, mix(CoarseShaftShare, 1.0, fine));
+
+                float visibility = clouded * dot(eclipse, vec3(1.0 / 3.0));
 
                 ShadowedScatterStep(p, dt, origin + direction * middle, lit, sunDirection, rayleighPhase, miePhase, visibility, eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
 

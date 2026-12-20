@@ -219,8 +219,13 @@ void main() {
         vec2 spread = centred * corner * pc.fringe / vec2(textureSize(hdr, 0)) * 2.0;
         vec3 plain = texture(hdr, vUv).rgb;
 
-        scene.r = max(scene.r + texture(hdr, vUv + spread).r - plain.r, 0.0);
-        scene.b = max(scene.b + texture(hdr, vUv - spread).b - plain.b, 0.0);
+        // The shift is held within the pixel's own brightness: beside the sun, thousands of times brighter than the sky, the raw difference threw red one way and blue the other and painted a purple halo over the clear air behind a cloud.
+        float level = dot(plain, vec3(0.2126, 0.7152, 0.0722));
+        float redShift = clamp(texture(hdr, vUv + spread).r - plain.r, -0.5 * level, 0.5 * level);
+        float blueShift = clamp(texture(hdr, vUv - spread).b - plain.b, -0.5 * level, 0.5 * level);
+
+        scene.r = max(scene.r + redShift, 0.0);
+        scene.b = max(scene.b + blueShift, 0.0);
 
     }
 

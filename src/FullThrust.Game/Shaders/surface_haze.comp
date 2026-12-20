@@ -1,0 +1,65 @@
+#version 450
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image2D hazeLight;
+layout(set = 1, binding = 2, rgba16f) uniform writeonly image2D hazeTransmittance;
+
+// The air in front of the surface for high cameras, once per block of pixels: rgb the light scattered towards the eye per unit of sun illuminance, a the distance marched in kilometres (half floats hold no further than 65 km in metres), negative where the ray meets nothing; and the transmittance along it.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(hazeLight);
+
+    if (any(greaterThanEqual(texel, size))) {
+
+        return;
+
+    }
+
+    // Only while the camera is high enough that surfaces march their haze at all.
+    if (!AtmosphereEnabled() || frame.aerialPerspective.z < 0.5 || frame.aerialPerspective.w <= 0.0) {
+
+        imageStore(hazeLight, texel, vec4(0.0, 0.0, 0.0, -1.0));
+
+        return;
+
+    }
+
+    // The block's ray passes through the pixel SurfaceHazeAt places its centre on.
+    ivec2 limit = ivec2(frame.viewport.xy) - 1;
+    ivec2 pixel = min(texel * SurfaceHazeScale + SurfaceHazeScale / 2 - 1, limit);
+    vec2 ndc = (vec2(pixel) + 0.5) * frame.viewport.zw * 2.0 - 1.0;
+    vec3 view = vec3((ndc.x - frame.jitter.x) / frame.projection[0][0], (ndc.y - frame.jitter.y) / frame.projection[1][1], -1.0);
+    vec3 direction = normalize(transpose(mat3(frame.view)) * view);
+    vec3 origin = PlanetRelative(frame.cameraPosition.xyz);
+
+    // The prepass's nearest surface, or sea level, which the sea's own surface keeps to within its waves.
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    float distance = depth > 0.0 ? frame.projection[3][2] / depth * length(view) : 1e30;
+    float groundNear;
+    float groundFar;
+
+    if (RaySphere(origin, direction, BottomRadius(), groundNear, groundFar) && groundNear > 0.0) {
+
+        distance = min(distance, groundNear);
+
+    }
+
+    if (distance >= 1e29) {
+
+        imageStore(hazeLight, texel, vec4(0.0, 0.0, 0.0, -1.0));
+
+        return;
+
+    }
+
+    ScatteringResult r = MarchToSurface(origin, direction, distance);
+
+    imageStore(hazeLight, texel, vec4(r.luminance, distance * 1e-3));
+    imageStore(hazeTransmittance, texel, vec4(r.transmittance, 0.0));
+
+}

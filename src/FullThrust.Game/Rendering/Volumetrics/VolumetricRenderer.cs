@@ -78,6 +78,8 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     // History texture this frame resolved into, which the composite reads.
     private int _written;
     private bool _historyValid;
+    private int _marchedAge;
+    private int _marchesSinceReset;
     private int _phase;
     private float4x4 _previousViewProjection;
     private double3 _previousOrigin;
@@ -240,6 +242,10 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         Lights.Fill(ref uniforms, enabled);
         uniforms.VolumeBody = new float4(GroundBody, Scale, 0, 0);
 
+        // Uniforms are written before the frame records, so this says whether the march ran in the frame before, and how many frames old its texels may be.
+        uniforms.CloudCover = new float4(enabled && Enabled && _marchedAge > 0 ? 1 : 0, _marchedAge, (float)WarpRate, 0);
+        _marchedAge = 0;
+
         foreach (var source in _sources) {
 
             if (source is IFrameUniformsWriter writer) {
@@ -251,6 +257,9 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         }
 
     }
+
+    // Simulated seconds per real second, fed each frame by whoever owns the clock, for passes that skip ground behind cloud: weather seconds per frame alone grow as the frame rate falls, and a slow frame read as warp switched the skip off where it saved most.
+    public double WarpRate { get; set; } = 1;
 
     private static VkSampler CreateSampler(DeviceEx device, VkFilter filter) {
 
@@ -267,10 +276,10 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     }
 
-    // Render pixels per march texel across: two, or more on screens large enough that half resolution would cast more rays than RayBudget.
-    public int Scale { get; private set; } = 2;
+    // Render pixels per march texel across, not necessarily whole: as fine as RayBudget allows, never finer than the render target.
+    public float Scale { get; private set; } = 2;
 
-    // Rays a full march may cast; zero keeps half resolution.
+    // Rays the march may cast each frame; zero keeps half resolution. Interleaved, each frame marches a quarter of the texels, so the texels are four times as many and the clouds' history twice as sharp across.
     public int RayBudget {
 
         get => _rayBudget;
@@ -287,7 +296,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private int _rayBudget;
     private VkExtent2D _extent;
 
-    private static int ScaleFor(VkExtent2D extent, int rays) {
+    private float ScaleFor(VkExtent2D extent, int rays) {
 
         if (rays <= 0) {
 
@@ -295,11 +304,17 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        return Math.Max(2, (int)Math.Round(Math.Sqrt((double)extent.Width * extent.Height / rays)));
+        var texels = (double)rays * (Interleaved ? 4 : 1);
+
+        // Snapped to sixteenths, so a resize by a pixel does not nudge every texel's centre.
+        return (float)Math.Max(MinScale, Math.Round(Math.Sqrt((double)extent.Width * extent.Height / texels) * 16) / 16);
 
     }
 
-    private static VkExtent2D Reduced(VkExtent2D extent, int scale) => new() { Width = Math.Max(1, (extent.Width + scale - 1) / scale), Height = Math.Max(1, (extent.Height + scale - 1) / scale) };
+    // Coarsest share of the render resolution the march may be finer than: 1 marches every render pixel.
+    public float MinScale { get; set; } = 2;
+
+    private static VkExtent2D Reduced(VkExtent2D extent, float scale) => new() { Width = (int)Math.Max(1, Math.Ceiling(extent.Width / scale)), Height = (int)Math.Max(1, Math.Ceiling(extent.Height / scale)) };
 
     public void OnResize(VkExtent2D extent) {
 
@@ -314,6 +329,8 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _history[0].Resize(reduced.Width, reduced.Height);
         _history[1].Resize(reduced.Width, reduced.Height);
         _historyValid = false;
+        _marchedAge = 0;
+        _marchesSinceReset = 0;
 
         WriteDescriptors();
         ((Composite)CompositePass).WriteDescriptors();
@@ -384,6 +401,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         if (_volumes.Count == 0) {
 
             _historyValid = false;
+            _marchesSinceReset = 0;
 
             return;
 
@@ -391,8 +409,9 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         UpdateBudget();
 
-        var stride = Interleaved ? 2 : 1;
-        var phase = Interleaved ? Phases[_phase++ % Phases.Length] : default;
+        var interleaved = Interleaved;
+        var stride = interleaved ? 2 : 1;
+        var phase = interleaved ? Phases[_phase++ % Phases.Length] : default;
         var interleave = new int4(phase.X, phase.Y, stride, 0);
         var x = ComputeKernel.Groups(_color.Width, GroupSize);
         var y = ComputeKernel.Groups(_color.Height, GroupSize);
@@ -400,6 +419,10 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         Barriers.ShadersToCompute(cmd);
         _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], interleave, ComputeKernel.Groups(_color.Width, GroupSize * stride), ComputeKernel.Groups(_color.Height, GroupSize * stride), 1);
         Barriers.ComputeToShaders(cmd);
+
+        // Interleaved, each texel is marched every fourth frame, and none can be trusted until each has been once.
+        _marchesSinceReset++;
+        _marchedAge = !interleaved ? 1 : _marchesSinceReset >= Phases.Length ? Phases.Length : 0;
 
         _written = 1 - _written;
 

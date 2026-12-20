@@ -79,6 +79,7 @@ options.CameraClimb = Number("--camera-climb", 1);
 options.CameraTurn = Number("--camera-turn", 0);
 options.CameraHold = (int)Number("--camera-hold", 1);
 options.WarmupFrames = (int)Number("--warmup-frames", 0);
+options.StormIntensity = (float)Number("--storm-intensity", 1);
 options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather"), Value("--weather-seed"), Value("--weather-hours"), Value("--weather-biome"), Value("--weather-storm"));
 
 using var game = new GameApp(options);

@@ -92,128 +92,160 @@ ShoreGeometry SampleShoreGeometry(vec2 plane, vec4 bed) {
 
 }
 
-// Evaluates one refracted shoaling wave train with organic along-shore peeling and intermittent breaking sections.
-void AccumulateShoreTrain(
-    float offshore,
-    float depth,
-    vec2 absolute,
-    ShoreGeometry g,
-    float exposure,
-    float swellHeight,
-    float period,
-    float wavelength,
-    float time,
-    float seed,
-    float ampWeight,
-    float detailScale,
-    inout ShoreDisplacementResult outWave) {
+const float ShoreGravity = 9.81;
 
-    // Broad organic shoreline warp plus finer local meander so wave fronts bend and peel naturally instead of running in straight parallel lines.
-    vec2 drift = vec2(time * 0.012, -time * 0.009) + seed * 19.3;
-    float bendBroad = (ShoreNoise2(absolute * (1.0 / 135.0) + drift) - 0.5) * 34.0;
-    float bendMid = (ShoreNoise2(absolute * (1.0 / 42.0) - drift * 1.4 + 7.1) - 0.5) * 14.0;
-    float warpedOff = offshore + bendBroad + bendMid;
+// Slope of the nominal beach each train's phase is integrated over. Crests then follow the contours of distance offshore, as refraction turns real ones, and crowd towards the waterline as the water shoals, while bumps in the bed (bars, holes, the bathymetry's own noise) never fold the phase into knots.
+const float ShoreNominalSlope = 0.025;
 
-    // Gentle shallow-water wavelength compression: waves slow and crowd naturally as depth falls.
-    float compressed = 2.0 * sqrt(max(warpedOff + 18.0, 0.0)) * 3.0 + max(warpedOff, 0.0) * 0.06;
-    float kBase = 6.2831853 / wavelength;
-    float phase = compressed * kBase + time * (6.2831853 / period) + seed * 6.2831853;
-    float kLocal = (3.0 / sqrt(max(warpedOff + 18.0, 1.0)) + 0.06) * kBase;
+// Waves break once their height reaches this share of the water depth (McCowan 1894).
+const float BreakerIndex = 0.78;
 
-    // Intermittent wave-set grouping & along-shore breaking patches so crests break in localized fans rather than unbroken ribbons.
-    float setWave = 0.5 + 0.5 * sin(phase * 0.24 - time * 0.07 + seed * 5.2);
-    float patchAlong = ShoreNoise2(absolute * (1.0 / 68.0) + vec2(seed * 11.0, time * 0.025));
-    float patchFine = ShoreNoise2(absolute * (1.0 / 24.0) - vec2(time * 0.04, seed * 7.3));
-    float sectionGain = clamp(mix(0.28, 1.35, setWave * (0.45 + 0.55 * patchAlong) * (0.72 + 0.45 * patchFine)), 0.15, 1.4);
+// Depth in metres at which the open sea's swell hands over to the shore trains, as DepthGains takes the longest cascade away.
+const float ShoreHandover = 12.0;
 
-    float breakDepth = max(swellHeight * 1.18 * sectionGain, 0.55);
-    float outerFade = 1.0 - smoothstep(80.0, ShoreZoneReach, offshore);
-    float shoalEnv = smoothstep(breakDepth * 0.22, breakDepth * 1.65, depth) * (1.0 - smoothstep(breakDepth * 2.1, 15.0, depth));
-    float waveAmp = swellHeight * ampWeight * sectionGain * exposure * outerFade * detailScale;
-    float heightEnv = waveAmp * (0.42 + 0.95 * shoalEnv) * smoothstep(-2.0, 2.5, offshore);
+// The swell trains reaching a shore: periods in seconds, their share of the sea's swell height, and phase seeds.
+const vec2 ShorePeriods = vec2(10.8, 7.6);
+const vec2 ShoreShares = vec2(0.85, 0.45);
+const vec2 ShoreSeeds = vec2(0.17, 0.61);
 
-    // Forward-leaning trochoidal wave profile: steep shoreward crest face with genuine trough drawdown ahead of breakers.
-    float asymmetry = clamp((1.0 - smoothstep(breakDepth * 0.45, breakDepth * 2.6, depth)) * 0.85, 0.16, 0.86);
-    float s = sin(phase);
-    float c = cos(phase);
-    float skew = phase + asymmetry * 0.52 * s;
-    float sSkew = sin(skew);
-    float cSkew = cos(skew);
-    float dSkew = 1.0 + asymmetry * 0.52 * c;
+// Waves in a set: every seventh or so stands taller, and the set travels with the crests.
+const float ShoreSetLength = 7.0;
 
-    float peakSharp = 0.28 * asymmetry * (2.0 * sSkew * sSkew - 1.0);
-    float profile = sSkew + peakSharp;
-    float dProfile = (cSkew + 1.12 * asymmetry * sSkew * cSkew) * dSkew;
+// Phase across the shore at offshore metres x, for a train of angular frequency omega, and the local wavenumber: shallow-water waves run at sqrt(g h), so over a slope h = s x the phase is the integral of omega / sqrt(g s x). On the beach itself it holds the waterline's value, so the swash rises along the shore as one sheet.
+float ShorePhase(float x, float omega, out float k) {
 
-    // Oscillate above AND below mean sea level so waves rear up high and draw troughs down visibly.
-    float lift = heightEnv * (0.28 + 0.72 * profile) * (0.35 + 0.65 * smoothstep(0.0, 0.9, depth));
-    float surge = heightEnv * asymmetry * 1.15 * cSkew * smoothstep(0.0, 1.1, depth);
+    float reach = max(x, 0.0) + 1.5;
+    float speed = sqrt(ShoreGravity * ShoreNominalSlope);
 
-    // Breaking crest: narrow sharp leading lip (sin near +1) only where sectionGain & shallow depth push the wave past stability.
-    float fracPhase = fract(phase / 6.2831853);
-    // Crest peaks near fracPhase ~ 0.25; trailing turbulent wake extends back toward fracPhase ~ 0.0..0.25 (seaward of crest).
-    float crestDist = abs(fracPhase - 0.25);
-    float narrowLip = exp(-crestDist * crestDist * 210.0);
-    float behindCrest = smoothstep(0.0, 0.24, fracPhase) * (1.0 - smoothstep(0.24, 0.31, fracPhase));
-    float breakIntensity = smoothstep(breakDepth * 1.85, breakDepth * 0.55, depth) * smoothstep(0.48, 1.05, sectionGain) * exposure * outerFade;
+    k = omega / (speed * sqrt(reach));
 
-    float lipBreak = narrowLip * breakIntensity * smoothstep(-1.0, 3.0, offshore);
-    float trailWake = behindCrest * breakIntensity * smoothstep(-1.0, 5.0, offshore);
-    float translucency = smoothstep(0.32, 0.92, profile) * (0.35 + 0.65 * shoalEnv) * exposure * outerFade * min(sectionGain, 1.0);
-
-    outWave.shift.xz += g.shoreDir * surge;
-    outWave.shift.y += lift;
-    outWave.slope += g.shoreDir * (heightEnv * dProfile * kLocal * 0.8);
-    outWave.crest = max(outWave.crest, clamp(translucency, 0.0, 1.0));
-    outWave.breaker = max(outWave.breaker, clamp(lipBreak, 0.0, 1.0));
-    outWave.foamTrail = max(outWave.foamTrail, clamp(trailWake, 0.0, 1.0));
-    outWave.energy = max(outWave.energy, sectionGain * exposure * outerFade);
+    return 2.0 * omega * sqrt(reach) / speed;
 
 }
 
-// Shared physical surf in-and-out swash motion: lifts ocean vertices above gentle beach slopes during run-up and draws them below sea level during backwash.
-void EvaluateSwashMotion(
-    float offshore,
-    vec2 absolute,
-    ShoreGeometry g,
-    float exposure,
-    float swellHeight,
-    float time,
-    out float swashLift,
-    out float swashVelocity,
-    out float swashSurge) {
+// A fixed along-shore offset of the phase, in radians: crests bend gently with the coast's small bays and points and some sections run ahead of others. It never moves with time, or the crests would wobble in place as the old drifting warp made them.
+float ShoreAlongPhase(vec2 absolute) {
 
-    float swashZone = smoothstep(-15.5, -5.5, offshore) * (1.0 - smoothstep(5.0, 26.0, offshore));
-    float beachGain = g.beach * exposure * swashZone;
+    return (ShoreNoise2(absolute * (1.0 / 95.0)) - 0.5) * 3.2 + (ShoreNoise2(absolute * (1.0 / 33.0) + 7.1) - 0.5) * 1.1;
 
-    if (beachGain <= 0.002) {
+}
 
-        swashLift = 0.0;
-        swashVelocity = 0.0;
-        swashSurge = 0.0;
+// The height of waves in a set at this phase, relative to the train's mean.
+float ShoreSet(float phase, float seed) {
+
+    return 0.7 + 0.3 * cos(phase / ShoreSetLength + seed * 19.0);
+
+}
+
+// One swell train over the shoaling bed: its crests crowd as the water shallows, rise by Green's law until the depth breaks them, lean forward and peak as they steepen, and run on to the beach as a bore of foam. spacing is the mesh's or the pixel's metres, past which the train fades rather than aliasing.
+void AccumulateShoreTrain(float offshore, float depth, float along, ShoreGeometry g, float swell, int train, float time, float spacing, inout ShoreDisplacementResult outWave) {
+
+    float period = ShorePeriods[train];
+    float seed = ShoreSeeds[train];
+    float omega = 6.2831853 / period;
+    float k;
+    float phase = omega * time + ShorePhase(offshore, omega, k) + along + seed * 6.2831853;
+    float wavelength = 6.2831853 / k;
+
+    // Faded in as the open sea's swell gives way, out where the mesh or the pixel can no longer draw the train.
+    float handover = 1.0 - smoothstep(ShoreHandover * 0.7, ShoreHandover * 1.2, depth);
+    float reachFade = 1.0 - smoothstep(ShoreZoneReach * 0.7, ShoreZoneReach, offshore);
+    float resolved = 1.0 - smoothstep(wavelength * 0.1, wavelength * 0.25, spacing);
+    float fade = handover * reachFade * resolved;
+
+    if (fade <= 0.0) {
 
         return;
 
     }
 
-    // Irregular scalloped along-shore phase warp so swash tongues rush up and recede organically along the beach.
-    float scallopBroad = (ShoreNoise2(absolute * (1.0 / 58.0) + vec2(time * 0.014, 2.3)) - 0.5) * 4.2;
-    float scallopFine = (ShoreNoise2(absolute * (1.0 / 19.0) - vec2(1.7, time * 0.022)) - 0.5) * 1.8;
-    float phaseA = time * 0.62 + offshore * 0.11 + scallopBroad + scallopFine;
-    float phaseB = time * 0.39 + offshore * 0.07 - scallopBroad * 0.6 + 2.1;
+    // Green's law from the handover depth: height grows with the fourth root of the depth's fall, until the breaker index caps it.
+    float h = max(depth, 0.02);
+    float offered = swell * ShoreShares[train] * ShoreSet(phase, seed) * pow(ShoreHandover / max(h, 0.5), 0.25);
+    float limit = BreakerIndex * h;
+    float height = min(offered, limit) * fade;
+    float breaking = smoothstep(0.85, 1.15, offered / limit) * reachFade;
 
-    // Asymmetric saw-like swash: crisp rapid rush up the beach, slower smooth drain back out.
-    float sA = sin(phaseA);
-    float cA = cos(phaseA);
-    float skewedA = sin(phaseA - 0.32 * cA);
-    float dSkewedA = cos(phaseA - 0.32 * cA) * (1.0 + 0.32 * sA);
-    float setBeat = 0.65 + 0.35 * sin(phaseB);
+    // Steep shallow waves are peaked with long flat troughs (cnoidal), and lean shoreward before they break.
+    float nonlinear = clamp(height / h, 0.0, 1.0);
+    float lean = 0.55 * smoothstep(0.15, 0.7, nonlinear);
+    float peak = mix(1.0, 3.0, smoothstep(0.1, 0.6, nonlinear));
+    float sinPhase = sin(phase);
+    float psi = phase - lean * (1.0 - cos(phase));
+    float dPsi = 1.0 - lean * sinPhase;
+    float lifted = 0.5 + 0.5 * cos(psi);
+    float shape = pow(lifted, peak);
 
-    float runupAmp = clamp(0.24 + 0.24 * swellHeight, 0.28, 0.72) * beachGain;
-    // Center slightly positive so thin swash sheets climb far up gentle sand, while negative troughs expose glistening wet sand below MSL.
-    swashLift = runupAmp * (0.14 + 0.86 * skewedA * setBeat);
-    swashVelocity = dSkewedA * setBeat;
-    swashSurge = runupAmp * 1.4 * skewedA * setBeat;
+    // The profile's mean over a period, so the mean water level stays put as the crests sharpen.
+    float mean = 0.5 / (1.0 + 0.33 * (peak - 1.0));
+    float rise = height * (shape - mean);
+    float dRise = height * peak * pow(max(lifted, 1e-4), peak - 1.0) * (-0.5 * sin(psi)) * dPsi * k;
+
+    // Gerstner's orbital shift pinches the crests further, held below folding.
+    float surge = min(0.5 * height * 1.1, 0.55 / k) * sin(psi);
+
+    // Distance to the nearest crest in periods: negative on its shoreward face, positive behind it.
+    float fraction = fract(psi / 6.2831853);
+    float fromCrest = fraction < 0.5 ? fraction : fraction - 1.0;
+
+    // The plunging lip runs along the face just ahead of the crest; whitewater streams behind it once the wave has broken, wider as the bore runs on.
+    float lip = breaking * exp(-pow((fromCrest + 0.02) / 0.045, 2.0));
+    float wake = breaking * smoothstep(-0.01, 0.03, fromCrest) * (1.0 - smoothstep(0.1, 0.42, fromCrest));
+    float glow = smoothstep(0.55, 0.95, shape) * nonlinear * (1.0 - 0.6 * breaking) * fade;
+
+    outWave.shift.y += rise;
+    outWave.shift.xz += g.shoreDir * surge;
+
+    // Distance offshore grows seaward, against shoreDir.
+    outWave.slope -= g.shoreDir * dRise;
+    outWave.crest = max(outWave.crest, clamp(glow, 0.0, 1.0));
+    outWave.breaker = max(outWave.breaker, clamp(lip, 0.0, 1.0));
+    outWave.foamTrail = max(outWave.foamTrail, clamp(wake, 0.0, 1.0));
+    outWave.energy = max(outWave.energy, breaking * ShoreSet(phase, seed));
+
+}
+
+// The swash over a gentle beach: each bore that reaches the waterline rushes up the sand as one sheet and drains back more slowly, in step with the primary train's crests. Lifts the sea's vertices above the sand during the run-up and below sea level in the backwash, which bares wet sand.
+void EvaluateSwashMotion(float offshore, float along, ShoreGeometry g, float exposure, float swell, float time, out float swashLift, out float swashVelocity, out float swashSurge) {
+
+    float zone = smoothstep(-18.0, -9.0, offshore) * (1.0 - smoothstep(3.0, 14.0, offshore));
+    float gain = g.beach * exposure * zone;
+
+    swashLift = 0.0;
+    swashVelocity = 0.0;
+    swashSurge = 0.0;
+
+    if (gain <= 0.002) {
+
+        return;
+
+    }
+
+    float omega = 6.2831853 / ShorePeriods.x;
+    float k;
+    float phase = omega * time + ShorePhase(0.0, omega, k) + along + ShoreSeeds.x * 6.2831853;
+
+    // The bore reaches the sand as its crest does: up over a fifth of the period, back over the rest.
+    float fraction = fract(phase / 6.2831853 + 0.02);
+    float rush = smoothstep(0.0, 0.2, fraction);
+    float drain = smoothstep(0.2, 1.0, fraction);
+    float level = rush - drain;
+
+    // Run-up grows with the breaking swell and with the set.
+    float runup = clamp(0.18 + 0.22 * swell * ShoreSet(phase, ShoreSeeds.x), 0.15, 0.8) * gain;
+
+    swashLift = runup * (1.15 * level - 0.25);
+    swashVelocity = mix(1.0, -0.45, smoothstep(0.14, 0.32, fraction));
+    swashSurge = runup * 0.6 * level;
+
+}
+
+// The sea's swell height reaching a coast, in metres: the wind's sea with what the storms add.
+float ShoreSwell(float wind) {
+
+    float stormBoost = 1.0 + 0.45 * LocalStorm().w + 0.2 * LocalWeather().x;
+
+    return clamp((0.55 + 0.075 * wind) * stormBoost, 0.55, 2.8);
 
 }
 
@@ -232,30 +264,21 @@ ShoreDisplacementResult EvaluateShoreDisplacement(vec2 plane, vec4 bed, float wi
     float offshore = bed.z;
     float exposure = clamp(bed.w, 0.0, 1.0);
 
-    if (offshore >= ShoreZoneReach || offshore < -17.0 || exposure < 0.02) {
-
-        return res;
-
-    }
-
-    float spacingFade = 1.0 - smoothstep(4.5, 16.0, spacing);
-
-    if (spacingFade <= 0.0) {
+    if (offshore >= ShoreZoneReach || offshore < -18.0 || exposure < 0.02) {
 
         return res;
 
     }
 
     ShoreGeometry g = SampleShoreGeometry(plane, bed);
-    vec2 absolute = AnchoredPlane(plane);
-    float stormBoost = 1.0 + 0.45 * LocalStorm().w + 0.2 * LocalWeather().x;
-    float swellHeight = clamp((0.55 + 0.075 * wind) * stormBoost, 0.55, 2.8);
+    float along = ShoreAlongPhase(AnchoredPlane(plane));
+    float swell = ShoreSwell(wind) * mix(0.3, 1.0, exposure);
     float depth = max(bed.x, 0.0);
 
-    if (offshore > -3.0) {
+    if (offshore > -2.0) {
 
-        AccumulateShoreTrain(offshore, depth, absolute, g, exposure, swellHeight, 10.8, 52.0, time, 0.17, 0.84, spacingFade, res);
-        AccumulateShoreTrain(offshore, depth, absolute, g, exposure, swellHeight * 0.65, 7.6, 36.0, time, 0.61, 0.38, spacingFade, res);
+        AccumulateShoreTrain(offshore, depth, along, g, swell, 0, time, spacing, res);
+        AccumulateShoreTrain(offshore, depth, along, g, swell, 1, time, spacing, res);
 
     }
 
@@ -263,10 +286,13 @@ ShoreDisplacementResult EvaluateShoreDisplacement(vec2 plane, vec4 bed, float wi
     float swashVelocity;
     float swashSurge;
 
-    EvaluateSwashMotion(offshore, absolute, g, exposure, swellHeight, time, swashLift, swashVelocity, swashSurge);
+    EvaluateSwashMotion(offshore, along, g, exposure, swell, time, swashLift, swashVelocity, swashSurge);
 
-    res.shift.y += swashLift * spacingFade;
-    res.shift.xz += g.shoreDir * (swashSurge * spacingFade);
+    // The sheet is a few centimetres deep, so a mesh too coarse for it only blurs the waterline: it keeps its full rise to a metre or so of spacing.
+    float sheetFade = 1.0 - smoothstep(6.0, 20.0, spacing);
+
+    res.shift.y += swashLift * sheetFade;
+    res.shift.xz += g.shoreDir * (swashSurge * sheetFade);
 
     return res;
 
@@ -330,8 +356,8 @@ ShoreSurface EvaluateShoreSurface(vec2 plane, vec2 absolute, vec4 bed, float dep
 
     ShoreGeometry g = SampleShoreGeometry(plane, bed);
     float pixel = max(metresPerPixel, 1e-3);
-    float stormBoost = 1.0 + 0.45 * LocalStorm().w + 0.2 * LocalWeather().x;
-    float swellHeight = clamp((0.55 + 0.075 * wind) * stormBoost, 0.55, 2.8);
+    float along = ShoreAlongPhase(absolute);
+    float swellHeight = ShoreSwell(wind) * mix(0.3, 1.0, exposure);
     float detailFade = 1.0 - smoothstep(3.5, 24.0, pixel);
 
     ShoreDisplacementResult wave;
@@ -343,10 +369,11 @@ ShoreSurface EvaluateShoreSurface(vec2 plane, vec2 absolute, vec4 bed, float dep
     wave.foamTrail = 0.0;
     wave.energy = 0.0;
 
-    if (offshore < ShoreZoneReach && offshore > -3.0 && exposure > 0.02) {
+    if (offshore < ShoreZoneReach && offshore > -2.0 && exposure > 0.02) {
 
-        AccumulateShoreTrain(offshore, max(depth, 0.0), absolute, g, exposure, swellHeight, 10.8, 52.0, time, 0.17, 0.84, 1.0, wave);
-        AccumulateShoreTrain(offshore, max(depth, 0.0), absolute, g, exposure, swellHeight * 0.65, 7.6, 36.0, time, 0.61, 0.38, 1.0, wave);
+        // The pixel's footprint, not the mesh's, decides which trains the shading still resolves.
+        AccumulateShoreTrain(offshore, max(depth, 0.0), along, g, swellHeight, 0, time, pixel, wave);
+        AccumulateShoreTrain(offshore, max(depth, 0.0), along, g, swellHeight, 1, time, pixel, wave);
 
     }
 
@@ -354,7 +381,7 @@ ShoreSurface EvaluateShoreSurface(vec2 plane, vec2 absolute, vec4 bed, float dep
     float swashVelocity;
     float swashSurge;
 
-    EvaluateSwashMotion(offshore, absolute, g, exposure, swellHeight, time, swashLift, swashVelocity, swashSurge);
+    EvaluateSwashMotion(offshore, along, g, exposure, swellHeight, time, swashLift, swashVelocity, swashSurge);
 
     float surfBand = (1.0 - smoothstep(0.35, 3.2 + swellHeight * 1.4, depth)) * smoothstep(-1.5, 2.5, offshore) * exposure;
     float foamPotential = max(max(wave.breaker, wave.foamTrail), max(surfBand, step(depth, 1.4)));

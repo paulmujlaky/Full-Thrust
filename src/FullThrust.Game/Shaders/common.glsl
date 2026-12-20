@@ -86,11 +86,14 @@ layout(set = 0, binding = 0) uniform Frame {
     // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] each cascade's two lookups at the floating origin; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
     vec4 waves[10];
 
-    // x: the terrain slot of the body the volumes hang over, or -1; y: render pixels per march texel across.
+    // x: the terrain slot of the body the volumes hang over, or -1; y: render pixels per march texel across; z: radians the cloud layer drifted round its axis since last frame; w: weather seconds since last frame.
     vec4 volumeBody;
 
     // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered; w: frames rendered, wrapped.
     vec4 outputSize;
+
+    // x: 1 when the cloud march ran last frame, so cloudDistance holds what it saw; y: frames old its texels may be (interleaved, each is marched every fourth); z: time warp, simulated seconds per real second.
+    vec4 cloudCover;
 
 } frame;
 
@@ -144,6 +147,109 @@ vec3 PreviousTerrainPosition(int body, vec3 world) {
 
 }
 
+vec3 QuaternionRotate(vec4 q, vec3 v);
+
+// Where a point of the cloud layer was last frame: the layer drifts east round the body's axis with its wind (CloudDrifted), so it is turned back by the frame's drift before riding the ground. Under time warp the drift is tens of metres a frame, and history reprojected with the ground alone trailed every cloud.
+vec3 PreviousCloudPosition(int body, vec3 world) {
+
+    float turn = frame.volumeBody.z;
+
+    if (turn != 0.0 && frame.cloudShell.w > 0.0) {
+
+        vec3 relative = world - frame.cloudShell.xyz;
+        vec3 b = QuaternionRotate(frame.cloudRotation, relative);
+        float s = sin(turn);
+        float h = 2.0 * sin(0.5 * turn) * sin(0.5 * turn);
+
+        // The turn's offset alone, so a radius of thousands of kilometres keeps its precision.
+        vec3 shift = vec3(-b.x * h - b.z * s, 0.0, b.x * s - b.z * h);
+
+        // Smoke and steam on the ground stay with it; only what stands at the layer's height drifts.
+        float aloft = smoothstep(frame.cloudShell.w - 600.0, frame.cloudShell.w, length(relative));
+
+        world += QuaternionRotate(vec4(-frame.cloudRotation.xyz, frame.cloudRotation.w), shift) * aloft;
+
+    }
+
+    return PreviousTerrainPosition(body, world);
+
+}
+
+float VolumeScale();
+
+// Transmission through cloud below which what stands behind it no longer shows: the composite blots it out to this share, under the dither.
+const float CloudHiddenTransmission = 0.015;
+
+// Whether last frame's march found the cloud in front of this ground point all but opaque at every texel round where the point was then: a pass behind may skip its shading, which the composite would hide. Storm towers and decks seen from high up hid whole screens of sea and land that still paid full price. Not under time warp past a few times real speed, where the clouds move and change further between frames than the ring of texels covers: ground left blank behind a cloud's trailing edge showed as a dark smear.
+bool CloudHidden(int body, vec3 world) {
+
+    if (frame.cloudCover.x < 0.5 || body < 0 || frame.cloudCover.z > 3.0 || frame.volumeBody.w > 1.0) {
+
+        return false;
+
+    }
+
+    vec4 clip = frame.previousViewProjection * vec4(PreviousTerrainPosition(body, world), 1.0);
+
+    if (clip.w <= 0.0) {
+
+        return false;
+
+    }
+
+    // Last frame's march cast its rays through jittered pixels.
+    vec2 uv = (clip.xy / clip.w + frame.jitter.zw) * 0.5 + 0.5;
+    ivec2 size = textureSize(cloudDistance, 0);
+    ivec2 centre = ivec2(floor(uv * frame.viewport.xy / VolumeScale()));
+
+    if (any(lessThan(centre, ivec2(1))) || any(greaterThanEqual(centre, size - 1))) {
+
+        return false;
+
+    }
+
+    // The ring of texels covers how far cloud may slip against the ground in the frames since its texels were marched; a camera fast enough to slide the ground further than that keeps shading.
+    vec4 now = frame.unjitteredViewProjection * vec4(world, 1.0);
+    vec2 moved = (clip.xy / clip.w - now.xy / max(now.w, 1e-6)) * 0.5 * frame.viewport.xy / VolumeScale();
+
+    if (now.w <= 0.0 || length(moved) * frame.cloudCover.y > 2.0) {
+
+        return false;
+
+    }
+
+    for (int y = -1; y <= 1; y++) {
+
+        for (int x = -1; x <= 1; x++) {
+
+            vec2 seen = texelFetch(cloudDistance, centre + ivec2(x, y), 0).rg;
+
+            // Volumes riding a craft move with it, not the ground.
+            if (seen.x <= 0.0 || seen.y > CloudHiddenTransmission) {
+
+                return false;
+
+            }
+
+        }
+
+    }
+
+    return true;
+
+}
+
+#ifdef CLOUD_HIDDEN_QUAD
+// CloudHidden agreed by the whole 2x2 quad, so a fragment shader may return on it without breaking its neighbours' derivatives. Fragment shaders that want it enable GL_KHR_shader_subgroup_quad and define CLOUD_HIDDEN_QUAD before including this file.
+bool CloudHiddenQuad(int body, vec3 world) {
+
+    bool hidden = CloudHidden(body, world);
+
+    return hidden && subgroupQuadSwapHorizontal(hidden) && subgroupQuadSwapVertical(hidden) && subgroupQuadSwapDiagonal(hidden);
+
+}
+#endif
+
 // Screen-space motion in UV units from clip positions without jitter: this frame's and last frame's.
 vec2 ScreenVelocity(vec4 current, vec4 previous) {
 
@@ -178,7 +284,6 @@ vec3 AmbientIrradiance(vec3 p, vec3 n) {
 
 }
 
-vec3 QuaternionRotate(vec4 q, vec3 v);
 float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, float coverage);
 
 // Within the first distance of the camera a point shares its sky-view table; past the second it may lie under another sun, and the surface sky table gives the sky over its own ground.
@@ -1099,7 +1204,7 @@ float CloudShadow(vec3 worldPosition) {
 
 // blur hands the map over to the smooth weather map, for samples spaced wider than the map's shadows, which would alias as the samples move.
 // The shadow map through a cubic B-spline: cloud shadows are nearly black or white, and linear filtering would draw each texel's staircase.
-float CloudShadowTexels(vec2 uv) {
+vec4 CloudShadowTexels(vec2 uv) {
 
     vec2 size = vec2(textureSize(cloudShadowMap, 0));
     vec2 texel = uv * size - 0.5;
@@ -1113,8 +1218,8 @@ float CloudShadowTexels(vec2 uv) {
     vec2 h0 = (base - 0.5 + w1 / g0) / size;
     vec2 h1 = (base + 1.5 + w3 / g1) / size;
 
-    return g0.y * (g0.x * textureLod(cloudShadowMap, h0, 0.0).r + g1.x * textureLod(cloudShadowMap, vec2(h1.x, h0.y), 0.0).r)
-        + g1.y * (g0.x * textureLod(cloudShadowMap, vec2(h0.x, h1.y), 0.0).r + g1.x * textureLod(cloudShadowMap, h1, 0.0).r);
+    return g0.y * (g0.x * textureLod(cloudShadowMap, h0, 0.0) + g1.x * textureLod(cloudShadowMap, vec2(h1.x, h0.y), 0.0))
+        + g1.y * (g0.x * textureLod(cloudShadowMap, vec2(h0.x, h1.y), 0.0) + g1.x * textureLod(cloudShadowMap, h1, 0.0));
 
 }
 
@@ -1143,7 +1248,28 @@ float CloudShadow(vec3 worldPosition, float blur) {
     float distant = smoothstep(CloudShadowFadeStart, CloudShadowFadeEnd, length(worldPosition - frame.cameraPosition.xyz));
     float edge = max(max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0, distant);
     float share = max(smoothstep(0.8, 1.0, edge), blur);
-    float mapped = edge < 1.0 ? CloudShadowTexels(uv) : 1.0;
+    float mapped = 1.0;
+
+    if (edge < 1.0) {
+
+        vec4 texels = CloudShadowTexels(uv);
+        float opacity = 1.0 - texels.r;
+
+        if (opacity > 1e-3) {
+
+            // Only the cloud sunward of the point shades it, taken as thickening evenly from where the cloud begins to where the light runs out: air beside and above a cloud's top had drawn its shadow too, as beams rising out of the cloud.
+            vec3 u;
+            vec3 v;
+            float along = dot(worldPosition - CloudShadowCenter(u, v), frame.sunDirection.xyz);
+            float top = texels.g / opacity;
+            float bottom = texels.b / opacity;
+            float crossed = clamp((top - along) / max(top - bottom, 1.0), 0.0, 1.0);
+
+            mapped = exp(log(max(texels.r, 1e-4)) * crossed);
+
+        }
+
+    }
 
     if (share <= 0.0) {
 
@@ -1152,7 +1278,10 @@ float CloudShadow(vec3 worldPosition, float blur) {
     }
 
     vec3 body = QuaternionRotate(frame.cloudRotation, relative + frame.sunDirection.xyz * far);
-    float coarse = 1.0 - 0.85 * smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
+    float cover = smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
+    // The weather map has no heights: fair-weather tops stand a tenth of the shell up, storm decks under half, and air above them stays lit.
+    float tops = frame.cloudShell.w + (frame.cloudWeather.x - frame.cloudShell.w) * mix(0.1, 0.45, cover);
+    float coarse = 1.0 - 0.85 * cover * (1.0 - smoothstep(tops - 0.3 * (tops - frame.cloudShell.w), tops, length(relative)));
 
     return mix(mapped, coarse, share);
 

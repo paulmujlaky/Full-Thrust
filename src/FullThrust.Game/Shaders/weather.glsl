@@ -5,9 +5,9 @@ const int LightningKnots = 12;
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 28) buffer WeatherBlock {
+layout(std430, set = 0, binding = 30) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 28) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 30) readonly buffer WeatherBlock {
 #endif
 
     vec4 local;
@@ -249,6 +249,9 @@ vec3 FogCentre(vec3 worldPosition) {
 
 }
 
+// Multiple scattering's lift on the skylight the fog scatters.
+const float FogSkyScattering = 1.35;
+
 // Spherical boundary-layer fog supporting biome tints: coastal mist, rain haze, blizzard whiteout, and desert dust storms.
 vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyIrradiance, vec3 sunIlluminance) {
 
@@ -330,7 +333,8 @@ vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyI
     float cosTheta = dot(direction, frame.sunDirection.xyz);
     float g = mix(0.76, 0.62, dust);
     float phase = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4), 1.5));
-    vec3 inscatter = skyIrradiance / (4.0 * PI) + sunIlluminance * (0.35 * phase + 0.65 / (4.0 * PI));
+    // Skylight reaches the fog from the upper half of the sphere only, so its irradiance spreads over 2 pi, and haze this thick scatters it again before it leaves. Spread over 4 pi, the fog under an overcast held a quarter of the deck's brightness, and distant cloud sank into a dark band along the horizon.
+    vec3 inscatter = skyIrradiance * (FogSkyScattering / (2.0 * PI)) + sunIlluminance * (0.35 * phase + 0.65 / (4.0 * PI));
 
     // Active lightning flashes illuminate nearby rain/mist fog.
     if (weather.keyframe.w > 0.5) {

@@ -39,7 +39,7 @@ float DepthSpread(ivec2 pixel, float depth, float distance) {
 
     for (int axis = 0; axis < 2; axis++) {
 
-        int scale = int(VolumeScale());
+        int scale = max(int(VolumeScale() + 0.5), 1);
         ivec2 stride = axis == 0 ? ivec2(scale, 0) : ivec2(0, scale);
         float before = texelFetch(sceneDepth, clamp(pixel - stride, ivec2(0), limit), 0).r;
         float after = texelFetch(sceneDepth, clamp(pixel + stride, ivec2(0), limit), 0).r;

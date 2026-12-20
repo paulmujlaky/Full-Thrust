@@ -10,7 +10,7 @@ public sealed class VolumeNoise : IDisposable {
 
     // Mirrored by ShapeNoiseSize and DetailNoiseSize in volumetric.glsl, which pick the mip a footprint needs.
     private const int ShapeSize = 128;
-    private const int DetailSize = 32;
+    private const int DetailSize = 64;
     private const int GroupSize = 4;
 
     private readonly DeviceEx _device;

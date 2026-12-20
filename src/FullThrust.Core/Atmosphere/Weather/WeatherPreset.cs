@@ -101,7 +101,7 @@ public readonly record struct WeatherRegime {
             Cumuliform = 0.14,
             Cirrus = 0.4,
 
-            FogDensity = 0.00008,
+            FogDensity = 0.00013,
             FogHeight = 900,
             Humidity = 0.88,
             Wetness = 0.25,
@@ -122,7 +122,7 @@ public readonly record struct WeatherRegime {
             ShelfCloud = 0.18,
             Precipitation = 0.72,
 
-            FogDensity = 0.00009,
+            FogDensity = 0.00017,
             FogHeight = 1000,
             Humidity = 0.90,
             Wetness = 0.92,
@@ -146,7 +146,7 @@ public readonly record struct WeatherRegime {
             ShelfCloud = 0.65,
             Precipitation = 0.92,
 
-            FogDensity = 0.00008,
+            FogDensity = 0.00015,
             FogHeight = 950,
             Humidity = 0.91,
             Wetness = 1.0,
@@ -170,7 +170,7 @@ public readonly record struct WeatherRegime {
             ShelfCloud = 0.95,
             Precipitation = 1.0,
 
-            FogDensity = 0.00007,
+            FogDensity = 0.00012,
             FogHeight = 900,
             Humidity = 0.90,
             Wetness = 1.0,
@@ -194,7 +194,7 @@ public readonly record struct WeatherRegime {
             ShelfCloud = 1.0,
             Precipitation = 0.95,
 
-            FogDensity = 0.00009,
+            FogDensity = 0.00016,
             FogHeight = 880,
             Humidity = 0.91,
             Wetness = 1.0,

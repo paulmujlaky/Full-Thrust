@@ -5,7 +5,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 7, r16f) uniform writeonly image2D cloudShadowTarget;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image2D cloudShadowTarget;
 
 // The first eight fields of VolumePrimitive; push constants stop at 128 bytes.
 layout(push_constant) uniform Push {
@@ -26,7 +26,8 @@ const int Steps = 24;
 // A grazing sun crosses deep storm anvils and towers; past this the light is gone anyway.
 const float MaxCrossing = 22000.0;
 
-// Each texel marches its line of sunlight through the layer on the sun side of its base and stores the transmittance.
+// Each texel marches its line of sunlight through the layer on the sun side of its base, sunward end first, and stores the transmittance and the stretch of the line that holds cloud.
+// Distances count along the sunlight from the map's plane, which CloudShadow measures the same way.
 void main() {
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
@@ -59,7 +60,7 @@ void main() {
 
     if (!RaySphere(line, sun, CloudOuter(layer), outerNear, outerFar)) {
 
-        imageStore(cloudShadowTarget, texel, vec4(1.0));
+        imageStore(cloudShadowTarget, texel, vec4(1.0, 0.0, 0.0, 0.0));
 
         return;
 
@@ -78,11 +79,26 @@ void main() {
     vec3 middle = line + sun * (0.5 * (start + end));
     CloudColumn column = CloudColumnAt(layer, QuaternionRotate(layer.axis, middle), length(middle));
 
+    // Where the cloud begins from the sun's side, and how far into the line the light runs out or the cloud ends.
+    bool found = false;
+    float top = end;
+    float bottom = start;
+
     for (int i = 0; i < Steps; i++) {
 
-        vec3 p = layer.params0.xyz + line + sun * (start + (float(i) + 0.5) * dt);
+        float t = end - (float(i) + 0.5) * dt;
+        vec3 p = layer.params0.xyz + line + sun * t;
+        float step = CloudDensity(layer, column, p).extinction * dt;
 
-        depth += CloudDensity(layer, column, p).extinction * dt;
+        if (step > 0.002) {
+
+            top = found ? top : t + 0.5 * dt;
+            bottom = t - 0.5 * dt;
+            found = true;
+
+        }
+
+        depth += step;
 
         // Under a thousandth of the light is left: the rest of the march cannot change the shadow.
         if (depth > 7.0) {
@@ -93,6 +109,10 @@ void main() {
 
     }
 
-    imageStore(cloudShadowTarget, texel, vec4(exp(-depth)));
+    float transmittance = exp(-depth);
+    float opacity = 1.0 - transmittance;
+
+    // Weighted by opacity, so filtering between a cloud's texels and clear ones keeps the cloud's own heights.
+    imageStore(cloudShadowTarget, texel, !found ? vec4(1.0, 0.0, 0.0, 0.0) : vec4(transmittance, opacity * top, opacity * bottom, 0.0));
 
 }

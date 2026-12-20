@@ -1,4 +1,6 @@
 #version 450
+#extension GL_KHR_shader_subgroup_quad : require
+#define CLOUD_HIDDEN_QUAD
 
 // Reflections read the scene's motion from the copy taken before this pass, which draws into the velocity image.
 layout(set = 1, binding = 3) uniform sampler2D underlayVelocity;
@@ -34,6 +36,16 @@ const float DryLand = 0.15;
 
 // The sea over whatever the opaque pass drew behind it: the depth test alone decides where it stands, and the metres of water between it and the ground decide how it looks.
 void main() {
+
+    // Sea behind cloud the composite will all but blot out is finished as haze alone; the whole quad decides, so the derivatives below stay whole.
+    if (frame.waves[2].w > 0.5 && CloudHiddenQuad(int(frame.waves[2].z), vWorld)) {
+
+        outColor = vec4(SceneOutput(vec3(0.0), vWorld, gl_FragCoord.xy).rgb, 1.0);
+        outVelocity = ScreenVelocity(vClip, vPreviousClip);
+
+        return;
+
+    }
 
     vec3 up = normalize(vUp);
     vec3 toSurface = vWorld - frame.cameraPosition.xyz;

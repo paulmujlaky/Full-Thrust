@@ -1,4 +1,6 @@
 #version 450
+#extension GL_KHR_shader_subgroup_quad : require
+#define CLOUD_HIDDEN_QUAD
 
 #include "common.glsl"
 #include "terrain_push.glsl"
@@ -23,39 +25,48 @@ layout(location = 15) in float vMorph;
 layout(location = 0) out vec4 outColor;
 
 
-// PCG-style integer hash; sine hashes lose precision and show grid artefacts at large cell indices.
-float Hash(vec3 cell, float period) {
+// Integer avalanche (lowbias32); sine hashes lose precision and show grid artefacts at large cell indices.
+uint Scramble(uint x) {
 
-    uvec3 v = uvec3(ivec3(mod(cell, vec3(period))));
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
 
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-
-    return float(v.x & 0xFFFFFFu) / 16777215.0;
+    return x ^ (x >> 16u);
 
 }
 
-// Value noise with an integer period that divides DetailPeriod, so it tiles seamlessly.
+float HashUnit(uint h) {
+
+    return float(h >> 8u) / 16777215.0;
+
+}
+
+// Value noise with an integer period that divides DetailPeriod, so it tiles seamlessly. The lattice is hashed axis by axis, z then y then x, so the eight corners share fourteen cheap scrambles instead of eight full 3D hashes: this noise runs some twenty times a pixel.
 float ValueNoise(vec3 p, float period) {
 
     vec3 i = floor(p);
-    vec3 f = fract(p);
+    vec3 f = p - i;
     vec3 u = f * f * (3.0 - 2.0 * f);
+    uvec3 a = uvec3(ivec3(mod(i, vec3(period))));
+    uvec3 b = uvec3(ivec3(mod(i + 1.0, vec3(period))));
 
-    float n000 = Hash(i, period);
-    float n100 = Hash(i + vec3(1, 0, 0), period);
-    float n010 = Hash(i + vec3(0, 1, 0), period);
-    float n110 = Hash(i + vec3(1, 1, 0), period);
-    float n001 = Hash(i + vec3(0, 0, 1), period);
-    float n101 = Hash(i + vec3(1, 0, 1), period);
-    float n011 = Hash(i + vec3(0, 1, 1), period);
-    float n111 = Hash(i + vec3(1, 1, 1), period);
+    uint z0 = Scramble(a.z + 0x9e3779b9u);
+    uint z1 = Scramble(b.z + 0x9e3779b9u);
+    uint y00 = Scramble(a.y + z0);
+    uint y10 = Scramble(b.y + z0);
+    uint y01 = Scramble(a.y + z1);
+    uint y11 = Scramble(b.y + z1);
+
+    float n000 = HashUnit(Scramble(a.x + y00));
+    float n100 = HashUnit(Scramble(b.x + y00));
+    float n010 = HashUnit(Scramble(a.x + y10));
+    float n110 = HashUnit(Scramble(b.x + y10));
+    float n001 = HashUnit(Scramble(a.x + y01));
+    float n101 = HashUnit(Scramble(b.x + y01));
+    float n011 = HashUnit(Scramble(a.x + y11));
+    float n111 = HashUnit(Scramble(b.x + y11));
 
     return mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y), mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);
 
@@ -179,28 +190,7 @@ vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPi
 void main() {
 
     TerrainBody body = terrain.bodies[TerrainSlot()];
-
-    vec3 n = normalize(vNormal);
-    vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
-    vec3 macro = SrgbToLinear(vSurface.rgb);
-
-    // Derivatives are taken here, in uniform control flow, for the texture fetches inside branches below.
-    vec3 detailDx = dFdx(vDetail);
-    vec3 detailDy = dFdy(vDetail);
-    float metresPerPixel = length(abs(detailDx) + abs(detailDy)) * frame.outputSize.z;
-    vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
     bool ocean = body.deepWater.w > 0.5;
-
-    // Relief the mesh is too coarse to carry, as a height whose screen slope tilts the shading normal.
-    vec2 variation = Detail(vDetail);
-    float d = variation.x;
-    vec2 reliefSlope = vec2(dFdx(d), dFdy(d));
-    vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y));
-    vec2 broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
-    vec2 broadSlope = vec2(dFdx(broad.x), dFdy(broad.x));
-    vec2 broadCreaseSlope = vec2(dFdx(broad.y), dFdy(broad.y));
-    vec3 worldDx = dFdx(vWorldPosition);
-    vec3 worldDy = dFdy(vWorldPosition);
 
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
     float shore = vShore.x;
@@ -217,6 +207,43 @@ void main() {
 
     // A lake's mesh is its level surface, standing above the sea and over its own bed; under the sea the mesh is the floor, where shore and altitude agree. Lagoons lie lower than any fixed height, and the faces joining a lake to the sea carry the lake's depth down towards it.
     bool lake = ocean && shore < 0.0 && vAltitude > 0.0 && vAltitude - shore > LakeRise;
+
+    // Ground behind cloud the composite will all but blot out is finished as haze alone, before any of its noise or texturing. The whole 2x2 quad decides together, so the derivatives below stay whole wherever it runs on.
+    if (CloudHiddenQuad(TerrainSlot(), vWorldPosition)) {
+
+        outColor = SceneOutput(vec3(0.0), shadePos, gl_FragCoord.xy);
+
+        if (sagged) {
+
+            outColor.a = lake ? 2.0 : ocean && shore < 0.0 ? -clamp(min(-shore, -vAltitude), 1e-4, 60000.0) : 2.0;
+
+        }
+
+        return;
+
+    }
+
+
+    vec3 n = normalize(vNormal);
+    vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
+    vec3 macro = SrgbToLinear(vSurface.rgb);
+
+    // Derivatives are taken here, in uniform control flow, for the texture fetches inside branches below.
+    vec3 detailDx = dFdx(vDetail);
+    vec3 detailDy = dFdy(vDetail);
+    float metresPerPixel = length(abs(detailDx) + abs(detailDy)) * frame.outputSize.z;
+    vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
+
+    // Relief the mesh is too coarse to carry, as a height whose screen slope tilts the shading normal.
+    vec2 variation = Detail(vDetail);
+    float d = variation.x;
+    vec2 reliefSlope = vec2(dFdx(d), dFdy(d));
+    vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y));
+    vec2 broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
+    vec2 broadSlope = vec2(dFdx(broad.x), dFdy(broad.x));
+    vec2 broadCreaseSlope = vec2(dFdx(broad.y), dFdy(broad.y));
+    vec3 worldDx = dFdx(vWorldPosition);
+    vec3 worldDy = dFdy(vWorldPosition);
 
     // A lake's ripples, filtered over the pixel: the derivatives are taken here, where every pixel still runs.
     vec2 lakePlane = WavePlane(vWorldPosition);

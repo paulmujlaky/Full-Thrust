@@ -124,7 +124,7 @@ float volumeFootprint = 0.0;
 
 // Texels along each side of the noise volumes' top mips (VolumeNoise.cs).
 const float ShapeNoiseSize = 128.0;
-const float DetailNoiseSize = 32.0;
+const float DetailNoiseSize = 64.0;
 
 // Mips read this much finer than the footprint: the resolve averages away what that aliases, and a full level coarser smoothed near cloud into blobs.
 const float NoiseSharpening = 1.0;
@@ -1187,14 +1187,6 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
 
 }
 
-VolumeSample CloudLayer(VolumePrimitive v, vec3 p) {
-
-    vec3 relative = p - v.params0.xyz;
-
-    return CloudDensity(v, CloudColumnAt(v, QuaternionRotate(v.axis, relative), length(relative)), p);
-
-}
-
 // Volumetric precipitation curtains below cloud bases: rain shafts, virga over arid land, blizzard snow walls, and haboob dust fronts.
 VolumeSample Rain(VolumePrimitive v, vec3 p) {
 
@@ -1377,18 +1369,7 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
 
     }
 
-    if (v.kind.x == VolumeShock) {
-
-        return Shock(v, p);
-
-    }
-
-    if (v.kind.x == VolumeCloudLayer) {
-
-        return CloudLayer(v, p);
-
-    }
-
+    // The cloud layer and shock sheets march on their own (MarchCloud, MarchShock) and never come here: every call of this function inlines all it reaches, and the cloud layer's density inlined into each of them cost every pixel of the march registers.
     if (v.kind.x == VolumeNoiseSphere) {
 
         return NoiseSphere(v, p);
@@ -1588,14 +1569,24 @@ vec3 SunScattering(float shadow, vec3 sun, float cosTheta, float g) {
 
 }
 
-// Multi-octave cloud sunlight (Wrenninge 2013 + Beer-Powder): luminous silver linings towards the sun and sculpted volumetric crevices down-sun.
-vec3 CloudScattering(float shadow, float extinction, vec3 sun, float cosTheta, float g) {
+// The phase functions CloudScattering weighs its octaves by: they hang on the angle to the sun and the droplets' asymmetry alone, so a march finds them once per ray rather than at every sample. x: first octave, y: second, z: the angle's share of the powder darkening.
+vec3 CloudPhases(float cosTheta, float g) {
 
     float phase0 = mix(mix(HenyeyGreenstein(cosTheta, g), HenyeyGreenstein(cosTheta, -0.35), 0.25), HenyeyGreenstein(cosTheta, 0.92), 0.14);
     float phase1 = mix(HenyeyGreenstein(cosTheta, g * 0.5), 1.0 / (4.0 * PI), 0.4);
+
+    return vec3(phase0, phase1, 0.6 * (0.5 - 0.5 * cosTheta));
+
+}
+
+// Multi-octave cloud sunlight (Wrenninge 2013 + Beer-Powder): luminous silver linings towards the sun and sculpted volumetric crevices down-sun.
+vec3 CloudScattering(float shadow, float extinction, vec3 sun, vec3 phases) {
+
+    float phase0 = phases.x;
+    float phase1 = phases.y;
     float phase2 = 1.0 / (4.0 * PI);
 
-    float powder = mix(1.0, 1.0 - 0.52 * exp(-1.8 * shadow - 28.0 * extinction), 0.6 * (0.5 - 0.5 * cosTheta));
+    float powder = mix(1.0, 1.0 - 0.52 * exp(-1.8 * shadow - 28.0 * extinction), phases.z);
     float thin = 1.0 - exp(-90.0 * extinction);
 
     float scattered = 1.15 * exp(-shadow) * phase0 * powder;
@@ -1607,18 +1598,36 @@ vec3 CloudScattering(float shadow, float extinction, vec3 sun, float cosTheta, f
 
 }
 
+// Lamps and flames at a cloud sample, per steradian: the layer stands far enough above them that nothing between needs marching, and lightning lights it through LightningGlowAt instead.
+vec3 CloudLampScattering(vec3 p) {
+
+    vec3 light = vec3(0.0);
+
+    for (int i = 0; i < int(frame.lightCount.x); i++) {
+
+        if (frame.lightIntensities[i].w > 0.5) {
+
+            continue;
+
+        }
+
+        vec3 toLight = frame.lightPositions[i].xyz - p;
+        float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
+
+        light += frame.lightIntensities[i].rgb * BeamWeight(i, toLight * inversesqrt(max(dot(toLight, toLight), 1e-6))) / distanceSquared / (4.0 * PI);
+
+    }
+
+    return light;
+
+}
+
 // Point lights (engine flames, floodlights, lightning) at a sample, per steradian; local extinction keeps lit smoke from glowing equally on both sides.
 vec3 PointLightScattering(VolumePrimitive v, vec3 p) {
 
     vec3 light = vec3(0.0);
 
     for (int i = 0; i < int(frame.lightCount.x); i++) {
-
-        if (v.kind.x == VolumeCloudLayer && frame.lightIntensities[i].w > 0.5) {
-
-            continue;
-
-        }
 
         vec3 toLight = frame.lightPositions[i].xyz - p;
         float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
@@ -1716,8 +1725,8 @@ vec3 CloudLightningGlow(vec3 p, float ice) {
 
 }
 
-// Light a cloud sample scatters towards the eye: sunlit ice/water scattering, realistic multi-scattered ambient floor, and the flash glow the caller found round it.
-vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float sunDepth, float above, float core, float height, float cosTheta, vec3 flash) {
+// Light a cloud sample scatters towards the eye: sunlit ice/water scattering, realistic multi-scattered ambient floor, the lamps' light the caller found round it, and the flash glow. phases come from CloudPhases for the sample's own droplets and ice.
+vec3 CloudLitSample(VolumePrimitive v, CloudSky sky, float extinction, float sunDepth, float above, float core, float height, vec3 phases, vec3 lamps, vec3 flash) {
 
     // Lateral multiple scattering keeps deep 12 km storm undersides soft slate-grey rather than collapsing to black charcoal.
     float heightSky = mix(0.62, 1.0, smoothstep(0.0, 0.72, height));
@@ -1726,12 +1735,19 @@ vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float
     float groundBounce = mix(0.95, 1.4, 1.0 - height) * mix(0.78, 1.0, 1.0 - core);
     vec3 ambient = (sky.above * skyThrough + sky.below * groundBounce) / (2.0 * PI);
 
-    float phaseG = mix(v.emission.w, 0.86, cloudIce);
     vec3 stormBaseTint = mix(vec3(1.0), vec3(0.84, 0.89, 0.94), cloudStormDark * 0.45);
-    vec3 direct = CloudScattering(sunDepth, extinction, sky.sun, cosTheta, phaseG) * mix(1.0, 1.12, cloudIce);
+    vec3 direct = CloudScattering(sunDepth, extinction, sky.sun, phases) * mix(1.0, 1.12, cloudIce);
 
     // Dense cores glow hardest where the channel runs through them.
-    return (direct + ambient) * stormBaseTint + PointLightScattering(v, p) + flash * (0.55 + 0.65 * core);
+    return (direct + ambient) * stormBaseTint + lamps + flash * (0.55 + 0.65 * core);
+
+}
+
+vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float sunDepth, float above, float core, float height, float cosTheta, vec3 flash) {
+
+    vec3 phases = CloudPhases(cosTheta, mix(v.emission.w, 0.86, cloudIce));
+
+    return CloudLitSample(v, sky, extinction, sunDepth, above, core, height, phases, CloudLampScattering(p), flash);
 
 }
 
@@ -1816,9 +1832,8 @@ bool CloudNear(VolumePrimitive v, CloudColumn column, vec3 p, float span) {
 
     vec3 drifted = CloudDrifted(QuaternionRotate(v.axis, relative));
 
-    CloudColumnFields(v, column, drifted, r);
-
-    if (h + reach <= minH || h - reach > column.top + 0.03) {
+    // The knots' fields stand in for the point's own: a probe only needs to know cloud may be near, and the margin covers the towers rising between knots. Reading them again here inlined a third copy of the fields into the march.
+    if (h + reach <= minH || h - reach > column.top + 0.08) {
 
         return false;
 
@@ -2052,6 +2067,9 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 // Metres between the columns a march describes along its ray: the fields in them are several kilometres across and more.
 const float CloudColumnReach = 1500.0;
 
+// Halvings that put a cloud's first sample on its skin after a coarse step through clear air.
+const int CloudSeekRounds = 2;
+
 // Climb and run after which a march finds its sun and sky again: a low sun dims by several per cent over a hundred metres of height, but hardly at all over kilometres of ground.
 const float CloudSkyRise = 150.0;
 const float CloudSkyReach = 4000.0;
@@ -2096,6 +2114,20 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     vec3 flash = vec3(0.0);
     vec3 flashAt = vec3(1e30);
 
+    // Phases for liquid droplets and for anvil ice, found again only with the key light.
+    vec3 liquidPhases = vec3(0.0);
+    vec3 icePhases = vec3(0.0);
+
+    // Lamps on the ground light cloud over hundreds of metres, so their light is found again only once the march has moved on fifty.
+    bool lampsShine = frame.lightCount.x > 0.5;
+    vec3 lamps = vec3(0.0);
+    vec3 lampsAt = vec3(1e30);
+
+    // Rounds of halving left while seeking a cloud's skin (-1: back at the nearest hit), and the stretch it lies in.
+    int seek = 0;
+    float seekLo = 0.0;
+    float seekHi = 0.0;
+
     for (int i = 0; i < budget + 128 && t < exit && lit < budget; i++) {
 
         float law = CloudStep(v, t);
@@ -2121,18 +2153,16 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
             knot = next ? knot + reach : t;
 
-            if (next) {
+            // Knots a whole probe stride apart: two strides to a knot pair made every probe through clear air read two fresh columns instead of one.
+            reach = max(CloudColumnReach, float(Stride) * plain);
+
+            // A fresh pair reads its first knot through the same lookup as the second: each copy of the column's fields inlined into the march cost every pixel registers.
+            for (int k = next ? 1 : 0; k < 2; k++) {
 
                 from = to;
-
-            } else {
-
-                from = CloudColumnOn(v, origin, direction, knot);
+                to = CloudColumnOn(v, origin, direction, min(knot + reach * float(k), exit));
 
             }
-
-            reach = max(CloudColumnReach, 2.0 * plain);
-            to = CloudColumnOn(v, origin, direction, min(knot + reach, exit));
 
         }
 
@@ -2160,37 +2190,40 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         VolumeSample s = CloudDensity(v, column, p);
         float sampleAt = t;
         float dt = fine;
+        bool hit = s.extinction > 1e-6;
 
-        // First hit after a coarse clear step bisects back onto the cloud skin so entry stays within one mean free path without ray-step slices.
-        if (lastExtinction <= 1e-6 && s.extinction > 1e-6 && clearStep > 24.0 && result.transmittance > 0.15) {
+        // First hit after a coarse clear step bisects back onto the cloud skin so entry stays within one mean free path without ray-step slices. The march's own next samples do the halving, so the cloud is read from one place in the shader.
+        if (seek > 0) {
 
-            float lo = t - clearStep;
-            float hi = t;
+            seekHi = hit ? t : seekHi;
+            seekLo = hit ? seekLo : t;
+            seek--;
 
-            for (int r = 0; r < 3; r++) {
+            if (seek > 0 || !hit) {
 
-                float midT = 0.5 * (lo + hi);
-                vec3 midP = origin + direction * midT;
-                CloudColumn midColumn = CloudColumnHere(v, knotColumn, midP);
-                VolumeSample midSample = CloudDensity(v, midColumn, midP);
+                // Halve again, or go back to the nearest sample known to be in cloud.
+                t = seek > 0 ? 0.5 * (seekLo + seekHi) : seekHi;
+                seek = seek > 0 ? seek : -1;
 
-                if (midSample.extinction > 1e-6) {
-
-                    p = midP;
-                    column = midColumn;
-                    s = midSample;
-                    sampleAt = midT;
-                    hi = midT;
-
-                } else {
-
-                    lo = midT;
-
-                }
+                continue;
 
             }
 
-            dt = min(hi - lo, plain);
+            dt = min(seekHi - seekLo, plain);
+
+        } else if (seek < 0) {
+
+            seek = 0;
+            dt = min(seekHi - seekLo, plain);
+
+        } else if (lastExtinction <= 1e-6 && hit && clearStep > 24.0 && result.transmittance > 0.15) {
+
+            seekLo = t - clearStep;
+            seekHi = t;
+            seek = CloudSeekRounds;
+            t = 0.5 * (seekLo + seekHi);
+
+            continue;
 
         }
 
@@ -2227,7 +2260,17 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
         if (abs(radius - skyRadius) > CloudSkyRise || dot(skyOffset, skyOffset) > CloudSkyReach * CloudSkyReach) {
 
             sky = CloudSkyAt(p);
-            cosTheta = dot(direction, sky.sunDirection);
+
+            float turned = dot(direction, sky.sunDirection);
+
+            if (turned != cosTheta || skyRadius < -1e29) {
+
+                liquidPhases = CloudPhases(turned, v.emission.w);
+                icePhases = CloudPhases(turned, 0.86);
+
+            }
+
+            cosTheta = turned;
             skyPoint = p;
             skyRadius = radius;
 
@@ -2259,7 +2302,14 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         }
 
-        lastLight = CloudLight(v, sky, p, s.extinction, sunDepth, above, core, height, cosTheta, flash);
+        if (lampsShine && dot(p - lampsAt, p - lampsAt) > 2500.0) {
+
+            lamps = CloudLampScattering(p);
+            lampsAt = p;
+
+        }
+
+        lastLight = CloudLitSample(v, sky, s.extinction, sunDepth, above, core, height, mix(liquidPhases, icePhases, ice), lamps, flash);
         last = s;
 
         AccumulateSample(s, lastLight, v.medium.rgb, sampleAt, dt, result);

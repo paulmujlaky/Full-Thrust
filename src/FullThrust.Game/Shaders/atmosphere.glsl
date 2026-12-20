@@ -899,6 +899,56 @@ ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
 
 }
 
+// MarchToSurface run once per block of pixels after the depth prepass (Rendering/SurfaceHaze.cs): rgb light, a distance in kilometres; and transmittance.
+layout(set = 0, binding = 28) uniform sampler2D surfaceHaze;
+layout(set = 0, binding = 29) uniform sampler2D surfaceHazeTransmittance;
+
+// Render pixels per haze texel across; Rendering/SurfaceHaze.cs matches.
+const int SurfaceHazeScale = 4;
+
+// The haze in front of a surface pixel from the blocks round it whose distance matches its own, bilinear among those. Haze changes slowly with distance where the eye looks down, so a few percent apart still agree; where none match, as along a silhouette or the grazing rows at the horizon, the pixel marches for itself.
+bool SurfaceHazeAt(vec2 fragCoord, float distance, out ScatteringResult result) {
+
+    result.luminance = vec3(0.0);
+    result.transmittance = vec3(1.0);
+
+    vec2 t = (fragCoord - (float(SurfaceHazeScale / 2) - 0.5)) / float(SurfaceHazeScale);
+    vec2 base = floor(t);
+    vec2 f = t - base;
+    ivec2 size = textureSize(surfaceHaze, 0);
+    vec3 light = vec3(0.0);
+    vec3 transmittance = vec3(0.0);
+    float total = 0.0;
+
+    for (int k = 0; k < 4; k++) {
+
+        ivec2 offset = ivec2(k & 1, k >> 1);
+        ivec2 texel = clamp(ivec2(base) + offset, ivec2(0), size - 1);
+        vec4 haze = texelFetch(surfaceHaze, texel, 0);
+        float marched = haze.a * 1e3;
+        vec2 share = mix(1.0 - f, f, vec2(offset));
+        float match = marched > 0.0 ? 1.0 - smoothstep(0.03, 0.08, abs(distance - marched) / marched) : 0.0;
+        float w = share.x * share.y * match;
+
+        light += haze.rgb * w;
+        transmittance += texelFetch(surfaceHazeTransmittance, texel, 0).rgb * w;
+        total += w;
+
+    }
+
+    if (total < 0.1) {
+
+        return false;
+
+    }
+
+    result.luminance = light / total;
+    result.transmittance = transmittance / total;
+
+    return true;
+
+}
+
 vec3 FroxelAerialPerspective(vec3 radiance, float distance, vec2 fragCoord, float opacity) {
 
     float maxDistance = frame.aerialPerspective.x;
@@ -964,7 +1014,13 @@ vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, f
 
     }
 
-    ScatteringResult r = MarchToSurface(PlanetRelative(frame.cameraPosition.xyz), offset / max(distance, 1e-5), distance);
+    ScatteringResult r;
+
+    if (!SurfaceHazeAt(fragCoord, distance, r)) {
+
+        r = MarchToSurface(PlanetRelative(frame.cameraPosition.xyz), offset / max(distance, 1e-5), distance);
+
+    }
     vec3 direct = radiance * r.transmittance + r.luminance * opacity * frame.sunIlluminance.rgb;
 
     return ApplyFog(mix(froxel, direct, marched), worldPosition, opacity);

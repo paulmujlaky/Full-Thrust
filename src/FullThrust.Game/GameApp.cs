@@ -101,6 +101,9 @@ public sealed class GameOptions {
     // Frames rendered before a scripted run starts, in place of the timed warm-up, so runs repeat exactly.
     public int WarmupFrames;
 
+    // Scales storms as the weather panel's slider does, for scripted runs.
+    public float StormIntensity = 1.0f;
+
     // Replaces the shaded scene with a debug view for captures: "ao", "cascades" or "levels".
     public string? DebugView;
 
@@ -346,6 +349,7 @@ public sealed class GameApp : IDisposable {
         LightingPresets.Apply(LightingPresets.Parse(_options.LightingQuality), _renderer.Shadows, local, scattering);
 
         _renderer.AddPass(new HierarchicalDepth(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
+        _renderer.AddPass(new SurfaceHaze(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
         _renderer.AddPass(local);
         _renderer.AddPass(scattering);
         _renderer.AddPass(scattering.CompositePass);
@@ -384,6 +388,7 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_background);
 
         _weather = new WeatherSystem(_bodies, _origin, _options.Weather);
+        _weather.StormIntensityScale = _options.StormIntensity;
         _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
         _renderer.AddPass(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
         _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin);
@@ -674,6 +679,10 @@ public sealed class GameApp : IDisposable {
         if (_volumetrics is not null) {
 
             _volumetrics.MeasuredMs = _renderer.PassMs(_volumetrics);
+
+            var frameTime = _clock.FrameTime;
+
+            _volumetrics.WarpRate = frameTime.RealDeltaTime > 0 ? frameTime.DeltaTime / frameTime.RealDeltaTime : 1;
 
             if (_clouds is not null) {
 

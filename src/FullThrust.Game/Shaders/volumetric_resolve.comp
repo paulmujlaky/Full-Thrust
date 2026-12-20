@@ -199,7 +199,7 @@ void main() {
 
     } else if (pc.motion.w >= 0.0) {
 
-        position = PreviousTerrainPosition(int(pc.motion.w), position);
+        position = PreviousCloudPosition(int(pc.motion.w), position);
 
     } else {
 
@@ -212,6 +212,9 @@ void main() {
     vec2 uv = (clip.xy / clip.w - frame.jitter.zw) * 0.5 + 0.5;
 
     float weight = pc.originShift.w;
+
+    // Under time warp the clouds boil, grow and decay between frames, which no reprojection follows: history half a minute of weather old no longer shows them.
+    weight = max(weight, clamp(frame.volumeBody.w / 30.0, 0.0, 0.45));
 
     // Exhaust and plasma reshape as the craft turns; while it turns a short memory keeps them from trailing behind.
     if (signedDistance < 0.0) {
@@ -254,7 +257,10 @@ void main() {
     // Cloud uncovered from behind a ridge or a hull has no history worth keeping; a change no larger than the dither's own spread is only noise, and resetting on it flickers thin cloud.
     weight = max(weight, smoothstep(0.15, 0.5, abs(previous.a - now.a) - spread.a) * 0.6);
 
-    vec4 incoming = mix(mix(sharp, mean, 0.12), now, smoothstep(0.12, 0.5, weight));
+    // The less history a pixel keeps, the less time has averaged the march's dither: a short memory leans on the neighbourhood instead, and so does cloud sliding several texels a frame, whose history the box keeps clipping. Otherwise boiling cloud under warp, near cloud racing overhead and fresh resets all showed the dither as a checkerboard.
+    float moved = length(historyUv * vec2(size) - (vec2(pixel) + 0.5));
+    float unsettled = max(smoothstep(0.12, 0.5, weight), smoothstep(1.5, 6.0, moved));
+    vec4 incoming = mix(mix(sharp, mean, 0.12), mix(sharp, mean, 0.65), unsettled);
 
     imageStore(resolved, pixel, Expand(mix(previous, incoming, weight)));
 

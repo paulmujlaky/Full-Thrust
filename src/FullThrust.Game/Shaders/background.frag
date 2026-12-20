@@ -20,8 +20,52 @@ const float ZeroMagnitudeLux = 2.54e-6;
 // Ecliptic world frame (Y north, X towards the equinox) to J2000 equatorial (Z north).
 const float Obliquity = 0.40910518;
 
-// How much deeper than physical the sky's cloud-shadow shafts are drawn.
-const float ShaftStrength = 1.8;
+// How much deeper than physical the sky's cloud-shadow shafts are drawn: a little, so crepuscular rays read through haze without the shadowed air going darker than the clouds casting it.
+const float ShaftStrength = 1.1;
+
+// How much further the strongest shafts are deepened than faint ones.
+const float ShaftBoost = 0.5;
+
+// The least of the sky's brightness the shafts leave: light scattered beyond the shadow still reaches the eye, so even beside the sun a shaded sky never goes black.
+const float ShaftFloor = 0.45;
+
+// The shafts' table has one texel per several pixels: a cubic B-spline through it draws the beams as smooth fans where a bilinear read drew them as diamonds.
+vec3 SmoothShafts(vec2 uv) {
+
+    vec2 size = vec2(textureSize(skyShafts, 0));
+    vec2 position = uv * size - 0.5;
+    vec2 base = floor(position);
+    vec2 f = position - base;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    vec2 h0 = (base - 0.5 + w1 / g0) / size;
+    vec2 h1 = (base + 1.5 + w3 / g1) / size;
+
+    return (texture(skyShafts, h0).rgb * g0.x + texture(skyShafts, vec2(h1.x, h0.y)).rgb * g1.x) * g0.y
+        + (texture(skyShafts, vec2(h0.x, h1.y)).rgb * g0.x + texture(skyShafts, h1).rgb * g1.x) * g1.y;
+
+}
+
+// The sky with the light cloud shadows took from its air: the sky's own colour, dimmed by the share of its brightness the shadows took. The lost light comes from a fine per-column march and the sky from a coarse table that smears the Mie peak round the sun, so their colours never quite agree: subtracting channel by channel turned the air behind a sunlit cloud purple, and holding the shares in order turned it blue.
+vec3 ShadowedSky(vec3 sky, vec3 lost) {
+
+    const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
+
+    float taken = dot(lost, Luma) / max(dot(sky, Luma), 1e-12);
+
+    // Strong shadows are deepened most: a faint shaft stays a hint, while a low sun behind towering cloud throws beams that read across the whole sky.
+    float deepened = taken * ShaftStrength * (1.0 + ShaftBoost * smoothstep(0.08, 0.4, taken));
+
+    // Easing towards the floor, as one minus the shadow at first: a hard limit stood flat grey patches beside the sun.
+    return sky * (ShaftFloor + (1.0 - ShaftFloor) * exp(-deepened / (1.0 - ShaftFloor)));
+
+}
 
 uvec3 Pcg3(uvec3 v) {
 
@@ -282,7 +326,7 @@ void main() {
             if (frame.aerialPerspective.z > 0.5) {
 
                 // Near a low sun the froxels resolve the Mie peak better than the table, so what shadows take can exceed it. Shafts are deepened past the physical share so crepuscular rays read through haze.
-                sky = max(sky - texture(skyShafts, vUv).rgb * ShaftStrength, sky * 0.15);
+                sky = ShadowedSky(sky, max(SmoothShafts(vUv), vec3(0.0)));
 
             }
 

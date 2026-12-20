@@ -425,12 +425,26 @@ WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthG
         float laceTrail = smoothstep(0.10, 0.65, openFoam) * smoothstep(0.38, 0.86, ridge * 0.72 + bubbleMid * 0.42) * 0.52;
         float detailedCaps = max(headFoam * 0.92, laceTrail);
 
-        // Wind-aligned spume streaks (Langmuir windrows) in rough seas, strongest near steep wave backs and crests.
-        float streakWide = OceanNoise2(vec2(windFrame.x * 0.018, windFrame.y * 0.14 + warp * 0.12) + vec2(0.0, 23.7));
-        float streakThin = OceanNoise2(vec2(windFrame.x * 0.045, windFrame.y * 0.42 + warp * 0.28) + vec2(14.1, 9.3));
-        float streakLine = pow(clamp(1.0 - abs(streakThin * 2.0 - 1.0), 0.0, 1.0), 3.6);
-        float crestAffinity = clamp(0.38 + 0.45 * openFoam + 0.40 * clamp(folds, 0.0, 1.0), 0.0, 1.0);
-        float spume = roughWind * smoothstep(0.38, 0.84, streakWide) * streakLine * (0.45 + 0.55 * bubbleFine) * crestAffinity * 0.46;
+        // A breaking crest runs on downwind faster than the foam it sheds drifts, so a rough sea is streaked behind its whitecaps: the foam here is what cascade 1's crests shed on their way past, their whitecaps averaged over a stretch downwind by one lookup the anisotropic filter draws out along the wind. Ridges of stretched value noise drew thin lines across open water instead, kinked wherever its lattice showed.
+        float spume = 0.0;
+        float trailGain = w.gains[1] * depthGains[1];
+
+        if (roughWind > 0.02 && trailGain > 0.5) {
+
+            float trailLength = mix(6.0, 24.0, roughWind);
+            vec2 behind = plane + windDir * (0.5 * trailLength);
+            vec2 along = windDir * (trailLength / WavePatches[1]);
+            vec2 across = crossDir * (max(footprint, 0.4) / WavePatches[1]);
+            vec3 trailA = WaveUvA(w, behind, 1);
+            vec3 trailB = WaveUvB(w, behind, 1);
+            float shed = weightA * textureGrad(oceanWaves, vec3(trailA.xy, trailA.z + float(DisplacementLayer)), w.toA * along, w.toA * across).w + (1.0 - weightA) * textureGrad(oceanWaves, vec3(trailB.xy, trailB.z + float(DisplacementLayer)), w.toB * along, w.toB * across).w;
+
+            // Windrows gather the foam into soft lanes along the wind, tens of metres apart.
+            float windrow = smoothstep(0.3, 0.8, OceanNoise2(vec2(windFrame.x * 0.008, windFrame.y * 0.06 + warp * 0.05) + vec2(0.0, 23.7)));
+
+            spume = roughWind * smoothstep(0.04, 0.4, shed * min(trailGain, 1.0)) * mix(0.45, 1.0, windrow) * (0.4 + 0.6 * frothPattern) * 0.55;
+
+        }
 
         openFoam = mix(openFoam, clamp(max(detailedCaps, spume), 0.0, 0.95), detailFade);
         openShade = mix(1.0, mix(0.84, 1.12, frothPattern), detailFade * clamp(openFoam * 1.4, 0.0, 1.0));

@@ -29,6 +29,13 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
     private VolumePrimitive _nearest;
     private double _nearestDistance = double.MaxValue;
     private double _heightAbove;
+    private CelestialBody? _nearestBody;
+
+    // The layer's drift round its body's axis (CloudDrifted in volumetric.glsl) and the weather time it was found at, for reprojecting cloud history.
+    private double _driftAngle = double.NaN;
+    private double _weatherTime = double.NaN;
+    private float _driftStep;
+    private float _weatherStep;
 
     public CloudSource(CelestialSystem system, FloatingOrigin origin, WeatherSystem weather) {
 
@@ -65,6 +72,8 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
         uniforms.CloudShell = _nearest.Params0;
         uniforms.CloudWeather = _nearest.Params1;
         uniforms.CloudRotation = _nearest.Axis;
+        uniforms.VolumeBody.Z = _driftStep;
+        uniforms.VolumeBody.W = _weatherStep;
 
     }
 
@@ -151,6 +160,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
             if (distance < _nearestDistance) {
 
+                _nearestBody = body;
                 _nearest = primitive;
                 _nearestDistance = distance;
                 _heightAbove = altitude - clouds.BaseAltitude - effectiveThickness;
@@ -158,6 +168,34 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
             }
 
         }
+
+        UpdateDrift();
+
+    }
+
+    // Radians the nearest layer turned with its wind since last frame, and the weather seconds that passed: the resolve and TAA carry cloud history along with the drift, and forget it faster the more the weather moved on. A jump (a new body, time set by hand) drops both rather than reprojecting across it.
+    private void UpdateDrift() {
+
+        if (_nearestBody?.Clouds is not { } clouds || _nearestDistance == double.MaxValue) {
+
+            _driftAngle = double.NaN;
+            _driftStep = 0;
+            _weatherStep = 0;
+
+            return;
+
+        }
+
+        // Mirrors WeatherRenderer.WriteDrift.
+        var time = _weather.Time;
+        var angle = clouds.WindSpeed * 1.6 * time / _nearestBody.Radius;
+        var step = angle - _driftAngle;
+        var elapsed = time - _weatherTime;
+
+        _driftStep = double.IsFinite(step) && Math.Abs(step) < 0.02 ? (float)step : 0;
+        _weatherStep = double.IsFinite(elapsed) && elapsed >= 0 && elapsed < 3600 ? (float)elapsed : 0;
+        _driftAngle = angle;
+        _weatherTime = time;
 
     }
 

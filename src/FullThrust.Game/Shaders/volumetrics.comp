@@ -24,8 +24,9 @@ void main() {
 
     ivec2 size = imageSize(volumeColor);
     int stride = pc.interleave.z;
-    int scale = int(VolumeScale());
-    ivec2 inBlock = ivec2((scale - 1) / 2);
+    // Render pixels per march texel across, which need not be whole: each texel stands for the render pixel under its centre.
+    float scale = VolumeScale();
+    ivec2 limit = ivec2(frame.viewport.xy) - 1;
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * stride + pc.interleave.xy * (stride - 1);
 
     // Interleaved, the block's other pixels still need this frame's depth for the composite.
@@ -35,7 +36,7 @@ void main() {
 
         if (all(lessThan(texel, size))) {
 
-            imageStore(volumeDepth, texel, vec4(texelFetch(sceneDepth, min(texel * scale + inBlock, ivec2(frame.viewport.xy) - 1), 0).r));
+            imageStore(volumeDepth, texel, vec4(texelFetch(sceneDepth, min(ivec2((vec2(texel) + 0.5) * scale), limit), 0).r));
 
         }
 
@@ -47,7 +48,7 @@ void main() {
 
     }
 
-    ivec2 full = min(pixel * scale + inBlock, ivec2(frame.viewport.xy) - 1);
+    ivec2 full = min(ivec2((vec2(pixel) + 0.5) * scale), limit);
     float depth = texelFetch(sceneDepth, full, 0).r;
 
     int count = min(volumes.count.x, volumes.items.length());
@@ -62,7 +63,7 @@ void main() {
     }
 
     // Through the centre of the block, where the resolve keeps its history.
-    vec2 ndc = (vec2(pixel) + 0.5) * float(scale) * frame.viewport.zw * 2.0 - 1.0;
+    vec2 ndc = (vec2(pixel) + 0.5) * scale * frame.viewport.zw * 2.0 - 1.0;
     vec3 view = vec3((ndc.x - frame.jitter.x) / frame.projection[0][0], (ndc.y - frame.jitter.y) / frame.projection[1][1], -1.0);
     vec3 direction = normalize(transpose(mat3(frame.view)) * view);
     vec3 origin = frame.cameraPosition.xyz;
@@ -153,7 +154,8 @@ void main() {
     float depthWeight = 0.0;
 
     // Each pixel starts its steps at its own offset, a fresh pattern every frame: the resolve then averages the steps away, where a fixed pattern stood on the screen as diagonal grain while the clouds moved through it.
-    float jitter = FrameDither(vec2(pixel));
+    // Interleaved, by block rather than texel: the dither's pattern runs diagonally, and read every other texel it beat into bold diagonal bands.
+    float jitter = FrameDither(vec2(gl_GlobalInvocationID.xy) + vec2(pc.interleave.xy) * 37.0);
 
     // What the pixel mostly shows moves with the craft (exhaust, plasma) or with the ground and air (clouds, smoke).
     float craftWeight = 0.0;

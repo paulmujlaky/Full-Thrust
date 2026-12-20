@@ -717,7 +717,7 @@ public sealed class WeatherSystem {
 
         } else if (liquidRain > 0.1f) {
 
-            var rainFog = 0.00015 * liquidRain;
+            var rainFog = 0.0003 * liquidRain;
 
             if (rainFog > fogDensity) {
 
