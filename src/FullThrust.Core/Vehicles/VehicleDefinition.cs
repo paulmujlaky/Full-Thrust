@@ -70,6 +70,23 @@ public sealed class EngineDefinition {
 
     }
 
+    // Ratio of nozzle exit pressure (at current throttle) to ambient pressure; < 1 over-expanded, > 1 under-expanded.
+    public double ExpansionRatio(double pressure, double throttle) => ExitPressure * Math.Max(throttle, 0.01) / Math.Max(pressure, 1e-3);
+
+    // Normalized atmospheric thinning for plume curves: 0 at sea-level matched/over-expanded flow to 1 in deep vacuum.
+    public double Thinning(double pressure, double throttle) => Math.Clamp(Math.Log10(Math.Max(ExpansionRatio(pressure, throttle), 1.0)) / 4.0, 0.0, 1.0);
+
+    // Prandtl-Meyer first shock-cell wavelength in metres, scaling with expanded jet diameter and sqrt(M_j^2 - 1).
+    public double ShockCellSpacing(double pressure, double throttle) {
+
+        var ratio = ExpansionRatio(pressure, throttle);
+        var mach = JetMach(pressure, throttle);
+        var diameter = Data.ExitDiameter * Math.Sqrt(Math.Clamp(ratio, 0.55, 3.2));
+
+        return 1.306 * diameter * Math.Sqrt(Math.Max(mach * mach - 1.0, 0.08));
+
+    }
+
     public EngineData Data { get; }
 
     public double ExitArea { get; }

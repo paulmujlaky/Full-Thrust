@@ -123,8 +123,9 @@ public sealed class FlightPanel : IDebugPanel {
             }
 
             var modes = stage.Data.EngineModes;
+            var armed = vessel.StageLit[s] && running == 0 && vessel.Controls.Throttle < 0.005 ? "  (armed)" : "";
 
-            ImGui.Text($"{stage.Data.Name}: {vessel.Propellant(s) / 1000:F1} t  {running}/{stage.Engines.Length} engines{(modes.Count > 0 ? $"  [{modes[vessel.StageMode[s]].Name}]" : "")}");
+            ImGui.Text($"{stage.Data.Name}: {vessel.Propellant(s) / 1000:F1} t  {running}/{stage.Engines.Length} engines{armed}{(modes.Count > 0 ? $"  [{modes[vessel.StageMode[s]].Name}]" : "")}");
             ImGui.ProgressBar((float)(vessel.Propellant(s) / capacity), new float2(-1, 6), ""u8);
 
         }

@@ -91,6 +91,11 @@ public sealed class FlightController : IDisposable {
 
     public bool HasVessel => Simulation.Focus is not null;
 
+    // Catalog index for a stage's or part's visual mesh (-1 if none), used to extract accurate hull SDF profiles.
+    public int StageModel(VehicleDefinition vehicle, int stage) => _models.TryGetValue(vehicle, out var models) && (uint)stage < (uint)models.Stages.Length ? models.Stages[stage] : -1;
+
+    public int PartModel(VehicleDefinition vehicle, int part) => _models.TryGetValue(vehicle, out var models) && (uint)part < (uint)models.Parts.Length ? models.Parts[part] : -1;
+
     // Replaces whatever is flying with a fresh vehicle on the body's first launch site.
     public bool Spawn(VehicleDefinition vehicle, CelestialBody body, double time) {
 

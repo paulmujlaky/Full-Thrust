@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using FullThrust.Core.Effects;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Physics;
 using FullThrust.Core.Space;
@@ -119,14 +120,14 @@ public class FlightTests {
 
     private const double Step = 0.02;
 
-    // Every engine names a known exhaust profile, and leaves its nozzle at a believable pressure: near an atmosphere for
+    // Every engine leaves its nozzle at a believable pressure: near an atmosphere for
     // sea-level bells, a few kilopascals for vacuum ones.
     [Theory]
     [MemberData(nameof(VehicleFiles))]
-    public void EnginesHaveExhaust(string file) {
+    public void EnginesHaveValidNozzleFlow(string file) {
 
         var vehicle = Load(file);
-        var exhausts = ExhaustCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
+        var exhausts = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
         foreach (var slot in vehicle.Engines) {
 
@@ -259,6 +260,49 @@ public class FlightTests {
         var booster = simulation.Vessels.First(v => v.Stages[first]);
 
         Assert.True((booster.CenterOfMass - vessel.CenterOfMass).Length() > 1);
+
+    }
+
+    [Theory]
+    [MemberData(nameof(VehicleFiles))]
+    public void StagingWithoutThrottleArmsWithoutRunningEngines(string file) {
+
+        var (simulation, vessel, _) = OnPad(Load(file));
+        var time = 0.0;
+
+        void Run(double seconds) {
+
+            for (var end = time + seconds; time < end;) {
+
+                time += Step;
+                simulation.Step(Step, time);
+
+            }
+
+        }
+
+        // Advancing the launch sequence with zero throttle arms the stage without spooling or firing engines.
+        vessel.Controls.Throttle = 0;
+
+        Assert.True(simulation.Stage(vessel));
+        Run(2);
+
+        Assert.Equal(0, vessel.Thrust);
+        Assert.All(vessel.Engines, engine => Assert.Equal(0, engine.Level));
+
+        // Raising throttle brings the armed engines up smoothly.
+        vessel.Controls.Throttle = 1;
+        Run(4);
+
+        Assert.True(vessel.Thrust > 0);
+        Assert.Contains(vessel.Engines, engine => engine.Level > 0.9);
+
+        // Cutting throttle back to zero spools engines cleanly down to zero.
+        vessel.Controls.Throttle = 0;
+        Run(2);
+
+        Assert.Equal(0, vessel.Thrust);
+        Assert.All(vessel.Engines, engine => Assert.Equal(0, engine.Level));
 
     }
 

@@ -1,12 +1,10 @@
 ﻿// Participating media shared by every volume: primitives, density by kind, and lighting. Positions are render-local metres.
 
 const int VolumeNoiseSphere = 1;
-const int VolumePlume = 2;
-const int VolumeCloudLayer = 3;
-const int VolumeShock = 4;
-const int VolumeGroundOutflow = 5;
-const int VolumeCirrus = 6;
-const int VolumeRain = 7;
+const int VolumeCloudLayer = 2;
+const int VolumeShock = 3;
+const int VolumeCirrus = 4;
+const int VolumeRain = 5;
 
 // Mirrors VolumePrimitive in Rendering/Volumetrics/VolumePrimitive.cs.
 struct VolumePrimitive {
@@ -220,174 +218,10 @@ bool ShellSegment(VolumePrimitive v, vec3 origin, vec3 direction, out float ente
 
 }
 
-bool PlumeSegment(VolumePrimitive v, vec3 origin, vec3 direction, out float enter, out float exit) {
-
-    vec3 offset = origin - v.params0.xyz;
-    float h = dot(offset, v.axis.xyz);
-    float dh = dot(direction, v.axis.xyz);
-    enter = 0.0;
-    exit = 1e30;
-
-    if (abs(dh) > 1e-6) {
-
-        float nearCap = -h / dh;
-        float farCap = (v.axis.w - h) / dh;
-        enter = max(enter, min(nearCap, farCap));
-        exit = max(nearCap, farCap);
-
-    } else if (h < 0.0 || h > v.axis.w) {
-
-        return false;
-
-    }
-
-    if (exit <= enter) {
-
-        return false;
-
-    }
-
-    // Outside two Gaussian radii the jet contributes less than a ten-thousandth of its centre.
-    float spread = 2.0 * (v.params1.x + 0.02);
-    float radius = 2.0 * v.params0.w + spread * h;
-    vec3 radial = offset - v.axis.xyz * h;
-    vec3 ray = direction - v.axis.xyz * dh;
-    float growth = spread * dh;
-    float a = dot(ray, ray) - growth * growth;
-    float b = dot(ray, radial) - growth * radius;
-    float c = dot(radial, radial) - radius * radius;
-
-    if (abs(a) < 1e-6) {
-
-        if (abs(b) < 1e-6) {
-
-            return c <= 0.0;
-
-        }
-
-        float hit = -0.5 * c / b;
-        if (b > 0.0) {
-
-            exit = min(exit, hit);
-
-        } else {
-
-            enter = max(enter, hit);
-
-        }
-
-        return exit > enter;
-
-    }
-
-    float discriminant = b * b - a * c;
-    if (discriminant <= 0.0) {
-
-        return a < 0.0;
-
-    }
-
-    float root = sqrt(discriminant);
-    float first = (-b - root) / a;
-    float second = (-b + root) / a;
-
-    if (a > 0.0) {
-
-        enter = max(enter, first);
-        exit = min(exit, second);
-
-    } else if (dh > 0.0) {
-
-        enter = max(enter, first);
-
-    } else {
-
-        exit = min(exit, second);
-
-    }
-
-    return exit > enter;
-
-}
-
-// The wall jet of a plume striking a surface: a slab over the surface, out to position.w from the strike point.
-bool WallSegment(VolumePrimitive v, vec3 origin, vec3 direction, out float enter, out float exit) {
-
-    vec3 normal = v.params3.xyz;
-    vec3 strike = v.params0.xyz + v.axis.xyz * v.params3.w;
-    float strikeRadius = v.params0.w + v.params3.w * (v.params1.x + 0.02);
-    float runout = v.position.w;
-    float thickness = (strikeRadius * 0.45 + runout * 0.1) * 1.6 + strikeRadius * 0.3;
-
-    float near;
-    float far;
-
-    enter = 0.0;
-    exit = 0.0;
-
-    if (!RaySphere(origin - strike, direction, runout, near, far) || far <= 0.0) {
-
-        return false;
-
-    }
-
-    float height = dot(origin - strike, normal);
-    float rate = dot(direction, normal);
-    float low = -1e30;
-    float high = 1e30;
-
-    if (abs(rate) > 1e-6) {
-
-        float a = (-thickness * 0.1 - height) / rate;
-        float b = (thickness - height) / rate;
-
-        low = min(a, b);
-        high = max(a, b);
-
-    } else if (height < -thickness * 0.1 || height > thickness) {
-
-        return false;
-
-    }
-
-    enter = max(max(near, low), 0.0);
-    exit = min(far, high);
-
-    return exit > enter;
-
-}
-
 bool VolumeSegment(VolumePrimitive v, vec3 origin, vec3 direction, out float enter, out float exit) {
 
     float near;
     float far;
-
-    if (v.kind.x == VolumePlume) {
-
-        bool jet = PlumeSegment(v, origin, direction, enter, exit);
-
-        if (v.params3.w <= 0.0) {
-
-            return jet;
-
-        }
-
-        // A plume spreading over a surface also fills a thin slab around the strike point.
-        float wallEnter;
-        float wallExit;
-
-        if (WallSegment(v, origin, direction, wallEnter, wallExit)) {
-
-            enter = jet ? min(enter, wallEnter) : wallEnter;
-            exit = jet ? max(exit, wallExit) : wallExit;
-
-            return true;
-
-        }
-
-        return jet;
-
-    }
 
     if (v.kind.x == VolumeCloudLayer || v.kind.x == VolumeCirrus || v.kind.x == VolumeRain) {
 
@@ -436,159 +270,6 @@ VolumeSample NoiseSphere(VolumePrimitive v, vec3 p) {
 
     s.extinction = density * v.medium.w;
     s.emission = v.emission.rgb * density;
-
-    return s;
-
-}
-
-// Rocket exhaust: params0 nozzle exit and radius, axis direction and length, params1 spread, diamond spacing and strength.
-VolumeSample Plume(VolumePrimitive v, vec3 p) {
-
-    VolumeSample s;
-
-    s.extinction = 0.0;
-    s.emission = vec3(0.0);
-
-    vec3 offset = p - v.params0.xyz;
-    float exitRadius = v.params0.w;
-    float x = dot(offset, v.axis.xyz);
-    float span = v.axis.w;
-    float growth = v.params1.x + 0.02;
-
-    vec3 transverse = offset - v.axis.xyz * x;
-    float r = length(transverse);
-
-    // Gas fades out inside the cone PlumeSegment marches, so eddies never leave it ending on the wall as a hard slab.
-    float bound = 2.0 * v.params0.w + 2.0 * (v.params1.x + 0.02) * max(x, 0.0);
-    float window = v.params3.w > 0.0 ? 1.0 : 1.0 - smoothstep(0.55, 0.95, r / bound);
-
-    // Where the jet strikes a surface it turns into a wall jet: distance along the surface continues the jet, height above it takes the place of radius.
-    float impact = v.params3.w;
-
-    if (impact > 0.0) {
-
-        vec3 normal = v.params3.xyz;
-        vec3 strike = p - (v.params0.xyz + v.axis.xyz * impact);
-        float height = dot(strike, normal);
-        float strikeRadius = exitRadius + impact * growth;
-
-        if (height < -0.1 * strikeRadius) {
-
-            return s;
-
-        }
-
-        float reach = length(strike - normal * height);
-        float wallX = impact + max(reach - strikeRadius * 0.3, 0.0);
-        float wallThickness = strikeRadius * 0.45 + reach * 0.1;
-        float wallR = max(height, 0.0) / wallThickness * (exitRadius + wallX * growth);
-        float turn = 1.0 - smoothstep(0.0, strikeRadius * 1.5, dot(strike, -v.axis.xyz));
-
-        x = mix(x, wallX, turn);
-        r = mix(r, wallR, turn);
-
-    }
-
-    if (x < 0.0 || x > span) {
-
-        return s;
-
-    }
-
-    // Gas stops at hulls (the stage below, a neighbouring craft), thinning over a fraction of the nozzle rather than ending on the surface like a cut.
-    if (v.hull.y > 0) {
-
-        int nearest;
-        float clearance = HullDistance(v, p, nearest);
-
-        if (clearance < 0.0) {
-
-            return s;
-
-        }
-
-        window *= smoothstep(0.0, exitRadius * 0.6, clearance);
-
-    }
-
-    float radius = exitRadius + x * growth;
-    float dilution = exitRadius * exitRadius / (radius * radius);
-    float spacing = max(v.params1.y, 1e-3);
-
-    // In dense air neighbouring bells merge into one column within a few exit radii; in thin air they stay apart further.
-    float merged = exitRadius * mix(4.0, 12.0, v.params1.w);
-
-    if (v.kind.w != 0 && x < merged) {
-
-        float ring = length(v.position.xyz);
-        vec3 u = v.position.xyz / ring;
-        vec3 w = cross(v.axis.xyz, u);
-        float pitch = 2.0 * PI / float(abs(v.kind.w));
-        float theta = atan(dot(transverse, w), dot(transverse, u));
-        float angle = floor(theta / pitch + 0.5) * pitch;
-        float bellDistance = length(transverse - ring * (u * cos(angle) + w * sin(angle)));
-        float separate = 1.0 - smoothstep(exitRadius * 0.5, merged, x);
-        float bellRadius = exitRadius - ring;
-        r = mix(r, v.kind.w > 0 ? min(r, bellDistance) : bellDistance, separate);
-        radius = mix(radius, bellRadius + x * (v.params1.x + 0.055), separate);
-        spacing *= mix(1.0, bellRadius / exitRadius, separate);
-
-    }
-
-    // Eddies stretch along the jet; isotropic cells read as a string of beads.
-    vec3 flow = transverse / (exitRadius * 3.0) + v.axis.xyz * (x / (exitRadius * 14.0) - frame.exposure.w * 6.0);
-    vec4 eddy = ShapeNoise(flow, 1.0 / (exitRadius * 3.0));
-    float mixing = smoothstep(0.0, span * 0.35, x);
-    float edge = r / radius + mixing * (eddy.r - 0.5) * 1.35;
-    float profile = exp(-2.5 * edge * edge);
-    float along = (1.0 - x / span) * (1.0 - x / span) * smoothstep(0.0, exitRadius * 0.3, x);
-
-    // Turbulence streams downstream with the flow and grows with distance from the nozzle.
-    float turbulence = mix(1.0, eddy.g * 1.8, mixing);
-
-    float density = profile * dilution * along * turbulence;
-
-    // Mach disks: a compact knot on the axis at the end of each shock cell, gone within a few cells as the jet mixes out.
-    float cell = x / spacing;
-    float knot = (fract(cell + 0.5) - 0.5) * spacing / max(0.35 * exitRadius, 1e-3);
-    float disk = exp(-knot * knot - pow(r / max(0.45 * radius, 1e-4), 2.0));
-    float diamonds = v.params1.z * 0.45 * disk * exp(-cell / 1.6) * smoothstep(0.3, 0.7, cell) * along;
-
-    // A white-hot core near the nozzle inside a cooler sheath; params2 holds the sheath colour and core whiteness.
-    vec3 white = vec3(dot(v.emission.rgb, vec3(0.2126, 0.7152, 0.0722)));
-    float core = exp(-4.0 * (r * r) / (radius * radius)) * exp(-x / (span * 0.3));
-    vec3 tint = mix(vec3(1.0), v.params2.rgb, smoothstep(0.3, 1.0, r / radius));
-    vec3 hot = mix(v.emission.rgb * tint, white, core * v.params2.w) * (0.3 + 0.7 * exp(-x / (span * 0.25)));
-
-    s.extinction = density * v.medium.w;
-    // Afterburning keeps the exhaust glowing as it spreads, so emission thins more slowly than mass.
-    float cooling = pow(dilution, mix(0.5, 1.13, v.params1.w));
-    s.emission = hot * profile * cooling * along * turbulence + mix(v.emission.rgb, white, 0.6) * diamonds * 0.85;
-
-    // In thin air the flow fans out widely, but its hot inviscid core stays narrow for many exit diameters; the fan is left as a faint halo.
-    float thin = v.params1.w;
-
-    if (thin > 0.0) {
-
-        // A vacuum fan is bright along the axis and dim at wide angles, so its near-flat cone never shows as an edge.
-        float tangent = r / max(x, exitRadius);
-        float fan = mix(1.0, exp(-1.5 * tangent * tangent), thin);
-
-        s.extinction *= fan;
-        s.emission *= fan;
-
-        float coreRadius = exitRadius + x * 0.07;
-        float coreProfile = exp(-2.5 * (r * r) / (coreRadius * coreRadius));
-        float coreDilution = exitRadius * exitRadius / (coreRadius * coreRadius);
-        float coreAlong = exp(-x / (exitRadius * 18.0)) * smoothstep(0.0, exitRadius * 0.3, x);
-        vec3 coreGlow = mix(v.emission.rgb * mix(vec3(1.0), v.params2.rgb, smoothstep(0.2, 1.0, r / coreRadius)), white, v.params2.w * exp(-x / (exitRadius * 6.0)));
-
-        s.emission = mix(s.emission, s.emission * 0.35 + coreGlow * coreProfile * sqrt(coreDilution) * coreAlong * turbulence, thin);
-
-    }
-
-    s.extinction *= window;
-    s.emission *= window;
 
     return s;
 
@@ -1376,33 +1057,6 @@ VolumeSample SampleVolume(VolumePrimitive v, vec3 p) {
 
     }
 
-    if (v.kind.x == VolumeGroundOutflow) {
-
-        vec3 local = (p - v.position.xyz) / v.position.w;
-        float height = dot(local, v.axis.xyz);
-        vec3 lateral = local - height * v.axis.xyz;
-        float reach = length(lateral);
-        float time = frame.exposure.w;
-        vec3 outward = lateral / max(reach, 0.05);
-        // Advect through a bounded phase so the billows keep their spatial frequency.
-        vec3 noiseUv = local * 1.9 - outward * 0.16 * sin(time * 1.5 - reach * 9.0) - v.axis.xyz * time * 0.11;
-        vec4 lobes = ShapeNoise(noiseUv, 1.9 / v.position.w);
-        float wisps = DetailNoise(noiseUv * 3.4, 6.46 / v.position.w).r;
-        float swell = smoothstep(0.28, 0.78, lobes.r * 0.80 + 0.20 * wisps);
-        float top = (0.045 + 0.36 * swell) * smoothstep(0.0, 0.4, reach);
-        float edge = 1.0 - smoothstep(0.44 + 0.24 * lobes.b, 0.73 + 0.22 * lobes.g, reach);
-        float layer = (1.0 - smoothstep(top * 0.18, max(top, 0.01), height)) * step(-0.012, height);
-
-        return VolumeSample(v.medium.w * edge * layer * (0.15 + 0.85 * swell), vec3(0.0));
-
-    }
-
-    if (v.kind.x == VolumePlume) {
-
-        return Plume(v, p);
-
-    }
-
     VolumeSample empty;
 
     empty.extinction = 0.0;
@@ -1448,7 +1102,7 @@ float SunOpticalDepth(VolumePrimitive v, vec3 p, vec3 sunDirection) {
 // Smoke between a sample and a light inside or beside it, so flame-lit billows shade their far sides.
 float LightOpticalDepth(VolumePrimitive v, vec3 p, vec3 toLight) {
 
-    if (v.kind.x != VolumeNoiseSphere && v.kind.x != VolumeGroundOutflow) {
+    if (v.kind.x != VolumeNoiseSphere) {
 
         return 0.0;
 
@@ -2389,22 +2043,6 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
     float stepSpan = (exit - enter) / float(steps);
     float growth = 1.0;
 
-    if (v.kind.x == VolumePlume && v.params3.w <= 0.0) {
-
-        float startHeight = max(0.0, dot(origin - v.params0.xyz + direction * enter, v.axis.xyz));
-        float endHeight = max(0.0, dot(origin - v.params0.xyz + direction * exit, v.axis.xyz));
-        float spread = v.params1.x + 0.02;
-        float ratio = (v.params0.w + spread * endHeight) / (v.params0.w + spread * startHeight);
-        if (abs(ratio - 1.0) > 0.06) {
-
-            // Short steps resolve the hot throat even when the same ray crosses a long vacuum fan.
-            growth = pow(ratio, 1.0 / float(steps));
-            stepSpan = (exit - enter) * (growth - 1.0) / (ratio - 1.0);
-
-        }
-
-    }
-
     if (shell) {
 
         float crowding = (exit - enter) / (stepLength * float(steps));
@@ -2449,7 +2087,7 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
         stepSpan *= growth;
 
         // Detail finer than the step is as unresolved as detail finer than the pixel.
-        volumeFootprint = max(t * pixelAngle, growth > 1.0 && v.kind.x != VolumePlume ? dt * 0.4 : 0.0);
+        volumeFootprint = max(t * pixelAngle, growth > 1.0 ? dt * 0.4 : 0.0);
         vec3 p = origin + direction * t;
         VolumeSample s = SampleVolume(v, p);
 

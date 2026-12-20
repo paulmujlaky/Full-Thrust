@@ -74,6 +74,9 @@ options.LightingQuality = Value("--lighting-quality") ?? quality;
 options.WaterQuality = Value("--water-quality") ?? quality;
 options.CloudQuality = Value("--cloud-quality") ?? quality;
 options.ScatterQuality = Value("--scatter-quality") ?? quality;
+options.PlumeQuality = Value("--plume-quality") ?? quality;
+options.PlumeEffectOverride = Value("--plume-effect");
+options.PlumeThinningOverride = Number("--plume-thinning", double.NaN);
 options.RenderScale = (float)Number("--render-scale", GameOptions.RenderScaleFor(quality));
 
 options.NoTaa = args.Contains("--no-taa");

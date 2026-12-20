@@ -103,6 +103,7 @@ void main() {
     float weights = 0.0;
     float closest = 1e9;
     float nearest = 0.0;
+    float plumeAlpha = 1.0;
     ivec2 nearestPixel = centre;
 
     for (int y = -1; y <= 1; y++) {
@@ -110,7 +111,10 @@ void main() {
         for (int x = -1; x <= 1; x++) {
 
             ivec2 tap = clamp(centre + ivec2(x, y), ivec2(0), source - 1);
-            vec3 c = ToYCoCg(Compress(texelFetch(sceneColor, tap, 0).rgb));
+            vec4 sampleTex = texelFetch(sceneColor, tap, 0);
+            vec3 c = ToYCoCg(Compress(sampleTex.rgb));
+
+            plumeAlpha = max(plumeAlpha, sampleTex.a);
 
             sum += c;
             squares += c * c;
@@ -136,11 +140,15 @@ void main() {
 
     }
 
+    // PlumeRenderer marks visible exhaust pixels by raising HdrColor.a above 1.0; transparent plumes do not write
+    // depth/velocity, so marking them reactive prevents TAA from reprojecting them with background sky/ground velocity.
+    float plumeReactive = smoothstep(1.005, 1.04, plumeAlpha);
+
     vec3 now = upscaling ? Expand(max(FromYCoCg(filtered / weights), vec3(0.0))) : texelFetch(sceneColor, pixel, 0).rgb;
 
     if (pc.params.x >= 1.0) {
 
-        imageStore(resolved, pixel, vec4(now, 1.0));
+        imageStore(resolved, pixel, vec4(now, plumeReactive));
 
         return;
 
@@ -204,7 +212,7 @@ void main() {
 
     if (any(lessThan(historyUv, vec2(0.0))) || any(greaterThan(historyUv, vec2(1.0)))) {
 
-        imageStore(resolved, pixel, vec4(now, 1.0));
+        imageStore(resolved, pixel, vec4(now, plumeReactive));
 
         return;
 
@@ -215,11 +223,12 @@ void main() {
     vec3 previous = ToYCoCg(Compress(SampleHistory(historyUv)));
 
     // Moving history is resampled between texels every frame and softens with each pass, so it is held closer to this frame and trusted less.
-    float motion = smoothstep(0.25, 6.0, length(velocity * vec2(size)));
+    float pixelSpeed = length(velocity * vec2(size));
+    float motion = smoothstep(0.25, 6.0, pixelSpeed);
 
     // Clip towards the mean rather than clamp per channel, which would shift the hue of rejected history.
     vec3 offset = previous - mean;
-    vec3 limit = spread * pc.params.y * mix(1.0, 0.75, motion) + 1e-5;
+    vec3 limit = spread * pc.params.y * mix(1.0, 0.75, motion) * mix(1.0, 0.55, plumeReactive) + 1e-5;
     vec3 ratio = abs(offset) / limit;
     float excess = max(ratio.x, max(ratio.y, ratio.z));
 
@@ -232,6 +241,15 @@ void main() {
     vec3 current = upscaling ? filtered / weights : ToYCoCg(Compress(now));
 
     float weight = mix(pc.params.x, 0.2, motion);
+
+    // On reactive plume pixels, smooth fine dither when the camera is steady, and trust fresh samples immediately when orbiting.
+    if (plumeReactive > 0.0) {
+
+        float reactiveWeight = mix(0.18, 0.94, smoothstep(0.15, 1.50, pixelSpeed));
+
+        weight = mix(weight, max(weight, reactiveWeight), plumeReactive);
+
+    }
 
     // Upscaled, this frame counts by how near its closest sample fell to the output pixel, in output pixels: the jitter sequence lands one close to each in turn.
     if (upscaling) {
@@ -249,6 +267,6 @@ void main() {
 
     }
 
-    imageStore(resolved, pixel, vec4(result, 1.0));
+    imageStore(resolved, pixel, vec4(result, plumeReactive));
 
 }

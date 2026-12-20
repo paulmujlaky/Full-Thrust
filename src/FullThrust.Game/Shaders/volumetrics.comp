@@ -172,7 +172,7 @@ void main() {
 
         int kind = volumes.items[order[s]].kind.x;
 
-        if (kind == VolumePlume || kind == VolumeShock) {
+        if (kind == VolumeShock) {
 
             craftWeight += transmission * layer.depthWeight;
 

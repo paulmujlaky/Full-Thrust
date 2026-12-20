@@ -158,6 +158,273 @@ public sealed class ModelLibrary : IDisposable {
 
     public void ResetStats() => DrawCalls = 0;
 
+    // A single tapered frustum slice extracted from a stage model along its local Y axis.
+    public readonly record struct HullSlice(float Y0, float R0, float Y1, float R1);
+
+    // Returns the placed model-space bounding box of a registered catalog entry (e.g. flaps, grid fins, legs).
+    public bool TryGetBounds(int catalogIndex, out float3 min, out float3 max) {
+
+        if ((uint)catalogIndex >= (uint)_placements.Length) {
+
+            min = float3.Zero;
+            max = float3.Zero;
+
+            return false;
+
+        }
+
+        ref readonly var p = ref _placements[catalogIndex];
+
+        min = p.Min;
+        max = p.Max;
+
+        return true;
+
+    }
+
+    // Extracts a compact, accurate piecewise-linear axis-of-revolution profile from a loaded mesh's actual vertices
+    // (capturing curved ogive nosecones, interstage tapers, skirts, and hot-stage rings automatically for any vehicle).
+    public HullSlice[] BuildAxisProfile(int catalogIndex, int maxSegments = 7) {
+
+        if ((uint)catalogIndex >= (uint)_placements.Length) {
+
+            return [];
+
+        }
+
+        ref readonly var placement = ref _placements[catalogIndex];
+        var model = _models[placement.Model].Data;
+        var minY = placement.Min.Y;
+        var maxY = placement.Max.Y;
+        var spanY = maxY - minY;
+
+        if (spanY < 0.05f || model.Vertices.Length == 0) {
+
+            return [];
+
+        }
+
+        const int Bins = 32;
+        const int Sectors = 8;
+
+        var sectorMax = new float[Bins * Sectors];
+
+        for (var inst = 0; inst < model.Instances.Length; inst++) {
+
+            var transform = placement.Locals[inst];
+            var mesh = model.Meshes[model.Instances[inst].Mesh];
+
+            for (var p = mesh.FirstPrimitive; p < mesh.FirstPrimitive + mesh.PrimitiveCount; p++) {
+
+                var primitive = model.Primitives[p];
+
+                for (var i = primitive.FirstIndex; i < primitive.FirstIndex + primitive.IndexCount; i++) {
+
+                    var v = float3.Transform(model.Vertices[model.Indices[i]].Position, transform);
+                    var r = MathF.Sqrt(v.X * v.X + v.Z * v.Z);
+                    var bin = Math.Clamp((int)((v.Y - minY) / spanY * Bins), 0, Bins - 1);
+                    var angle = MathF.Atan2(v.Z, v.X) + MathF.PI;
+                    var sector = Math.Clamp((int)(angle / (2.0f * MathF.PI) * Sectors), 0, Sectors - 1);
+                    var slot = bin * Sectors + sector;
+
+                    if (r > sectorMax[slot]) {
+
+                        sectorMax[slot] = r;
+
+                    }
+
+                }
+
+            }
+
+        }
+
+        // Compute one clean radius per vertical station using the 75th-percentile occupied sector
+        // so symmetric hulls (cylinders, ogives, rings) stay accurate without localized raceways/antennae bloating them.
+        var stationsY = new float[Bins + 1];
+        var stationsR = new float[Bins + 1];
+        var hasData = new bool[Bins];
+        Span<float> occupied = stackalloc float[Sectors];
+
+        for (var b = 0; b < Bins; b++) {
+
+            var count = 0;
+
+            for (var s = 0; s < Sectors; s++) {
+
+                var r = sectorMax[b * Sectors + s];
+
+                if (r > 1e-3f) {
+
+                    occupied[count++] = r;
+
+                }
+
+            }
+
+            if (count == 0) {
+
+                continue;
+
+            }
+
+            occupied[..count].Sort();
+
+            var pick = Math.Min((int)(count * 0.75f), count - 1);
+
+            stationsR[b] = occupied[pick];
+            hasData[b] = true;
+
+        }
+
+        // Fill any sparse/empty bins smoothly from neighbouring stations.
+        for (var b = 0; b < Bins; b++) {
+
+            if (hasData[b]) {
+
+                continue;
+
+            }
+
+            var prev = b - 1;
+            var next = b + 1;
+
+            while (prev >= 0 && !hasData[prev]) {
+
+                prev--;
+
+            }
+
+            while (next < Bins && !hasData[next]) {
+
+                next++;
+
+            }
+
+            if (prev >= 0 && next < Bins) {
+
+                var f = (float)(b - prev) / (next - prev);
+
+                stationsR[b] = float.Lerp(stationsR[prev], stationsR[next], f);
+
+            } else if (prev >= 0) {
+
+                stationsR[b] = stationsR[prev];
+
+            } else if (next < Bins) {
+
+                stationsR[b] = stationsR[next];
+
+            }
+
+        }
+
+        var maxRadius = 0.0f;
+
+        for (var b = 0; b < Bins; b++) {
+
+            stationsY[b] = minY + (b + 0.5f) / Bins * spanY;
+            maxRadius = MathF.Max(maxRadius, stationsR[b]);
+
+        }
+
+        // Anchor endpoints strictly to [minY, maxY] so the frustum stack spans the full mesh height.
+        stationsY[0] = minY;
+        stationsY[Bins] = maxY;
+        stationsR[Bins] = stationsR[Bins - 1];
+
+        if (maxRadius < 0.05f) {
+
+            return [];
+
+        }
+
+        // Simplify the 33-point profile via iterative vertex selection (Ramer-Douglas-Peucker) up to maxSegments.
+        var keep = new bool[Bins + 1];
+
+        keep[0] = true;
+        keep[Bins] = true;
+
+        var tolerance = MathF.Max(maxRadius * 0.032f, 0.12f);
+        var keptCount = 2;
+        var targetVertices = Math.Max(maxSegments + 1, 2);
+
+        while (keptCount < targetVertices) {
+
+            var bestIndex = -1;
+            var bestError = tolerance;
+            var segStart = 0;
+
+            for (var i = 1; i <= Bins; i++) {
+
+                if (!keep[i]) {
+
+                    continue;
+
+                }
+
+                var y0 = stationsY[segStart];
+                var r0 = stationsR[segStart];
+                var dy = MathF.Max(stationsY[i] - y0, 1e-5f);
+                var dr = stationsR[i] - r0;
+
+                for (var k = segStart + 1; k < i; k++) {
+
+                    var interpR = r0 + dr * ((stationsY[k] - y0) / dy);
+                    var err = MathF.Abs(stationsR[k] - interpR);
+
+                    if (err > bestError) {
+
+                        bestError = err;
+                        bestIndex = k;
+
+                    }
+
+                }
+
+                segStart = i;
+
+            }
+
+            if (bestIndex < 0) {
+
+                break;
+
+            }
+
+            keep[bestIndex] = true;
+            keptCount++;
+
+        }
+
+        var slices = new List<HullSlice>(keptCount - 1);
+        var last = 0;
+
+        for (var i = 1; i <= Bins; i++) {
+
+            if (!keep[i]) {
+
+                continue;
+
+            }
+
+            var y0 = stationsY[last];
+            var y1 = stationsY[i];
+
+            if (y1 - y0 >= 0.05f) {
+
+                slices.Add(new HullSlice(y0, MathF.Max(stationsR[last], 0.15f), y1, MathF.Max(stationsR[i], 0.15f)));
+
+            }
+
+            last = i;
+
+        }
+
+        return [.. slices];
+
+    }
+
     private GpuModel Upload(GpuUploader uploader, ModelData model, SurfaceFinishes finishes, string file, Span<byte> materialBytes, ref int materialBase) {
 
         var textures = new GpuTexture[model.Textures.Length];
@@ -394,6 +661,8 @@ public sealed class ModelLibrary : IDisposable {
     private readonly struct Placement {
 
         public readonly int Model;
+        public readonly float3 Min;
+        public readonly float3 Max;
         public readonly float3 Center;
         public readonly float Radius;
 
@@ -403,6 +672,8 @@ public sealed class ModelLibrary : IDisposable {
         private Placement(int model, float4x4[] locals, float4x4[] normals, float3 min, float3 max) {
 
             Model = model;
+            Min = min;
+            Max = max;
             Center = (min + max) * 0.5f;
             Radius = (max - min).Length() * 0.5f;
             Locals = locals;

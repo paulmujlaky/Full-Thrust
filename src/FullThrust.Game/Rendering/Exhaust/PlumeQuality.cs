@@ -1,0 +1,50 @@
+using FullThrust.Game.Flight.Exhaust;
+
+namespace FullThrust.Game.Rendering.Exhaust;
+
+public enum PlumeQuality {
+
+    Low,
+    Medium,
+    High,
+
+}
+
+// Scales raymarch step counts cleanly with --quality.
+public static class PlumePresets {
+
+    public static PlumeQuality Parse(string? value) {
+
+        return Enum.TryParse<PlumeQuality>(value, true, out var quality) ? quality : PlumeQuality.Medium;
+
+    }
+
+    public static void Apply(PlumeQuality quality, ExhaustSystem exhaust) {
+
+        exhaust.EngineStepCount = quality switch {
+
+            PlumeQuality.High => 12,
+            PlumeQuality.Medium => 9,
+            _ => 6,
+
+        };
+
+        exhaust.ClusterStepCount = quality switch {
+
+            PlumeQuality.High => 32,
+            PlumeQuality.Medium => 24,
+            _ => 18,
+
+        };
+
+        exhaust.WallJetStepCount = quality switch {
+
+            PlumeQuality.High => 14,
+            PlumeQuality.Medium => 12,
+            _ => 8,
+
+        };
+
+    }
+
+}

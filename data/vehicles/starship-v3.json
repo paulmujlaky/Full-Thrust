@@ -35,7 +35,7 @@
       "id": "raptor-3-vac", "name": "Raptor 3 Vacuum", "thrustVacuum": 2697000, "ispVacuum": 380, "ispSeaLevel": 300,
       "minThrottle": 0.4, "gimbalDeg": 0, "mass": 1700, "exitDiameter": 2.3, "length": 4.37,
       "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6, "spoolUp": 2.5, "spoolDown": 0.5,
-      "chamberPressure": 35.0e6, "exhaust": "methalox-staged",
+      "chamberPressure": 35.0e6, "exhaust": "methalox-vacuum",
       "model": "vehicles/starship-v3/raptor-3-vac.glb"
     }
   ],

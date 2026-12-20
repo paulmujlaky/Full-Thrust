@@ -66,12 +66,13 @@ public static class FlightDynamics {
             }
 
             var engine = slot.Engine;
-            var wanted = vessel.StageLit[slot.Stage] && vessel.InMode(slot) && !state.Starved;
+
+            // Below a sliver of throttle the engine stays shut down regardless of stage arming; above it, it cannot run under its floor.
+            var throttle = vessel.Controls.Throttle < 0.005 ? 0 : Math.Max(vessel.Controls.Throttle, engine.Data.MinThrottle);
+            var wanted = vessel.StageLit[slot.Stage] && vessel.InMode(slot) && !state.Starved && throttle > 0;
 
             state.Level = Vessel.Approach(state.Level, wanted ? 1 : 0, deltaTime / Math.Max(wanted ? engine.Data.SpoolUp : engine.Data.SpoolDown, 0.05));
 
-            // Below a sliver of throttle the engine idles without thrust; above it, it cannot run under its floor.
-            var throttle = vessel.Controls.Throttle < 0.005 ? 0 : Math.Max(vessel.Controls.Throttle, engine.Data.MinThrottle);
             var burned = state.Level * throttle * engine.MassFlow * deltaTime;
 
             if (burned > 0 && !(Draw(vessel, slot.Stage, engine.Data.Oxidizer, burned * engine.OxidizerShare) & Draw(vessel, slot.Stage, engine.Data.Fuel, burned * (1 - engine.OxidizerShare)))) {

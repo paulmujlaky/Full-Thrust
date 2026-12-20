@@ -7,6 +7,7 @@ using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Diagnostics;
 using FullThrust.Core.Ecs;
+using FullThrust.Core.Effects;
 using FullThrust.Core.Orbits;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
@@ -15,9 +16,11 @@ using FullThrust.Core.Terrain;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Flight;
+using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Rendering.Exhaust;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
 using FullThrust.Game.Rendering.Volumetrics;
@@ -99,6 +102,14 @@ public sealed class GameOptions {
 
     // low, medium or high: how far vegetation keeps its finer mesh levels and how far small plants cast shadows.
     public string? ScatterQuality;
+
+    // low, medium or high: raymarch step counts for exhaust plumes and resolution of the volumetric launch smoke.
+    public string? PlumeQuality;
+
+    // Optional effect id override (e.g. kerolox-gas-generator) and atmospheric thinning override (0..1) for scripted testing.
+    public string? PlumeEffectOverride;
+
+    public double PlumeThinningOverride = double.NaN;
 
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
@@ -183,8 +194,9 @@ public sealed class GameApp : IDisposable {
     private AtmosphereRenderer? _atmosphere;
     private VolumetricRenderer? _volumetrics;
     private CloudSource? _clouds;
-    private PlumeSource? _plumes;
     private WeatherSystem? _weather;
+    private ExhaustSystem? _exhaust;
+    private PlumeRenderer? _plumeRenderer;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
     private TemporalAntiAliasing? _antiAliasing;
@@ -321,6 +333,7 @@ public sealed class GameApp : IDisposable {
         _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
         _debugUi.AddPanel(new WeatherPanel(_weather!, _clouds!));
         _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
+        _debugUi.AddPanel(new PlumePanel(_exhaust!, _plumeRenderer!, _flight, _renderer));
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -447,8 +460,29 @@ public sealed class GameApp : IDisposable {
         _volumetrics.BudgetMs = CloudPresets.MarchBudgetMs(cloudQuality);
         _volumetrics.RayBudget = CloudPresets.MarchRays(cloudQuality);
         _volumetrics.AddSource(_clouds);
-        _plumes = new PlumeSource(_flight.Simulation, _origin, _lighting.SiteLights, _flight.Catalog, FullThrust.Core.Vehicles.ExhaustCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json")));
-        _volumetrics.AddSource(_plumes);
+
+        var exhaustCatalog = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
+
+        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _flight.Catalog, exhaustCatalog, _flight, _modelLibrary);
+
+        if (!string.IsNullOrWhiteSpace(_options.PlumeEffectOverride)) {
+
+            _exhaust.Debug.EffectOverride = _options.PlumeEffectOverride;
+
+        }
+
+        if (!double.IsNaN(_options.PlumeThinningOverride)) {
+
+            _exhaust.Debug.OverrideAtmosphere = true;
+            _exhaust.Debug.AtmosphereThinning = (float)Math.Clamp(_options.PlumeThinningOverride, 0.0, 1.0);
+
+        }
+
+        _plumeRenderer = new PlumeRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _exhaust);
+
+        PlumePresets.Apply(PlumePresets.Parse(_options.PlumeQuality), _exhaust);
+
+        _renderer.AddPass(_plumeRenderer);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
         _renderer.AddPass(new WeatherRenderer(_uploader, shaders, _renderer.Frames, _volumetrics.Noise, _weather, _bodies));
@@ -708,7 +742,20 @@ public sealed class GameApp : IDisposable {
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         _lighting.SiteLights.Clear();
         _weather?.AddLightningLights(_lighting.SiteLights);
-        _plumes?.Update();
+        _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
+
+        if (_exhaust is not null && _exhaust.Debug.ShowDebugBounds) {
+
+            DrawExhaustDebugBounds();
+
+        }
+
+        if (_plumeRenderer is not null) {
+
+            _plumeRenderer.Seconds = _clock.UniversalTime;
+
+        }
+
         _renderer.Seconds = _clock.UniversalTime;
         _terrain?.Prepare(_camera.Camera.Position, _clock.UniversalTime);
 
@@ -892,6 +939,85 @@ public sealed class GameApp : IDisposable {
         if (_input.WasPressed(GlfwKey.Slash)) {
 
             _warp.Stop();
+
+        }
+
+    }
+
+    private void DrawExhaustDebugBounds() {
+
+        if (_exhaust is null) {
+
+            return;
+
+        }
+
+        var origin = _origin.Origin;
+        var volumes = _exhaust.Volumes;
+
+        for (var i = 0; i < volumes.Length; i++) {
+
+            ref readonly var v = ref volumes[i];
+            var start = origin + new double3(v.OriginRadius.X, v.OriginRadius.Y, v.OriginRadius.Z);
+            var axis = new double3(v.AxisLength.X, v.AxisLength.Y, v.AxisLength.Z);
+            var end = start + axis * v.AxisLength.W;
+            var scope = (PlumeVolumeScope)v.LayerRange.Z;
+            var color = scope switch {
+
+                PlumeVolumeScope.Engine => new float4(0.3f, 0.85f, 1.0f, 1.0f),
+                PlumeVolumeScope.WallJet => new float4(1.0f, 0.55f, 0.15f, 1.0f),
+                _ => new float4(1.0f, 0.9f, 0.2f, 1.0f),
+
+            };
+
+            _lines.Line(start, end, color);
+            _lines.Circle(start, axis, v.OriginRadius.W, color, 24);
+            _lines.Circle(end, axis, v.OriginRadius.W + v.RightSpread.W * v.AxisLength.W, color, 24);
+
+        }
+
+        var hulls = _exhaust.Hulls;
+        var coneColor = new float4(0.25f, 1.0f, 0.45f, 1.0f);
+        var boxColor = new float4(0.35f, 0.85f, 1.0f, 1.0f);
+
+        for (var i = 0; i < hulls.Length; i++) {
+
+            ref readonly var h = ref hulls[i];
+
+            if (h.Meta.Z > 0.5f) {
+
+                var center = origin + new double3(h.Aft.X, h.Aft.Y, h.Aft.Z);
+                var ax = new double3(h.Fore.X, h.Fore.Y, h.Fore.Z);
+                var ay = new double3(h.Extra.X, h.Extra.Y, h.Extra.Z);
+                var az = double3.Cross(ax, ay);
+                var hx = ax * (h.Aft.W + h.Meta.W);
+                var hy = ay * (h.Fore.W + h.Meta.W);
+                var hz = az * (h.Extra.W + h.Meta.W);
+
+                _lines.Line(center - hx - hy - hz, center + hx - hy - hz, boxColor);
+                _lines.Line(center - hx + hy - hz, center + hx + hy - hz, boxColor);
+                _lines.Line(center - hx - hy + hz, center + hx - hy + hz, boxColor);
+                _lines.Line(center - hx + hy + hz, center + hx + hy + hz, boxColor);
+                _lines.Line(center - hx - hy - hz, center - hx + hy - hz, boxColor);
+                _lines.Line(center + hx - hy - hz, center + hx + hy - hz, boxColor);
+                _lines.Line(center - hx - hy + hz, center - hx + hy + hz, boxColor);
+                _lines.Line(center + hx - hy + hz, center + hx + hy + hz, boxColor);
+                _lines.Line(center - hx - hy - hz, center - hx - hy + hz, boxColor);
+                _lines.Line(center + hx - hy - hz, center + hx - hy + hz, boxColor);
+                _lines.Line(center - hx + hy - hz, center - hx + hy + hz, boxColor);
+                _lines.Line(center + hx + hy - hz, center + hx + hy + hz, boxColor);
+
+            } else {
+
+                var aft = origin + new double3(h.Aft.X, h.Aft.Y, h.Aft.Z);
+                var fore = origin + new double3(h.Fore.X, h.Fore.Y, h.Fore.Z);
+                var axis = double3.Normalize(fore - aft);
+
+                _lines.Circle(aft, axis, h.Aft.W + h.Extra.X, coneColor, 24);
+                _lines.Circle(fore, axis, h.Fore.W + h.Extra.X, coneColor, 24);
+                _lines.Line(aft, fore, coneColor);
+
+            }
 
         }
 

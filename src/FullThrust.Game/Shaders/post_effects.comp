@@ -105,11 +105,15 @@ void main() {
 
     }
 
-    vec3 color = textureLod(sceneColor, uv, 0.0).rgb;
+    vec4 sceneSample = textureLod(sceneColor, uv, 0.0);
+    vec3 color = sceneSample.rgb;
+    float plumeMask = clamp(sceneSample.a, 0.0, 1.0);
 
     if (pc.params.x > 0.0) {
 
-        vec2 travel = Velocity(uv) * pc.params.x;
+        // Transparent exhaust plumes do not write to the depth/velocity prepass; suppress background-sky motion blur
+        // on plume pixels so orbiting the camera never smears the plume sideways past the vessel.
+        vec2 travel = Velocity(uv) * pc.params.x * (1.0 - plumeMask);
         float pixels = length(travel * vec2(size));
 
         if (pixels > 0.75) {
@@ -126,12 +130,16 @@ void main() {
                 float t = (float(i) + dither) / float(BlurTaps) - 0.5;
                 vec2 tap = uv - travel * t;
 
-                // A still foreground must not smear into a moving background: taps that are much nearer and barely moving are left out.
+                // A still foreground must not smear into a moving background: taps that are much nearer and barely moving,
+                // or taps sitting on a reactive exhaust plume, are excluded from background sky blur.
                 float tapDepth = textureLod(sceneDepth, tap, 0.0).r;
                 float tapSpeed = length(Velocity(tap) * vec2(size)) * pc.params.x;
+                vec4 tapSample = textureLod(sceneColor, tap, 0.0);
                 float weight = tapDepth > depth * 1.05 && tapSpeed < pixels * 0.3 ? 0.0 : 1.0;
 
-                sum += textureLod(sceneColor, tap, 0.0).rgb * weight;
+                weight *= 1.0 - clamp(tapSample.a, 0.0, 1.0) * 0.95;
+
+                sum += tapSample.rgb * weight;
                 weights += weight;
 
             }

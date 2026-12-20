@@ -8,10 +8,8 @@ public enum VolumeKind {
 
     None,
     NoiseSphere,
-    Plume,
     CloudLayer,
     Shock,
-    GroundOutflow,
     Cirrus,
     Rain,
 
@@ -41,7 +39,7 @@ public struct VolumePrimitive {
     public float4 Params1;
     public float4 Params2;
 
-    // Meaning depends on the kind; plumes keep the surface they strike here: xyz normal, w distance along the axis or 0.
+    // Meaning depends on the kind.
     public float4 Params3;
 
     // x first entry and y count in the shared hull index list.
