@@ -14,6 +14,7 @@ using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
+using FullThrust.Game.Flight;
 using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
@@ -40,6 +41,20 @@ public sealed class GameOptions {
     public string SystemFile = Path.Combine("data", "celestial", "earth-moon.json");
 
     public string ModelsDirectory = Path.Combine("data", "models");
+
+    public string VehiclesDirectory = Path.Combine("data", "vehicles");
+
+    // Id of the vehicle standing on the pad at start; "none" leaves the pad empty.
+    public string Vehicle = "starship-v3";
+
+    // Scripted runs: seconds after the start at which each step of the vehicle's sequence fires, at full throttle.
+    public double[] StageTimes = [];
+
+    // Scripted runs: deploy groups switched over at the start, e.g. legs and fins, to capture them deployed.
+    public string[] Deploy = [];
+
+    // Metres up the vessel's axis from its centre of mass that the vessel camera looks at.
+    public double CameraLift;
 
     // Camera target index: bodies in system order, then the free camera; -1 picks the free camera.
     public int Focus = -1;
@@ -168,6 +183,7 @@ public sealed class GameApp : IDisposable {
     private AtmosphereRenderer? _atmosphere;
     private VolumetricRenderer? _volumetrics;
     private CloudSource? _clouds;
+    private PlumeSource? _plumes;
     private WeatherSystem? _weather;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
@@ -185,6 +201,10 @@ public sealed class GameApp : IDisposable {
 
     private readonly BodyScene _scene;
     private readonly CameraController _camera;
+    private readonly FlightController _flight;
+
+    private int _vesselTarget;
+    private int _scriptedStage;
 
     private readonly DebugLines _lines;
     private readonly OrbitDebugDraw _orbitDraw;
@@ -264,13 +284,32 @@ public sealed class GameApp : IDisposable {
         _scene.Populate(_world, _clock.UniversalTime);
         SiteScene.Populate(_world, _bodies, _models);
 
+        _flight = new FlightController(_world, _bodies, _models, Path.Combine(AppContext.BaseDirectory, options.VehiclesDirectory));
+        _warp.AddConstraint(_flight.Simulation);
+        _flight.FocusLift = options.CameraLift;
+
+        if (_flight.Catalog.Find(options.Vehicle) is { } vehicle) {
+
+            _flight.Spawn(vehicle, _scene.Home, _clock.UniversalTime);
+
+            foreach (var group in options.Deploy) {
+
+                _flight.Simulation.ToggleGroup(_flight.Simulation.Focus!, group);
+
+            }
+
+        }
+
         _camera = new CameraController(_input, new Camera(), _bodies);
 
         AddCameraTargets();
 
         _systems
+            .Add(SystemPhase.Update, _flight.UpdateSystem)
+            .Add(SystemPhase.FixedUpdate, _flight.FixedSystem)
             .Add(SystemPhase.LateUpdate, new CelestialBodySystem(_bodies))
-            .Add(SystemPhase.LateUpdate, new SurfaceAnchorSystem(_bodies));
+            .Add(SystemPhase.LateUpdate, new SurfaceAnchorSystem(_bodies))
+            .Add(SystemPhase.LateUpdate, _flight.LateSystem);
 
         _lines = new DebugLines(_origin);
         _orbitDraw = new OrbitDebugDraw(_bodies, _lines);
@@ -281,6 +320,7 @@ public sealed class GameApp : IDisposable {
         _debugUi.AddPanel(new WorldPanel(_bodies, _orbitDraw, _camera, _warp, _clock));
         _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
         _debugUi.AddPanel(new WeatherPanel(_weather!, _clouds!));
+        _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -301,6 +341,8 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        _vesselTarget = _camera.TargetCount;
+        _camera.AddTarget(new CameraTarget { Label = "Vessel", Entity = _flight.FocusEntity, DefaultDistance = 140, MinDistance = 8, LocalUp = true });
         _camera.AddTarget(new CameraTarget { Label = "Free camera", DefaultDistance = 25, MinDistance = 2, Free = true });
 
         PlaceFlyCamera();
@@ -405,6 +447,8 @@ public sealed class GameApp : IDisposable {
         _volumetrics.BudgetMs = CloudPresets.MarchBudgetMs(cloudQuality);
         _volumetrics.RayBudget = CloudPresets.MarchRays(cloudQuality);
         _volumetrics.AddSource(_clouds);
+        _plumes = new PlumeSource(_flight.Simulation, _origin, _lighting.SiteLights, _flight.Catalog, FullThrust.Core.Vehicles.ExhaustCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json")));
+        _volumetrics.AddSource(_plumes);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
         _renderer.AddPass(new WeatherRenderer(_uploader, shaders, _renderer.Frames, _volumetrics.Noise, _weather, _bodies));
@@ -608,6 +652,14 @@ public sealed class GameApp : IDisposable {
 
         HandleShortcuts();
 
+        if (_camera.TargetIndex == _vesselTarget) {
+
+            _flight.HandleInput(_input, realDeltaTime);
+
+        }
+
+        RunFlightScript();
+
         var t0 = Stopwatch.GetTimestamp();
         var a0 = GC.GetAllocatedBytesForCurrentThread();
 
@@ -656,6 +708,7 @@ public sealed class GameApp : IDisposable {
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         _lighting.SiteLights.Clear();
         _weather?.AddLightningLights(_lighting.SiteLights);
+        _plumes?.Update();
         _renderer.Seconds = _clock.UniversalTime;
         _terrain?.Prepare(_camera.Camera.Position, _clock.UniversalTime);
 
@@ -778,6 +831,26 @@ public sealed class GameApp : IDisposable {
 
     }
 
+    // Fires the vehicle's sequence at the times given by --stage-at, so a launch can be captured without a pilot.
+    private void RunFlightScript() {
+
+        if (_scriptedStage >= _options.StageTimes.Length || _flight.Simulation.Focus is not { } vessel) {
+
+            return;
+
+        }
+
+        vessel.Controls.Throttle = 1;
+
+        if (_clock.UniversalTime - _options.StartTime >= _options.StageTimes[_scriptedStage]) {
+
+            _flight.Simulation.Stage(vessel);
+            _scriptedStage++;
+
+        }
+
+    }
+
     private void HandleShortcuts() {
 
         if (_input.WasPressedRaw(GlfwKey.Escape)) {
@@ -836,6 +909,12 @@ public sealed class GameApp : IDisposable {
         Log.Info($"Smoke: UT {_clock.UniversalTime / 86400:F3} d, warp x{_warp.Rate:F0} ({_warp.Mode}), time scale x{_clock.TimeScale:F1}, origin shifts {_origin.ShiftCount}");
         Log.Info($"Smoke: terrain chunks built {_terrain?.ChunksBuilt}");
 
+        foreach (var vessel in _flight.Simulation.Vessels) {
+
+            Log.Info($"Smoke: vessel {vessel.Name}: {vessel.Situation}, altitude {vessel.Environment.GroundAltitude:F0} m, speed {vessel.Environment.AirSpeed:F1} m/s, mass {vessel.Mass.Mass / 1000:F1} t, thrust {vessel.Thrust / 1000:F0} kN, tilt {Math.Acos(Math.Clamp(Brutal.Numerics.double3.Dot(vessel.Rotation * Brutal.Numerics.double3.UnitY, Brutal.Numerics.double3.Normalize(vessel.CenterOfMass - _bodies.Position(vessel.Environment.Body))), -1, 1)) * 180 / Math.PI:F1} deg");
+
+        }
+
         var profiler = _renderer.Profiler;
         var extent = _renderer.Swapchain.Extent;
 
@@ -860,6 +939,7 @@ public sealed class GameApp : IDisposable {
     public void Dispose() {
 
         _renderer.Dispose();
+        _flight.Dispose();
         _modelLibrary?.Dispose();
         _uploader.Dispose();
         _debugUi.Dispose();

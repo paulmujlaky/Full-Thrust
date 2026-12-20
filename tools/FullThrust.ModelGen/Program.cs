@@ -2,10 +2,71 @@ using Brutal.Numerics;
 using System.Text.Json;
 using FullThrust.Assets;
 using FullThrust.ModelGen;
+using FullThrust.ModelGen.Vehicles;
 
-// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json]]  | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
+// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json]] | vehicles [id]  | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
 var repository = FindRepository();
 var modelsRoot = Path.Combine(repository, "data", "models");
+
+if (args.Length >= 2 && args[0] == "mu-info") {
+
+    // Prints a KSP part model's object tree: mesh sizes, materials and textures, to `depth` levels (default all).
+    FullThrust.ModelGen.Ksp.MuReport.Print(args[1], args.Length >= 3 ? int.Parse(args[2]) : int.MaxValue);
+
+    return;
+
+}
+
+if (args.Length >= 3 && args[0] == "mu-convert") {
+
+    // Converts a whole KSP part model to a .glb as it stands, for looking at: mu-convert <part.mu> <out.glb> [max texture size].
+    var scene = new FullThrust.ModelGen.Ksp.MuScene(args[1]);
+    var builder = new FullThrust.ModelGen.Ksp.MuModelBuilder(args.Length >= 4 ? int.Parse(args[3]) : 1024);
+
+    builder.Add(scene, scene.File.Root, FullThrust.ModelGen.Ksp.MuModelBuilder.MirrorZ);
+
+    var converted = builder.Build(Path.GetFileNameWithoutExtension(args[2]));
+
+    converted.ComputeBounds();
+    FullThrust.Assets.GltfModelWriter.WriteGlb(converted, args[2]);
+    Console.WriteLine($"{args[2]}: {converted.TriangleCount} triangles, bounds {converted.BoundsMin} .. {converted.BoundsMax}");
+
+    return;
+
+}
+
+if (args.Length >= 2 && args[0] == "mu-nodes") {
+
+    // Lists a KSP part model's empty objects (attach nodes, thrust and pivot transforms) in the part's frame: position, then its y and z axes.
+    var scene = new FullThrust.ModelGen.Ksp.MuScene(args[1]);
+
+    foreach (var node in scene.File.Root.Descendants()) {
+
+        if (node.HasCollider || node.Descendants().Any(n => n.Rendered) || (args.Length >= 3 && !node.Name.Contains(args[2], StringComparison.OrdinalIgnoreCase))) {
+
+            continue;
+
+        }
+
+        var world = scene.World(node);
+        var up = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.TransformNormal(System.Numerics.Vector3.UnitY, world));
+        var forward = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.TransformNormal(System.Numerics.Vector3.UnitZ, world));
+
+        Console.WriteLine($"{node.Name,-34} at {world.Translation:F3}  y {up:F2}  z {forward:F2}  parent {node.Parent?.Name}");
+
+    }
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "vehicles") {
+
+    VehicleModels.Build(Path.Combine(repository, "data", "vehicles"), modelsRoot, args.Length >= 2 ? args[1] : null);
+
+    return;
+
+}
 
 if (args.Length >= 2 && args[0] == "inspect") {
 

@@ -19,3 +19,6 @@ data/models/polyhaven/
 
 # Streamed map imagery (see Terrain/ImageryStreamer.cs)
 cache/
+
+# Third-party asset sources kept for private use (see tools/FullThrust.ModelGen)
+external/

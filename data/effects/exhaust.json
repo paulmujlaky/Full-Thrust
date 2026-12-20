@@ -1,0 +1,42 @@
+// How each propellant combination and engine cycle looks when it burns. Engines in data/vehicles name one of these as "exhaust".
+// Only the chemistry lives here: how wide the jet fans, where its shock diamonds sit and how it changes with altitude
+// come from each engine's own chamber pressure, nozzle and the air around it.
+// Colours are linear RGB, judged against launch footage; brightness is against a kerosene flame's 1.
+[
+  {
+    "id": "kerolox-gas-generator",
+    "description": "RP-1/LOX, fuel-rich gas generator (Merlin). Incandescent soot: dazzling yellow-orange and opaque, with a dark sooty turbine exhaust; stays bright in vacuum as the soot keeps glowing.",
+    "flame": [1.0, 0.62, 0.28], "sheath": [1.0, 0.42, 0.14],
+    "brightness": 1.0, "vacuumBrightness": 0.45,
+    "soot": 0.5, "sootColor": [0.25, 0.23, 0.21],
+    "core": 0.7, "diamonds": 0.35,
+    "lengthSeaLevel": 90, "lengthVacuum": 110, "light": 1.0
+  },
+  {
+    "id": "kerolox-vacuum",
+    "description": "RP-1/LOX through a large vacuum nozzle (Merlin Vacuum): the same sooty flame, expanded until it is a dim orange fan.",
+    "flame": [1.0, 0.68, 0.38], "sheath": [1.0, 0.5, 0.22],
+    "brightness": 0.6, "vacuumBrightness": 0.4,
+    "soot": 0.2, "sootColor": [0.25, 0.23, 0.21],
+    "core": 0.6, "diamonds": 0.3,
+    "lengthSeaLevel": 30, "lengthVacuum": 60, "light": 0.6
+  },
+  {
+    "id": "methalox-staged",
+    "description": "CH4/LOX staged combustion (Raptor, BE-4). Almost no soot: a translucent jet, pink-white at the nozzles with an orange afterburning sheath in air, blue-violet where it thins and crisp shock diamonds; nearly invisible in vacuum.",
+    "flame": [1.0, 0.78, 0.86], "sheath": [1.0, 0.55, 0.3],
+    "brightness": 0.8, "vacuumBrightness": 0.1,
+    "soot": 0.06, "sootColor": [0.3, 0.3, 0.32],
+    "core": 0.75, "diamonds": 1.0,
+    "lengthSeaLevel": 80, "lengthVacuum": 90, "light": 0.7
+  },
+  {
+    "id": "hydrolox",
+    "description": "LH2/LOX (BE-3U). Water vapour only: a faint pale-blue jet, close to invisible in daylight, with sharp diamonds where there is air to form them.",
+    "flame": [0.55, 0.72, 1.0], "sheath": [0.75, 0.8, 1.0],
+    "brightness": 0.18, "vacuumBrightness": 0.1,
+    "soot": 0.0, "sootColor": [0.3, 0.3, 0.3],
+    "core": 0.4, "diamonds": 1.0,
+    "lengthSeaLevel": 24, "lengthVacuum": 45, "light": 0.15
+  }
+]

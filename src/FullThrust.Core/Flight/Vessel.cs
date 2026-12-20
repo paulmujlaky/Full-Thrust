@@ -1,0 +1,483 @@
+using Brutal.Numerics;
+using FullThrust.Core.Atmosphere;
+using FullThrust.Core.Simulation;
+using FullThrust.Core.Physics;
+using FullThrust.Core.Vehicles;
+
+namespace FullThrust.Core.Flight;
+
+public struct EngineState {
+
+    // 0 to 1 through start-up and shutdown.
+    public double Level;
+
+    // Newtons this step.
+    public double Thrust;
+
+    // Small rotation of the thrust line, in the vehicle frame.
+    public double3 Gimbal;
+
+    public bool Starved;
+
+}
+
+public struct Pose {
+
+    public double3 Position;
+    public doubleQuat Rotation;
+
+}
+
+public struct VesselControls {
+
+    public double Throttle;
+
+    // The pilot's demand about the vehicle's axes, each -1 to 1: X and Z tip the nose, Y rolls.
+    public double3 Input;
+
+    public bool Sas;
+
+    public bool Rcs;
+
+}
+
+// What surrounds the vessel this step.
+public struct VesselEnvironment {
+
+    public int Body;
+
+    // Of the centre of mass above the reference radius, and above the ground beneath.
+    public double Altitude;
+    public double GroundAltitude;
+
+    public AtmosphereSample Air;
+
+    // Velocity through the air, which turns with the body.
+    public double3 AirVelocity;
+
+    public double AirSpeed;
+    public double Mach;
+    public double DynamicPressure;
+
+    public double3 Gravity;
+
+}
+
+public enum VesselSituation {
+
+    // Clamped to the pad.
+    Held,
+
+    Flying,
+
+    // Coasting on a conic or resting on the ground while time is warped.
+    Rails,
+
+}
+
+// One rigid assembly in flight: some stages and parts of a spawned vehicle. Separation moves stages and parts between vessels;
+// all of them keep the vehicle's frame, so a placed engine or part never changes coordinates.
+public sealed class Vessel {
+
+    public Vessel(VehicleDefinition vehicle, int spawn, int id, string name) {
+
+        Vehicle = vehicle;
+        Spawn = spawn;
+        Id = id;
+        Name = name;
+
+        Stages = new bool[vehicle.Stages.Length];
+        Parts = new bool[vehicle.Parts.Length];
+        Tanks = new double[vehicle.Tanks.Length];
+        Engines = new EngineState[vehicle.Engines.Length];
+        StageLit = new bool[vehicle.Stages.Length];
+        StageMode = new int[vehicle.Stages.Length];
+        GroupTarget = new double[vehicle.Groups.Length];
+        GroupFraction = new double[vehicle.Groups.Length];
+        Steer = new double[vehicle.Parts.Length];
+        SteerEffect = new double3[vehicle.Parts.Length];
+        PartPoses = new Pose[vehicle.Parts.Length];
+        EnginePoses = new Pose[vehicle.Engines.Length];
+
+        _groupSeconds = new double[vehicle.Groups.Length];
+
+        for (var g = 0; g < _groupSeconds.Length; g++) {
+
+            // A group moves at the pace of its slowest motion.
+            _groupSeconds[g] = Math.Max(0.1, vehicle.Parts.SelectMany(p => p.Data.Motions).Where(m => m.Kind == "deploy" && m.Group == vehicle.Groups[g]).Select(m => m.Seconds).DefaultIfEmpty(1).Max());
+
+        }
+
+        Rotation = doubleQuat.Identity;
+        SasTarget = doubleQuat.Identity;
+        Controls = new VesselControls { Sas = true, Rcs = true };
+
+    }
+
+    private readonly double[] _groupSeconds;
+
+    public VehicleDefinition Vehicle { get; }
+
+    // Shared by every vessel that came from one vehicle on the pad.
+    public int Spawn { get; }
+
+    public int Id { get; }
+
+    public string Name { get; set; }
+
+    public bool[] Stages { get; }
+
+    public bool[] Parts { get; }
+
+    // Propellant mass left, by the vehicle's tank index.
+    public double[] Tanks { get; }
+
+    public EngineState[] Engines { get; }
+
+    public bool[] StageLit { get; }
+
+    public int[] StageMode { get; }
+
+    // Per deploy group: where it is heading and how far it has got, 0 stowed to 1 deployed.
+    public double[] GroupTarget { get; }
+
+    public double[] GroupFraction { get; }
+
+    // Per part: steering deflection in radians, and the torque a radian of it makes in the present airflow.
+    public double[] Steer { get; }
+
+    public double3[] SteerEffect { get; }
+
+    // In the vehicle frame.
+    public Pose[] PartPoses { get; }
+
+    public Pose[] EnginePoses { get; }
+
+    public VesselSituation Situation = VesselSituation.Held;
+
+    // World space. Position is the vehicle frame's origin; velocity is the centre of mass's.
+    public double3 Position;
+    public doubleQuat Rotation;
+    public double3 Velocity;
+    public double3 AngularVelocity;
+
+    public MassDistribution Mass;
+
+    public VesselControls Controls;
+
+    public VesselEnvironment Environment;
+
+    public doubleQuat SasTarget;
+
+    // Torque from the cold-gas thrusters this step, in the vehicle frame.
+    public double3 RcsTorque;
+
+    // Next step of the vehicle's sequence; only the vessel carrying the top of the stack advances it.
+    public int NextStep;
+
+    public bool HasSequence;
+
+    // Where it is clamped, in the body's rotating frame.
+    public int AnchorBody;
+    public double3 AnchorPosition;
+    public doubleQuat AnchorRotation;
+
+    // While on rails: the conic, or the anchor above when resting.
+    public bool RailsOrbit;
+    public int RailsBody;
+    public StateVector RailsState;
+    public double RailsTime;
+
+    // Handle in the rigid-body world; -1 while held.
+    public int Body = -1;
+
+    public bool ShapeDirty = true;
+
+    // Set when the vessel's motion was changed outside the rigid-body world, which must then be told.
+    public bool StateDirty;
+
+    public int FeetDown;
+
+    public double Thrust;
+
+    public double3 CenterOfMass => Position + Rotation * Mass.CenterOfMass;
+
+    public bool IsDebris => LowestStage < 0;
+
+    public int LowestStage => Array.IndexOf(Stages, true);
+
+    public int HighestStage => Array.LastIndexOf(Stages, true);
+
+    public bool HasGuidance {
+
+        get {
+
+            for (var s = 0; s < Stages.Length; s++) {
+
+                if (Stages[s] && Vehicle.Stages[s].Data.Guidance) {
+
+                    return true;
+
+                }
+
+            }
+
+            return false;
+
+        }
+
+    }
+
+    // The stage whose engines the pilot's ignition and mode keys act on: the lowest that has any.
+    public int ActiveStage {
+
+        get {
+
+            for (var s = 0; s < Stages.Length; s++) {
+
+                if (Stages[s] && Vehicle.Stages[s].Engines.Length > 0) {
+
+                    return s;
+
+                }
+
+            }
+
+            return -1;
+
+        }
+
+    }
+
+    public double Propellant(int stage) {
+
+        var total = 0.0;
+
+        foreach (var tank in Vehicle.Stages[stage].Tanks) {
+
+            total += Tanks[tank];
+
+        }
+
+        return total;
+
+    }
+
+    public bool InMode(EngineSlot engine) {
+
+        var modes = Vehicle.Stages[engine.Stage].Data.EngineModes;
+
+        return modes.Count == 0 || modes[StageMode[engine.Stage]].Groups.Contains(engine.Group);
+
+    }
+
+    public double GroupDeployed(int group) => group < 0 ? 1 : GroupFraction[group];
+
+    // Moves the deploy groups on and places every part and engine in the vehicle frame.
+    public void UpdatePoses(double deltaTime) {
+
+        var vehicle = Vehicle;
+
+        for (var g = 0; g < GroupFraction.Length; g++) {
+
+            GroupFraction[g] = Approach(GroupFraction[g], GroupTarget[g], deltaTime / _groupSeconds[g]);
+
+        }
+
+        for (var p = 0; p < vehicle.Parts.Length; p++) {
+
+            if (Parts[p]) {
+
+                PartPoses[p] = PartPose(p);
+
+            }
+
+        }
+
+        for (var e = 0; e < vehicle.Engines.Length; e++) {
+
+            var slot = vehicle.Engines[e];
+            var gimbal = Engines[e].Gimbal;
+            var angle = gimbal.Length();
+            var mount = VehicleDefinition.AboutAxis(slot.Azimuth);
+
+            EnginePoses[e] = new Pose {
+
+                Position = slot.Position,
+                Rotation = angle > 1e-9 ? doubleQuat.Normalize(doubleQuat.CreateFromAxisAngle(gimbal / angle, angle) * mount) : mount,
+
+            };
+
+        }
+
+    }
+
+    private Pose PartPose(int index) {
+
+        var slot = Vehicle.Parts[index];
+        var position = slot.Position;
+        var rotation = slot.Rotation;
+        var motions = slot.Data.Motions;
+
+        // The first motion listed is the outermost: later ones act in the part's own coordinates first.
+        for (var m = 0; m < motions.Count; m++) {
+
+            var motion = motions[m];
+            var pivot = VehicleDefinition.Vector(motion.Pivot, "pivot");
+
+            if (motion.Kind == "aim") {
+
+                var target = slot.Targets[m];
+                var point = PartPoses[target].Position + PartPoses[target].Rotation * VehicleDefinition.Vector(motion.TargetPoint, "targetPoint");
+                var from = position + rotation * pivot;
+                var line = point - from;
+                var distance = line.Length();
+
+                if (distance < 1e-6) {
+
+                    continue;
+
+                }
+
+                line /= distance;
+                rotation = doubleQuat.Normalize(Space.SpaceMath.FromTo(rotation * double3.UnitY, line) * rotation);
+                position = from - rotation * pivot + line * (motion.Reach > 0 ? (distance - motion.Reach) * motion.Share : 0);
+
+                continue;
+
+            }
+
+            double angle;
+            var slide = double3.Zero;
+
+            if (motion.Kind == "steer") {
+
+                angle = Steer[index];
+
+            } else {
+
+                var fraction = GroupDeployed(Vehicle.GroupIndex(motion.Group));
+                var eased = fraction * fraction * (3 - 2 * fraction);
+
+                angle = eased * motion.AngleDeg * Math.PI / 180;
+                slide = VehicleDefinition.Vector(motion.Slide, "slide") * eased;
+
+            }
+
+            var turn = doubleQuat.CreateFromAxisAngle(double3.Normalize(VehicleDefinition.Vector(motion.Axis, "axis")), angle);
+
+            position += rotation * (pivot + slide - turn * pivot);
+            rotation = doubleQuat.Normalize(rotation * turn);
+
+        }
+
+        return new Pose { Position = position, Rotation = rotation };
+
+    }
+
+    public static double Approach(double value, double target, double step) {
+
+        return value < target ? Math.Min(value + step, target) : Math.Max(value - step, target);
+
+    }
+
+    // Mass, centre of mass and inertia in the vehicle frame, from what is aboard now.
+    public void UpdateMass() {
+
+        var vehicle = Vehicle;
+        var mass = 0.0;
+        var moment = double3.Zero;
+
+        for (var s = 0; s < Stages.Length; s++) {
+
+            if (!Stages[s]) {
+
+                continue;
+
+            }
+
+            var stage = vehicle.Stages[s];
+
+            mass += stage.Data.DryMass;
+            moment += DryCenter(stage) * stage.Data.DryMass;
+
+            foreach (var t in stage.Tanks) {
+
+                mass += Tanks[t];
+                moment += LiquidCenter(t) * Tanks[t];
+
+            }
+
+        }
+
+        for (var p = 0; p < Parts.Length; p++) {
+
+            if (Parts[p] && vehicle.Parts[p].Data.Mass > 0) {
+
+                mass += vehicle.Parts[p].Data.Mass;
+                moment += PartCenter(p) * vehicle.Parts[p].Data.Mass;
+
+            }
+
+        }
+
+        var center = mass > 0 ? moment / mass : double3.Zero;
+        var inertia = default(InertiaTensor);
+
+        for (var s = 0; s < Stages.Length; s++) {
+
+            if (!Stages[s]) {
+
+                continue;
+
+            }
+
+            var stage = vehicle.Stages[s];
+
+            inertia.Add(InertiaTensor.SolidCylinder(stage.Data.DryMass, stage.Radius, stage.Data.Length));
+            inertia.AddOffset(stage.Data.DryMass, DryCenter(stage) - center);
+
+            foreach (var t in stage.Tanks) {
+
+                var tank = vehicle.Tanks[t];
+                var column = (tank.Top - tank.Bottom) * Tanks[t] / tank.Capacity;
+
+                inertia.Add(InertiaTensor.SolidCylinder(Tanks[t], stage.Radius * 0.95, column));
+                inertia.AddOffset(Tanks[t], LiquidCenter(t) - center);
+
+            }
+
+        }
+
+        for (var p = 0; p < Parts.Length; p++) {
+
+            var partMass = vehicle.Parts[p].Data.Mass;
+
+            if (Parts[p] && partMass > 0) {
+
+                // A shell a couple of metres across; only matters once the part flies alone.
+                inertia.Add(InertiaTensor.SolidCylinder(partMass, 1.5, 6));
+                inertia.AddOffset(partMass, PartCenter(p) - center);
+
+            }
+
+        }
+
+        Mass = new MassDistribution { Mass = mass, CenterOfMass = center, Inertia = inertia };
+
+    }
+
+    private static double3 DryCenter(StageDefinition stage) => new(0, stage.Base + (stage.Data.DryCenter ?? stage.Data.Length * 0.45), 0);
+
+    // The liquid settles on the tank's floor.
+    private double3 LiquidCenter(int tank) {
+
+        var definition = Vehicle.Tanks[tank];
+
+        return new double3(0, definition.Bottom + (definition.Top - definition.Bottom) * Tanks[tank] / definition.Capacity * 0.5, 0);
+
+    }
+
+    public double3 PartCenter(int part) => PartPoses[part].Position + PartPoses[part].Rotation * VehicleDefinition.Vector(Vehicle.Parts[part].Data.CenterOfMass, "centerOfMass");
+
+}

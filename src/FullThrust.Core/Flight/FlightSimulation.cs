@@ -1,0 +1,816 @@
+using Brutal.Numerics;
+using FullThrust.Core.Bodies;
+using FullThrust.Core.Orbits;
+using FullThrust.Core.Physics;
+using FullThrust.Core.Simulation;
+using FullThrust.Core.Vehicles;
+
+namespace FullThrust.Core.Flight;
+
+// Every vessel in flight. Rigid bodies live in a single-precision world that coasts with the focused vessel; this class keeps the
+// double-precision truth, feeds the bodies their forces each fixed step, and takes over with conics while time is warped.
+public sealed class FlightSimulation : IWarpConstraint {
+
+    // Height-field patch laid under the focused vessel while it is low.
+    private const int GroundSamples = 33;
+    private const double GroundSpacing = 16;
+    private const double GroundCeiling = 2500;
+    private const double GroundRebuildDistance = 150;
+
+    // A vessel this far under the ground has crashed where no patch was laid.
+    private const double LostDepth = -30;
+
+    private const double RestingAltitude = 100;
+    private const double RestingSpeed = 2;
+
+    private const int LogLength = 8;
+
+    private readonly CelestialSystem _system;
+    private readonly IRigidBodyWorld _bodies;
+
+    private readonly List<Vessel> _vessels = [];
+    private readonly List<Vessel> _removed = [];
+    private readonly List<string> _log = [];
+
+    private readonly float[] _heights = new float[GroundSamples * GroundSamples];
+
+    private int _ground = -1;
+    private int _groundBody;
+    private double3 _groundOrigin;
+    private doubleQuat _groundRotation;
+
+    private int _nextSpawn;
+    private int _nextId;
+
+    public FlightSimulation(CelestialSystem system, IRigidBodyWorld bodies) {
+
+        _system = system;
+        _bodies = bodies;
+
+    }
+
+    public PhysicsFrame Frame { get; } = new();
+
+    public IReadOnlyList<Vessel> Vessels => _vessels;
+
+    // Vessels destroyed since the list was last cleared, for whoever draws them.
+    public List<Vessel> Removed => _removed;
+
+    public IReadOnlyList<string> Log => _log;
+
+    public Vessel? Focus { get; set; }
+
+    public double Time { get; private set; }
+
+    // Stands a fuelled vehicle on its launch mount, clamped to a point fixed to the body.
+    public Vessel Spawn(VehicleDefinition vehicle, int body, double3 anchorPosition, doubleQuat anchorRotation, double time) {
+
+        var vessel = new Vessel(vehicle, _nextSpawn++, _nextId++, vehicle.Name) {
+
+            AnchorBody = body,
+            AnchorPosition = anchorPosition,
+            AnchorRotation = anchorRotation,
+            HasSequence = true,
+
+        };
+
+        Array.Fill(vessel.Stages, true);
+        Array.Fill(vessel.Parts, true);
+
+        for (var t = 0; t < vessel.Tanks.Length; t++) {
+
+            vessel.Tanks[t] = vehicle.Tanks[t].Capacity;
+
+        }
+
+        vessel.UpdatePoses(0);
+        vessel.UpdateMass();
+        FollowAnchor(vessel, time);
+        FlightDynamics.UpdateEnvironment(vessel, _system, time);
+        vessel.SasTarget = vessel.Rotation;
+
+        _vessels.Add(vessel);
+        Focus ??= vessel;
+        Time = time;
+
+        return vessel;
+
+    }
+
+    public void Remove(Vessel vessel) {
+
+        if (!_vessels.Remove(vessel)) {
+
+            return;
+
+        }
+
+        if (vessel.Body >= 0) {
+
+            _bodies.Destroy(vessel.Body);
+            vessel.Body = -1;
+
+        }
+
+        _removed.Add(vessel);
+
+        if (Focus == vessel) {
+
+            Focus = _vessels.Find(v => v.Spawn == vessel.Spawn && !v.IsDebris) ?? _vessels.FirstOrDefault();
+
+        }
+
+    }
+
+    public void RemoveSpawn(int spawn) {
+
+        for (var i = _vessels.Count - 1; i >= 0; i--) {
+
+            if (_vessels[i].Spawn == spawn) {
+
+                Remove(_vessels[i]);
+
+            }
+
+        }
+
+    }
+
+    // One fixed step ending at `time`.
+    public void Step(double deltaTime, double time) {
+
+        var start = time - deltaTime;
+        var focus = Focus ?? (_vessels.Count > 0 ? _vessels[0] : null);
+
+        if (focus is null) {
+
+            Time = time;
+
+            return;
+
+        }
+
+        if (_bodies.BodyCount == 0) {
+
+            Frame.Reset(focus.CenterOfMass, focus.Velocity);
+
+        } else {
+
+            Frame.Recenter(focus.CenterOfMass, focus.Velocity, _bodies);
+
+        }
+
+        foreach (var vessel in _vessels) {
+
+            var push = false;
+
+            if (vessel.Situation == VesselSituation.Rails) {
+
+                vessel.Situation = VesselSituation.Flying;
+                push = true;
+
+            }
+
+            if (vessel.Situation == VesselSituation.Held) {
+
+                FollowAnchor(vessel, start);
+
+            }
+
+            vessel.UpdatePoses(deltaTime);
+            vessel.UpdateMass();
+            FlightDynamics.UpdateEnvironment(vessel, _system, start);
+            FlightDynamics.UpdateEngines(vessel, deltaTime);
+            FlightDynamics.UpdateControl(vessel, deltaTime);
+
+            if (vessel.Situation != VesselSituation.Flying) {
+
+                continue;
+
+            }
+
+            SyncBody(vessel, push);
+            FlightDynamics.Accumulate(vessel, out var force, out var torque);
+            _bodies.AddForceAndTorque(vessel.Body, force, torque);
+
+        }
+
+        UpdateGround(focus, start, deltaTime);
+
+        _bodies.Step(deltaTime);
+        Frame.Advance(deltaTime);
+
+        for (var i = _vessels.Count - 1; i >= 0; i--) {
+
+            var vessel = _vessels[i];
+
+            if (vessel.Situation == VesselSituation.Held) {
+
+                FollowAnchor(vessel, time);
+
+                continue;
+
+            }
+
+            var state = _bodies.GetState(vessel.Body);
+
+            vessel.Position = Frame.ToWorldPosition(state.Position);
+            vessel.Rotation = state.Rotation;
+            vessel.Velocity = Frame.ToWorldVelocity(state.LinearVelocity);
+            vessel.AngularVelocity = state.AngularVelocity;
+
+            if (vessel.Environment.GroundAltitude < LostDepth) {
+
+                Note($"{vessel.Name} was lost.");
+                Remove(vessel);
+
+            }
+
+        }
+
+        Time = time;
+
+    }
+
+    // Keeps the rigid body's shape, mass and, after a jump, its state in step with the vessel.
+    private void SyncBody(Vessel vessel, bool pushState) {
+
+        var feet = 0;
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            if (vessel.Parts[p] && vessel.Vehicle.Parts[p].Data.Foot is { } foot && vessel.GroupDeployed(vessel.Vehicle.GroupIndex(foot.Requires)) >= 0.99) {
+
+                feet++;
+
+            }
+
+        }
+
+        if (feet != vessel.FeetDown) {
+
+            vessel.FeetDown = feet;
+            vessel.ShapeDirty = true;
+
+        }
+
+        var state = new RigidBodyState {
+
+            Position = Frame.ToLocalPosition(vessel.Position),
+            Rotation = vessel.Rotation,
+            LinearVelocity = Frame.ToLocalVelocity(vessel.Velocity),
+            AngularVelocity = vessel.AngularVelocity,
+
+        };
+
+        if (vessel.Body < 0) {
+
+            Span<ShapeElement> shape = stackalloc ShapeElement[32];
+
+            vessel.Body = _bodies.CreateDynamic(shape[..BuildShape(vessel, shape)], vessel.Mass, state);
+            vessel.ShapeDirty = false;
+            vessel.StateDirty = false;
+
+            return;
+
+        }
+
+        if (vessel.ShapeDirty) {
+
+            Span<ShapeElement> shape = stackalloc ShapeElement[32];
+
+            _bodies.SetShape(vessel.Body, shape[..BuildShape(vessel, shape)], vessel.Mass.CenterOfMass);
+            vessel.ShapeDirty = false;
+
+        }
+
+        _bodies.SetMass(vessel.Body, vessel.Mass);
+
+        if (pushState || vessel.StateDirty) {
+
+            _bodies.SetState(vessel.Body, state);
+            vessel.StateDirty = false;
+
+        }
+
+    }
+
+    // A cylinder per stage, a pad per deployed foot; lone debris is a single drum.
+    private static int BuildShape(Vessel vessel, Span<ShapeElement> shape) {
+
+        var vehicle = vessel.Vehicle;
+        var count = 0;
+
+        for (var s = 0; s < vessel.Stages.Length; s++) {
+
+            if (vessel.Stages[s]) {
+
+                var stage = vehicle.Stages[s];
+
+                shape[count++] = ShapeElement.Cylinder(new double3(0, stage.Base + stage.Data.Length * 0.5, 0), stage.Radius, stage.Data.Length * 0.5);
+
+            }
+
+        }
+
+        for (var p = 0; p < vessel.Parts.Length && count < shape.Length; p++) {
+
+            if (!vessel.Parts[p]) {
+
+                continue;
+
+            }
+
+            if (vessel.IsDebris) {
+
+                shape[count++] = new ShapeElement(ShapePrimitive.Cylinder, vessel.PartCenter(p), vessel.PartPoses[p].Rotation, new double3(1.2, 2.5, 1.2));
+
+            } else if (vehicle.Parts[p].Data.Foot is { } foot && vessel.GroupDeployed(vehicle.GroupIndex(foot.Requires)) >= 0.99) {
+
+                var point = vessel.PartPoses[p].Position + vessel.PartPoses[p].Rotation * VehicleDefinition.Vector(foot.Point, "foot point");
+
+                shape[count++] = ShapeElement.Cylinder(point, foot.Radius, 0.3);
+
+            }
+
+        }
+
+        return count;
+
+    }
+
+    private void FollowAnchor(Vessel vessel, double time) {
+
+        var body = _system[vessel.AnchorBody];
+        var state = _system.BodyFixedToWorld(vessel.AnchorBody, vessel.AnchorPosition, time);
+
+        vessel.Rotation = doubleQuat.Normalize(body.RotationAt(time) * vessel.AnchorRotation);
+        vessel.Position = state.Position;
+        vessel.AngularVelocity = body.AngularVelocity;
+
+        // The anchor is the frame's origin; the centre of mass rides the turning body a little faster or slower than it.
+        vessel.Velocity = state.Velocity + double3.Cross(body.AngularVelocity, vessel.Rotation * vessel.Mass.CenterOfMass);
+
+    }
+
+    private void UpdateGround(Vessel focus, double time, double deltaTime) {
+
+        var body = _system[focus.Environment.Body];
+
+        if (focus.Environment.GroundAltitude > GroundCeiling) {
+
+            if (_ground >= 0) {
+
+                _bodies.Destroy(_ground);
+                _ground = -1;
+
+            }
+
+            return;
+
+        }
+
+        var up = double3.Normalize(_system.WorldToBodyFixed(body.Index, focus.CenterOfMass, time));
+
+        if (_ground < 0 || _groundBody != body.Index || (up * _groundOrigin.Length() - _groundOrigin).Length() > GroundRebuildDistance + focus.Environment.GroundAltitude) {
+
+            if (_ground >= 0) {
+
+                _bodies.Destroy(_ground);
+
+            }
+
+            var east = double3.NormalizeOrZero(double3.Cross(double3.UnitY, up));
+
+            if (east == double3.Zero) {
+
+                east = double3.UnitX;
+
+            }
+
+            var south = double3.Cross(east, up);
+            var half = (GroundSamples - 1) * GroundSpacing * 0.5;
+
+            _groundBody = body.Index;
+            _groundOrigin = up * (body.Radius + body.GroundHeight(up));
+
+            double4x4 basis;
+
+            basis.X = new double4(east, 0);
+            basis.Y = new double4(up, 0);
+            basis.Z = new double4(south, 0);
+            basis.W = new double4(0, 0, 0, 1);
+
+            _groundRotation = doubleQuat.Normalize(doubleQuat.CreateFromRotationMatrix(basis));
+
+            for (var j = 0; j < GroundSamples; j++) {
+
+                for (var i = 0; i < GroundSamples; i++) {
+
+                    var direction = double3.Normalize(_groundOrigin + east * (i * GroundSpacing - half) + south * (j * GroundSpacing - half));
+                    var surface = direction * (body.Radius + body.GroundHeight(direction));
+
+                    _heights[j * GroundSamples + i] = (float)double3.Dot(surface - _groundOrigin, up);
+
+                }
+
+            }
+
+            var placed = _system.BodyFixedToWorld(body.Index, _groundOrigin, time);
+
+            _ground = _bodies.CreateKinematicHeightField(new HeightGrid(_heights, GroundSamples, GroundSpacing, new double3(-half, 0, -half)), Frame.ToLocalPosition(placed.Position), doubleQuat.Normalize(body.RotationAt(time) * _groundRotation));
+
+        }
+
+        // Carried by the turning body through this step, so contacts see the ground's own velocity.
+        var end = time + deltaTime;
+        var target = _system.BodyFixedToWorld(body.Index, _groundOrigin, end).Position - (Frame.Origin + Frame.Velocity * deltaTime);
+
+        _bodies.MoveKinematic(_ground, target, doubleQuat.Normalize(body.RotationAt(end) * _groundRotation), deltaTime);
+
+    }
+
+    // Carries every vessel along while time is warped and no fixed steps run.
+    public void Coast(double time) {
+
+        foreach (var vessel in _vessels) {
+
+            if (vessel.Situation == VesselSituation.Flying) {
+
+                var body = _system[vessel.Environment.Body];
+
+                vessel.Situation = VesselSituation.Rails;
+                vessel.RailsOrbit = !Resting(vessel);
+
+                if (vessel.RailsOrbit) {
+
+                    var frame = _system.StateAt(body.Index, Time);
+
+                    vessel.RailsBody = body.Index;
+                    vessel.RailsState = new StateVector(vessel.CenterOfMass - frame.Position, vessel.Velocity - frame.Velocity);
+                    vessel.RailsTime = Time;
+
+                } else {
+
+                    vessel.AnchorBody = body.Index;
+                    vessel.AnchorPosition = _system.WorldToBodyFixed(body.Index, vessel.Position, Time);
+                    vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.Conjugate(body.RotationAt(Time)) * vessel.Rotation);
+
+                }
+
+            }
+
+            if (vessel.Situation == VesselSituation.Held || !vessel.RailsOrbit) {
+
+                FollowAnchor(vessel, time);
+
+            } else {
+
+                var state = _system.Propagator.Propagate(vessel.RailsState, _system[vessel.RailsBody].GravitationalParameter, time - vessel.RailsTime);
+                var frame = _system.StateAt(vessel.RailsBody, time);
+                var center = frame.Position + state.Position;
+                var dominant = _system.DominantBodyAt(center, time);
+
+                vessel.Velocity = frame.Velocity + state.Velocity;
+                vessel.Position = center - vessel.Rotation * vessel.Mass.CenterOfMass;
+                vessel.AngularVelocity = double3.Zero;
+
+                if (dominant.Index != vessel.RailsBody) {
+
+                    vessel.RailsState = _system.Rebase(state, vessel.RailsBody, dominant.Index, time);
+                    vessel.RailsBody = dominant.Index;
+                    vessel.RailsTime = time;
+
+                }
+
+            }
+
+            FlightDynamics.UpdateEnvironment(vessel, _system, time);
+
+        }
+
+        Time = time;
+
+    }
+
+    private static bool Resting(Vessel vessel) => vessel.Environment.GroundAltitude < RestingAltitude && vessel.Environment.AirSpeed < RestingSpeed;
+
+    public bool Allows(TimeWarpMode mode, double rate, out string reason) {
+
+        reason = "";
+
+        if (mode != TimeWarpMode.Rails || rate <= 1) {
+
+            return true;
+
+        }
+
+        foreach (var vessel in _vessels) {
+
+            if (vessel.Thrust > 0) {
+
+                reason = "A vessel is under thrust.";
+
+                return false;
+
+            }
+
+            if (vessel.Situation != VesselSituation.Held && !vessel.IsDebris && !Resting(vessel) && _system[vessel.Environment.Body].InAtmosphere(vessel.Environment.Altitude)) {
+
+                reason = "A vessel is flying in the atmosphere.";
+
+                return false;
+
+            }
+
+        }
+
+        return true;
+
+    }
+
+    // The conic the vessel is on about the body that holds it.
+    public OrbitalElements Orbit(Vessel vessel) {
+
+        var body = _system[vessel.Environment.Body];
+        var frame = _system.StateAt(body.Index, Time);
+
+        return OrbitalElements.FromState(new StateVector(vessel.CenterOfMass - frame.Position, vessel.Velocity - frame.Velocity), body.GravitationalParameter);
+
+    }
+
+    public string? NextStepName(Vessel vessel) {
+
+        var sequence = vessel.Vehicle.Data.Sequence;
+
+        return vessel.HasSequence && vessel.NextStep < sequence.Count ? sequence[vessel.NextStep].Name : null;
+
+    }
+
+    // Runs the next step of the vehicle's sequence.
+    public bool Stage(Vessel vessel) {
+
+        var sequence = vessel.Vehicle.Data.Sequence;
+
+        if (!vessel.HasSequence || vessel.NextStep >= sequence.Count) {
+
+            return false;
+
+        }
+
+        var step = sequence[vessel.NextStep];
+
+        foreach (var action in step.Actions) {
+
+            if (action.Do is "separate" or "jettison" && vessel.Situation == VesselSituation.Held) {
+
+                Note($"{step.Name}: not while clamped to the pad.");
+
+                return false;
+
+            }
+
+        }
+
+        vessel.NextStep++;
+        Note(step.Name);
+
+        foreach (var action in step.Actions) {
+
+            var stage = action.Stage is null ? -1 : vessel.Vehicle.StageIndex(action.Stage);
+
+            switch (action.Do) {
+
+                case "ignite":
+                    SetLit(vessel, stage, true);
+                    break;
+
+                case "shutdown":
+                    SetLit(vessel, stage, false);
+                    break;
+
+                case "release":
+                    Release(vessel);
+                    break;
+
+                case "separate":
+                    Separate(vessel, stage);
+                    break;
+
+                case "jettison":
+                    Jettison(vessel, action.Group ?? "");
+                    break;
+
+                case "deploy":
+                    ToggleGroup(vessel, action.Group ?? "");
+                    break;
+
+                case "mode":
+                    var mode = stage < 0 ? -1 : vessel.Vehicle.Stages[stage].Data.EngineModes.FindIndex(m => m.Name == action.Group);
+
+                    if (mode >= 0) {
+
+                        vessel.StageMode[stage] = mode;
+
+                    }
+
+                    break;
+
+                default:
+                    throw new InvalidDataException($"{vessel.Vehicle.Id}: unknown sequence action '{action.Do}'.");
+
+            }
+
+        }
+
+        return true;
+
+    }
+
+    public void SetLit(Vessel vessel, int stage, bool lit) {
+
+        if (stage >= 0 && vessel.Stages[stage]) {
+
+            vessel.StageLit[stage] = lit;
+
+        }
+
+    }
+
+    public void Release(Vessel vessel) {
+
+        if (vessel.Situation == VesselSituation.Held) {
+
+            vessel.Situation = VesselSituation.Flying;
+            vessel.SasTarget = vessel.Rotation;
+
+        }
+
+    }
+
+    public void ToggleGroup(Vessel vessel, string group) {
+
+        var index = vessel.Vehicle.GroupIndex(group);
+
+        if (index >= 0) {
+
+            vessel.GroupTarget[index] = vessel.GroupTarget[index] > 0.5 ? 0 : 1;
+
+        }
+
+    }
+
+    public void CycleMode(Vessel vessel) {
+
+        var stage = vessel.ActiveStage;
+
+        if (stage >= 0 && vessel.Vehicle.Stages[stage].Data.EngineModes.Count > 0) {
+
+            vessel.StageMode[stage] = (vessel.StageMode[stage] + 1) % vessel.Vehicle.Stages[stage].Data.EngineModes.Count;
+
+        }
+
+    }
+
+    // Parts the stack above `stage`: that stage and everything under it fly on as a new vessel.
+    public Vessel? Separate(Vessel vessel, int stage) {
+
+        if (stage < 0 || !vessel.Stages[stage] || vessel.HighestStage <= stage || vessel.Situation == VesselSituation.Held) {
+
+            return null;
+
+        }
+
+        var vehicle = vessel.Vehicle;
+        var lower = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Stages[stage].Data.Name) { Situation = VesselSituation.Flying, Controls = vessel.Controls };
+
+        lower.Controls.Throttle = 0;
+        lower.Controls.Input = double3.Zero;
+
+        for (var s = 0; s <= stage; s++) {
+
+            lower.Stages[s] = vessel.Stages[s];
+            lower.StageLit[s] = vessel.StageLit[s];
+            lower.StageMode[s] = vessel.StageMode[s];
+            vessel.Stages[s] = false;
+            vessel.StageLit[s] = false;
+
+        }
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            if (vessel.Parts[p] && vehicle.Parts[p].Stage <= stage) {
+
+                lower.Parts[p] = true;
+                lower.Steer[p] = vessel.Steer[p];
+                vessel.Parts[p] = false;
+
+            }
+
+        }
+
+        for (var t = 0; t < vessel.Tanks.Length; t++) {
+
+            if (vehicle.Tanks[t].Stage <= stage) {
+
+                lower.Tanks[t] = vessel.Tanks[t];
+                vessel.Tanks[t] = 0;
+
+            }
+
+        }
+
+        for (var e = 0; e < vessel.Engines.Length; e++) {
+
+            if (vehicle.Engines[e].Stage <= stage) {
+
+                lower.Engines[e] = vessel.Engines[e];
+                vessel.Engines[e] = default;
+
+            }
+
+        }
+
+        vessel.GroupTarget.CopyTo(lower.GroupTarget, 0);
+        vessel.GroupFraction.CopyTo(lower.GroupFraction, 0);
+
+        Split(vessel, lower, vessel.Rotation * double3.UnitY * vehicle.Stages[stage].Data.SeparationSpeed);
+
+        vessel.Name = vessel.HighestStage == vessel.LowestStage ? vehicle.Stages[vessel.LowestStage].Data.Name : vessel.Name;
+        _vessels.Add(lower);
+
+        return lower;
+
+    }
+
+    // Releases every part of a group to fly on its own.
+    public void Jettison(Vessel vessel, string group) {
+
+        var vehicle = vessel.Vehicle;
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            if (!vessel.Parts[p] || vehicle.Parts[p].Data.Jettison != group || vessel.Situation == VesselSituation.Held) {
+
+                continue;
+
+            }
+
+            var debris = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Parts[p].Name) { Situation = VesselSituation.Flying };
+
+            debris.Controls.Sas = false;
+            debris.Parts[p] = true;
+            vessel.Parts[p] = false;
+
+            var azimuth = vehicle.Parts[p].Azimuth;
+
+            // Pushed straight out from the axis; `Split` hands the reaction to the vessel.
+            Split(debris, vessel, vessel.Rotation * new double3(Math.Cos(azimuth), 0, -Math.Sin(azimuth)) * 3.0);
+            _vessels.Add(debris);
+
+        }
+
+    }
+
+    // Gives two halves of what was one body their own states: each keeps the motion its centre of mass had, and they part at `speed` (the first along it), sharing it by mass.
+    private static void Split(Vessel first, Vessel second, double3 speed) {
+
+        var original = first.Body >= 0 ? first : second;
+        var center = original.CenterOfMass;
+        var velocity = original.Velocity;
+        var spin = original.AngularVelocity;
+
+        foreach (var half in (ReadOnlySpan<Vessel>)[first, second]) {
+
+            half.Position = original.Position;
+            half.Rotation = original.Rotation;
+            half.AngularVelocity = spin;
+            half.SasTarget = original.Rotation;
+            half.Environment = original.Environment;
+            half.UpdatePoses(0);
+            half.UpdateMass();
+            half.ShapeDirty = true;
+            half.StateDirty = true;
+
+        }
+
+        var total = first.Mass.Mass + second.Mass.Mass;
+
+        first.Velocity = velocity + double3.Cross(spin, first.CenterOfMass - center) + speed * (second.Mass.Mass / total);
+        second.Velocity = velocity + double3.Cross(spin, second.CenterOfMass - center) - speed * (first.Mass.Mass / total);
+
+    }
+
+    private void Note(string message) {
+
+        if (_log.Count == LogLength) {
+
+            _log.RemoveAt(0);
+
+        }
+
+        _log.Add(message);
+
+    }
+
+}

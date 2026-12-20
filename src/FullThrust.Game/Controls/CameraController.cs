@@ -19,6 +19,9 @@ public struct CameraTarget {
     // Flown freely with the keys and mouse rather than orbiting an entity.
     public bool Free;
 
+    // Keeps the horizon of the body beneath level, for things near the ground; bodies themselves are viewed with the system's north up.
+    public bool LocalUp;
+
 }
 
 // Orbits the focused entity, or hands over to the fly camera when the focus is free.
@@ -28,11 +31,14 @@ public sealed class CameraController {
 
     private readonly List<CameraTarget> _targets = [];
 
+    private readonly CelestialSystem _system;
+
     private int _current;
 
     public CameraController(InputState input, Camera camera, CelestialSystem system) {
 
         _input = input;
+        _system = system;
 
         Camera = camera;
         Fly = new FlyCamera(system);
@@ -62,6 +68,8 @@ public sealed class CameraController {
     public void AddTarget(CameraTarget target) => _targets.Add(target);
 
     public string TargetLabel(int index) => _targets[index].Label;
+
+    public CameraTarget CurrentTarget => _targets[_current];
 
     public void Focus(int index) {
 
@@ -125,7 +133,15 @@ public sealed class CameraController {
 
         TargetPosition = world.Get<Transform>(entity).Position;
 
-        Rig.Apply(Camera, TargetPosition, double3.UnitY);
+        var up = double3.UnitY;
+
+        if (_targets[_current].LocalUp) {
+
+            up = TargetPosition - _system.StateAt(_system.DominantBodyAt(TargetPosition, universalTime).Index, universalTime).Position;
+
+        }
+
+        Rig.Apply(Camera, TargetPosition, up);
 
     }
 

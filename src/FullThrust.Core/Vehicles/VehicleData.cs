@@ -1,0 +1,331 @@
+namespace FullThrust.Core.Vehicles;
+
+// Serialized vehicle definitions, one file per vehicle in data/vehicles. SI units throughout; angles in degrees.
+// The vehicle frame has +Y along the stack towards the nose and y = 0 at the base of the lowest stage. Azimuth runs from +X towards -Z,
+// so a ring entry at azimuth a sits at (r cos a, y, -r sin a) with its own +X pointing outwards.
+
+public sealed class PropellantData {
+
+    public string Name { get; set; } = "";
+
+    // kg/m^3 as loaded.
+    public double Density { get; set; }
+
+}
+
+public sealed class VehicleData {
+
+    public string Id { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    public string Manufacturer { get; set; } = "";
+
+    public string Description { get; set; } = "";
+
+    // Where the figures came from; values the sources do not publish are marked as estimates in the file's comments.
+    public List<string> Sources { get; set; } = [];
+
+    public PadData Pad { get; set; } = new();
+
+    public List<PropellantData> Propellants { get; set; } = [];
+
+    public List<EngineData> Engines { get; set; } = [];
+
+    // Bottom of the stack first.
+    public List<StageData> Stages { get; set; } = [];
+
+    // What each press of the stage key does, in order.
+    public List<SequenceStepData> Sequence { get; set; } = [];
+
+}
+
+public sealed class PadData {
+
+    // The vehicle stands with its base on the pad surface, turned this far about its axis.
+    public double YawDeg { get; set; }
+
+}
+
+public sealed class EngineData {
+
+    public string Id { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    // Newtons at full throttle. Sea-level thrust of 0 derives the loss from the exit area instead.
+    public double ThrustVacuum { get; set; }
+
+    public double ThrustSeaLevel { get; set; }
+
+    public double IspVacuum { get; set; }
+
+    public double IspSeaLevel { get; set; }
+
+    // Lowest stable throttle as a share of full thrust; 1 for engines that do not throttle.
+    public double MinThrottle { get; set; } = 1;
+
+    public double GimbalDeg { get; set; }
+
+    public double GimbalRateDeg { get; set; } = 20;
+
+    public double Mass { get; set; }
+
+    public double ExitDiameter { get; set; }
+
+    // Gimbal pivot to nozzle exit.
+    public double Length { get; set; }
+
+    public string Oxidizer { get; set; } = "";
+
+    public string Fuel { get; set; } = "";
+
+    // Oxidizer to fuel by mass.
+    public double MixtureRatio { get; set; } = 1;
+
+    // Seconds from ignition to full thrust and from cutoff to none.
+    public double SpoolUp { get; set; } = 1.5;
+
+    public double SpoolDown { get; set; } = 0.5;
+
+    // 0 for unlimited.
+    public int Ignitions { get; set; }
+
+    // Relative to data/models; origin at the gimbal pivot, nozzle towards -Y.
+    public string? Model { get; set; }
+
+    // Pascals in the main chamber at full throttle; with the thrust and exit area it fixes the pressure the exhaust leaves the nozzle at.
+    public double ChamberPressure { get; set; }
+
+    // An exhaust profile from data/effects/exhaust.json.
+    public string Exhaust { get; set; } = "";
+
+}
+
+public sealed class TankData {
+
+    public string Propellant { get; set; } = "";
+
+    // Usable propellant mass when full.
+    public double Mass { get; set; }
+
+    // Heights of the tank's ends above the stage's base; the liquid settles towards the bottom.
+    public double Bottom { get; set; }
+
+    public double Top { get; set; }
+
+}
+
+public sealed class EngineMountData {
+
+    public string Engine { get; set; } = "";
+
+    // Engines are lit and shut down by group, e.g. centre, inner, outer.
+    public string Group { get; set; } = "all";
+
+    public int Count { get; set; } = 1;
+
+    // Radius of the circle the gimbal pivots sit on; 0 for the axis.
+    public double RingRadius { get; set; }
+
+    // Azimuth of the first engine.
+    public double PhaseDeg { get; set; }
+
+    // Height of the gimbal pivot above the stage's base.
+    public double Y { get; set; }
+
+    public bool Gimbal { get; set; } = true;
+
+}
+
+// A set of engine groups the pilot can select, e.g. all nine, three, or the centre engine alone.
+public sealed class EngineModeData {
+
+    public string Name { get; set; } = "";
+
+    public List<string> Groups { get; set; } = [];
+
+}
+
+public sealed class RcsData {
+
+    // Force of one thruster cluster, of which opposing pairs turn the stage.
+    public double Thrust { get; set; }
+
+    // Height of the thrusters above the stage's base.
+    public double Y { get; set; }
+
+    public double Isp { get; set; } = 70;
+
+    // Gas carried; 0 never runs out.
+    public double Mass { get; set; }
+
+}
+
+public sealed class MotionData {
+
+    // deploy: moves between stowed and deployed with its group. steer: follows the pilot's pitch, yaw and roll.
+    // aim: turns the part's +Y from its pivot towards a point on another part, as a strut does.
+    public string Kind { get; set; } = "deploy";
+
+    // deploy: the action group that drives it, e.g. legs, fins.
+    public string Group { get; set; } = "";
+
+    // In the part's own frame.
+    public double[] Pivot { get; set; } = [0, 0, 0];
+
+    public double[] Axis { get; set; } = [0, 0, 1];
+
+    // deploy: rotation about the axis, and a slide, reached when fully deployed.
+    public double AngleDeg { get; set; }
+
+    public double[] Slide { get; set; } = [0, 0, 0];
+
+    public double Seconds { get; set; } = 3;
+
+    // steer: degrees at full deflection either way. Which way helps is worked out from the airflow, so one definition serves ascent and descent.
+    public double RangeDeg { get; set; }
+
+    // steer: only once this group has deployed.
+    public string? Requires { get; set; }
+
+    // aim: the part aimed at, a point in that part's frame, and the distance along this part's +Y that rides on that point; 0 only turns.
+    public string Target { get; set; } = "";
+
+    public double[] TargetPoint { get; set; } = [0, 0, 0];
+
+    public double Reach { get; set; }
+
+    // aim: how much of the stretch beyond Reach this part slides by; nested sections of a telescope take 0, a share, and 1.
+    public double Share { get; set; } = 1;
+
+}
+
+// A flat plate the air acts on: fins, flaps, strakes, grid fins.
+public sealed class SurfaceData {
+
+    public double Area { get; set; }
+
+    // In the part's own frame, before its motions.
+    public double[] Center { get; set; } = [0, 0, 0];
+
+    public double[] Normal { get; set; } = [0, 0, 1];
+
+    // Lift-curve slope per radian; a grid fin's lattice makes more than a plate of its outline.
+    public double Slope { get; set; } = 3;
+
+    // Only acts once this group has deployed.
+    public string? Requires { get; set; }
+
+}
+
+// Ground contact a part adds once deployed: a leg's foot.
+public sealed class FootData {
+
+    public double[] Point { get; set; } = [0, 0, 0];
+
+    public double Radius { get; set; } = 0.5;
+
+    public string Requires { get; set; } = "";
+
+}
+
+public sealed class PartData {
+
+    public string Id { get; set; } = "";
+
+    // Relative to data/models.
+    public string? Model { get; set; }
+
+    public int Count { get; set; } = 1;
+
+    public double RingRadius { get; set; }
+
+    public double PhaseDeg { get; set; }
+
+    // Height above the stage's base.
+    public double Y { get; set; }
+
+    // Extra turn about the part's own axes after it is placed on its ring, applied Z, then X, then Y.
+    public double[] RotationDeg { get; set; } = [0, 0, 0];
+
+    // Counted only for parts that leave the stage; the rest is in the stage's dry mass.
+    public double Mass { get; set; }
+
+    // In the part's own frame, for parts that leave the stage.
+    public double[] CenterOfMass { get; set; } = [0, 0, 0];
+
+    // Group released by a jettison action, e.g. fairing.
+    public string? Jettison { get; set; }
+
+    public List<MotionData> Motions { get; set; } = [];
+
+    public SurfaceData? Surface { get; set; }
+
+    public FootData? Foot { get; set; }
+
+}
+
+public sealed class StageData {
+
+    public string Id { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    // Height of this stage's base in the vehicle frame.
+    public double Base { get; set; }
+
+    // Of the body the air sees, from the base.
+    public double Length { get; set; }
+
+    public double Diameter { get; set; }
+
+    // Everything but propellant and jettisoned parts.
+    public double DryMass { get; set; }
+
+    // Height of the dry centre of mass above the base; omitted places it by the engines and the shell.
+    public double? DryCenter { get; set; }
+
+    // Whether the stage can fly itself once separated.
+    public bool Guidance { get; set; } = true;
+
+    public List<TankData> Tanks { get; set; } = [];
+
+    public List<EngineMountData> Engines { get; set; } = [];
+
+    public List<EngineModeData> EngineModes { get; set; } = [];
+
+    public RcsData? Rcs { get; set; }
+
+    public List<PartData> Parts { get; set; } = [];
+
+    // Relative to data/models; origin at the stage's base on the axis.
+    public string? Model { get; set; }
+
+    // Speed the stages part at, shared by mass.
+    public double SeparationSpeed { get; set; } = 1;
+
+    // Nose shape for drag: 0 blunt, 1 a fine ogive.
+    public double NoseFineness { get; set; } = 0.5;
+
+}
+
+public sealed class SequenceActionData {
+
+    // ignite, shutdown, release, separate, jettison, deploy, mode.
+    public string Do { get; set; } = "";
+
+    public string? Stage { get; set; }
+
+    // jettison and deploy: the group. mode: the engine mode's name.
+    public string? Group { get; set; }
+
+}
+
+public sealed class SequenceStepData {
+
+    public string Name { get; set; } = "";
+
+    public List<SequenceActionData> Actions { get; set; } = [];
+
+}
