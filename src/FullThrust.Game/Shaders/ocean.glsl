@@ -633,7 +633,7 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
         float distSq = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
         vec3 pl = toLight * inversesqrt(max(dot(toLight, toLight), 1e-6));
 
-        if (dot(up, pl) > 0.0) {
+        if (dot(up, pl) > 0.0 && !PointLightFaint(i, distSq)) {
 
             float beam = BeamWeight(i, pl);
             float pointRough = sqrt(clamp(roughness * roughness + frame.lightPositions[i].w * inversesqrt(distSq) * 0.5, 0.0, 1.0));

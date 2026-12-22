@@ -36,11 +36,13 @@ void main() {
     float depth = texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     float sceneDistance = depth > 0.0 ? frame.projection[3][2] / depth * length(view) : 1e30;
     bool solid = vLook.z > 0.5;
+    bool ground = vLook.w > 0.5;
 
     // Half the chord through the ball the puff stands for.
     float chord = sqrt(1.0 - squared);
     float opacity;
     float crease = 1.0;
+    vec3 relief = vec3(0.0);
 
     if (solid) {
 
@@ -59,15 +61,19 @@ void main() {
         // Each puff is turned its own way, so neighbours never share a shape.
         float turn = vLook.x * 40.0;
         vec2 turned = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * vCorner;
-        vec3 coord = vec3(turned * (0.17 + 0.07 * vLook.x), vLook.x * 7.0 + vLook.y * 0.35);
+        // Smoke off the ground swells to tens of metres: its billows keep their own size and grow in number instead.
+        float crowd = ground ? clamp(radius / 9.0, 1.0, 2.6) : 1.0;
+        vec3 coord = vec3(turned * (0.17 + 0.07 * vLook.x) * crowd, vLook.x * 7.0 + vLook.y * 0.35);
         vec4 broad = texture(cloudNoise, coord);
         float fine = texture(cloudNoise, coord * 2.3 + broad.gbr * 0.15).g;
         float billow = smoothstep(0.36, 0.76, broad.g * 0.6 + fine * 0.4);
 
-        // Noise eats in from the edge, deeper as the puff ages and thins.
-        float body = smoothstep(0.0, 0.6, chord - 0.08 - (1.0 - billow) * mix(0.42, 0.75, vLook.y));
+        // Noise eats in from the edge, deeper as the puff ages and thins; less into ground smoke, so that its puffs run together.
+        float eaten = ground ? mix(0.32, 0.62, vLook.y) : mix(0.42, 0.75, vLook.y);
+        float body = smoothstep(0.0, ground ? 0.75 : 0.6, chord - 0.08 - (1.0 - billow) * eaten);
 
-        crease = mix(0.70, 1.06, billow);
+        crease = mix(ground ? 0.60 : 0.70, 1.06, billow);
+        relief = ground ? (broad.gba - 0.47) * 1.4 + frame.ambientUp.xyz * 0.45 : vec3(0.0);
 
         opacity = vAlbedoOpacity.a * body * visible * smoothstep(0.3, 1.0, centerDistance / max(radius, 0.5));
 
@@ -80,20 +86,29 @@ void main() {
     }
 
     vec3 normal = normalize(-toCenter / max(centerDistance, 0.01) * chord + (rayDir * centerDistance - toCenter) / radius);
+
+    // Averaged through the ball, as a shadow cast into smoke has no hard edge.
+    vec3 inward = vCenterRadius.xyz + normal * radius * 0.5;
+    vec3 across = normalize(cross(rayDir, KeyLightDirection()) + vec3(1e-4)) * radius;
+    float shadow = ground
+        ? 0.25 * (PlumeSunShadow(inward + across * 0.15) + PlumeSunShadow(inward - across * 0.45) + PlumeSunShadow(inward + across * 0.45 + rayDir * radius * 0.4) + PlumeSunShadow(inward - across * 0.15 + rayDir * radius * 0.8))
+        : PlumeSunShadow(inward);
+
+    // Lit as one rolling bank rather than a heap of balls.
+    normal = normalize(normal + relief);
     vec3 sunDirection = KeyLightDirection();
-    vec3 position = vCenterRadius.xyz + normal * radius * 0.5;
 
     // Light seeps round a cloud of droplets, so its dark side is never black, and it brightens towards the sun behind it.
     float wrap = dot(normal, sunDirection) * 0.40 + 0.60;
     float forward = PlumePhaseHG(dot(rayDir, sunDirection), 0.55) * 1.4;
-    vec3 sun = vSun * PlumeSunShadow(position) * CloudShadow(vCenterRadius.xyz) * (wrap + (solid ? 0.0 : forward));
+    vec3 sun = vSun * shadow * CloudShadow(vCenterRadius.xyz) * (wrap + (solid ? 0.0 : forward));
     vec3 glowDirection = vGlowDirection / max(length(vGlowDirection), 1e-6);
     vec3 glow = vGlow * (dot(normal, glowDirection) * 0.40 + 0.60);
 
     vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow);
     vec3 shaded = ApplyAerialPerspective(radiance * opacity, vCenterRadius.xyz, gl_FragCoord.xy, opacity);
 
-    // Same blend as the plumes: what is left of the background in alpha, which also marks the pixel as moving for TAA.
+    // Same blend as the plumes: what is left of the background in alpha.
     outColor = vec4(Expose(shaded), max(1.0 - opacity, 0.02));
 
 }

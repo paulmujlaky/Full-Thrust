@@ -1,27 +1,30 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using FullThrust.Core.Bodies;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Simulation;
 using FullThrust.Game.Controls;
+using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Debug;
 
-// Time, camera focus, orbit lines and the bodies of the system.
+// Time, camera focus, orbit lines and the weather preset.
 public sealed class WorldPanel : IDebugPanel {
 
-    private readonly CelestialSystem _system;
+    private static readonly WeatherPreset[] Presets = Enum.GetValues<WeatherPreset>();
+
     private readonly OrbitDebugDraw _orbits;
     private readonly CameraController _camera;
     private readonly TimeWarpController _warp;
     private readonly SimulationClock _clock;
+    private readonly WeatherSystem _weather;
 
-    public WorldPanel(CelestialSystem system, OrbitDebugDraw orbits, CameraController camera, TimeWarpController warp, SimulationClock clock) {
+    public WorldPanel(OrbitDebugDraw orbits, CameraController camera, TimeWarpController warp, SimulationClock clock, WeatherSystem weather) {
 
-        _system = system;
         _orbits = orbits;
         _camera = camera;
         _warp = warp;
         _clock = clock;
+        _weather = weather;
 
     }
 
@@ -31,14 +34,25 @@ public sealed class WorldPanel : IDebugPanel {
 
     public void Draw() {
 
-        ImGui.SetNextWindowPos(new float2(730, 30), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowPos(new float2(10, 210), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new float2(340, 135), ImGuiCond.FirstUseEver);
 
-        if (ImGui.Begin("World"u8)) {
+        if (ImGui.Begin("World##panel"u8)) {
 
-            DrawTime();
+            var (d, h, m, s) = TimeFormat.Split(_clock.UniversalTime);
+
+            ImGui.Text($"{d}d {h:00}:{m:00}:{s:00}  x{_warp.Rate:F0}{(_clock.Paused ? "  paused" : "")}");
+
             DrawCamera();
-            DrawOrbitLines();
-            DrawBodies();
+            DrawWeather();
+
+            var orbits = _orbits.Enabled;
+
+            if (ImGui.Checkbox("Orbit lines"u8, ref orbits)) {
+
+                _orbits.Enabled = orbits;
+
+            }
 
         }
 
@@ -46,28 +60,17 @@ public sealed class WorldPanel : IDebugPanel {
 
     }
 
-    private void DrawTime() {
-
-        var (d, h, m, s) = TimeFormat.Split(_clock.UniversalTime);
-
-        ImGui.SeparatorText("Time (P pause, . , warp, / stop)"u8);
-        ImGui.Text($"UT {d}d {h:00}:{m:00}:{s:00}  warp x{_warp.Rate:F0} {_warp.Mode}{(_clock.Paused ? "  PAUSED" : "")}");
-
-    }
-
     private void DrawCamera() {
 
-        ImGui.SeparatorText("Camera focus (Tab)"u8);
+        if (!ImGui.BeginCombo("Camera"u8, _camera.TargetLabel(_camera.TargetIndex))) {
+
+            return;
+
+        }
 
         for (var i = 0; i < _camera.TargetCount; i++) {
 
-            if (i > 0) {
-
-                ImGui.SameLine();
-
-            }
-
-            if (ImGui.RadioButton(_camera.TargetLabel(i), _camera.TargetIndex == i)) {
+            if (ImGui.Selectable(_camera.TargetLabel(i), _camera.TargetIndex == i)) {
 
                 _camera.Focus(i);
 
@@ -75,73 +78,29 @@ public sealed class WorldPanel : IDebugPanel {
 
         }
 
-    }
-
-    private void DrawOrbitLines() {
-
-        ImGui.SeparatorText("Orbit lines"u8);
-
-        var enabled = _orbits.Enabled;
-
-        if (ImGui.Checkbox("Draw orbits"u8, ref enabled)) {
-
-            _orbits.Enabled = enabled;
-
-        }
-
-        var bodies = _orbits.DrawBodyOrbits;
-
-        if (ImGui.Checkbox("Body orbits"u8, ref bodies)) {
-
-            _orbits.DrawBodyOrbits = bodies;
-
-        }
-
-        var spheres = _orbits.DrawSpheresOfInfluence;
-
-        if (ImGui.Checkbox("Spheres of influence"u8, ref spheres)) {
-
-            _orbits.DrawSpheresOfInfluence = spheres;
-
-        }
-
-        var step = _orbits.DegreesPerSegment;
-
-        if (ImGui.SliderFloat("Degrees per segment"u8, ref step, 0.1f, 5f, "%.1f"u8)) {
-
-            _orbits.DegreesPerSegment = step;
-
-        }
+        ImGui.EndCombo();
 
     }
 
-    private void DrawBodies() {
+    private void DrawWeather() {
 
-        if (!ImGui.CollapsingHeader("Bodies"u8)) {
+        if (!ImGui.BeginCombo("Weather"u8, _weather.Preset.ToString())) {
 
             return;
 
         }
 
-        foreach (var body in _system.Bodies) {
+        foreach (var preset in Presets) {
 
-            ImGui.Text($"{body.Name}: R {body.Radius / 1000:F0} km  GM {body.GravitationalParameter:E4}");
+            if (ImGui.Selectable(preset.ToString(), preset == _weather.Preset)) {
 
-            if (body.Parent is not null) {
-
-                var distance = (_system.Position(body.Index) - _system.Position(body.Parent.Index)).Length();
-
-                ImGui.Text($"   SOI {body.SphereOfInfluence / 1000:F0} km  period {body.OrbitalPeriod / 86400:F3} d  distance {distance / 1000:F0} km");
-
-            }
-
-            if (body.Atmosphere is { } atmosphere) {
-
-                ImGui.Text($"   atmosphere {atmosphere.Height / 1000:F0} km  {atmosphere.SurfacePressure:F0} Pa  {atmosphere.Layers.Count} layers");
+                _weather.Preset = preset;
 
             }
 
         }
+
+        ImGui.EndCombo();
 
     }
 

@@ -31,6 +31,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
     private readonly RenderTexture _resolved;
     private readonly RenderTexture _history;
+    private readonly RenderTexture _motion;
 
     private bool _historyValid;
 
@@ -50,6 +51,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(4, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(5, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
 
         ]);
 
@@ -63,7 +65,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
         _pool = Descriptors.CreatePool(device, 2, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 3 },
 
         ]);
 
@@ -75,6 +77,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _resolved = new RenderTexture(device, "TaaResolved", HdrTarget.ColorFormat, target.OutputExtent.Width, target.OutputExtent.Height);
         _history = new RenderTexture(device, "TaaHistory", HdrTarget.ColorFormat, target.OutputExtent.Width, target.OutputExtent.Height);
+        _motion = new RenderTexture(device, "Motion", HdrTarget.ColorFormat, target.OutputExtent.Width, target.OutputExtent.Height);
 
         WriteDescriptors();
 
@@ -88,6 +91,9 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
     public bool Enabled { get; set; } = true;
 
     public bool Active { get; set; } = true;
+
+    // Motion and distance of what each output pixel shows, cloud and exhaust included.
+    public VkImageView MotionView => _motion.View;
 
     // Share of each frame in a still pixel; lower is steadier, higher follows change sooner. Moving pixels take more.
     public float NewFrameWeight { get; set; } = 0.05f;
@@ -145,6 +151,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _resolved.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
         _history.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
+        _motion.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
         _historyValid = false;
 
         WriteDescriptors();
@@ -158,6 +165,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
         Descriptors.WriteImage(_device, _resolveSet, 2, _target.DepthView, _pointSampler, VkImageLayout.DepthStencilReadOnlyOptimal);
         Descriptors.WriteImage(_device, _resolveSet, 3, _history.View, _linearSampler, VkImageLayout.General);
         Descriptors.WriteStorageImage(_device, _resolveSet, 4, _resolved.View);
+        Descriptors.WriteStorageImage(_device, _resolveSet, 5, _motion.View);
 
         Descriptors.WriteImage(_device, _copySet, 0, _resolved.View, _pointSampler, VkImageLayout.General);
         Descriptors.WriteStorageImage(_device, _copySet, 1, _history.View);
@@ -177,6 +185,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
         _resolved.Prepare(cmd);
         _history.Prepare(cmd);
+        _motion.Prepare(cmd);
 
         var weight = Active && _historyValid ? NewFrameWeight : 1.0f;
 
@@ -201,6 +210,7 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
         _copy.Dispose();
         _resolved.Dispose();
         _history.Dispose();
+        _motion.Dispose();
 
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_resolveLayout, null);

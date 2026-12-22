@@ -526,6 +526,14 @@ public sealed class ModelLibrary : IDisposable {
     }
 
     // Records every instance of a catalog model; entity is the render-local placement of its owner.
+    public bool InView(int definition, in float4x4 entity, in Frustum frustum) {
+
+        ref readonly var placement = ref _placements[definition];
+
+        return frustum.Intersects(float3.Transform(placement.Center, entity), placement.Radius);
+
+    }
+
     public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, int3 skin, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, bool depthOnly, int cascade) {
 
         ref readonly var placement = ref _placements[definition];
@@ -543,6 +551,7 @@ public sealed class ModelLibrary : IDisposable {
 
         var boundMaterial = -1;
         var boundPipeline = -1;
+        var part = 0;
 
         for (var i = 0; i < placement.Locals.Length; i++) {
 
@@ -560,11 +569,25 @@ public sealed class ModelLibrary : IDisposable {
 
             };
 
-            cmd.PushConstants(layout, VkShaderStageFlags.VertexBit, ByteSize.Zero, push);
-
             var mesh = source.Meshes[source.Instances[i].Mesh];
+            var pushed = false;
 
             for (var p = mesh.FirstPrimitive; p < mesh.FirstPrimitive + mesh.PrimitiveCount; p++) {
+
+                var bounds = placement.Parts[part++];
+
+                if (!frustum.Intersects(float3.Transform(new float3(bounds.X, bounds.Y, bounds.Z), entity), bounds.W)) {
+
+                    continue;
+
+                }
+
+                if (!pushed) {
+
+                    cmd.PushConstants(layout, VkShaderStageFlags.VertexBit, ByteSize.Zero, push);
+                    pushed = true;
+
+                }
 
                 var primitive = source.Primitives[p];
 
@@ -669,7 +692,10 @@ public sealed class ModelLibrary : IDisposable {
         public readonly float4x4[] Locals;
         public readonly float4x4[] Normals;
 
-        private Placement(int model, float4x4[] locals, float4x4[] normals, float3 min, float3 max) {
+        // Bounding sphere of each instance's primitives, in draw order.
+        public readonly float4[] Parts;
+
+        private Placement(int model, float4x4[] locals, float4x4[] normals, float4[] parts, float3 min, float3 max) {
 
             Model = model;
             Min = min;
@@ -678,6 +704,7 @@ public sealed class ModelLibrary : IDisposable {
             Radius = (max - min).Length() * 0.5f;
             Locals = locals;
             Normals = normals;
+            Parts = parts;
 
         }
 
@@ -726,7 +753,39 @@ public sealed class ModelLibrary : IDisposable {
 
             }
 
-            return new Placement(index, locals, normals, float3.Transform(min, placement), float3.Transform(max, placement));
+            return new Placement(index, locals, normals, BoundParts(model, locals), float3.Transform(min, placement), float3.Transform(max, placement));
+
+        }
+
+        private static float4[] BoundParts(ModelData model, float4x4[] locals) {
+
+            var parts = new List<float4>();
+
+            for (var i = 0; i < locals.Length; i++) {
+
+                var mesh = model.Meshes[model.Instances[i].Mesh];
+
+                foreach (var primitive in model.Primitives.AsSpan(mesh.FirstPrimitive, mesh.PrimitiveCount)) {
+
+                    var min = new float3(float.MaxValue);
+                    var max = new float3(float.MinValue);
+
+                    foreach (var index in model.Indices.AsSpan(primitive.FirstIndex, primitive.IndexCount)) {
+
+                        var position = float3.Transform(model.Vertices[index].Position, locals[i]);
+
+                        min = float3.Min(min, position);
+                        max = float3.Max(max, position);
+
+                    }
+
+                    parts.Add(new float4((min + max) * 0.5f, (max - min).Length() * 0.5f));
+
+                }
+
+            }
+
+            return [.. parts];
 
         }
 

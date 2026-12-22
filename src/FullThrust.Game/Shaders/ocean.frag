@@ -87,7 +87,7 @@ void main() {
 
     // Rows lifted to meet the curved sea between them stand over low land beside it, which the sea never covers; their water is as deep as the ground lies under sea level, not under the lifted surface.
     float lifted = smoothstep(DrySag * 0.5, DrySag, vSag);
-    bool terrainDry = grounded && under.a > 1.5;
+    bool terrainDry = grounded && under.a > 1.001;
     bool terrainWet = grounded && under.a < 0.0;
     bool dry = terrainDry || (grounded && lifted > 0.0 && groundHeight > DryLand);
     float measured = terrainWet ? -under.a : mix(max(underRange - range, 0.0) * max(-dot(view, shadeUp), 1e-3), max(-groundHeight, 0.0), lifted);

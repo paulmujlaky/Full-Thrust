@@ -101,8 +101,10 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
     // Positive brightens the image, in stops.
     public float Compensation { get; set; }
 
-    // Seconds for the exposure to close most of the gap to its target.
-    public float AdaptationTime { get; set; } = 1.2f;
+    // Seconds to close most of the gap to a brighter scene, and to a darker one: glare is shut out at once, while eyes open to the dark slowly.
+    public float BrightAdaptationTime { get; set; } = 0.2f;
+
+    public float DarkAdaptationTime { get; set; } = 1.6f;
 
     // Eyes and cameras stop adapting well before night looks like day: a full moon still lands a stop or so below middle grey.
     public float MinimumEv { get; set; } = -4.5f;
@@ -190,7 +192,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         // Where the metered scene lands once adapted, so a clamped exposure leaves a dark scene dark.
         Key = (float)(Math.Log2(Math.Max(luminance, 1e-12) / 1.2) - target);
 
-        var blend = 1 - Math.Exp(-Math.Min(seconds, 0.25) / Math.Max(AdaptationTime, 0.01));
+        var time = target > _lighting.Ev100 ? BrightAdaptationTime : DarkAdaptationTime;
+        var blend = 1 - Math.Exp(-Math.Min(seconds, 0.25) / Math.Max(time, 0.01));
 
         _lighting.Ev100 = (float)(_lighting.Ev100 + (target - _lighting.Ev100) * blend);
 

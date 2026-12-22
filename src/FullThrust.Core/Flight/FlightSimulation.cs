@@ -25,12 +25,16 @@ public sealed class FlightSimulation : IWarpConstraint {
 
     private const int LogLength = 8;
 
+    // Exhausts of its own that can hold off another's.
+    private const int MaxShields = 4;
+
     private readonly CelestialSystem _system;
     private readonly IRigidBodyWorld _bodies;
 
     private readonly List<Vessel> _vessels = [];
     private readonly List<Vessel> _removed = [];
     private readonly List<string> _log = [];
+    private readonly List<(Vessel Source, int Stage, ExhaustColumn Column)> _exhausts = [];
 
     private readonly float[] _heights = new float[GroundSamples * GroundSamples];
 
@@ -262,31 +266,53 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         }
 
+        _exhausts.Clear();
+
         foreach (var source in _vessels) {
 
             for (var s = 0; s < source.Stages.Length; s++) {
 
-                if (source.Thrust <= 0 || !ExhaustColumn.TryFrom(source, s, out var column)) {
+                if (source.Thrust > 0 && ExhaustColumn.TryFrom(source, s, out var column)) {
+
+                    _exhausts.Add((source, s, column));
+
+                }
+
+            }
+
+        }
+
+        Span<ExhaustColumn> shields = stackalloc ExhaustColumn[MaxShields];
+
+        foreach (var target in _vessels) {
+
+            var count = 0;
+
+            foreach (var exhaust in _exhausts) {
+
+                if (exhaust.Source == target && count < MaxShields) {
+
+                    shields[count++] = exhaust.Column;
+
+                }
+
+            }
+
+            foreach (var (source, stage, column) in _exhausts) {
+
+                if ((target.CenterOfMass - column.Exit).Length() > ExhaustColumn.Range) {
 
                     continue;
 
                 }
 
-                foreach (var target in _vessels) {
+                var own = target == source;
 
-                    if ((target.CenterOfMass - column.Exit).Length() > ExhaustColumn.Range) {
+                column.Wash(target, own ? stage : target.Stages.Length, own ? [] : shields[..count], out var force, out var torque);
 
-                        continue;
+                if (!own && target.Situation == VesselSituation.Flying) {
 
-                    }
-
-                    column.Wash(target, target == source ? s : target.Stages.Length, out var force, out var torque);
-
-                    if (target != source && target.Situation == VesselSituation.Flying) {
-
-                        _bodies.AddForceAndTorque(target.Body, force, torque);
-
-                    }
+                    _bodies.AddForceAndTorque(target.Body, force, torque);
 
                 }
 

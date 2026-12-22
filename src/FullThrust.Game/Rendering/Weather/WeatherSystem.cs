@@ -16,6 +16,11 @@ public sealed class WeatherSystem {
 
     // Flashes a minute from a fully developed convective cell, and the cloud base and top assumed for storms the probe cannot see.
     private const double StormCellFlashRate = 20;
+
+    // From high up only a small share of flashes show, each a small glow of this many cd/m2 against the night's few hundredths.
+    private const double DistantFlashShare = 0.08;
+    private const double DistantFlashGlow = 0.3;
+    private const double NearFlashGlow = 55000;
     private const double StormBase = 1200;
     private const double StormTop = 12500;
 
@@ -126,6 +131,9 @@ public sealed class WeatherSystem {
 
     // Debug/UI override multipliers and toggles.
     public bool AutoLightning { get; set; } = true;
+
+    // 0 beneath the storms, 1 high above them.
+    public float LightningDistance => (float)Noise.SmoothStep(8000, StormWideAltitude, Altitude);
     public float LightningRateScale { get; set; } = 1.0f;
     public float WetnessOverride { get; set; } = -1.0f;
     public float PuddleOverride { get; set; } = -1.0f;
@@ -315,6 +323,8 @@ public sealed class WeatherSystem {
             }
 
             var originLocal = BoltPointToLocal(bolt, bolt.GlowOriginBody);
+            flash *= 1 - LightningDistance;
+
             var intensity = bolt.CoreColor * (flash * 2.8e9f);
 
             lights.Add(originLocal, 380.0f, intensity, default, true);
@@ -335,6 +345,8 @@ public sealed class WeatherSystem {
 
         var bolts = Lightning.ActiveBolts;
         var count = 0;
+        var brightness = (float)(NearFlashGlow * Math.Pow(DistantFlashGlow / NearFlashGlow, LightningDistance));
+        var spread = float.Lerp(1.0f, 0.6f, LightningDistance);
 
         // Shaders walk only the first Keyframe.W slots, so the flashing bolts are packed to the front.
         for (var i = 0; i < bolts.Count && count < LightningModel.MaxBolts; i++) {
@@ -377,9 +389,9 @@ public sealed class WeatherSystem {
             var stroke = bolt.StrokeAt(Time);
             var seed = (float)LightningBolt.HashUnit(bolt.Seed, 31);
 
-            state.LightningState[count] = new float4(flash, leader, bolt.GlowRadius, Math.Max(stroke, 0) + seed);
-            state.LightningColor[count] = new float4(bolt.CoronaColor * (flash * 55000.0f), knots);
-            state.LightningBounds[count] = new float4(centre, reach + bolt.GlowRadius * 9.0f);
+            state.LightningState[count] = new float4(flash, leader, bolt.GlowRadius * spread, Math.Max(stroke, 0) + seed);
+            state.LightningColor[count] = new float4(bolt.CoronaColor * (flash * brightness), knots);
+            state.LightningBounds[count] = new float4(centre, reach + bolt.GlowRadius * spread * 9.0f);
 
             count++;
 
@@ -755,7 +767,7 @@ public sealed class WeatherSystem {
 
         var wide = altitude > StormWideAltitude;
         var horizon = Math.Acos(body.Radius / (body.Radius + Math.Max(altitude, 0.0)));
-        var rate = (wide ? StormWideRate(up, horizon) : LocalLightningRate(region)) * Math.Clamp(LightningRateScale, 0.0f, 5.0f);
+        var rate = (wide ? StormWideRate(up, horizon) : LocalLightningRate(region)) * Math.Clamp(LightningRateScale, 0.0f, 5.0f) * double.Lerp(1.0, DistantFlashShare, LightningDistance);
         var expected = rate / 600.0;
 
         // A second flash a slot lets a horizon full of storms flicker faster than the slots tick.

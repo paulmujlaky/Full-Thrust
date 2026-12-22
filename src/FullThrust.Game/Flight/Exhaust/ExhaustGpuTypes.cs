@@ -8,10 +8,11 @@ public enum PlumeVolumeScope {
     Engine = 0,
     Cluster = 1,
     WallJet = 2,
+    Contact = 3,
 
 }
 
-// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 192 bytes).
+// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 208 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPlumeVolume {
 
@@ -26,6 +27,7 @@ public struct GpuPlumeVolume {
 
     // x merge start distance (m), y merge end distance (m), z Prandtl-Meyer shock cell spacing (m), w shock mismatch strength (0..1).
     // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground).
+    // Contact: x width of the plumes where they meet, y natural log of the pressure there, z how many widths the balance has swayed.
     public float4 Shape;
 
     // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w ignition transient progress (0..1).
@@ -34,10 +36,10 @@ public struct GpuPlumeVolume {
     // xyz surface strike normal in render-local space, w distance along axis to strike plane (0 if no ground strike).
     public float4 Strike;
 
-    // Engine: xyz throat glow colour. Cluster/WallJet: x reach, y thickness of the pad jet, z its strength (WallJet only).
+    // Engine: xyz throat glow colour. Cluster/WallJet: x reach, y thickness of the pad jet, z its strength (WallJet only). Contact: w radiance per metre.
     public float4 Surface;
 
-    // x first layer index, y layer count, z scope (0 Engine, 1 Cluster, 2 WallJet), w march step count.
+    // x first layer index, y layer count, z scope (0 Engine, 1 Cluster, 2 WallJet, 3 Contact), w march step count.
     public int4 LayerRange;
 
     // x first hull index in hullIndices, y hull count, z engines feeding the column (0 if none), w 1 if any layer scatters/absorbs light.
@@ -49,6 +51,24 @@ public struct GpuPlumeVolume {
     // Axis of the body standing in the exhaust, nearest end first: xyz render-local ends; w its radius (0 if none), then how far behind the exit the gas seems to spread from.
     public float4 WakeNear;
     public float4 WakeFar;
+
+    // Exhausts that clash, by index into the currents: x this one's, y the other's (-1 if none), z depth from this one's apex at which it has been turned aside.
+    public float4 Rival;
+
+}
+
+// Mirrors PlumeCurrent in Shaders/plume_common.glsl (std430, 48 bytes).
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuPlumeCurrent {
+
+    // xyz render-local exit, w its radius in metres.
+    public float4 ExitRadius;
+
+    // xyz unit direction of the exhaust, w how much it widens per metre.
+    public float4 AxisSpread;
+
+    // x natural log of the thrust over pi.
+    public float4 Force;
 
 }
 

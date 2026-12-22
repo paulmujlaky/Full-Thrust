@@ -8,7 +8,7 @@ using FullThrust.Game.Flight.Exhaust;
 
 namespace FullThrust.Game.Flight.Effects;
 
-// Mirrors Puff in Shaders/puff.vert (std430, 48 bytes).
+// Mirrors Puff in Shaders/puff.vert (std430, 64 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPuff {
 
@@ -18,18 +18,21 @@ public struct GpuPuff {
     // rgb albedo, w opacity.
     public float4 AlbedoOpacity;
 
-    // x noise seed, y age from 0 to 1, z 1 for a solid flake.
+    // x noise seed, y age from 0 to 1, z 1 for a solid flake, w 1 for smoke off the ground.
     public float4 Look;
+
+    // xyz the way it was thrown, in render space; w how much longer than wide it is drawn.
+    public float4 Drift;
 
 }
 
 // Everything loose around a vessel: dust and steam off the ground, cold vapor along the tanks, ice shaken off them, and propellant vented overboard.
 public sealed class PuffSystem {
 
-    public const int Capacity = 1024;
+    public const int Capacity = 1536;
 
-    private const int DustCapacity = 420;
-    private const int FlakeCapacity = 800;
+    private const int DustCapacity = 700;
+    private const int FlakeCapacity = 1100;
 
     // Largest step the motion stays sensible over; warp beyond it clears the air.
     private const double LongestStep = 0.25;
@@ -37,7 +40,10 @@ public sealed class PuffSystem {
     private const double SeaLevelDensity = 1.225;
     private const double SeaLevelPressure = 101_325;
 
-    private const double DustRate = 62;
+    private const double DustRate = 72;
+    // Each puff leaves this far round from the last (the golden angle), so a ring of them never bunches up or gaps.
+    private const double GoldenAngle = 2.399963;
+
     private const double VaporRate = 30;
     private const double VentRate = 45;
 
@@ -60,8 +66,9 @@ public sealed class PuffSystem {
         public double3 Position;
         public double3 Velocity;
 
-        // Body-fixed distance from the centre it cannot sink below.
+        // Body-fixed distance from the centre it cannot sink below, and the way it was thrown.
         public double Floor;
+        public double3 Heading;
 
         public float Radius;
         public float Growth;
@@ -106,6 +113,7 @@ public sealed class PuffSystem {
 
     private int _count;
     private int _dustCount;
+    private double _bearing;
 
     public PuffSystem(FlightSimulation simulation, CelestialSystem bodies, FloatingOrigin origin, ExhaustSystem exhaust) {
 
@@ -236,7 +244,7 @@ public sealed class PuffSystem {
 
                 var body = _bodies[puff.Body];
                 var up = double3.Normalize(puff.Position);
-                var wind = body.HasAtmosphere ? doubleQuat.Conjugate(body.RotationAt(time)) * ToDouble(Wind) : double3.Zero;
+                var wind = body.HasAtmosphere ? doubleQuat.Conjugate(body.RotationAt(time)) * ToDouble(Wind) + Eddy(puff.Position, time) : double3.Zero;
 
                 puff.Velocity -= up * (body.SurfaceGravity * puff.Weight * deltaTime);
                 puff.Velocity += (wind - puff.Velocity) * (1 - Math.Exp(-puff.Drag * deltaTime));
@@ -270,6 +278,20 @@ public sealed class PuffSystem {
 
     }
 
+    // Slow swirls tens of metres across, so neighbouring puffs roll together rather than each drifting alone.
+    private static double3 Eddy(double3 p, double time) {
+
+        return new double3(Math.Sin(p.Y / 23 + time * 0.55), Math.Sin(p.Z / 19 + time * 0.45), Math.Sin(p.X / 21 + time * 0.50)) * 3.2;
+
+    }
+
+    // How far the exhaust throws smoke each way, about 1: it leaves in tongues that wander round.
+    private static double Tongue(double angle, double time) {
+
+        return 1 + 0.24 * Math.Sin(3 * angle + time * 0.7) + 0.17 * Math.Sin(5 * angle - time * 1.1) + 0.12 * Math.Sin(9 * angle + time * 1.9);
+
+    }
+
     // Exhaust striking the ground drives a ring of dust or steam outwards that slows, swells and, if hot, climbs.
     private void KickUpGround(double deltaTime, double time) {
 
@@ -284,9 +306,14 @@ public sealed class PuffSystem {
             var east = double3.Normalize(double3.Cross(Math.Abs(up.Y) < 0.9 ? double3.UnitY : double3.UnitX, up));
             var north = double3.Cross(up, east);
 
-            for (var n = Births(DustRate * power * deltaTime); n > 0 && _dustCount < DustCapacity; n--) {
+            // Eased off as the room runs out: stopping dead until old puffs died let them out in bursts.
+            var room = Math.Clamp((DustCapacity - _dustCount) / (DustCapacity * 0.3), 0, 1);
 
-                var angle = _random.NextDouble() * Math.Tau;
+            for (var n = Births(DustRate * power * room * deltaTime); n > 0 && _dustCount < DustCapacity; n--) {
+
+                _bearing = (_bearing + GoldenAngle) % Math.Tau;
+
+                var angle = _bearing + Range(-0.25, 0.25);
                 var outward = east * Math.Cos(angle) + north * Math.Sin(angle);
                 var steam = _random.NextDouble() < share;
                 var size = strike.Radius * Range(0.30, 0.55);
@@ -296,19 +323,27 @@ public sealed class PuffSystem {
                     Body = body.Index,
                     Position = center + outward * (strike.Radius * Range(0.8, 1.5)) + up * size * 0.4,
                     Floor = center.Length(),
+                    Heading = outward,
                     Seed = (float)_random.NextDouble(),
 
                 };
 
                 if (body.HasAtmosphere) {
 
-                    puff.Velocity = (outward * Range(38, 66) + up * Range(1, 6)) * (0.4 + 0.6 * power);
-                    puff.Radius = (float)size;
-                    puff.Growth = (float)(Range(4.5, 8.5) * (0.5 + 0.5 * power));
-                    puff.Drag = (float)Range(0.8, 1.2);
-                    puff.Weight = steam ? -0.32f : -0.06f;
-                    puff.Life = (float)Range(6, 10);
-                    puff.Opacity = steam ? 0.62f : 0.46f;
+                    // Some races out as a low sheet; the rest is slower and piles up into billows behind it.
+                    var surge = _random.NextDouble() < 0.45;
+                    var tongue = Tongue(angle, time);
+                    var speed = surge ? Range(62, 100) : Range(24, 56);
+                    var climb = surge ? Range(0, 3) : Range(3, 10);
+                    var swell = surge ? Range(6, 10) : Range(9, 15);
+
+                    puff.Velocity = (outward * (speed * tongue) + up * climb) * (0.4 + 0.6 * power);
+                    puff.Radius = (float)(size * (surge ? 1 : 1.4));
+                    puff.Growth = (float)(swell * tongue * (0.5 + 0.5 * power));
+                    puff.Drag = (float)Range(0.75, 1.1);
+                    puff.Weight = (steam ? -0.32f : -0.08f) * (surge ? 0.3f : 1);
+                    puff.Life = (float)(surge ? Range(5, 8) : Range(8, 12));
+                    puff.Opacity = steam ? 0.78f : 0.62f;
                     puff.Albedo = (steam ? Steam : Dust) * (float)Range(0.88, 1.06);
 
                 } else {
@@ -323,6 +358,10 @@ public sealed class PuffSystem {
                     puff.Albedo = Regolith;
 
                 }
+
+                // Those of one frame left at different moments in it, or a slow frame would show them as a ring.
+                puff.Age = (float)(_random.NextDouble() * deltaTime);
+                puff.Position += puff.Velocity * puff.Age;
 
                 Add(puff);
 
@@ -507,6 +546,7 @@ public sealed class PuffSystem {
 
             ref readonly var puff = ref _puffs[i];
 
+            var ground = puff.Vessel is null;
             var world = puff.Vessel is { } vessel
                 ? vessel.CenterOfMass + puff.Position
                 : _bodies.StateAt(puff.Body, time).Position + _bodies[puff.Body].RotationAt(time) * puff.Position;
@@ -514,13 +554,14 @@ public sealed class PuffSystem {
             var local = _origin.ToLocal(world);
             var distance = (local - eye).Length();
             var age = puff.Age / puff.Life;
-            var fade = puff.Solid ? Math.Min((1 - age) * 5, 1) : Math.Min(puff.Age / 0.25f, 1) * (1 - age) * (1 - age * 0.5f);
+            var fade = puff.Solid ? Math.Min((1 - age) * 5, 1) : Math.Min(puff.Age / 0.25f, 1) * (1 - age) * (ground ? 1 + age : 1 - age * 0.5f);
 
             var gpu = new GpuPuff {
 
                 PositionRadius = new float4(local, puff.Radius),
                 AlbedoOpacity = new float4(puff.Albedo, puff.Opacity * fade),
-                Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, 0),
+                Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground ? 1 : 0),
+                Drift = ground ? new float4(SpaceMath.ToFloat(_bodies[puff.Body].RotationAt(time) * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : default,
 
             };
 

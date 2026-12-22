@@ -38,6 +38,10 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
         public float GridScaleX;
         public float GridScaleY;
 
+        public float SunX;
+        public float SunY;
+        public float SunRadius;
+
     }
 
     private readonly DeviceEx _device;
@@ -78,11 +82,10 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
-        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 }]);
+        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 3 }]);
         _set = Descriptors.Allocate(device, _pool, _setLayout);
 
         OnResize(target.Extent);
@@ -115,8 +118,8 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
     public bool Enabled { get; set; } = true;
 
-    // Share of very bright light that reflects inside the lens into ghosts; 0 for none.
-    public float LensFlare { get; set; } = 0.002f;
+    // Strength of the glow, rays and ghosts the sun throws in the lens; 0 for none.
+    public float LensFlare { get; set; } = 1.0f;
 
     // Red and blue fringing at the corners, in pixels at 1080p; 0 for none.
     public float ChromaticFringe { get; set; } = 0.8f;
@@ -137,8 +140,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
         Descriptors.WriteImage(_device, _set, 0, _target.PostView, _sampler, _target.PostLayout);
         Descriptors.WriteImage(_device, _set, 1, _bloom.View, _bloom.Sampler, VkImageLayout.General);
-        Descriptors.WriteImage(_device, _set, 2, _bloom.GlareView, _bloom.Sampler, VkImageLayout.General);
-        Descriptors.WriteImage(_device, _set, 3, _local.View, _local.Sampler, VkImageLayout.General);
+        Descriptors.WriteImage(_device, _set, 2, _local.View, _local.Sampler, VkImageLayout.General);
 
     }
 
@@ -146,6 +148,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
 
         var cmd = frame.CommandBuffer;
         var local = _local.Enabled;
+        var sun = SunInImage(frame);
 
         var push = new PushData {
 
@@ -175,12 +178,34 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             GridScaleX = _local.Scale.X,
             GridScaleY = _local.Scale.Y,
 
+            SunX = sun.X,
+            SunY = sun.Y,
+            SunRadius = sun.Z,
+
         };
 
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, _set, []);
         cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, push);
         cmd.Draw(3, 1, 0, 0);
+
+    }
+
+    private float3 SunInImage(in FrameContext frame) {
+
+        var matrix = frame.View * frame.Projection;
+        var direction = _lighting.SunDirection;
+        var clip = matrix.X * direction.X + matrix.Y * direction.Y + matrix.Z * direction.Z;
+
+        if (clip.W <= 0) {
+
+            return default;
+
+        }
+
+        var radius = MathF.Tan(MathF.Acos(_lighting.SunCosAngularRadius)) * MathF.Abs(frame.Projection.Y.Y) * 0.5f;
+
+        return new float3(clip.X / clip.W * 0.5f + 0.5f, clip.Y / clip.W * 0.5f + 0.5f, radius);
 
     }
 

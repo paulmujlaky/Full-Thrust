@@ -166,7 +166,7 @@ public sealed class LightningPass : IRenderPass, IFrameUploader {
         for (var b = 0; b < bolts.Count; b++) {
 
             var bolt = bolts[b];
-            var flash = bolt.EvaluateFlash(_weather.Time, out var leaderProgress, out var branchFade);
+            var flash = bolt.EvaluateFlash(_weather.Time, out var leaderProgress, out var branchFade) * (1 - _weather.LightningDistance);
 
             if (flash <= 0.01f) {
 

@@ -7,49 +7,37 @@ namespace FullThrust.Game.Debug;
 
 public sealed class FrameTimingPanel : IDebugPanel {
 
+    private const int PassesShown = 3;
+
     private readonly FrameStats _stats;
     private readonly FrameProfile _profile;
-
     private readonly Renderer _renderer;
-    private readonly VulkanContext _context;
 
-    public FrameTimingPanel(FrameStats stats, FrameProfile profile, Renderer renderer, VulkanContext context) {
+    public FrameTimingPanel(FrameStats stats, FrameProfile profile, Renderer renderer) {
 
         _stats = stats;
         _profile = profile;
         _renderer = renderer;
-        _context = context;
 
     }
 
-    public string Title => "Frame Timing";
+    public string Title => "Performance";
 
     public bool Visible { get; set; } = true;
 
     public void Draw() {
 
         ImGui.SetNextWindowPos(new float2(10, 30), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new float2(340, 170), ImGuiCond.FirstUseEver);
 
-        if (ImGui.Begin("Frame Timing"u8)) {
+        if (ImGui.Begin("Performance##panel"u8)) {
 
-            ImGui.Text($"{_stats.Fps:F0} FPS  |  {_stats.AverageMs:F2} ms avg");
-            ImGui.Text($"min {_stats.MinMs:F2} ms  max {_stats.MaxMs:F2} ms");
+            var cpu = _profile.SimulationMs + _profile.UiMs + _profile.RenderMs - _renderer.WaitMs - _renderer.PresentMs;
 
-            ImGui.PlotLines("##frametimes"u8, _stats.History, _stats.HistoryOffset, "frame ms"u8, 0, 33.3f, new float2(0, 60));
+            ImGui.Text($"{_stats.Fps:F0} FPS  CPU {cpu:F1} ms  GPU {_renderer.Profiler.FrameMs:F1} ms");
+            ImGui.PlotLines("##frametimes"u8, _stats.History, _stats.HistoryOffset, ""u8, 0, 33.3f, new float2(-1, 30));
 
-            ImGui.SeparatorText("CPU breakdown"u8);
-            ImGui.Text($"Simulation {_profile.SimulationMs:F3} ms");
-            ImGui.Text($"UI build   {_profile.UiMs:F3} ms");
-            ImGui.Text($"Render     {_profile.RenderMs:F3} ms");
-            ImGui.Text($"Allocated sim {_profile.SimulationBytes} B  ui {_profile.UiBytes} B  render {_profile.RenderBytes} B");
-
-            ImGui.SeparatorText("GPU"u8);
-            ImGui.TextWrapped(_context.DeviceName);
-
-            var extent = _renderer.Swapchain.Extent;
-
-            ImGui.Text($"{extent.Width}x{extent.Height}  {_renderer.Swapchain.PresentMode}");
-            ImGui.Text($"Validation: {(_context.ValidationEnabled ? "on" : "off")}  Recreations: {_renderer.SwapchainRecreations}");
+            DrawCostliestPasses();
 
             var vsync = _renderer.VSync;
 
@@ -59,27 +47,45 @@ public sealed class FrameTimingPanel : IDebugPanel {
 
             }
 
-            var profiler = _renderer.Profiler;
+        }
 
-            ImGui.SeparatorText("GPU passes"u8);
-            ImGui.Text($"Frame {profiler.FrameMs:F2} ms");
+        ImGui.End();
 
-            for (var i = 0; i < _renderer.Passes.Count && i < GpuProfiler.MaxScopes; i++) {
+    }
 
-                var pass = _renderer.Passes[i];
-                var enabled = pass.Enabled;
+    private void DrawCostliestPasses() {
 
-                if (pass is not ImGuiPass && ImGui.Checkbox($"{pass.Name,-22} {profiler.ScopeMs(i):F3} ms###{pass.Name}", ref enabled)) {
+        var profiler = _renderer.Profiler;
+        var count = Math.Min(_renderer.Passes.Count, GpuProfiler.MaxScopes);
+        var ceiling = double.PositiveInfinity;
 
-                    pass.Enabled = enabled;
+        for (var n = 0; n < PassesShown; n++) {
+
+            var costliest = -1;
+
+            for (var i = 0; i < count; i++) {
+
+                var ms = profiler.ScopeMs(i);
+
+                if (ms < ceiling && (costliest < 0 || ms > profiler.ScopeMs(costliest))) {
+
+                    costliest = i;
 
                 }
 
             }
 
-        }
+            if (costliest < 0) {
 
-        ImGui.End();
+                return;
+
+            }
+
+            ceiling = profiler.ScopeMs(costliest);
+
+            ImGui.TextDisabled($"{_renderer.Passes[costliest].Name} {ceiling:F2} ms");
+
+        }
 
     }
 

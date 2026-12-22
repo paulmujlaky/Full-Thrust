@@ -17,10 +17,19 @@ public sealed class ExposureMeter {
 
     public double HighPercentile { get; init; } = 0.9;
 
-    // The brightest few percent of the frame may sit at most this many stops above the metered level so sunlit planets and clouds keep highlight detail.
-    public double HighlightPercentile { get; init; } = 0.97;
+    // Whatever is bright over this share of the frame may sit at most this many stops above the metered level, so it keeps its detail however much black surrounds it.
+    public double HighlightShare { get; init; } = 0.003;
 
-    public double HighlightStops { get; init; } = 4.5;
+    public double HighlightStops { get; init; } = 3.0;
+
+    // A smaller light may go over by more, by this times the square of its halvings below that share: the moon and far lamps do not darken a night.
+    public double HighlightBend { get; init; } = 0.4;
+
+    // Nothing sunlit is brighter than this; flames count as no more, since they may glow white.
+    public double WhiteLuminance { get; init; } = 5e4;
+
+    // Only the sun is brighter than this, and it is left out: holding its detail would turn a sunset black.
+    public double SunLuminance { get; init; } = 5e6;
 
     // Below this luminance a sample is black space; keep the share low enough that a distant planet past lunar range still meters on its disc.
     public double SubjectLuminance { get; init; } = 1e-3;
@@ -109,9 +118,35 @@ public sealed class ExposureMeter {
         }
 
         var level = share > 0 ? sum / share : BinLog(Percentile(weighted, subject, 0.5));
-        var highlight = BinLog(Percentile(counts, subject, HighlightPercentile)) - HighlightStops;
 
-        return Math.Pow(2, Math.Max(level, highlight));
+        return Math.Pow(2, Math.Max(level, HighlightLevel(counts, subject, all)));
+
+    }
+
+    // The lowest level that leaves no brightness over its allowance for the area at least that bright.
+    private double HighlightLevel(ReadOnlySpan<uint> counts, int first, double all) {
+
+        var white = Bin(WhiteLuminance);
+        var above = 0.0;
+        var level = double.NegativeInfinity;
+
+        for (var b = Bin(SunLuminance); b >= first; b--) {
+
+            above += counts[b];
+
+            if (above <= 0) {
+
+                continue;
+
+            }
+
+            var halvings = Math.Max(Math.Log2(HighlightShare * all / above), 0);
+
+            level = Math.Max(level, BinLog(Math.Min(b, white)) - HighlightStops - HighlightBend * halvings * halvings);
+
+        }
+
+        return level;
 
     }
 

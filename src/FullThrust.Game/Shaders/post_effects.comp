@@ -5,9 +5,10 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 1, binding = 0) uniform sampler2D sceneColor;
-layout(set = 1, binding = 1) uniform sampler2D sceneVelocity;
+layout(set = 1, binding = 1) uniform sampler2D sceneMotion;
 layout(set = 1, binding = 2) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D result;
+layout(set = 1, binding = 4) uniform sampler2D motionTiles;
 
 layout(push_constant) uniform Push {
 
@@ -16,21 +17,86 @@ layout(push_constant) uniform Push {
 
 } pc;
 
-const int BlurTaps = 8;
+const int TileSize = 32;
 
-// Screen-space motion of a pixel in UV units; the sky has no velocity written, so it takes the camera's turning.
-vec2 Velocity(vec2 uv) {
+// Travel in pixels while the shutter is open, held to the longest blur.
+vec2 Travel(vec2 motion, vec2 size) {
 
-    if (textureLod(sceneDepth, uv, 0.0).r > 0.0) {
+    vec2 travel = motion * size * pc.params.x;
 
-        return textureLod(sceneVelocity, uv, 0.0).rg;
+    return travel * min(1.0, pc.params.y / max(length(travel), 1e-4));
+
+}
+
+// The longest travel of anything near enough to streak across this pixel.
+vec2 LongestTravel(ivec2 pixel, vec2 size) {
+
+    ivec2 tile = pixel / TileSize;
+    ivec2 last = textureSize(motionTiles, 0) - 1;
+    vec2 longest = vec2(0.0);
+
+    for (int y = -1; y <= 1; y++) {
+
+        for (int x = -1; x <= 1; x++) {
+
+            vec2 travel = Travel(texelFetch(motionTiles, clamp(tile + ivec2(x, y), ivec2(0), last), 0).rg, size);
+
+            longest = dot(travel, travel) > dot(longest, longest) ? travel : longest;
+
+        }
 
     }
 
-    vec2 ndc = uv * 2.0 - 1.0;
-    vec4 before = frame.previousViewProjection * vec4(ViewDirection(ndc + frame.jitter.xy), 0.0);
+    return longest;
 
-    return before.w > 0.0 ? (ndc - before.xy / before.w) * 0.5 : vec2(0.0);
+}
+
+// Motion blur (after McGuire and Jimenez): along what moves most here, each tap counts by whether it streaked over this pixel, or this pixel's own surface moved off it.
+vec3 MotionBlur(ivec2 pixel, vec2 uv, vec2 size, vec3 color) {
+
+    vec2 longest = LongestTravel(pixel, size);
+    float reach = length(longest);
+
+    if (reach <= 0.75) {
+
+        return color;
+
+    }
+
+    vec4 here = textureLod(sceneMotion, uv, 0.0);
+    vec2 own = Travel(here.xy, size);
+    float ownLength = length(own);
+    float aligned = ownLength > 0.01 ? dot(own, longest) / (ownLength * reach) : 1.0;
+
+    // Interleaved gradient noise offsets the taps, turning bands into grain that the eye averages.
+    float dither = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+    int taps = 2 * clamp(int(ceil(reach * 0.25)), 2, 8);
+    vec3 sum = color;
+    float weights = 1.0;
+
+    for (int i = 0; i < taps; i++) {
+
+        // Every other tap follows this pixel's own surface, which may move another way than what passes over it.
+        bool follow = (i & 1) == 1 && ownLength > 0.75;
+        vec2 offset = (follow ? own : longest) * ((float(i) + dither) / float(taps) - 0.5);
+        float away = length(offset);
+        vec2 tap = uv - offset / size;
+        vec4 there = textureLod(sceneMotion, tap, 0.0);
+
+        float front = smoothstep(0.04, 0.15, here.z - there.z);
+        float covers = clamp(length(Travel(there.xy, size)) * 0.5 - away + 1.0, 0.0, 1.0);
+        float bares = clamp(ownLength * 0.5 - away + 1.0, 0.0, 1.0) * (follow ? 1.0 : aligned * aligned);
+
+        // A still object in front hides what is behind it: such a tap counts for nothing, rather than for its colour.
+        float share = mix(bares, covers, front);
+        float kept = (1.0 - bares) * (1.0 - covers * front);
+
+        sum += textureLod(sceneColor, tap, 0.0).rgb * share + color * kept;
+        weights += share + kept;
+
+    }
+
+    return sum / weights;
 
 }
 
@@ -105,48 +171,11 @@ void main() {
 
     }
 
-    vec4 sceneSample = textureLod(sceneColor, uv, 0.0);
-    vec3 color = sceneSample.rgb;
-    float plumeMask = clamp(sceneSample.a, 0.0, 1.0);
+    vec3 color = textureLod(sceneColor, uv, 0.0).rgb;
 
     if (pc.params.x > 0.0) {
 
-        // Transparent exhaust plumes do not write to the depth/velocity prepass; suppress background-sky motion blur
-        // on plume pixels so orbiting the camera never smears the plume sideways past the vessel.
-        vec2 travel = Velocity(uv) * pc.params.x * (1.0 - plumeMask);
-        float pixels = length(travel * vec2(size));
-
-        if (pixels > 0.75) {
-
-            travel *= min(1.0, pc.params.y / pixels);
-
-            // Interleaved gradient noise offsets the taps, turning bands into grain that the eye averages.
-            float dither = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
-            vec3 sum = color;
-            float weights = 1.0;
-
-            for (int i = 0; i < BlurTaps; i++) {
-
-                float t = (float(i) + dither) / float(BlurTaps) - 0.5;
-                vec2 tap = uv - travel * t;
-
-                // A still foreground must not smear into a moving background: taps that are much nearer and barely moving,
-                // or taps sitting on a reactive exhaust plume, are excluded from background sky blur.
-                float tapDepth = textureLod(sceneDepth, tap, 0.0).r;
-                float tapSpeed = length(Velocity(tap) * vec2(size)) * pc.params.x;
-                vec4 tapSample = textureLod(sceneColor, tap, 0.0);
-                float weight = tapDepth > depth * 1.05 && tapSpeed < pixels * 0.3 ? 0.0 : 1.0;
-
-                weight *= 1.0 - clamp(tapSample.a, 0.0, 1.0) * 0.95;
-
-                sum += tapSample.rgb * weight;
-                weights += weight;
-
-            }
-
-            color = sum / weights;
-
-        }
+        color = MotionBlur(pixel, uv, vec2(size), color);
 
     }
 

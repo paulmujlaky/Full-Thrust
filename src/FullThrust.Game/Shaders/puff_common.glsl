@@ -4,6 +4,7 @@ struct Puff {
     vec4 positionRadius;
     vec4 albedoOpacity;
     vec4 look;
+    vec4 drift;
 
 };
 

@@ -202,9 +202,9 @@ public sealed class Renderer : IDisposable {
 
         var device = _context.Device;
 
-        if (_recreateRequested) {
+        if (_recreateRequested && !Recreate(framebufferSize)) {
 
-            Recreate(framebufferSize);
+            return false;
 
         }
 
@@ -540,11 +540,16 @@ public sealed class Renderer : IDisposable {
 
     }
 
-    private void Recreate(int2 framebufferSize) {
+    private bool Recreate(int2 framebufferSize) {
 
         PresentPending();
 
-        Swapchain.Recreate(framebufferSize, _vsync);
+        if (!Swapchain.Recreate(framebufferSize, _vsync)) {
+
+            _recreateRequested = true;
+            return false;
+
+        }
 
         var output = Swapchain.Extent;
 
@@ -569,6 +574,8 @@ public sealed class Renderer : IDisposable {
 
         _recreateRequested = false;
         SwapchainRecreations++;
+
+        return true;
 
     }
 

@@ -7,7 +7,7 @@ using FullThrust.Game.Flight.Exhaust;
 
 namespace FullThrust.Game.Rendering.Exhaust;
 
-// Renders every active engine plume, merged cluster column, and pad wall-jet at full scene resolution inside Hdr.TransparentPass
+// Renders every active engine plume, merged cluster column, and pad wall-jet inside Hdr.TransparentPass, the wide soft ones from half size,
 // using instanced back-face bounding frustums raymarched against full-res reverse-Z scene depth.
 public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener, IFrameUniformsWriter {
 
@@ -15,6 +15,8 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
     private const int HeaderBytes = 16;
 
     private static readonly int VolumeBytes = Marshal.SizeOf<GpuPlumeVolume>();
+    private static readonly int CurrentBytes = Marshal.SizeOf<GpuPlumeCurrent>();
+    private static readonly int VolumeStart = HeaderBytes + ExhaustSystem.MaxCurrents * CurrentBytes;
     private static readonly int LayerBytes = Marshal.SizeOf<GpuEffectLayer>();
     private static readonly int HullBytes = Marshal.SizeOf<GpuHullSdf>();
 
@@ -44,6 +46,17 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
 
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
+    private readonly VkPipeline _broadPipeline;
+    private readonly VkPipeline _compositePipeline;
+
+    // Wide, soft volumes fill the screen, so they are marched at half size and spread over the scene after.
+    private readonly VkRenderPass _broadPass;
+    private readonly int[] _broadCounts = new int[Renderer.FramesInFlight];
+
+    private VkExtent2D _broadExtent;
+    private ImageEx? _broad;
+    private ImageViewEx _broadView;
+    private VkFramebuffer _broadFramebuffer;
 
     private float _seconds;
 
@@ -72,17 +85,18 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
             Descriptors.Binding(1, VkDescriptorType.StorageBuffer, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(3, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * Renderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 3 * Renderer.FramesInFlight },
 
         ]);
 
-        var volumeBufferSize = new ByteSize((nuint)(HeaderBytes + ExhaustSystem.MaxVolumes * VolumeBytes));
+        var volumeBufferSize = new ByteSize((nuint)(VolumeStart + ExhaustSystem.MaxVolumes * VolumeBytes));
         var layerBufferSize = new ByteSize((nuint)(ExhaustSystem.MaxLayers * LayerBytes));
         var hullBufferSize = new ByteSize((nuint)(HeaderBytes + ExhaustSystem.MaxHulls * HullBytes + ExhaustSystem.MaxHullIndices * sizeof(int)));
 
@@ -105,7 +119,19 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
 
         }
 
-        WriteDepthDescriptors();
+        _broadPass = RenderPasses.Create(device, new AttachmentDesc {
+
+            Format = HdrTarget.ColorFormat,
+            Load = VkAttachmentLoadOp.Clear,
+            Store = VkAttachmentStoreOp.Store,
+            Initial = VkImageLayout.Undefined,
+            Subpass = VkImageLayout.ColorAttachmentOptimal,
+            Final = VkImageLayout.ShaderReadOnlyOptimal,
+
+        }, null);
+
+        CreateBroad(target.Extent);
+        WriteImageDescriptors();
 
         _layout = device.CreatePipelineLayout([frames.SetLayout, _setLayout], [
 
@@ -117,16 +143,15 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
             .AddBinding<float3>(0, VkVertexInputRate.Vertex)
             .AddAttribute(0, 0, VkFormat.R32G32B32SFloat, ByteSize.Zero);
 
-        // Premultiplied volumetric blend for RGB (dst = dst * transmittance + emission), while adding outColor.a > 0
-        // into HdrColor.a (which starts at 1.0) so TAA and motion blur treat plume pixels as reactive and never smear them.
+        // Alpha holds how much of the scene still shows through, by which anti-aliasing and motion blur know the exhaust.
         var attachment = new VkPipelineColorBlendAttachmentState {
 
             BlendEnable = true,
             SrcColorBlendFactor = VkBlendFactor.One,
             DstColorBlendFactor = VkBlendFactor.SrcAlpha,
             ColorBlendOp = VkBlendOp.Add,
-            SrcAlphaBlendFactor = VkBlendFactor.One,
-            DstAlphaBlendFactor = VkBlendFactor.One,
+            SrcAlphaBlendFactor = VkBlendFactor.Zero,
+            DstAlphaBlendFactor = VkBlendFactor.SrcAlpha,
             AlphaBlendOp = VkBlendOp.Add,
             ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
 
@@ -149,7 +174,39 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
 
         });
 
+        var composite = new PipelineDesc {
+
+            RenderPass = target.TransparentPass,
+            Layout = _layout,
+            VertexShader = "fullscreen.vert",
+            FragmentShader = "plume_composite.frag",
+            Cull = VkCullModeFlags.None,
+            Depth = DepthMode.None,
+            Blend = &blend,
+
+        };
+
+        _compositePipeline = Pipelines.Create(device, shaders, composite);
+
+        _broadPipeline = Pipelines.Create(device, shaders, new PipelineDesc {
+
+            RenderPass = _broadPass,
+            Layout = _layout,
+            VertexShader = "plume.vert",
+            FragmentShader = "plume.frag",
+            VertexInput = vertexInput,
+            Cull = VkCullModeFlags.FrontBit,
+            Depth = DepthMode.None,
+            Blend = &blend,
+
+        });
+
+        BroadPass = new BroadPlumes(this);
+
     }
+
+    // Add it to the renderer too: it draws the half-size volumes ahead of the transparent stage.
+    public IRenderPass BroadPass { get; }
 
     public string Name => "Exhaust plumes";
 
@@ -164,7 +221,13 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
 
     }
 
-    public void OnResize(VkExtent2D extent) => WriteDepthDescriptors();
+    public void OnResize(VkExtent2D extent) {
+
+        DestroyBroad();
+        CreateBroad(extent);
+        WriteImageDescriptors();
+
+    }
 
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
@@ -186,6 +249,7 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
         var count = volumes.Length;
 
         _volumeCounts[frame.FrameIndex] = count;
+        _broadCounts[frame.FrameIndex] = 0;
 
         if (count == 0) {
 
@@ -196,7 +260,28 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
         var volBytes = _volumeMapped[frame.FrameIndex].AsSpan<byte>();
 
         MemoryMarshal.Write(volBytes, new int4(count, 0, 0, 0));
-        volumes.CopyTo(MemoryMarshal.Cast<byte, GpuPlumeVolume>(volBytes[HeaderBytes..]));
+        _exhaust.Currents.CopyTo(MemoryMarshal.Cast<byte, GpuPlumeCurrent>(volBytes[HeaderBytes..VolumeStart]));
+
+        // The broad volumes go last, so each kind is one run of instances.
+        var records = MemoryMarshal.Cast<byte, GpuPlumeVolume>(volBytes[VolumeStart..]);
+        var sharp = 0;
+        var broad = 0;
+
+        foreach (ref readonly var volume in volumes) {
+
+            if (volume.Bounds.Z > 0.5f) {
+
+                records[count - ++broad] = volume;
+
+            } else {
+
+                records[sharp++] = volume;
+
+            }
+
+        }
+
+        _broadCounts[frame.FrameIndex] = broad;
 
         var layers = _exhaust.Layers;
 
@@ -229,7 +314,71 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
 
     public void Record(in FrameContext frame) {
 
-        var count = _volumeCounts[frame.FrameIndex];
+        var broad = _broadCounts[frame.FrameIndex];
+
+        if (broad > 0) {
+
+            Bind(frame, _compositePipeline, 1.0f);
+            frame.CommandBuffer.Draw(3, 1, 0, 0);
+
+        }
+
+        Draw(frame, _pipeline, 0, _volumeCounts[frame.FrameIndex] - broad, 1.0f);
+
+    }
+
+    private unsafe void RecordBroad(in FrameContext frame) {
+
+        var broad = _broadCounts[frame.FrameIndex];
+
+        if (broad == 0) {
+
+            return;
+
+        }
+
+        var cmd = frame.CommandBuffer;
+
+        var clear = new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0, 0, 0, 1) } };
+
+        cmd.BeginRenderPass(new VkRenderPassBeginInfo {
+
+            RenderPass = _broadPass,
+            Framebuffer = _broadFramebuffer,
+            RenderArea = new VkRect2D(_broadExtent),
+            ClearValueCount = 1,
+            ClearValues = &clear,
+
+        }, VkSubpassContents.Inline);
+
+        // Pixel n lies over the scene's pixel 2n.
+        cmd.SetViewport(0, [new VkViewport { X = 0.25f, Y = 0.25f, Width = frame.Extent.Width * 0.5f, Height = frame.Extent.Height * 0.5f, MinDepth = 0, MaxDepth = 1 }]);
+        cmd.SetScissor(0, [new VkRect2D(_broadExtent)]);
+
+        Draw(frame, _broadPipeline, _volumeCounts[frame.FrameIndex] - broad, broad, 2.0f);
+
+        cmd.EndRenderPass();
+
+    }
+
+    private void Bind(in FrameContext frame, VkPipeline pipeline, float pixelSize) {
+
+        var cmd = frame.CommandBuffer;
+        var push = new PlumePush {
+
+            Params = new float4(0.0f, _seconds, _exhaust.Debug.RadianceScale, pixelSize),
+            Tuning = new float4(1.0f, _exhaust.Debug.DiamondBoost, _exhaust.Debug.TurbulenceBoost, 0.0f),
+
+        };
+
+        cmd.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frame.FrameSet, []);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 1, _sets[frame.FrameIndex], []);
+        cmd.PushConstants(_layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, ByteSize.Zero, push);
+
+    }
+
+    private void Draw(in FrameContext frame, VkPipeline pipeline, int first, int count, float pixelSize) {
 
         if (count == 0) {
 
@@ -238,28 +387,72 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
         }
 
         var cmd = frame.CommandBuffer;
-        var push = new PlumePush {
 
-            Params = new float4(0.0f, _seconds, _exhaust.Debug.RadianceScale, 0.0f),
-            Tuning = new float4(1.0f, _exhaust.Debug.DiamondBoost, _exhaust.Debug.TurbulenceBoost, 0.0f),
-
-        };
-
-        cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
-        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frame.FrameSet, []);
-        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 1, _sets[frame.FrameIndex], []);
-        cmd.PushConstants(_layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, ByteSize.Zero, push);
+        Bind(frame, pipeline, pixelSize);
         cmd.BindVertexBuffer(0, _vertexBuffer.VkBuffer);
         cmd.BindIndexBuffer(_indexBuffer.VkBuffer, ByteSize.Zero, VkIndexType.UInt32);
-        cmd.DrawIndexed(_indexCount, count, 0, 0, 0);
+        cmd.DrawIndexed(_indexCount, count, 0, 0, first);
 
     }
 
-    private void WriteDepthDescriptors() {
+    private unsafe void CreateBroad(VkExtent2D extent) {
+
+        _broadExtent = new VkExtent2D { Width = (extent.Width + 1) / 2, Height = (extent.Height + 1) / 2 };
+
+        var image = _device.CreateImage(new ImageEx.CreateInfo {
+
+            Name = "BroadPlumes",
+            ImageType = VkImageType._2D,
+            ImageFormat = HdrTarget.ColorFormat,
+            ImageExtent = new VkExtent3D { Width = _broadExtent.Width, Height = _broadExtent.Height, Depth = 1 },
+            ImageMipLevels = 1,
+            ImageArrayLayers = 1,
+            ImageSamples = VkSampleCountFlags._1Bit,
+            ImageTiling = VkImageTiling.Optimal,
+            ImageUsage = VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit,
+            AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+
+        });
+
+        _broad = image;
+        _broadView = image.CreateImageView(VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+
+        var view = _broadView.VkImageView;
+
+        _broadFramebuffer = _device.CreateFramebuffer(new VkFramebufferCreateInfo {
+
+            RenderPass = _broadPass,
+            AttachmentCount = 1,
+            Attachments = &view,
+            Width = _broadExtent.Width,
+            Height = _broadExtent.Height,
+            Layers = 1,
+
+        }, null);
+
+    }
+
+    private void DestroyBroad() {
+
+        if (_broad is null) {
+
+            return;
+
+        }
+
+        _device.DestroyFramebuffer(_broadFramebuffer, null);
+        _broadView.Dispose();
+        _broad?.Dispose();
+        _broad = null;
+
+    }
+
+    private void WriteImageDescriptors() {
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
             Descriptors.WriteImage(_device, _sets[i], 0, _target.DepthView, _pointSampler, VkImageLayout.DepthStencilReadOnlyOptimal);
+            Descriptors.WriteImage(_device, _sets[i], 4, _broadView.VkImageView, _pointSampler, VkImageLayout.ShaderReadOnlyOptimal);
 
         }
 
@@ -369,6 +562,11 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
     public void Dispose() {
 
         _device.DestroyPipeline(_pipeline, null);
+        _device.DestroyPipeline(_broadPipeline, null);
+        _device.DestroyPipeline(_compositePipeline, null);
+
+        DestroyBroad();
+        _device.DestroyRenderPass(_broadPass, null);
         _device.DestroyPipelineLayout(_layout, null);
         _vertexBuffer.Dispose();
         _indexBuffer.Dispose();
@@ -387,6 +585,25 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);
         _device.DestroySampler(_pointSampler, null);
+
+    }
+
+    private sealed class BroadPlumes(PlumeRenderer renderer) : IRenderPass {
+
+        public string Name => "Broad plumes";
+
+        public RenderStage Stage => RenderStage.AfterOpaque;
+
+        public bool Enabled {
+
+            get => renderer.Enabled;
+            set => renderer.Enabled = value;
+
+        }
+
+        public void Record(in FrameContext frame) => renderer.RecordBroad(frame);
+
+        public void Dispose() { }
 
     }
 

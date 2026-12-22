@@ -229,11 +229,17 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
         _underlayColor.Resize(extent.Width, extent.Height);
         _underlayDepth.Resize(extent.Width, extent.Height);
         _underlayVelocity.Resize(extent.Width, extent.Height);
-        _device.DestroyFramebuffer(_framebuffer, null);
-        _indices.Dispose();
+
+        // The old ones go only once the new exist, so a failure here leaves nothing freed twice.
+        var framebuffer = _framebuffer;
+        var indices = _indices;
+
+        CreateFramebuffer();
+        _device.DestroyFramebuffer(framebuffer, null);
 
         CreateGrid(_target.OutputExtent);
-        CreateFramebuffer();
+        indices.Dispose();
+
         WriteDescriptors();
 
     }

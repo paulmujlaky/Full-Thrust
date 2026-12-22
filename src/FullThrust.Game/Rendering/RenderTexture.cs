@@ -110,6 +110,12 @@ public sealed class RenderTexture : IDisposable {
 
     private void Destroy() {
 
+        if (_image is null) {
+
+            return;
+
+        }
+
         _view.Dispose();
         _image?.Dispose();
         _image = null;

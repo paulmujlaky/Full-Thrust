@@ -87,14 +87,15 @@ public sealed class PuffRenderer : IRenderPass, IFrameUploader, IResizeListener 
 
         ], null);
 
+        // Alpha falls by the square of a puff's opacity: vapour too thin to see must not count as smoke.
         var attachment = new VkPipelineColorBlendAttachmentState {
 
             BlendEnable = true,
             SrcColorBlendFactor = VkBlendFactor.One,
             DstColorBlendFactor = VkBlendFactor.SrcAlpha,
             ColorBlendOp = VkBlendOp.Add,
-            SrcAlphaBlendFactor = VkBlendFactor.One,
-            DstAlphaBlendFactor = VkBlendFactor.One,
+            SrcAlphaBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
+            DstAlphaBlendFactor = VkBlendFactor.SrcAlpha,
             AlphaBlendOp = VkBlendOp.Add,
             ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
 

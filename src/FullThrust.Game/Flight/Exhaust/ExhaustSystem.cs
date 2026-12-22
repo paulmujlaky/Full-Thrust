@@ -8,7 +8,7 @@ using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Flight.Exhaust;
 
-// Live tuning and environment overrides controlled from PlumePanel for rapid visual iteration.
+// Live tuning and environment overrides, set by launch options.
 public sealed class ExhaustDebugSettings {
 
     public bool OverrideAtmosphere;
@@ -57,7 +57,13 @@ public sealed class ExhaustSystem {
     public const int MaxLayers = 512;
     public const int MaxHulls = 128;
     public const int MaxHullIndices = 512;
+
+    // Past this an exhaust fan is wide and soft enough to be drawn at half size, which Bounds.Z asks for.
+    private const float BroadThinning = 0.6f;
     public const int MaxColumnMotions = 4;
+
+    // Mirrors PlumeMaxCurrents in plume_common.glsl.
+    public const int MaxCurrents = 8;
 
     // Physical HDR radiance reference calibrated so the plume body shows rich colour, shock cells, and turbulent
     // filaments while Mach-diamond peaks and the throat punch cleanly into HDR bloom.
@@ -65,6 +71,18 @@ public sealed class ExhaustSystem {
 
     // Pascals of exhaust on a stage's end at which its splash is at its brightest.
     private const double SplashFlux = 200_000;
+
+    // The part of an exhaust that shows spreads wider than the part that pushes.
+    private const double VisibleSpread = 1.5;
+
+    // Pascals two plumes build up between them where their contact is at its reference brightness, and below which it cannot be seen.
+    private const double ContactPressure = 2_000;
+    private const double FaintestContact = 25;
+
+    // Its radiance there, in cd/m2.
+    private const double ContactRadiance = 1.15e4;
+
+    private static readonly float4 NoRival = new(-1.0f, -1.0f, 0.0f, 0.0f);
 
     private struct ActiveEngine {
 
@@ -132,6 +150,9 @@ public sealed class ExhaustSystem {
 
     private readonly List<GroundStrike> _strikes = [];
 
+    private readonly GpuPlumeCurrent[] _gpuCurrents = new GpuPlumeCurrent[MaxCurrents];
+    private readonly (int Vessel, int Stage, ExhaustColumn Column, float4 Rival)[] _currents = new (int, int, ExhaustColumn, float4)[MaxCurrents];
+
     private Dictionary<(int Vessel, int Stage, bool Gimbal), (float3 Origin, float3 Axis)> _columns = [];
     private Dictionary<(int Vessel, int Stage, bool Gimbal), (float3 Origin, float3 Axis)> _previousColumns = [];
 
@@ -143,6 +164,7 @@ public sealed class ExhaustSystem {
     private int _clusterCount;
     private int _activeEngineCount;
     private int _strikeCount;
+    private int _currentCount;
 
     public ExhaustSystem(
         FlightSimulation simulation,
@@ -265,6 +287,8 @@ public sealed class ExhaustSystem {
 
     public int WallJetStepCount { get; set; } = 16;
 
+    public int ContactStepCount { get; set; } = 22;
+
     public ReadOnlySpan<GpuPlumeVolume> Volumes => _volumes.AsSpan(0, _volumeCount);
 
     public ReadOnlySpan<GpuEffectLayer> Layers => _layers.AsSpan(0, _layerCount);
@@ -272,6 +296,8 @@ public sealed class ExhaustSystem {
     public ReadOnlySpan<GpuHullSdf> Hulls => _gpuHulls.AsSpan(0, _hullCount);
 
     public ReadOnlySpan<int> HullIndices => _hullIndices.AsSpan(0, _hullIndexCount);
+
+    public ReadOnlySpan<GpuPlumeCurrent> Currents => _gpuCurrents.AsSpan(0, _currentCount);
 
     // Four vectors per column: origin and radius, axis and length, then last frame's origin and axis.
     public ReadOnlySpan<float4> ColumnMotions => _columnMotions.AsSpan(0, _columnMotionCount * 4);
@@ -293,6 +319,7 @@ public sealed class ExhaustSystem {
         _clusterCount = 0;
         _activeEngineCount = 0;
         _strikeCount = 0;
+        _currentCount = 0;
         _columnMotionCount = 0;
         _strikes.Clear();
 
@@ -314,6 +341,8 @@ public sealed class ExhaustSystem {
 
         if (_activeEngineCount > 0) {
 
+            CollectCurrents();
+            EmitContacts(universalTime);
             BuildClustersAndVolumes(universalTime, cameraPosition, cameraFovYRad);
             EmitSplashes();
 
@@ -571,6 +600,166 @@ public sealed class ExhaustSystem {
 
     }
 
+    // The exhaust of every burning stage as the momentum it carries, which decides where plumes blowing against each other balance.
+    private void CollectCurrents() {
+
+        foreach (var vessel in _simulation.Vessels) {
+
+            for (var s = 0; s < vessel.Stages.Length && _currentCount < MaxCurrents; s++) {
+
+                if (vessel.Thrust <= 0 || !ExhaustColumn.TryFrom(vessel, s, out var column)) {
+
+                    continue;
+
+                }
+
+                column = column with { Spread = column.Spread * VisibleSpread };
+
+                _gpuCurrents[_currentCount] = new GpuPlumeCurrent {
+
+                    ExitRadius = new float4(_origin.ToLocal(column.Exit), (float)column.Radius),
+                    AxisSpread = new float4(SpaceMath.ToFloat(column.Axis), (float)column.Spread),
+                    Force = new float4((float)Math.Log(column.Thrust / Math.PI), 0.0f, 0.0f, 0.0f),
+
+                };
+
+                _currents[_currentCount++] = (vessel.Id, s, column, NoRival);
+
+            }
+
+        }
+
+    }
+
+    private float4 RivalOf(int vessel, int stage) {
+
+        for (var i = 0; i < _currentCount; i++) {
+
+            if (_currents[i].Vessel == vessel && _currents[i].Stage == stage) {
+
+                return _currents[i].Rival;
+
+            }
+
+        }
+
+        return NoRival;
+
+    }
+
+    // The burning layer between plumes of different vessels that blow against each other. Each plume gives way to whichever other presses on it hardest.
+    private void EmitContacts(double universalTime) {
+
+        Span<double> hardest = stackalloc double[MaxCurrents];
+
+        hardest.Clear();
+
+        for (var a = 0; a < _currentCount; a++) {
+
+            for (var b = a + 1; b < _currentCount; b++) {
+
+                var first = _currents[a].Column;
+                var second = _currents[b].Column;
+
+                if (_currents[a].Vessel == _currents[b].Vessel) {
+
+                    continue;
+
+                }
+
+                var pressure = first.Meet(second, out var point);
+
+                if (pressure < FaintestContact) {
+
+                    continue;
+
+                }
+
+                if (pressure > hardest[a]) {
+
+                    hardest[a] = pressure;
+                    _currents[a].Rival = new float4(a, b, ShadeDepth(first, second, point), 0.0f);
+
+                }
+
+                if (pressure > hardest[b]) {
+
+                    hardest[b] = pressure;
+                    _currents[b].Rival = new float4(b, a, ShadeDepth(second, first, point), 0.0f);
+
+                }
+
+                if (Debug.ShowImpingementLayer && _volumeCount < MaxVolumes) {
+
+                    EmitContact(a, b, point, pressure, universalTime);
+
+                }
+
+            }
+
+        }
+
+    }
+
+    // Depth from an exhaust's apex, midway between the contact and the other's bells, by which all of it that will be turned aside has been.
+    private static float ShadeDepth(in ExhaustColumn own, in ExhaustColumn rival, double3 point) {
+
+        var contact = double3.Dot(point - own.Apex, own.Axis);
+        var bells = double3.Dot(rival.Exit - own.Apex, own.Axis);
+
+        return (float)(bells > contact ? (contact + bells) * 0.5 : contact * 1.3);
+
+    }
+
+    private void EmitContact(int a, int b, double3 point, double pressure, double universalTime) {
+
+        var first = _currents[a].Column;
+        var second = _currents[b].Column;
+
+        first.LogFlux(point, out var flow);
+        second.LogFlux(point, out var against);
+
+        var width = (float)Math.Min(WidthAt(first, point), WidthAt(second, point));
+
+        // One exhaust blowing across the other's bells only meets it in a patch too small to burn.
+        var breadth = Math.Clamp((width / (first.Exit - second.Exit).Length() - 0.08) / 0.22, 0, 1);
+        var brightness = Math.Min(Math.Pow(pressure / ContactPressure, 0.75), 1.6) * Math.Clamp(pressure / FaintestContact - 1, 0, 1) * breadth * breadth * (3 - 2 * breadth);
+
+        if (brightness <= 1e-3) {
+
+            return;
+
+        }
+
+        var normal = double3.Normalize(flow - against);
+        var right = double3.Normalize(double3.Cross(normal, Math.Abs(normal.Y) < 0.9 ? double3.UnitY : double3.UnitX));
+        var reach = width * 2.4f;
+        var time = universalTime % 3600;
+        var sway = 0.034 * Math.Sin(time * 2.3 + a) + 0.02 * Math.Sin(time * 5.9 + b);
+
+        // The layer is some two fifths as thick as the plumes are wide.
+        var radiance = ContactRadiance * brightness * Debug.RadianceScale / (0.4 * width);
+
+        _volumes[_volumeCount++] = new GpuPlumeVolume {
+
+            OriginRadius = new float4(_origin.ToLocal(point), reach),
+            AxisLength = new float4(SpaceMath.ToFloat(normal), width * 1.6f),
+            RightSpread = new float4(SpaceMath.ToFloat(right), 0.0f),
+            Shape = new float4(width, (float)Math.Log(pressure), (float)sway, 0.0f),
+            Flow = new float4(1.0f, 1.0f, (a * 13 + b * 7) * 0.31f, 1.0f),
+            Surface = new float4(0.0f, 0.0f, 0.0f, (float)radiance),
+            LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Contact, ContactStepCount),
+            Bounds = new float4(reach, 0.0f, 1.0f, 0.0f),
+            Rival = new float4(a, b, 0.0f, 0.0f),
+
+        };
+
+        _lights.Add(_origin.ToLocal(point), width * 0.5f, new float3(1.0f, 0.66f, 0.40f) * (float)(ContactRadiance * brightness * width * width * 0.5), shadowless: true);
+
+    }
+
+    private static double WidthAt(in ExhaustColumn column, double3 point) => column.Radius + column.Spread * Math.Max(double3.Dot(point - column.Exit, column.Axis), 0);
+
     // Connected-component spatial clustering of active engines on each vessel/stage.
     // Works for any layout: single bell, 3-engine landing burn, 6 mixed SL+Vac Ship, 9 octaweb, 33 Super Heavy, side boosters.
     private void BuildClustersAndVolumes(double universalTime, double3 cameraPosition, float cameraFovYRad) {
@@ -792,6 +981,7 @@ public sealed class ExhaustSystem {
         // Gather vessel hull SDFs that this cluster's exhaust can actually strike (other vessels + lower stages on same vessel).
         var (firstHullIdx, hullIdxCount) = CollectRelevantHulls(vessel.Id, first.StageIndex, clusterExit, clusterAxis, baseLength, clusterRadius);
 
+        var rival = RivalOf(vessel.Id, first.StageIndex);
         var (wakeNear, wakeFar) = FindWake(vessel, first.StageIndex, clusterExit, clusterAxis, column.Radius, baseLength);
 
         // Ray-check terrain/pad/ocean surface strike along the exhaust axis for luminous pad wall-jets.
@@ -872,9 +1062,10 @@ public sealed class ExhaustSystem {
                     Surface = new float4(wallReach, wallThickness, 0.0f, 0.0f),
                     LayerRange = new int4(firstLayer, layerCount, (int)PlumeVolumeScope.Cluster, clusterSteps),
                     HullRange = new int4(firstHullIdx, hullIdxCount, column.Count, clusterHasExtinction ? 1 : 0),
-                    Bounds = new float4(clusterBounds.X, clusterBounds.Y, 0.0f, 0.0f),
+                    Bounds = new float4(clusterBounds.X, clusterBounds.Y, thinning > BroadThinning ? 1.0f : 0.0f, 0.0f),
                     WakeNear = wakeNear,
                     WakeFar = wakeFar,
+                    Rival = rival,
 
                 };
 
@@ -945,6 +1136,7 @@ public sealed class ExhaustSystem {
                         LayerRange = new int4(firstLayer, layerCount, (int)PlumeVolumeScope.WallJet, WallJetStepCount),
                         HullRange = new int4(firstHullIdx, hullIdxCount, 0, wallHasExtinction ? 1 : 0),
                         Bounds = new float4(wallReach * 1.08f, 0.0f, 0.0f, 0.0f),
+                        Rival = NoRival,
 
                     };
 
@@ -1051,6 +1243,7 @@ public sealed class ExhaustSystem {
                         LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Engine, 6),
                         HullRange = new int4(0, 0, 0, 0),
                         Bounds = new float4(engBounds.X, engBounds.Y, 0.0f, 0.0f),
+                        Rival = NoRival,
 
                     };
 
@@ -1076,6 +1269,7 @@ public sealed class ExhaustSystem {
                     Bounds = new float4(engBounds.X, engBounds.Y, 0.0f, 0.0f),
                     WakeNear = wakeNear,
                     WakeFar = wakeFar,
+                    Rival = rival,
 
                 };
 
@@ -1435,9 +1629,10 @@ public sealed class ExhaustSystem {
             Shape = new float4(radius * 0.7f, reach, radius, 0.0f),
             Flow = new float4(sheet, thinning, (vessel.Id * 23 + stageIndex * 5) * 0.31f, engine.IgnitionProgress),
             Surface = new float4(reach, thickness, sheet * flash, 0.0f),
-            LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.WallJet, WallJetStepCount),
+            LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.WallJet, WallJetStepCount * 2),
             HullRange = new int4(0, 0, 0, hasExtinction ? 1 : 0),
             Bounds = new float4(reach * 1.08f, 0.0f, 0.0f, 0.0f),
+            Rival = NoRival,
 
         };
 
@@ -1446,7 +1641,7 @@ public sealed class ExhaustSystem {
     private (int First, int Count) CollectRelevantHulls(int vesselId, int stageIndex, double3 exit, double3 axis, float length, float radius) {
 
         var first = _hullIndexCount;
-        var maxImpingeRange = Math.Min(length * 0.65, 80.0);
+        var maxImpingeRange = Math.Min(length * 0.9, 240.0);
 
         for (var h = 0; h < _hullCount && _hullIndexCount < MaxHullIndices; h++) {
 

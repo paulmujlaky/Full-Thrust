@@ -148,6 +148,9 @@ public interface IDepthCaster {
 
     void RecordDepth(in DepthContext context);
 
+    // Whether anything this draws could land in a point light's map, so empty ones need no pass.
+    bool ShadesLight(in Frustum frustum) => false;
+
 }
 
 // Moves the projection a fraction of a pixel each frame so temporal accumulation sees every part of a pixel.

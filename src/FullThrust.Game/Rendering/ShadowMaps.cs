@@ -239,6 +239,27 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     public int DrawCount { get; private set; }
 
+    // Casters moving over the ground, which a kept map would leave behind: centre, radius and metres moved this frame.
+    public List<(float3 Center, float Radius, float Moved)> Movers { get; } = [];
+
+    private float3? FindMover(float3 eye, float3 back, float start, float end, float texel) {
+
+        foreach (var (center, radius, moved) in Movers) {
+
+            var depth = float3.Dot(eye - center, back);
+
+            if (moved > texel * 0.25f && depth + radius > start && depth - radius < end) {
+
+                return center;
+
+            }
+
+        }
+
+        return null;
+
+    }
+
     public void AddCaster(IDepthCaster caster) => _casters.Add(caster);
 
     public float Split(int cascade) => _splits[cascade];
@@ -280,7 +301,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         var center = eye + new float3(body.X, body.Y, body.Z) + up * (body.W * cosine);
 
-        _horizonViewProjection = Place(HorizonIndex, center, need, radius, light, HorizonResolution, HorizonPeriod);
+        _horizonViewProjection = Place(HorizonIndex, center, need, radius, light, HorizonResolution, HorizonPeriod, _anchor);
         _horizonTexel = 2 * _cached[HorizonIndex].Radius / HorizonResolution;
 
     }
@@ -295,7 +316,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     }
 
-    // Snaps a map centre to whole texels counted from the ground anchor, so the grid moves with the ground rather than sliding across it.
+    // Snaps a map centre to whole texels counted from an anchor on the ground or a moving vessel, so the grid moves with it rather than sliding across it.
     private static float3 Snap(float3 center, float3 anchor, float texel, float3 light) {
 
         var (lightX, lightY, lightZ) = LightBasis(light);
@@ -309,7 +330,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     }
 
     // Keeps a map's depth unless it is due, the light or its size has changed, or its square no longer holds the sphere of radius need.
-    private float4x4 Place(int index, float3 center, float need, float radius, float3 light, int resolution, int period) {
+    private float4x4 Place(int index, float3 center, float need, float radius, float3 light, int resolution, int period, float3 anchor) {
 
         ref var map = ref _cached[index];
 
@@ -321,7 +342,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         if (_render[index]) {
 
-            map = new CachedMap { Center = Snap(center, _anchor, 2 * radius / resolution, light), Radius = radius, Light = light };
+            map = new CachedMap { Center = Snap(center, anchor, 2 * radius / resolution, light), Radius = radius, Light = light };
 
         }
 
@@ -396,7 +417,10 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
             var kept = i >= FirstCachedCascade;
             var size = kept ? radius * (1 + CacheMargin) : radius;
 
-            _viewProjection[i] = Place(i, eye - back * centerDistance, radius, size, sunDirection, Resolution, kept ? CachedCascadePeriod : 1);
+            var mover = FindMover(eye, back, start, end, 2 * size / Resolution);
+            var period = kept && mover is null ? CachedCascadePeriod : 1;
+
+            _viewProjection[i] = Place(i, eye - back * centerDistance, radius, size, sunDirection, Resolution, period, mover ?? _anchor);
             _splits[i] = end;
             _texel[i] = 2 * _cached[i].Radius / Resolution;
 

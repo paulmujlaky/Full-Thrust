@@ -11,6 +11,8 @@ namespace FullThrust.Game.Debug;
 // The vehicle on the pad or in flight: what to launch, how it is doing, and the controls that have no key.
 public sealed class FlightPanel : IDebugPanel {
 
+    private const int EventsShown = 3;
+
     private readonly FlightController _flight;
     private readonly CelestialSystem _system;
     private readonly CelestialBody _home;
@@ -31,9 +33,10 @@ public sealed class FlightPanel : IDebugPanel {
 
     public void Draw() {
 
-        ImGui.SetNextWindowPos(new float2(30, 420), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowPos(new float2(10, 355), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new float2(340, 330), ImGuiCond.FirstUseEver);
 
-        if (ImGui.Begin("Flight"u8)) {
+        if (ImGui.Begin("Flight##panel"u8)) {
 
             DrawVehicles();
 
@@ -69,23 +72,21 @@ public sealed class FlightPanel : IDebugPanel {
 
         var environment = vessel.Environment;
         var body = _system[environment.Body];
-        var weight = vessel.Mass.Mass * environment.Gravity.Length();
         var up = double3.Normalize(vessel.CenterOfMass - _system.StateAt(body.Index, _flight.Simulation.Time).Position);
 
         ImGui.SeparatorText(vessel.Name);
-        ImGui.Text($"{vessel.Situation}  altitude {Distance(environment.GroundAltitude < 20_000 ? environment.GroundAltitude : environment.Altitude)}  speed {environment.AirSpeed:F0} m/s");
-        ImGui.Text($"climb {double3.Dot(environment.AirVelocity, up):F0} m/s  Mach {environment.Mach:F2}  Q {environment.DynamicPressure / 1000:F1} kPa");
-        ImGui.Text($"mass {vessel.Mass.Mass / 1000:F1} t  thrust {vessel.Thrust / 1000:F0} kN  TWR {(weight > 0 ? vessel.Thrust / weight : 0):F2}");
+        ImGui.Text($"{Distance(environment.GroundAltitude < 20_000 ? environment.GroundAltitude : environment.Altitude)}  {environment.AirSpeed:F0} m/s  climb {double3.Dot(environment.AirVelocity, up):F0} m/s");
+        ImGui.Text($"Mach {environment.Mach:F2}  Q {environment.DynamicPressure / 1000:F1} kPa");
 
         var orbit = _flight.Simulation.Orbit(vessel);
 
         if (orbit.IsClosed) {
 
-            ImGui.Text($"apoapsis {Distance(orbit.Apoapsis - body.Radius)}  periapsis {Distance(orbit.Periapsis - body.Radius)}");
+            ImGui.Text($"Ap {Distance(orbit.Apoapsis - body.Radius)}  Pe {Distance(orbit.Periapsis - body.Radius)}");
 
         } else {
 
-            ImGui.Text($"escape  periapsis {Distance(orbit.Periapsis - body.Radius)}");
+            ImGui.Text($"Escape  Pe {Distance(orbit.Periapsis - body.Radius)}");
 
         }
 
@@ -134,8 +135,6 @@ public sealed class FlightPanel : IDebugPanel {
 
     private void DrawControls(Vessel vessel) {
 
-        ImGui.SeparatorText("Controls"u8);
-
         var throttle = (float)vessel.Controls.Throttle;
 
         if (ImGui.SliderFloat("Throttle"u8, ref throttle, 0, 1, "%.2f"u8)) {
@@ -179,9 +178,6 @@ public sealed class FlightPanel : IDebugPanel {
 
         }
 
-        ImGui.TextDisabled("Shift/Ctrl throttle, Z full, X idle, W/S pitch, A/D yaw, Q/E roll, Space stage"u8);
-        ImGui.TextDisabled("I engines on/off, M engine set, G legs, F fins or flaps, V vent main tanks, [ ] switch vessel"u8);
-
     }
 
     private void DrawVessels(Vessel focus) {
@@ -193,8 +189,6 @@ public sealed class FlightPanel : IDebugPanel {
             return;
 
         }
-
-        ImGui.SeparatorText("Vessels"u8);
 
         foreach (var vessel in vessels) {
 
@@ -218,11 +212,11 @@ public sealed class FlightPanel : IDebugPanel {
 
         }
 
-        ImGui.SeparatorText("Events"u8);
+        ImGui.Separator();
 
-        foreach (var line in log) {
+        for (var i = Math.Max(0, log.Count - EventsShown); i < log.Count; i++) {
 
-            ImGui.TextDisabled(line);
+            ImGui.TextDisabled(log[i]);
 
         }
 

@@ -331,12 +331,9 @@ public sealed class GameApp : IDisposable {
 
         CreatePasses();
 
-        _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer, _vulkan));
-        _debugUi.AddPanel(new WorldPanel(_bodies, _orbitDraw, _camera, _warp, _clock));
-        _debugUi.AddPanel(new RenderingPanel(_terrain!, _meshPass!, _modelLibrary!, _lighting, _renderer.Shadows, _occlusion!, _background!, _atmosphere!, _exposure!, _bloom!, _scatter));
-        _debugUi.AddPanel(new WeatherPanel(_weather!, _clouds!));
+        _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer));
+        _debugUi.AddPanel(new WorldPanel(_orbitDraw, _camera, _warp, _clock, _weather!));
         _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
-        _debugUi.AddPanel(new PlumePanel(_exhaust!, _plumeRenderer!, _flight, _renderer));
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -490,6 +487,7 @@ public sealed class GameApp : IDisposable {
         var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
         _renderer.AddPass(puffRenderer);
+        _renderer.AddPass(_plumeRenderer.BroadPass);
         _renderer.AddPass(_plumeRenderer);
         _renderer.AddPass(puffRenderer.FrontPass);
 
@@ -527,7 +525,7 @@ public sealed class GameApp : IDisposable {
         _renderer.Jitter = _antiAliasing;
         _renderer.AddPass(_antiAliasing);
 
-        _postEffects = new PostEffects(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames);
+        _postEffects = new PostEffects(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _antiAliasing);
         _renderer.AddPass(_postEffects);
 
         _exposure = new ExposureController(_vulkan.Device, shaders, _renderer.Hdr, _lighting) { Automatic = double.IsNaN(_options.Ev100) };
@@ -749,6 +747,17 @@ public sealed class GameApp : IDisposable {
 
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
+        _renderer.Shadows.Movers.Clear();
+
+        foreach (var vessel in _flight.Simulation.Vessels) {
+
+            var reach = vessel.Vehicle.Height;
+            var speed = vessel.Environment.AirVelocity.Length() + vessel.AngularVelocity.Length() * reach;
+
+            _renderer.Shadows.Movers.Add((_origin.ToLocal(vessel.CenterOfMass), (float)reach, (float)(speed * _clock.FrameTime.DeltaTime)));
+
+        }
+
         _lighting.SiteLights.Clear();
         _weather?.AddLightningLights(_lighting.SiteLights);
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);

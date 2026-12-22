@@ -149,6 +149,25 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
     }
 
+    public bool ShadesLight(in Frustum frustum) {
+
+        foreach (var row in _world.Query<Transform, ModelInstance>()) {
+
+            ref readonly var transform = ref row.C1;
+            var entity = float4x4.CreateFromQuaternion(SpaceMath.ToFloat(transform.Rotation)) * float4x4.CreateTranslation(_origin.ToLocal(transform.Position));
+
+            if (_models.InView(row.C2.Model, entity, frustum) || row.C2.Shroud is { } shroud && _models.InView(shroud, entity, frustum)) {
+
+                return true;
+
+            }
+
+        }
+
+        return false;
+
+    }
+
     private void DrawAll(CommandBuffer cmd, VkPipeline single, VkPipeline both, VkPipeline cutout, in Frustum frustum, bool depthOnly, int cascade) {
 
         foreach (var row in _world.Query<Transform, ModelInstance>()) {

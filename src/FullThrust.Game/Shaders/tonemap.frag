@@ -4,14 +4,13 @@ layout(location = 0) in vec2 vUv;
 
 layout(set = 0, binding = 0) uniform sampler2D hdr;
 layout(set = 0, binding = 1) uniform sampler2D bloom;
-layout(set = 0, binding = 2) uniform sampler2D glare;
-layout(set = 0, binding = 3) uniform sampler3D toneGrid;
+layout(set = 0, binding = 2) uniform sampler3D toneGrid;
 
 layout(push_constant) uniform Push {
 
     float bloomIntensity;
 
-    // Lens: share of bright light thrown into ghosts, colour fringing at the corners in pixels, and how far the corners darken.
+    // Lens: strength of the sun's flare, colour fringing at the corners in pixels, and how far the corners darken.
     float flare;
     float fringe;
     float vignette;
@@ -39,6 +38,11 @@ layout(push_constant) uniform Push {
     float levelSpan;
     float gridScaleX;
     float gridScaleY;
+
+    // Where the sun stands in the image and its radius as a share of the image's height, 0 when it is behind the eye.
+    float sunX;
+    float sunY;
+    float sunRadius;
 
 } pc;
 
@@ -162,34 +166,92 @@ float LocalGain(vec2 uv, vec3 scene) {
 
 }
 
-// Only light far past white is bright enough for its reflections inside the lens to show; the frame edge fades them, as the lens barrel vignettes them.
-vec3 Glare(vec2 uv) {
+// The sun's colour and how much of its disc shows, after cloud, air and whatever stands before it.
+vec3 SunShowing(vec2 sun, float aspect) {
 
-    vec2 inside = smoothstep(vec2(0.0), vec2(0.1), uv) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - uv);
+    const int Taps = 8;
+    vec3 sum = vec3(0.0);
 
-    return min(max(texture(glare, uv).rgb - 8.0, vec3(0.0)), vec3(60.0)) * inside.x * inside.y;
+    for (int i = 0; i < Taps; i++) {
 
-}
+        float angle = float(i) * 0.7853982;
+        float reach = pc.sunRadius * ((i & 1) == 0 ? 0.35 : 0.8);
+        vec2 uv = sun + vec2(cos(angle) / aspect, sin(angle)) * reach;
 
-// Reflections between lens elements: out-of-focus ghosts strung through the image centre opposite each bright source.
-vec3 LensFlare(vec2 uv) {
+        if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
 
-    vec2 across = vec2(0.5) - uv;
-    vec3 flare = vec3(0.0);
+            sum += textureLod(hdr, uv, 0.0).rgb;
 
-    const float scales[4] = float[](0.6, 1.1, 1.7, 2.4);
-    const vec3 tints[4] = vec3[](vec3(1.0, 0.7, 0.5), vec3(0.6, 0.8, 1.0), vec3(0.8, 1.0, 0.7), vec3(0.7, 0.6, 1.0));
-
-    for (int i = 0; i < 4; i++) {
-
-        vec2 ghost = vec2(0.5) + across * scales[i];
-        float fade = 1.0 - smoothstep(0.2, 0.7, length(ghost - 0.5));
-
-        flare += Glare(ghost) * tints[i] * fade * (0.5 / float(i + 1));
+        }
 
     }
 
-    return flare;
+    vec3 average = sum / float(Taps);
+    float peak = max(average.r, max(average.g, average.b));
+    vec2 inside = smoothstep(vec2(0.0), vec2(0.05), sun) * smoothstep(vec2(0.0), vec2(0.05), 1.0 - sun);
+
+    // Far past what cloud or plume reaches, so only the disc itself flares.
+    return average / max(peak, 1e-5) * (1.0 - exp(-peak / 1500.0)) * inside.x * inside.y;
+
+}
+
+float SpokeHash(float n) {
+
+    return fract(sin(n * 127.1) * 43758.5453);
+
+}
+
+// Smooth noise round a full turn, with no seam where the turn closes.
+float Spokes(float turn, float count, float seed) {
+
+    float at = turn * count;
+    float cell = floor(at);
+    float f = at - cell;
+
+    return mix(SpokeHash(mod(cell, count) + seed), SpokeHash(mod(cell + 1.0, count) + seed), f * f * (3.0 - 2.0 * f));
+
+}
+
+// An out-of-focus image of the sun between lens elements: a soft round disc, its colours a little different in size.
+vec3 Ghost(vec2 offset, float radius) {
+
+    vec3 sizes = radius * vec3(1.05, 1.0, 0.95);
+
+    return 1.0 - smoothstep(sizes * 0.55, sizes, vec3(length(offset)));
+
+}
+
+// A camera facing the sun: a round glow, fine rays off the lens and a few faint ghosts through the image's centre.
+vec3 SunFlare(vec2 uv, float aspect) {
+
+    vec2 sun = vec2(pc.sunX, pc.sunY);
+    vec3 light = SunShowing(sun, aspect);
+
+    if (max(light.r, max(light.g, light.b)) < 1e-3) {
+
+        return vec3(0.0);
+
+    }
+
+    vec2 square = vec2(aspect, 1.0);
+    vec2 offset = (uv - sun) * square;
+    float d = max(length(offset) - pc.sunRadius, 0.0);
+
+    float glow = 1.5 * exp(-d / 0.018) + 0.18 * exp(-d / 0.06) + 0.02 * exp(-d / 0.22);
+
+    // Close in, neighbouring rays are finer than a pixel, so they rise out of the glow.
+    float turn = atan(offset.y, offset.x + 1e-6) / 6.2831853 + 0.5;
+    float reach = mix(0.02, 0.11, pow(Spokes(turn, 37.0, 11.0), 2.0));
+    float rays = 0.4 * pow(Spokes(turn, 220.0, 3.0), 5.0) * exp(-d / reach) * smoothstep(0.01, 0.045, d);
+
+    vec2 axis = (0.5 - sun) * square;
+    vec2 centred = (uv - 0.5) * square;
+
+    vec3 ghosts = Ghost(centred - axis * 0.45, 0.035) * vec3(1.0, 0.8, 0.6) * 0.014;
+    ghosts += Ghost(centred - axis * 0.8, 0.08) * vec3(0.7, 0.9, 1.0) * 0.007;
+    ghosts += Ghost(centred - axis * 1.3, 0.05) * vec3(0.8, 1.0, 0.85) * 0.010;
+
+    return light * (glow + rays + ghosts);
 
 }
 
@@ -234,12 +296,6 @@ void main() {
     // Energy-conserving: bloom takes its share of the image rather than adding light.
     vec3 color = mix(scene, texture(bloom, vUv).rgb, pc.bloomIntensity) * vec3(pc.whiteRed, pc.whiteGreen, pc.whiteBlue);
 
-    if (pc.flare > 0.0) {
-
-        color += LensFlare(vUv) * pc.flare;
-
-    }
-
     if (pc.scotopic > 0.5) {
 
         color = NightVision(color);
@@ -247,6 +303,12 @@ void main() {
     }
 
     color *= gain;
+
+    if (pc.flare > 0.0 && pc.sunRadius > 0.0) {
+
+        color += SunFlare(vUv, aspect) * pc.flare;
+
+    }
 
     // Light reaching the corners crosses the lens obliquely and is spread over more of the sensor.
     float falloff = 1.0 / (1.0 + corner * 0.9);

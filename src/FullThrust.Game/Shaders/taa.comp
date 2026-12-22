@@ -9,6 +9,8 @@ layout(set = 1, binding = 1) uniform sampler2D sceneVelocity;
 layout(set = 1, binding = 2) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 3) uniform sampler2D history;
 layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D resolved;
+// What each pixel shows, for the passes after this one. xy: its motion in UV units; z: log2 of its distance.
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D motion;
 
 layout(push_constant) uniform Push {
 
@@ -141,7 +143,7 @@ void main() {
     float weights = 0.0;
     float closest = 1e9;
     float nearest = 0.0;
-    float plumeAlpha = 1.0;
+    float shows = 1.0;
     ivec2 nearestPixel = centre;
 
     for (int y = -1; y <= 1; y++) {
@@ -152,7 +154,8 @@ void main() {
             vec4 sampleTex = texelFetch(sceneColor, tap, 0);
             vec3 c = ToYCoCg(Compress(sampleTex.rgb));
 
-            plumeAlpha = max(plumeAlpha, sampleTex.a);
+            // Ground under water is negative there, and no exhaust.
+            shows = min(shows, sampleTex.a < 0.0 ? 1.0 : sampleTex.a);
 
             sum += c;
             squares += c * c;
@@ -178,19 +181,10 @@ void main() {
 
     }
 
-    // PlumeRenderer marks visible exhaust pixels by raising HdrColor.a above 1.0; transparent plumes do not write
-    // depth/velocity, so marking them reactive prevents TAA from reprojecting them with background sky/ground velocity.
-    float plumeReactive = smoothstep(1.005, 1.04, plumeAlpha);
+    // Exhaust and smoke write no depth or velocity; they multiply alpha down by how much of them shows, and must not be reprojected with what lies behind them.
+    float plumeReactive = smoothstep(0.008, 0.032, 1.0 - shows);
 
     vec3 now = upscaling ? Expand(max(FromYCoCg(filtered / weights), vec3(0.0))) : texelFetch(sceneColor, pixel, 0).rgb;
-
-    if (pc.params.x >= 1.0) {
-
-        imageStore(resolved, pixel, vec4(now, plumeReactive));
-
-        return;
-
-    }
 
     vec2 ndc = uv * 2.0 - 1.0;
     vec3 direction = ViewDirection(ndc + frame.jitter.xy);
@@ -221,6 +215,7 @@ void main() {
     float cloud = shown > 1e-4 ? shown / nearness : 1e30;
     int body = int(frame.volumeBody.x);
     vec2 velocity;
+    float seenAt = nearest > 0.0 ? frame.projection[3][2] / nearest : 1e18;
 
     if (nearest > 0.0) {
 
@@ -243,6 +238,7 @@ void main() {
         vec4 before = frame.previousViewProjection * vec4(PreviousCloudPosition(body, frame.cameraPosition.xyz + direction * cloud), 1.0);
 
         velocity = before.w > 0.0 ? mix(velocity, (ndc - before.xy / before.w) * 0.5, cloudShare) : vec2(2.0);
+        seenAt = cloudShare > 0.5 ? cloud : seenAt;
 
     }
 
@@ -257,8 +253,22 @@ void main() {
             vec4 clip = frame.previousViewProjection * vec4(before, 1.0);
 
             velocity = clip.w > 0.0 ? (ndc - clip.xy / clip.w) * 0.5 : vec2(2.0);
+            seenAt = distance;
 
         }
+
+    }
+
+    // Past a screen's width a frame it was behind the eye or cut to, and there is no streak to draw.
+    vec2 moved = any(greaterThan(abs(velocity), vec2(1.0))) ? vec2(0.0) : velocity;
+
+    imageStore(motion, pixel, vec4(moved, log2(max(seenAt, 1e-3)), 0.0));
+
+    if (pc.params.x >= 1.0) {
+
+        imageStore(resolved, pixel, vec4(now, plumeReactive));
+
+        return;
 
     }
 

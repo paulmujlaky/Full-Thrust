@@ -70,9 +70,32 @@ float TankFrost(int bits, vec3 local, float pattern) {
     float bottom = Unpack(bits, 24, 255) / 2.0;
     float ragged = pattern - 0.5;
     float band = smoothstep(0.0, 0.8, line - local.y + ragged * 1.8) * smoothstep(0.0, 0.5, local.y - bottom + ragged * 0.7);
-    float bare = 1.03 - 1.02 * amount;
+
+    // Whole over most of the tank; only near the sinking edge does it break up.
+    float thinning = 1.0 - amount;
+    float bare = 1.03 - 1.18 * (1.0 - thinning * sqrt(thinning));
 
     return band * smoothstep(bare - 0.22, bare + 0.22, pattern);
+
+}
+
+const mat3 IceTurnA = mat3(0.7986, 0.6018, 0.0, -0.3622, 0.4806, 0.7986, 0.4806, -0.6378, 0.6018);
+const mat3 IceTurnB = mat3(0.3256, -0.9455, 0.0, 0.8269, 0.2848, 0.4848, -0.4584, -0.1578, 0.8746);
+
+// A normal tilted by a layer standing height metres off the surface (Mikkelsen 2010), from how that changes across the screen.
+vec3 Raised(vec3 n, float height) {
+
+    vec3 dx = dFdxFine(vWorldPosition);
+    vec3 dy = dFdyFine(vWorldPosition);
+    vec3 r1 = cross(dy, n);
+    vec3 r2 = cross(n, dx);
+    float area = dot(dx, r1);
+    vec3 slope = (r1 * dFdxFine(height) + r2 * dFdyFine(height)) * sign(area) / max(abs(area), 1e-9);
+
+    // Seen edge on, one pixel can span a whole lump and the slope runs away.
+    slope /= 1.0 + 0.8 * length(slope);
+
+    return normalize(n - slope);
 
 }
 
@@ -169,16 +192,29 @@ void main() {
 
     if ((vSkin.x | vSkin.y) != 0) {
 
-        float broad = texture(cloudNoise, vLocal.xyz * vec3(0.110, 0.045, 0.110)).r;
-        float runs = texture(cloudNoise, vLocal.xyz * vec3(0.20, 0.05, 0.20) + 0.37).g;
-        float grain = texture(cloudNoise, vLocal.xyz * vec3(0.55, 0.40, 0.55) + 0.71).b;
-        float pattern = smoothstep(0.36, 0.70, broad * 0.25 + runs * 0.45 + grain * 0.30);
+        // Turned and bent apart, so the octaves never line up into one repeating pattern.
+        vec4 broad = texture(cloudNoise, vLocal.xyz * vec3(0.110, 0.045, 0.110));
+        vec3 bend = (broad.gba - 0.47) * 0.45;
+        float runs = texture(cloudNoise, vLocal.xyz * vec3(0.20, 0.05, 0.20) + bend + 0.37).g;
+        float grain = texture(cloudNoise, IceTurnA * vLocal.xyz * 0.47 + bend + 0.71).b;
+        vec4 rime = texture(cloudNoise, IceTurnB * vLocal.xyz * 1.90 + bend * 2.0 + 0.17);
+        vec4 crystals = texture(cloudNoise, IceTurnA * vLocal.xyz * 7.30 + (rime.gba - 0.47) * 0.30 + 0.53);
+        float grit = texture(cloudNoise, IceTurnB * vLocal.xyz * 23.0 + 0.29).g;
+        float pattern = smoothstep(0.36, 0.70, broad.r * 0.25 + runs * 0.40 + grain * 0.20 + rime.g * 0.10 + crystals.g * 0.05);
 
         // Tiles insulate the tank and never ice over; only bare steel does.
-        float ice = max(TankFrost(vSkin.x, vLocal.xyz, pattern), TankFrost(vSkin.y, vLocal.xyz, pattern)) * smoothstep(0.35, 0.75, s.metallic) * mix(0.80, 1.0, smoothstep(0.3, 0.6, grain));
+        float ice = max(TankFrost(vSkin.x, vLocal.xyz, pattern), TankFrost(vSkin.y, vLocal.xyz, pattern)) * smoothstep(0.35, 0.75, s.metallic) * mix(0.90, 1.0, smoothstep(0.3, 0.6, grain));
 
-        s.albedo = mix(s.albedo, vec3(0.80, 0.84, 0.88) * mix(0.70, 1.0, smoothstep(0.30, 0.75, runs * 0.6 + grain * 0.4)), ice);
-        s.roughness = mix(s.roughness, 0.80, ice);
+        // Metres the frost stands proud: a thin, nearly flat coat.
+        float height = (grain * 0.005 + rime.g * 0.0018 + crystals.g * 0.0005 + grit * 0.0002) * ice;
+
+        n = Raised(n, height);
+
+        // Packed rime is white and dull, the ice between it clearer and glossier.
+        float packed = smoothstep(0.32, 0.66, runs * 0.35 + grain * 0.20 + rime.g * 0.20 + crystals.g * 0.25);
+
+        s.albedo = mix(s.albedo, mix(vec3(0.58, 0.65, 0.71), vec3(0.82, 0.85, 0.88), packed) * mix(0.94, 1.05, smoothstep(0.30, 0.62, crystals.b * 0.5 + grit * 0.5)), ice);
+        s.roughness = mix(s.roughness, mix(0.52, 0.84, packed), ice);
         s.metallic *= 1.0 - ice;
         layers.clearCoat *= 1.0 - ice;
         layers.anisotropy *= 1.0 - ice;

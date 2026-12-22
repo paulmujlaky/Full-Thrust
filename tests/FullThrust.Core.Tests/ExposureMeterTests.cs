@@ -40,7 +40,7 @@ public class ExposureMeterTests {
 
         var level = Math.Log2(Meter.Meter(weighted, counts));
 
-        Assert.InRange(level, Math.Log2(2), Math.Log2(20));
+        Assert.InRange(level, Math.Log2(2), Math.Log2(30));
 
     }
 
@@ -113,6 +113,32 @@ public class ExposureMeterTests {
         Add(weighted, counts, 10000, 100);
 
         Assert.Equal(Math.Log2(10000), Math.Log2(Meter.Meter(weighted, counts)), 0.25);
+
+    }
+
+    [Fact]
+    public void FaintHazeDoesNotBlowOutAShipAndItsPlume() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 0.01, 98000);
+        Add(weighted, counts, 10000, 2000);
+
+        Assert.True(Math.Log2(Meter.Meter(weighted, counts)) >= Math.Log2(10000) - Meter.HighlightStops - 0.4);
+
+    }
+
+    [Fact]
+    public void MoonsDiscDoesNotDarkenAMoonlitNight() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 0.02, 1000000);
+        Add(weighted, counts, 3000, 34);
+
+        Assert.Equal(Math.Log2(0.02), Math.Log2(Meter.Meter(weighted, counts)), 0.4);
 
     }
 

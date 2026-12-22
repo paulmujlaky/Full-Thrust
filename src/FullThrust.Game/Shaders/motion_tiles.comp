@@ -1,0 +1,47 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D sceneMotion;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D tiles;
+
+const int TileSize = 32;
+
+// The longest motion in each tile of the image, by which motion blur knows what may streak over a pixel from outside it.
+void main() {
+
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(tile, imageSize(tiles)))) {
+
+        return;
+
+    }
+
+    vec2 size = vec2(textureSize(sceneMotion, 0));
+    ivec2 last = ivec2(size) - 1;
+    vec2 longest = vec2(0.0);
+    float most = 0.0;
+
+    for (int y = 0; y < TileSize; y += 2) {
+
+        for (int x = 0; x < TileSize; x += 2) {
+
+            vec2 motion = texelFetch(sceneMotion, min(tile * TileSize + ivec2(x, y), last), 0).rg;
+            vec2 travel = motion * size;
+            float squared = dot(travel, travel);
+
+            if (squared > most) {
+
+                most = squared;
+                longest = motion;
+
+            }
+
+        }
+
+    }
+
+    imageStore(tiles, tile, vec4(longest, 0.0, 0.0));
+
+}

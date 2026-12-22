@@ -24,6 +24,19 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
     private const double DebrisArea = 12;
 
+    // Two flows start to clash past a right angle, and clash in full where their directions' dot product falls to minus this.
+    private const double FullyOpposed = 0.7;
+
+    // Natural logs of flux over which one flow gives way to the other.
+    private const double Contest = 0.7;
+
+    private const int RaySamples = 4;
+    private const int SearchSteps = 48;
+    private const double Sharpness = 4;
+
+    // The gas fans out as if from a point behind the bells.
+    public double3 Apex => Exit - Axis * (Radius / Spread);
+
     public static bool TryFrom(Vessel vessel, int stage, out ExhaustColumn column) {
 
         var vehicle = vessel.Vehicle;
@@ -114,8 +127,139 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
     }
 
-    // Force and torque about its centre of mass on every stage of a vessel below `ceiling`, and the flux its ends take, which heats them.
-    public void Wash(Vessel target, int ceiling, out double3 force, out double3 torque) {
+    // Natural log of the flux at a point as another exhaust meets it: with a wider skirt than Flux gives it, and as strong behind the bells as at them, since nothing gets past a burning stage. Mirrored by PlumeFlux in plume_common.glsl.
+    public double LogFlux(double3 point, out double3 flow) {
+
+        var offset = point - Exit;
+        var along = double3.Dot(offset, Axis);
+        var width = Radius + Spread * Math.Max(along, 0);
+        var aside = (offset - Axis * along) / width;
+
+        flow = double3.Normalize(Axis + aside * Spread);
+
+        return Math.Log(Thrust / (Math.PI * width * width)) - 1.2 * Math.Log(1 + aside.LengthSquared());
+
+    }
+
+    // How squarely two flows meet, from 0 to 1.
+    private static double Opposition(double3 flow, double3 against) => Smooth(0, FullyOpposed, -double3.Dot(flow, against));
+
+    // Share of this exhaust that reaches a point when another one blows against it: whatever loses the contest anywhere on the way there is turned aside.
+    public double Share(double3 point, in ExhaustColumn rival) {
+
+        var apex = Apex;
+        var share = 1.0;
+
+        for (var i = 1; i <= RaySamples; i++) {
+
+            var sample = apex + (point - apex) * ((double)i / RaySamples);
+
+            if (double3.Dot(sample - Exit, Axis) < 0) {
+
+                continue;
+
+            }
+
+            var lead = LogFlux(sample, out var flow) - rival.LogFlux(sample, out var against);
+
+            share = Math.Min(share, double.Lerp(1, Smooth(-Contest, Contest, lead), Opposition(flow, against)));
+
+        }
+
+        return share;
+
+    }
+
+    // Finds where two exhausts blowing against each other press hardest and the flux there; zero when they miss each other.
+    public double Meet(in ExhaustColumn rival, out double3 point) {
+
+        var line = rival.Exit - Exit;
+        var gap = line.Length();
+        var best = double.NegativeInfinity;
+
+        point = Exit + line * 0.5;
+
+        if (gap < 1e-3) {
+
+            return 0;
+
+        }
+
+        for (var i = 1; i < 12; i++) {
+
+            var guess = Exit + line * (i / 12.0);
+            var press = Press(this, rival, guess);
+
+            if (press > best) {
+
+                (best, point) = (press, guess);
+
+            }
+
+        }
+
+        // Steps along and across the line between them, as the contact is far thinner one way than the other.
+        var along = line / gap;
+        var side = double3.Normalize(double3.Cross(along, Math.Abs(along.Y) < 0.9 ? double3.UnitY : double3.UnitX));
+        var up = double3.Cross(along, side);
+        var step = gap / 8;
+
+        for (var i = 0; i < SearchSteps && step > gap * 1e-3; i++) {
+
+            var better = point;
+
+            foreach (var way in (ReadOnlySpan<double3>)[along, -along, side, -side, up, -up]) {
+
+                var press = Press(this, rival, point + way * step);
+
+                if (press > best) {
+
+                    (best, better) = (press, point + way * step);
+
+                }
+
+            }
+
+            if (better == point) {
+
+                step *= 0.5;
+
+            }
+
+            point = better;
+
+        }
+
+        return double.IsNegativeInfinity(best) ? 0 : Math.Exp(best);
+
+    }
+
+    // Log of the pressure two flows build up between them: a rounded-off minimum, as the weaker one sets it.
+    private static double Press(in ExhaustColumn first, in ExhaustColumn second, double3 point) {
+
+        if (double3.Dot(point - first.Exit, first.Axis) < 0 || double3.Dot(point - second.Exit, second.Axis) < 0) {
+
+            return double.NegativeInfinity;
+
+        }
+
+        var a = first.LogFlux(point, out var flow);
+        var b = second.LogFlux(point, out var against);
+
+        return Math.Log(Opposition(flow, against)) - Math.Log(Math.Exp(-Sharpness * a) + Math.Exp(-Sharpness * b)) / Sharpness;
+
+    }
+
+    private static double Smooth(double from, double to, double value) {
+
+        var t = Math.Clamp((value - from) / (to - from), 0, 1);
+
+        return t * t * (3 - 2 * t);
+
+    }
+
+    // Force and torque about its centre of mass on every stage of a vessel below `ceiling`, and the flux its ends take, which heats them. An exhaust of its own blowing back shields it.
+    public void Wash(Vessel target, int ceiling, ReadOnlySpan<ExhaustColumn> shields, out double3 force, out double3 torque) {
 
         var center = target.CenterOfMass;
 
@@ -124,7 +268,7 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
         if (target.IsDebris) {
 
-            force = Flux(center, out var push) * DebrisArea * push;
+            force = Felt(center, shields, out var push) * DebrisArea * push;
 
             return;
 
@@ -146,8 +290,8 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
             // Vents that face one way let the gas trapped above the dome push off centre.
             var vent = target.Rotation * VehicleDefinition.OnRing(stage.Data.BlastOffset, stage.Data.BlastAzimuthDeg * Math.PI / 180, 0);
 
-            target.Wash[s].Fore += Strike(target, stage, stage.Top, up, vent, stage.Data.NoseLength > 0 ? NoseShare : stage.Data.BlastOffset > 0 ? VentedShare : 1, center, ref force, ref torque);
-            target.Wash[s].Aft += Strike(target, stage, stage.Base, -up, double3.Zero, 1, center, ref force, ref torque);
+            target.Wash[s].Fore += Strike(target, stage, stage.Top, up, vent, stage.Data.NoseLength > 0 ? NoseShare : stage.Data.BlastOffset > 0 ? VentedShare : 1, center, shields, ref force, ref torque);
+            target.Wash[s].Aft += Strike(target, stage, stage.Base, -up, double3.Zero, 1, center, shields, ref force, ref torque);
 
             var slice = stage.Data.Length / SideSlices;
 
@@ -155,7 +299,7 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
                 var height = stage.Base + slice * (i + 0.5);
                 var point = target.Position + up * height;
-                var flux = Flux(point, out var flow);
+                var flux = Felt(point, shields, out var flow);
                 var across = flow - up * double3.Dot(flow, up);
                 var push = across * (0.5 * CrossflowDrag * flux * across.Length() * Math.Min(stage.WidthAt(height), Math.Sqrt(Math.PI) * width) * slice);
 
@@ -168,8 +312,23 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
     }
 
+    // Flux at a point after whatever blows against it has turned its share aside.
+    private double Felt(double3 point, ReadOnlySpan<ExhaustColumn> shields, out double3 flow) {
+
+        var flux = Flux(point, out flow);
+
+        foreach (var shield in shields) {
+
+            flux *= flux > 0 ? Share(point, shield) : 1;
+
+        }
+
+        return flux;
+
+    }
+
     // Gas stopped by a stage's end; returns the mean flux on it.
-    private double Strike(Vessel target, StageDefinition stage, double height, double3 normal, double3 vent, double share, double3 center, ref double3 force, ref double3 torque) {
+    private double Strike(Vessel target, StageDefinition stage, double height, double3 normal, double3 vent, double share, double3 center, ReadOnlySpan<ExhaustColumn> shields, ref double3 force, ref double3 torque) {
 
         var middle = target.Position + target.Rotation * new double3(0, height, 0);
         var patch = Math.PI * stage.Radius * stage.Radius / (RimSamples + 1);
@@ -178,7 +337,7 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
         for (var i = 0; i <= RimSamples; i++) {
 
             var point = i == 0 ? middle : middle + target.Rotation * VehicleDefinition.OnRing(stage.Radius * 0.75, Math.Tau * i / RimSamples, 0);
-            var flux = Flux(point, out var flow);
+            var flux = Felt(point, shields, out var flow);
             var facing = flux * Math.Max(-double3.Dot(flow, normal), 0);
             var push = flow * (facing * patch * share);
 

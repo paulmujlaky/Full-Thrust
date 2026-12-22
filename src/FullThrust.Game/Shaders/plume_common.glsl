@@ -3,6 +3,10 @@
 const int PlumeScopeEngine = 0;
 const int PlumeScopeCluster = 1;
 const int PlumeScopeWallJet = 2;
+const int PlumeScopeContact = 3;
+
+// Mirrors ExhaustSystem.MaxCurrents.
+const int PlumeMaxCurrents = 8;
 
 const int LayerKindCore = 0;
 const int LayerKindDiamonds = 1;
@@ -26,13 +30,87 @@ struct PlumeVolume {
     vec4 bounds;
     vec4 wakeNear;
     vec4 wakeFar;
+    vec4 rival;
 
 };
 
-// Where along its axis a jet volume begins: an engine's reaches up inside its bell.
-float PlumeStart(PlumeVolume v) {
+// The momentum of one stage's exhaust. Mirrors GpuPlumeCurrent in Flight/Exhaust/ExhaustGpuTypes.cs.
+struct PlumeCurrent {
 
-    return v.layerRange.z == PlumeScopeEngine ? -1.10 * v.originRadius.w : 0.0;
+    vec4 exitRadius;
+    vec4 axisSpread;
+    vec4 force;
+
+};
+
+// Natural log of the exhaust's momentum flux at a point, the way it flows there, and how that log changes per metre. Mirrors ExhaustColumn.LogFlux.
+float PlumeFlux(PlumeCurrent c, vec3 p, out vec3 flow, out vec3 slope) {
+
+    vec3 axis = c.axisSpread.xyz;
+    float spread = c.axisSpread.w;
+    vec3 offset = p - c.exitRadius.xyz;
+    float along = dot(offset, axis);
+    float width = c.exitRadius.w + spread * max(along, 0.0);
+    vec3 aside = (offset - axis * along) / width;
+    float skirt = 1.0 + dot(aside, aside);
+
+    flow = normalize(axis + aside * spread);
+    slope = (axis * (along > 0.0 ? spread * (0.4 - 2.4 / skirt) : 0.0) - aside * (2.4 / skirt)) / width;
+
+    return c.force.x - 2.0 * log(width) - 1.2 * log(skirt);
+
+}
+
+// How squarely two flows meet. Mirrors ExhaustColumn.Opposition.
+float PlumeOpposition(vec3 flow, vec3 against) {
+
+    return smoothstep(0.0, 0.7, -dot(flow, against));
+
+}
+
+// Share of an exhaust that gets past another blowing against it, at a point and where the gas bound for it crosses `shade` metres of depth.
+float PlumeShare(PlumeCurrent own, PlumeCurrent rival, vec3 p, float shade) {
+
+    vec3 flow;
+    vec3 against;
+    vec3 slope;
+    float lead = PlumeFlux(own, p, flow, slope) - PlumeFlux(rival, p, against, slope);
+    float share = mix(1.0, smoothstep(-0.7, 0.7, lead), PlumeOpposition(flow, against));
+
+    vec3 apex = own.exitRadius.xyz - own.axisSpread.xyz * (own.exitRadius.w / own.axisSpread.w);
+    float depth = dot(p - apex, own.axisSpread.xyz);
+
+    if (depth > shade) {
+
+        vec3 crossing = apex + (p - apex) * (shade / depth);
+
+        lead = PlumeFlux(own, crossing, flow, slope) - PlumeFlux(rival, crossing, against, slope);
+        share = min(share, mix(1.0, smoothstep(-0.7, 0.7, lead), PlumeOpposition(flow, against)));
+
+    }
+
+    return share;
+
+}
+
+// Lowest and highest points of a volume along its axis. An engine's reaches up inside its bell; a sheet shed off a rim falls well below it.
+vec2 PlumeHeights(PlumeVolume v) {
+
+    float len = v.axisLength.w;
+
+    if (v.layerRange.z == PlumeScopeContact) {
+
+        return vec2(-len, len);
+
+    }
+
+    if (v.layerRange.z == PlumeScopeWallJet) {
+
+        return vec2(v.shape.z > 0.0 ? -v.originRadius.w : -0.15 * len, 1.25 * len);
+
+    }
+
+    return vec2(v.layerRange.z == PlumeScopeEngine ? -1.10 * v.originRadius.w : 0.0, len);
 
 }
 

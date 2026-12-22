@@ -261,6 +261,9 @@ vec2 ScreenVelocity(vec4 current, vec4 previous) {
 
 }
 
+// Alpha of dry ground the ocean must not cover: just over the 1 all else writes, since exhaust is later told by how far it multiplies alpha down.
+const float DryGround = 1.001953125;
+
 // Scene shaders write pre-exposed radiance so fp16 targets never see raw lux values.
 vec3 Expose(vec3 radiance) {
 
@@ -479,7 +482,7 @@ bool LightShadowCoord(int index, vec3 p, vec3 normal, out vec4 coord) {
 
     coord = vec4(0.0);
 
-    if (frame.lightShadow.x < 0.5) {
+    if (frame.lightShadow.x < 0.5 || lighting.lightShadowModes[index].y > 0.5) {
 
         return false;
 
@@ -530,6 +533,14 @@ bool LightShadowCoord(int index, vec3 p, vec3 normal, out vec4 coord) {
     coord = vec4(vec2(dot(toSurface, right), -dot(toSurface, up)) / depth * 0.5 + 0.5, layer + float(face), frame.lightShadow.y / (depth * 0.985));
 
     return true;
+
+}
+
+bool PointLightFaint(int index, float distanceSquared) {
+
+    vec3 intensity = frame.lightIntensities[index].rgb;
+
+    return max(intensity.r, max(intensity.g, intensity.b)) * frame.exposure.x < 1e-6 * distanceSquared;
 
 }
 
@@ -767,7 +778,8 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
         float exposed = s.relief > 0.0 ? smoothstep(0.0, s.relief, skim) : step(0.0, skim);
         float reach = exposed * BeamWeight(i, pl);
 
-        if (reach <= 0.0 || dot(n, pl) <= 0.0) {
+        // A plume tens of kilometres up adds nothing the display can show, so its shadow is not looked up either.
+        if (reach <= 0.0 || dot(n, pl) <= 0.0 || PointLightFaint(i, distanceSquared)) {
 
             continue;
 

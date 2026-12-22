@@ -25,7 +25,7 @@ public sealed class Swapchain : IDisposable {
         SurfaceFormat = ChooseSurfaceFormat();
         RenderPass = CreateRenderPass();
 
-        Create(framebufferSize, vsync);
+        Create(framebufferSize, vsync, context.PhysicalDevice.GetSurfaceCapabilitiesKHR(context.Surface));
 
     }
 
@@ -51,21 +51,29 @@ public sealed class Swapchain : IDisposable {
 
     public bool SupportsCapture { get; private set; }
 
-    public void Recreate(int2 framebufferSize, bool vsync) {
+    // False while the window has no area, as when minimised: nothing changes then, and it has to be asked again.
+    public bool Recreate(int2 framebufferSize, bool vsync) {
 
         _context.Device.WaitIdle();
 
+        var capabilities = _context.PhysicalDevice.GetSurfaceCapabilitiesKHR(_context.Surface);
+
+        if (capabilities.CurrentExtent.Width == 0 || capabilities.CurrentExtent.Height == 0) {
+
+            return false;
+
+        }
+
         DestroyTargets();
-        Create(framebufferSize, vsync);
+        Create(framebufferSize, vsync, capabilities);
+
+        return true;
 
     }
 
-    private void Create(int2 framebufferSize, bool vsync) {
+    private void Create(int2 framebufferSize, bool vsync, VkSurfaceCapabilitiesKHR capabilities) {
 
         var device = _context.Device;
-        var physical = _context.PhysicalDevice;
-
-        var capabilities = physical.GetSurfaceCapabilitiesKHR(_context.Surface);
 
         Extent = capabilities.CurrentExtent.Width != -1
             ? capabilities.CurrentExtent

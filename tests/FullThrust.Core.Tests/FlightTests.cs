@@ -420,11 +420,50 @@ public class FlightTests {
         target.Rotation = ship.Rotation;
         target.Position = column.Exit + column.Axis * 60 - target.Rotation * (target.Mass.CenterOfMass + new double3(0, 15, 0)) + ship.Rotation * new double3(0, 0, 2);
 
-        column.Wash(target, target.Stages.Length, out var force, out var torque);
+        column.Wash(target, target.Stages.Length, [], out var force, out var torque);
 
         Assert.True(double3.Dot(force, column.Axis) > 0, "The exhaust should push the stage away.");
         Assert.True(force.Length() < column.Thrust, "A stage cannot catch more than all of the exhaust.");
         Assert.True(torque.Length() > 1, "Off-centre gas should turn the stage.");
+
+        // An equal exhaust blowing straight back holds nearly all of it off.
+        var shield = new ExhaustColumn(column.Exit + column.Axis * 60, -column.Axis, column.Radius, column.Spread, column.Thrust);
+
+        column.Wash(target, target.Stages.Length, [shield], out var held, out _);
+
+        Assert.True(held.Length() < force.Length() * 0.1, $"Shielded push: {held.Length() / force.Length():P0} of the open one.");
+
+    }
+
+    [Fact]
+    public void OpposedExhaustsMeetNearerTheWeakerOne() {
+
+        var strong = new ExhaustColumn(double3.Zero, double3.UnitY, 4, 0.34, 3.2e7);
+        var weak = new ExhaustColumn(new double3(0, 300, 0), -double3.UnitY, 4, 0.34, 0.8e7);
+        var pressure = strong.Meet(weak, out var point);
+
+        // Balanced where width, which grows with depth, is twice as great from the stronger one.
+        var apexes = 300 + 2 * 4 / 0.34;
+
+        Assert.InRange(point.Y, apexes * 2 / 3 - 4 / 0.34 - 8, apexes * 2 / 3 - 4 / 0.34 + 8);
+        Assert.InRange(Math.Abs(point.X) + Math.Abs(point.Z), 0, 12);
+        Assert.InRange(pressure, 500, 5000);
+        Assert.InRange(strong.Share(new double3(0, 100, 0), weak), 0.99, 1);
+        Assert.InRange(strong.Share(new double3(0, 285, 0), weak), 0, 0.01);
+
+        // The gas that lost the contest does not turn up again behind the winner.
+        Assert.InRange(strong.Share(new double3(0, 400, 0), weak), 0, 0.01);
+
+    }
+
+    [Fact]
+    public void ExhaustsBlowingTheSameWayPassEachOther() {
+
+        var first = new ExhaustColumn(double3.Zero, double3.UnitY, 4, 0.34, 3.2e7);
+        var second = new ExhaustColumn(new double3(20, 60, 0), double3.UnitY, 4, 0.34, 3.2e7);
+
+        Assert.Equal(0, first.Meet(second, out _));
+        Assert.Equal(1, first.Share(new double3(10, 200, 0), second), 6);
 
     }
 

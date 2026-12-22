@@ -15,7 +15,8 @@ public sealed class PointLights {
 
     // Position is render-local, radius softens the falloff near the source, intensity is in candela; false once full.
     // A light that skips clouds is one they already carry by other means, as lightning's channel glow.
-    public bool Add(float3 position, float radius, float3 intensity, float4 beam = default, bool skipsClouds = false) {
+    // One without shadows also skips clouds; it suits a light far larger than what it shines on.
+    public bool Add(float3 position, float radius, float3 intensity, float4 beam = default, bool skipsClouds = false, bool shadowless = false) {
 
         if (Count >= LightVectors.MaxPointLights) {
 
@@ -24,7 +25,7 @@ public sealed class PointLights {
         }
 
         _positions[Count] = new float4(position, radius);
-        _intensities[Count] = new float4(intensity, skipsClouds ? 1 : 0);
+        _intensities[Count] = new float4(intensity, shadowless ? 2 : skipsClouds ? 1 : 0);
         _directions[Count] = beam;
         Count++;
 

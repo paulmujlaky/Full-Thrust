@@ -38,6 +38,7 @@ public sealed class LightShadowMaps : IRenderPass {
 
     private readonly float4x4[] _viewProjection = new float4x4[MapCount];
     private readonly bool[] _faceUsed = new bool[MapCount];
+    private readonly bool[] _drawn = new bool[MapCount];
 
     private int _lightCount;
     private bool _cleared;
@@ -127,6 +128,14 @@ public sealed class LightShadowMaps : IRenderPass {
 
             lighting.LightShadowModes[light] = float4.Zero;
 
+            if (uniforms.LightIntensities[light].W > 1.5f) {
+
+                lighting.LightShadowModes[light] = new float4(0, 1, 0, 0);
+
+                continue;
+
+            }
+
             if (outer < MaxSpotAngle) {
 
                 // A spotlight's whole beam fits one map along its axis, at a finer texel than a cube face.
@@ -172,12 +181,18 @@ public sealed class LightShadowMaps : IRenderPass {
 
             var used = map < _lightCount * Faces && _faceUsed[map];
 
-            // A map no light uses is never sampled; clearing it once gives it a valid layout.
-            if (!used && _cleared) {
+            var frustum = used ? Frustum.FromMatrix(_viewProjection[map]) : default;
+
+            used = used && Shaded(frustum);
+
+            // A map nothing stands in stays as it was last cleared.
+            if (!used && !_drawn[map] && _cleared) {
 
                 continue;
 
             }
+
+            _drawn[map] = used;
 
             cmd.BeginRenderPass(new VkRenderPassBeginInfo {
 
@@ -197,7 +212,7 @@ public sealed class LightShadowMaps : IRenderPass {
                 // Depth here is near over distance, so a constant bias means nothing; the receiver adds its own.
                 cmd.SetDepthBias(0.0f, 0.0f, -SlopeBias);
 
-                var context = new DepthContext(cmd, frame.FrameSet, DepthView.Light, FirstMatrix + map, Frustum.FromMatrix(_viewProjection[map]));
+                var context = new DepthContext(cmd, frame.FrameSet, DepthView.Light, FirstMatrix + map, frustum);
 
                 foreach (var caster in _casters) {
 
@@ -217,6 +232,22 @@ public sealed class LightShadowMaps : IRenderPass {
         }
 
         _cleared = true;
+
+    }
+
+    private bool Shaded(in Frustum frustum) {
+
+        foreach (var caster in _casters) {
+
+            if (caster.CastsDepth && caster.ShadesLight(frustum)) {
+
+                return true;
+
+            }
+
+        }
+
+        return false;
 
     }
 

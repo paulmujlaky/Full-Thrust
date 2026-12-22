@@ -652,7 +652,12 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
         float shapeNoiseValue = 0.5;
         vec4 billowRaw = vec4(0.5);
 
-        if (billowWeight > 0.0) {
+        // Between the heaps of a fair sky nothing is left for the billows to shape.
+        float spread = mix(0.24, 0.26, heaped);
+        float horizontal = smoothstep(1.0 - local - spread - cloudMargin, 1.0 - local + spread - cloudMargin, heap);
+        bool shaped = horizontal > 0.0 || max(column.core, max(column.anvil, column.shelf)) > 0.04;
+
+        if (billowWeight > 0.0 && shaped) {
 
             vec3 b = drifted * scale - vec3(0.0, weather.shapeDrift.y, 0.0);
             float primaryScale = mix(0.95, 1.15, heaped);
@@ -674,8 +679,6 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
 
         if (h > 0.0 && h < standardTop + 0.02) {
 
-            float spread = mix(0.24, 0.26, heaped);
-            float horizontal = smoothstep(1.0 - local - spread - cloudMargin, 1.0 - local + spread - cloudMargin, heap);
             float localTop = mix(1.0, pow(max(horizontal, 1e-4), 1.32), heaped);
             float uStd = clamp(h / max(standardTop * localTop, 0.02), 0.0, 1.0);
             float profile = CloudTypeProfile(uStd, heaped, column.depth) * smoothstep(0.0, 0.12, localTop);
@@ -849,6 +852,15 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
     }
 
     float ext = CloudExtinction(v, heaped, column.core);
+
+    if (heapWeight >= 1.0) {
+
+        s.extinction = density * ext;
+
+        return s;
+
+    }
+
     float inside = 0.6 * CloudProfile(max(h, 0.0), top, heaped) * ext;
     float fraction = CloudFraction(column, heap, scale);
     float path = max(top * thickness, 1.0);

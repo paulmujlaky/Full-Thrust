@@ -28,10 +28,21 @@ void main() {
     float cover = (radius * radius) / (drawn * drawn);
 
     vec3 side = normalize(cross(abs(forward.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), forward));
+    // Smoke still racing out over the ground is drawn out along its way.
+    vec3 along = puff.drift.xyz - forward * dot(puff.drift.xyz, forward);
+    float seen = length(along);
+
+    if (seen > 1e-3) {
+
+        side = along / seen;
+
+    }
+
+    float stretch = 1.0 + puff.drift.w * seen;
     vec3 rise = cross(forward, side);
     vec2 corner = vec2((gl_VertexIndex & 1) * 2 - 1, (gl_VertexIndex & 2) - 1);
 
-    gl_Position = frame.viewProjection * vec4(center + (side * corner.x + rise * corner.y) * drawn, 1.0);
+    gl_Position = frame.viewProjection * vec4(center + (side * corner.x * stretch + rise * corner.y) * drawn, 1.0);
 
     // Lit once per puff: it is soft enough for one sample of each light.
     vGlow = vec3(0.0);

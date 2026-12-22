@@ -45,6 +45,14 @@ public static class PlumePresets {
 
         };
 
+        exhaust.ContactStepCount = quality switch {
+
+            PlumeQuality.High => 36,
+            PlumeQuality.Medium => 28,
+            _ => 18,
+
+        };
+
     }
 
 }

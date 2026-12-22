@@ -215,7 +215,7 @@ void main() {
 
         if (sagged) {
 
-            outColor.a = lake ? 2.0 : ocean && shore < 0.0 ? -clamp(min(-shore, -vAltitude), 1e-4, 60000.0) : 2.0;
+            outColor.a = lake ? DryGround : ocean && shore < 0.0 ? -clamp(min(-shore, -vAltitude), 1e-4, 60000.0) : DryGround;
 
         }
 
@@ -297,7 +297,7 @@ void main() {
 
         if (sagged) {
 
-            outColor.a = 2.0;
+            outColor.a = DryGround;
 
         }
 
@@ -837,7 +837,7 @@ void main() {
 
     if (sagged) {
 
-        outColor.a = 2.0;
+        outColor.a = DryGround;
 
     }
 
