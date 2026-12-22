@@ -122,7 +122,7 @@ public sealed class FlightController : IDisposable {
         var rotation = doubleQuat.Normalize(frame * yaw);
         var models = _models[vehicle];
 
-        var vessel = Simulation.Spawn(vehicle, body.Index, ground, rotation, time);
+        var vessel = Simulation.Spawn(vehicle, body.Index, Simulation.PadAt(body.Index, ground)?.Mount ?? ground, rotation, time);
 
         _vehicle = vehicle;
         _spawn = vessel.Spawn;

@@ -45,6 +45,7 @@ public sealed class FlightPanel : IDebugPanel {
                 DrawState(vessel);
                 DrawStages(vessel);
                 DrawControls(vessel);
+                DrawPad();
                 DrawVessels(vessel);
 
             }
@@ -173,6 +174,39 @@ public sealed class FlightPanel : IDebugPanel {
             if (ImGui.Checkbox(groups[g], ref deployed)) {
 
                 _flight.Simulation.ToggleGroup(vessel, groups[g]);
+
+            }
+
+        }
+
+    }
+
+    // The parts of the launch pad worked by hand; each slider sets where its part is heading.
+    private void DrawPad() {
+
+        foreach (var pad in _flight.Simulation.Pads) {
+
+            if (pad.Body != _home.Index || !ImGui.CollapsingHeader("Launch pad"u8, ImGuiTreeNodeFlags.DefaultOpen)) {
+
+                continue;
+
+            }
+
+            for (var c = 0; c < pad.Data.Channels.Count; c++) {
+
+                if (pad.Data.Channels[c].Label is not { } label) {
+
+                    continue;
+
+                }
+
+                var target = (float)pad.Target(c);
+
+                if (ImGui.SliderFloat(label, ref target, 0, 1, $"{pad.Value(c) * 100:F0}%%")) {
+
+                    pad.Set(c, target);
+
+                }
 
             }
 

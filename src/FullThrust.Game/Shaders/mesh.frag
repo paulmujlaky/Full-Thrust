@@ -111,6 +111,76 @@ float FilteredRoughness(vec3 n, float roughness) {
 
 }
 
+// Mirrors PadSkin.
+const int PAD_MARKER = 1 << 30;
+
+// A launch pad after its water and fire: soot where the exhaust passed, a sheet of water running off while it flows, damp concrete after.
+// Positions are the pad's, x and z across it from the mount and y up; the trench runs along z.
+void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 geometric) {
+
+    vec3 p = vLocal.xyz + vec3(Unpack(vSkin.x, 0, 8191), Unpack(vSkin.y, 0, 8191), Unpack(vSkin.x, 13, 8191)) / 8.0 - 512.0;
+    float wetness = Unpack(vSkin.z, 0, 255) / 255.0;
+    float scorch = Unpack(vSkin.z, 8, 255) / 255.0;
+    float runoff = Unpack(vSkin.z, 16, 255) / 255.0;
+
+    vec4 broad = texture(cloudNoise, p * 0.021);
+    vec4 fine = texture(cloudNoise, p * 0.17 + broad.gba * 0.2);
+    float blotch = broad.g * 0.6 + fine.g * 0.4;
+    float upward = clamp(vLocal.w, 0.0, 1.0);
+
+    float outside = length(vec2(p.x, max(abs(p.z) - 48.0, 0.0)));
+    float round = length(p.xz);
+    bool trench = abs(p.x) < 8.2 && abs(p.z) < 50.0 && p.y < 20.0;
+
+    if (scorch > 0.0) {
+
+        float burnt = trench ? mix(1.0, 0.35, smoothstep(6.0, 48.0, abs(p.z))) : 0.0;
+
+        burnt = max(burnt, smoothstep(17.0, 5.0, round) * smoothstep(8.0, 14.0, p.y) * smoothstep(34.0, 28.0, p.y));
+        burnt = max(burnt, 0.55 * smoothstep(26.0, 8.0, outside) * smoothstep(20.0, 40.0, abs(p.z)) * upward);
+        burnt *= scorch * smoothstep(0.25, 0.62, blotch + 0.25 * burnt);
+
+        s.albedo = mix(s.albedo, vec3(0.030, 0.027, 0.024) * (0.7 + 0.6 * fine.b), clamp(burnt * 0.85, 0.0, 1.0));
+        s.roughness = mix(s.roughness, 0.85, burnt * 0.7);
+        s.metallic *= 1.0 - 0.7 * burnt;
+
+    }
+
+    // Spray reaches some way up the tower and out over the platform, and gathers into pools that dry last.
+    float reach = max(smoothstep(75.0, 22.0, outside + 26.0 * (blotch - 0.5)), trench ? 1.0 : 0.0) * smoothstep(48.0, 30.0, p.y);
+    // The platform's own outer walls stay dry.
+    reach *= trench ? 1.0 : smoothstep(11.0, 11.9, p.y);
+
+    float damp = reach * smoothstep(1.0 - wetness - 0.25, 1.0 - wetness + 0.25, 1.0 - blotch * 0.7);
+
+    if (damp <= 0.005) {
+
+        return;
+
+    }
+
+    float film = damp * runoff * (upward > 0.6 ? smoothstep(0.62, 0.38, blotch) : 0.8) * (trench ? 1.0 : smoothstep(42.0, 14.0, outside));
+    float seconds = frame.exposure.w;
+
+    // Down walls the water streaks; across the flat it ripples outwards.
+    vec3 flow = upward > 0.6 ? vec3(p.x, 0.0, p.z) * 1.3 - vec3(sign(p.x), 0.0, sign(p.z)) * seconds * 1.6 : vec3(p.x, p.y * 0.12 + seconds * 0.9, p.z) * 1.1;
+    vec4 ripple = texture(cloudNoise, flow * 0.35);
+
+    // The noise repeats every few metres at that size; a broad one breaks the pattern up.
+    float gather = smoothstep(0.35, 0.65, texture(cloudNoise, flow.zyx * 0.053).g);
+
+    s.albedo = mix(s.albedo, WeatherWetAlbedo(s.albedo, 0.45 * (1.0 - s.metallic)), damp);
+    s.roughness = mix(s.roughness, WeatherWetRoughness(s.roughness), damp);
+
+    n = normalize(mix(n, normalize(geometric + (ripple.gba - 0.47) * 0.35), film));
+
+    // Broken water is white.
+    s.albedo = mix(s.albedo, vec3(0.62, 0.66, 0.68), film * smoothstep(0.52, 0.70, ripple.r * 0.5 + ripple.g * 0.5) * gather * 0.55);
+    layers.clearCoat = max(layers.clearCoat, max(damp * 0.5, film));
+    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, 0.07, max(damp * 0.6, film));
+
+}
+
 void main() {
 
     vec4 base = material.baseColor * texture(baseColorMap, vUv);
@@ -190,7 +260,15 @@ void main() {
 
     }
 
-    if ((vSkin.x | vSkin.y) != 0) {
+    bool onPad = (vSkin.z & PAD_MARKER) != 0;
+
+    if (onPad) {
+
+        ApplyPad(s, layers, n, geometric);
+
+    }
+
+    if (!onPad && (vSkin.x | vSkin.y) != 0) {
 
         // Turned and bent apart, so the octaves never line up into one repeating pattern.
         vec4 broad = texture(cloudNoise, vLocal.xyz * vec3(0.110, 0.045, 0.110));
@@ -221,7 +299,7 @@ void main() {
 
     }
 
-    if (vSkin.z != 0) {
+    if (!onPad && vSkin.z != 0) {
 
         float top = Unpack(vSkin.z, 16, 4095) / 32.0;
         float fore = Unpack(vSkin.z, 0, 255) / 255.0 * smoothstep(top - 7.0, top - 4.0, vLocal.y) * (0.35 + 0.65 * clamp(vLocal.w, 0.0, 1.0));

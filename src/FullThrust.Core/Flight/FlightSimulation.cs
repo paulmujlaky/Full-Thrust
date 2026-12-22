@@ -17,6 +17,9 @@ public sealed class FlightSimulation : IWarpConstraint {
     private const double GroundCeiling = 2500;
     private const double GroundRebuildDistance = 150;
 
+    // How far a pad's grounds reach from its centre.
+    private const double PadRange = 700;
+
     // A vessel this far under the ground has crashed where no patch was laid.
     private const double LostDepth = -30;
 
@@ -38,6 +41,9 @@ public sealed class FlightSimulation : IWarpConstraint {
 
     private readonly float[] _heights = new float[GroundSamples * GroundSamples];
 
+    private readonly List<LaunchPad> _pads = [];
+    private readonly int[] _padBodies;
+
     private int _ground = -1;
     private int _groundBody;
     private double3 _groundOrigin;
@@ -51,7 +57,32 @@ public sealed class FlightSimulation : IWarpConstraint {
         _system = system;
         _bodies = bodies;
 
+        foreach (var body in system.Bodies) {
+
+            if (body.Terrain is not { } terrain || body.TerrainData is not { } data) {
+
+                continue;
+
+            }
+
+            for (var s = 0; s < Math.Min(terrain.Sites.Count, data.Sites.Count); s++) {
+
+                if (data.Sites[s].Mount is { } mount) {
+
+                    _pads.Add(new LaunchPad(body, terrain.Sites[s], mount));
+
+                }
+
+            }
+
+        }
+
+        _padBodies = new int[_pads.Count];
+        Array.Fill(_padBodies, -1);
+
     }
+
+    public IReadOnlyList<LaunchPad> Pads => _pads;
 
     public PhysicsFrame Frame { get; } = new();
 
@@ -68,6 +99,8 @@ public sealed class FlightSimulation : IWarpConstraint {
 
     // Stands a fuelled vehicle on its launch mount, clamped to a point fixed to the body.
     public Vessel Spawn(VehicleDefinition vehicle, int body, double3 anchorPosition, doubleQuat anchorRotation, double time) {
+
+        PadAt(body, anchorPosition)?.Reset();
 
         var vessel = new Vessel(vehicle, _nextSpawn++, _nextId++, vehicle.Name) {
 
@@ -215,6 +248,7 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         }
 
+        UpdatePads(focus, start, deltaTime);
         UpdateGround(focus, start, deltaTime);
 
         _bodies.Step(deltaTime);
@@ -463,6 +497,74 @@ public sealed class FlightSimulation : IWarpConstraint {
 
     }
 
+    // The pad a point fixed to the body lies on.
+    public LaunchPad? PadAt(int body, double3 bodyFixed) => _pads.Find(p => p.Body == body && (p.Center - bodyFixed).Length() < PadRange);
+
+    private void UpdatePads(Vessel focus, double time, double deltaTime) {
+
+        for (var i = 0; i < _pads.Count; i++) {
+
+            var pad = _pads[i];
+            var near = false;
+
+            pad.Update(deltaTime);
+
+            foreach (var vessel in _vessels) {
+
+                if (vessel.Environment.Body != pad.Body) {
+
+                    continue;
+
+                }
+
+                var place = pad.ToPad(_system.WorldToBodyFixed(pad.Body, vessel.Position, time));
+
+                if (vessel.Thrust > 0 && Math.Max(Math.Abs(place.X), Math.Abs(place.Z)) < 40 && place.Y > 0) {
+
+                    pad.Burn(vessel.Thrust, place.Y - pad.Data.Height, deltaTime);
+
+                }
+
+                near |= vessel == focus && place.Length() < GroundCeiling;
+
+            }
+
+            if (!near || pad.Data.Solids.Count == 0) {
+
+                if (_padBodies[i] >= 0) {
+
+                    _bodies.Destroy(_padBodies[i]);
+                    _padBodies[i] = -1;
+
+                }
+
+                continue;
+
+            }
+
+            var rotation = doubleQuat.Normalize(_system[pad.Body].RotationAt(time) * pad.Frame);
+
+            if (_padBodies[i] < 0) {
+
+                _padBodies[i] = _bodies.CreateKinematic(pad.Shape(), Frame.ToLocalPosition(_system.BodyFixedToWorld(pad.Body, pad.Center, time).Position), rotation);
+
+            }
+
+            CarryKinematic(_padBodies[i], pad.Body, pad.Center, pad.Frame, time + deltaTime, deltaTime);
+
+        }
+
+    }
+
+    // Carried by the turning body through this step, so contacts see the surface's own velocity.
+    private void CarryKinematic(int kinematic, int body, double3 position, doubleQuat rotation, double end, double deltaTime) {
+
+        var target = _system.BodyFixedToWorld(body, position, end).Position - (Frame.Origin + Frame.Velocity * deltaTime);
+
+        _bodies.MoveKinematic(kinematic, target, doubleQuat.Normalize(_system[body].RotationAt(end) * rotation), deltaTime);
+
+    }
+
     private void UpdateGround(Vessel focus, double time, double deltaTime) {
 
         var body = _system[focus.Environment.Body];
@@ -532,16 +634,18 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         }
 
-        // Carried by the turning body through this step, so contacts see the ground's own velocity.
-        var end = time + deltaTime;
-        var target = _system.BodyFixedToWorld(body.Index, _groundOrigin, end).Position - (Frame.Origin + Frame.Velocity * deltaTime);
-
-        _bodies.MoveKinematic(_ground, target, doubleQuat.Normalize(body.RotationAt(end) * _groundRotation), deltaTime);
+        CarryKinematic(_ground, body.Index, _groundOrigin, _groundRotation, time + deltaTime, deltaTime);
 
     }
 
     // Carries every vessel along while time is warped and no fixed steps run.
     public void Coast(double time) {
+
+        foreach (var pad in _pads) {
+
+            pad.Update(time - Time);
+
+        }
 
         foreach (var vessel in _vessels) {
 
@@ -778,6 +882,15 @@ public sealed class FlightSimulation : IWarpConstraint {
                 if (mode >= 0) {
 
                     vessel.StageMode[stage] = mode;
+
+                }
+
+                break;
+
+            case "pad":
+                if (PadAt(vessel.AnchorBody, vessel.AnchorPosition) is { } pad) {
+
+                    pad.Set(pad.Channel(action.Group ?? ""), action.To);
 
                 }
 

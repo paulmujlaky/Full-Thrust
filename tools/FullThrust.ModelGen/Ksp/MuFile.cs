@@ -29,6 +29,25 @@ public sealed class MuMesh {
 
 }
 
+// One animated property of an object, named by its path below the object that carries the clip.
+public sealed class MuCurve {
+
+    public string Path = "";
+    public string Property = "";
+
+    // Time and value; tangents are dropped.
+    public float2[] Keys = [];
+
+}
+
+public sealed class MuClip {
+
+    public string Name = "";
+
+    public readonly List<MuCurve> Curves = [];
+
+}
+
 // A Unity game object: transform, optional mesh and the materials it is drawn with, and children.
 public sealed class MuObject {
 
@@ -43,6 +62,8 @@ public sealed class MuObject {
     public int[] Materials = [];
     public bool Rendered;
     public bool HasCollider;
+
+    public readonly List<MuClip> Clips = [];
 
     public MuObject? Parent;
     public readonly List<MuObject> Children = [];
@@ -66,7 +87,7 @@ public sealed class MuObject {
 }
 
 // A Kerbal Space Program part model (.mu): a Unity object hierarchy with meshes, materials and texture names.
-// Layout follows the entry stream KSP's PartTools writes; colliders, animations, lights and particles are read past.
+// Layout follows the entry stream KSP's PartTools writes; colliders, lights and particles are read past.
 public sealed class MuFile {
 
     private const int Magic = 76543;
@@ -123,7 +144,7 @@ public sealed class MuFile {
                     return node;
 
                 case 2:
-                    SkipAnimation(r);
+                    ReadAnimation(r, node);
                     break;
 
                 // Colliders: mesh, sphere, capsule, box; the later numbers add a trigger flag.
@@ -325,7 +346,9 @@ public sealed class MuFile {
                     break;
 
                 case 21:
-                    r.BaseStream.Position += 64L * r.ReadInt32();
+                    var bones = r.ReadInt32();
+
+                    r.BaseStream.Position += 64L * bones;
                     break;
 
                 case 32:
@@ -380,29 +403,38 @@ public sealed class MuFile {
 
     }
 
-    private static void SkipAnimation(BinaryReader r) {
+    private static void ReadAnimation(BinaryReader r, MuObject node) {
 
         for (var clips = r.ReadInt32(); clips > 0; clips--) {
 
-            r.ReadString();
+            var clip = new MuClip { Name = r.ReadString() };
+
             r.BaseStream.Position += 12 + 12 + 4;
 
             for (var curves = r.ReadInt32(); curves > 0; curves--) {
 
-                r.ReadString();
-                r.ReadString();
-
+                var curve = new MuCurve { Path = r.ReadString(), Property = r.ReadString() };
                 var type = r.ReadInt32();
-                var pre = r.ReadInt32();
+
+                r.ReadInt32();
+
                 var post = r.ReadInt32();
 
                 // An old exporter left the type out, so the fields read one place early and the key count is already in hand.
-                var keys = type == 8 ? post : r.ReadInt32();
+                curve.Keys = new float2[type == 8 ? post : r.ReadInt32()];
 
-                _ = pre;
-                r.BaseStream.Position += 20L * keys;
+                for (var k = 0; k < curve.Keys.Length; k++) {
+
+                    curve.Keys[k] = new float2(r.ReadSingle(), r.ReadSingle());
+                    r.BaseStream.Position += 12;
+
+                }
+
+                clip.Curves.Add(curve);
 
             }
+
+            node.Clips.Add(clip);
 
         }
 

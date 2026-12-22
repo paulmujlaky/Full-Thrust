@@ -180,7 +180,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
             }
 
-            var rotation = float4x4.CreateFromQuaternion(SpaceMath.ToFloat(transform.Rotation));
+            var rotation = float4x4.CreateScale(new float3(1, 1 + row.C2.Stretch, 1)) * float4x4.CreateFromQuaternion(SpaceMath.ToFloat(transform.Rotation));
             var entity = rotation * float4x4.CreateTranslation(_origin.ToLocal(transform.Position));
 
             if (!_previous.TryGetValue(row.Entity, out var before)) {

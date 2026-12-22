@@ -12,6 +12,7 @@ layout(location = 4) flat in vec3 vSun;
 layout(location = 5) flat in vec3 vAmbient;
 layout(location = 6) flat in vec3 vGlow;
 layout(location = 7) flat in vec3 vGlowDirection;
+layout(location = 8) flat in vec4 vOwn;
 
 layout(location = 0) out vec4 outColor;
 
@@ -37,6 +38,7 @@ void main() {
     float sceneDistance = depth > 0.0 ? frame.projection[3][2] / depth * length(view) : 1e30;
     bool solid = vLook.z > 0.5;
     bool ground = vLook.w > 0.5;
+    bool water = vOwn.w > 0.5;
 
     // Half the chord through the ball the puff stands for.
     float chord = sqrt(1.0 - squared);
@@ -53,6 +55,17 @@ void main() {
         }
 
         opacity = vAlbedoOpacity.a * smoothstep(1.0, 0.7, squared);
+
+    } else if (water) {
+
+        // A torn sheet: strands along the fall, breaking into drops towards its edge.
+        float visible = clamp((sceneDistance - centerDistance) / (radius * 0.5) + 0.5, 0.0, 1.0);
+        vec4 strands = texture(cloudNoise, vec3(vCorner.x * 0.16 - vLook.y * 1.4, vCorner.y * 0.55, vLook.x * 9.0));
+        vec4 drops = texture(cloudNoise, vec3(vCorner.x * 0.9 - vLook.y * 3.0, vCorner.y * 1.5, vLook.x * 5.0));
+        float torn = strands.g * 0.6 + drops.b * 0.4;
+
+        opacity = vAlbedoOpacity.a * visible * smoothstep(1.0, 0.25, squared) * smoothstep(0.30 + 0.16 * squared, 0.62, torn);
+        crease = 0.75 + 0.5 * smoothstep(0.4, 0.7, drops.g);
 
     } else {
 
@@ -105,7 +118,8 @@ void main() {
     vec3 glowDirection = vGlowDirection / max(length(vGlowDirection), 1e-6);
     vec3 glow = vGlow * (dot(normal, glowDirection) * 0.40 + 0.60);
 
-    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow);
+    // Fire shows through the thick of a puff and is smothered in the folds round it.
+    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn.rgb * (1.4 - crease) * chord * chord * 1.6;
     vec3 shaded = ApplyAerialPerspective(radiance * opacity, vCenterRadius.xyz, gl_FragCoord.xy, opacity);
 
     // Same blend as the plumes: what is left of the background in alpha.

@@ -106,7 +106,7 @@ public sealed class ExhaustSystem {
     private readonly record struct Bundle(double3 Exit, double3 Axis, float Radius, float Thrust, float Level, float Ignition, int Count, int Dominant);
 
     // Where a column meets the ground this frame: how wide it is there, how hard it still blows from 0 to 1, and the thrust behind it.
-    public readonly record struct GroundStrike(double3 Point, double3 Normal, int Body, float Radius, float Strength, float Thrust);
+    public readonly record struct GroundStrike(double3 Point, double3 Normal, int Body, float Radius, float Strength, float Thrust, LaunchPad? Trench);
 
     private struct HullRecord {
 
@@ -996,7 +996,8 @@ public sealed class ExhaustSystem {
             out var strikeDistance,
             out var strikeNormal,
             out var wallReach,
-            out var wallThickness);
+            out var wallThickness,
+            out var trench);
 
         // Keep cluster shock cell spacing proportional to visible plume length so 5-6 collective diamonds sit cleanly down the core.
         var clusterCellSpacing = (float)dominantDef.ShockCellSpacing(ambientPressure, Math.Max(meanLevel, 0.15f)) * MathF.Max(column.Radius / MathF.Max(dominant.ExitRadius, 0.1f), 1.0f) * 0.55f;
@@ -1082,12 +1083,19 @@ public sealed class ExhaustSystem {
                 vessel.Environment.Body,
                 column.Radius + strikeDistance * baseSpread,
                 meanLevel * MathF.Pow(Math.Clamp(1.0f - strikeDistance / MathF.Max(baseLength * 0.82f, 22.0f), 0.0f, 1.0f), 0.8f),
-                column.Thrust));
+                column.Thrust,
+                trench));
+
+        }
+
+        if (trench is not null && primary) {
+
+            EmitTrenchJets(trench, _strikes[^1], clusterEffect, thinning, meanIgnition, vessel.Environment.Body, universalTime);
 
         }
 
         // Tier 3: Luminous radial wall-jet crown hugging the struck pad / terrain / ocean surface (fades cleanly as the booster climbs clear).
-        if (hasStrike && primary && Debug.ShowImpingementLayer && _volumeCount < MaxVolumes) {
+        if (hasStrike && trench is null && primary && Debug.ShowImpingementLayer && _volumeCount < MaxVolumes) {
 
             var wallFade = MathF.Pow(Math.Clamp(1.0f - strikeDistance / MathF.Max(baseLength * 0.48f, 18.0f), 0.0f, 1.0f), 1.6f);
 
@@ -1310,6 +1318,65 @@ public sealed class ExhaustSystem {
             var groundLightPos = clusterExit + clusterAxis * Math.Max(strikeDistance - 1.2, 0.0) + strikeNormal * Math.Max(wallThickness * 0.65, 2.0);
 
             _lights.Add(_origin.ToLocal(groundLightPos), MathF.Max(wallReach * 0.35f, 4.0f), clusterEffect.LightColor * (power * 0.85f));
+
+        }
+
+    }
+
+    // Fire turned by the ridge under the mount, leaving along the trench both ways and climbing out of its open ends.
+    private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, ExhaustEffectDefinition effect, float thinning, float ignition, int body, double universalTime) {
+
+        const float Rise = 0.24f;
+
+        var trench = pad.Data.Trench!;
+        var strength = strike.Strength;
+        var radius = (float)trench.HalfWidth * 0.78f;
+        var length = (float)trench.HalfLength * float.Lerp(0.6f, 1.3f, strength);
+        var rotation = doubleQuat.Normalize(_bodies[body].RotationAt(universalTime) * pad.Frame);
+        var center = _bodies.BodyFixedToWorld(body, pad.Center, universalTime).Position;
+        var flicker = 0.9f + 0.1f * MathF.Sin((float)(universalTime * 31.0));
+
+        for (var side = -1; side <= 1; side += 2) {
+
+            var exit = center + rotation * new double3(0, trench.Floor + radius * 0.8, side * trench.Cover * 0.45);
+            var axis = double3.Normalize(rotation * new double3(0, Rise, side));
+
+            _lights.Add(_origin.ToLocal(center + rotation * new double3(0, trench.Rim, side * trench.Cover * 1.9)), 7.0f, new float3(1.0f, 0.58f, 0.28f) * (BaseRadiance * strength * flicker * radius * radius * 2.4f), shadowless: true);
+
+            if (!Debug.ShowImpingementLayer || _volumeCount >= MaxVolumes) {
+
+                continue;
+
+            }
+
+            var firstLayer = _layerCount;
+            var maxLength = length;
+            var maxSpread = 0.0f;
+            var maxRadius = radius;
+            var bounds = float2.Zero;
+            var extinction = false;
+
+            PushEffectLayers(effect, ExhaustLayerScope.Impingement, strength, thinning, 0, ignition, radius, length, 0.10f, 2.4f, ref maxLength, ref maxSpread, ref maxRadius, ref bounds, ref extinction);
+
+            if (_layerCount == firstLayer) {
+
+                continue;
+
+            }
+
+            _volumes[_volumeCount++] = new GpuPlumeVolume {
+
+                OriginRadius = new float4(_origin.ToLocal(exit), maxRadius),
+                AxisLength = new float4(SpaceMath.ToFloat(axis), maxLength),
+                RightSpread = new float4(SpaceMath.ToFloat(rotation * double3.UnitX), maxSpread + 0.03f),
+                Shape = new float4(0.0f, 0.1f, 1.0f, 0.0f),
+                Flow = new float4(strength, thinning, side * 11.3f + 23.0f, ignition),
+                LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.Cluster, ClusterStepCount),
+                HullRange = new int4(0, 0, 1, extinction ? 1 : 0),
+                Bounds = new float4(bounds.X, bounds.Y, 0.0f, 0.0f),
+                Rival = NoRival,
+
+            };
 
         }
 
@@ -1692,12 +1759,14 @@ public sealed class ExhaustSystem {
         out float strikeDistance,
         out double3 strikeNormal,
         out float wallReach,
-        out float wallThickness) {
+        out float wallThickness,
+        out LaunchPad? trench) {
 
         strikeDistance = 0.0f;
         strikeNormal = double3.UnitY;
         wallReach = 0.0f;
         wallThickness = 0.0f;
+        trench = null;
 
         var body = _bodies[vessel.Environment.Body];
         var bodyState = _bodies.StateAt(body.Index, universalTime);
@@ -1740,6 +1809,28 @@ public sealed class ExhaustSystem {
         var exactHeight = estRel.Length() - body.Radius - exactGround;
 
         estDist = Math.Clamp(estDist + exactHeight / towardGround, 0.05, maxReach);
+
+        // A launch pad stands over the terrain: its deck, its platform, or the ridge down in its trench.
+        if (_simulation.PadAt(body.Index, invBodyRot * relative) is { } pad) {
+
+            var start = pad.ToPad(invBodyRot * relative);
+            var heading = doubleQuat.Conjugate(pad.Frame) * (invBodyRot * axis);
+
+            for (var pass = 0; pass < 2; pass++) {
+
+                var struck = start + heading * estDist;
+
+                if (pad.SurfaceBelow(new double3(struck.X, start.Y, struck.Z)) is { } top) {
+
+                    estDist = Math.Clamp((start.Y - top) / towardGround, 0.05, maxReach);
+
+                }
+
+            }
+
+            trench = pad.InTrench(start + heading * estDist) && start.Y + heading.Y * estDist < pad.Data.Trench!.Deck - 1 ? pad : null;
+
+        }
 
         if (estDist > maxReach) {
 

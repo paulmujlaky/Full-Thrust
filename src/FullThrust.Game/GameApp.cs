@@ -177,6 +177,9 @@ public sealed class GameApp : IDisposable {
     // Metres the orbit camera keeps above the ground.
     private const double CameraClearance = 2.0;
 
+    // Radius that covers any one moving part of a launch pad.
+    private const float PadPartReach = 40;
+
     private readonly GameOptions _options;
 
     private readonly GlfwWindow _window;
@@ -231,6 +234,9 @@ public sealed class GameApp : IDisposable {
 
     // Latitude and longitude in degrees and metres above the ground, from --camera-site.
     private readonly double3? _site;
+
+    private readonly SiteScene _sites;
+
     private double _scriptSeconds = double.NaN;
 
     public GameApp(GameOptions options) {
@@ -297,9 +303,16 @@ public sealed class GameApp : IDisposable {
 
         _scene = new BodyScene(_bodies);
         _scene.Populate(_world, _clock.UniversalTime);
-        SiteScene.Populate(_world, _bodies, _models);
 
         _flight = new FlightController(_world, _bodies, _models, Path.Combine(AppContext.BaseDirectory, options.VehiclesDirectory));
+        _sites = new SiteScene(_bodies);
+
+        foreach (var model in _sites.Populate(_world, _models, _flight.Simulation.Pads, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory))) {
+
+            Log.Info($"Missing site model {model}: build it with ModelGen (see data/models/site/NOTICE.md).");
+
+        }
+
         _warp.AddConstraint(_flight.Simulation);
         _flight.FocusLift = options.CameraLift;
 
@@ -323,6 +336,7 @@ public sealed class GameApp : IDisposable {
             .Add(SystemPhase.Update, _flight.UpdateSystem)
             .Add(SystemPhase.FixedUpdate, _flight.FixedSystem)
             .Add(SystemPhase.LateUpdate, new CelestialBodySystem(_bodies))
+            .Add(SystemPhase.LateUpdate, _sites)
             .Add(SystemPhase.LateUpdate, new SurfaceAnchorSystem(_bodies))
             .Add(SystemPhase.LateUpdate, _flight.LateSystem);
 
@@ -755,6 +769,12 @@ public sealed class GameApp : IDisposable {
             var speed = vessel.Environment.AirVelocity.Length() + vessel.AngularVelocity.Length() * reach;
 
             _renderer.Shadows.Movers.Add((_origin.ToLocal(vessel.CenterOfMass), (float)reach, (float)(speed * _clock.FrameTime.DeltaTime)));
+
+        }
+
+        foreach (var (position, moved) in _sites.Moving) {
+
+            _renderer.Shadows.Movers.Add((_origin.ToLocal(position), PadPartReach, (float)moved));
 
         }
 

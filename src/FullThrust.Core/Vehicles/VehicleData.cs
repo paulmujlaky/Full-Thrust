@@ -335,13 +335,16 @@ public sealed class StageData {
 
 public sealed class SequenceActionData {
 
-    // ignite, shutdown, release, separate, jettison, deploy, mode.
+    // ignite, shutdown, release, separate, jettison, deploy, mode, pad.
     public string Do { get; set; } = "";
 
     public string? Stage { get; set; }
 
-    // jettison and deploy: the group. mode: the engine mode's name.
+    // jettison and deploy: the group. mode: the engine mode's name. pad: the channel of the launch mount, if it has it.
     public string? Group { get; set; }
+
+    // pad: where the channel goes, 0 to 1.
+    public double To { get; set; } = 1;
 
     // Seconds after the step is pressed.
     public double Delay { get; set; }

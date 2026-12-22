@@ -220,6 +220,12 @@ public class FlightTests {
 
         vessel.Controls.Throttle = 1;
 
+        // The first step only works the pad.
+        Assert.True(simulation.Stage(vessel));
+        Run(4);
+
+        Assert.Equal(0, vessel.Thrust);
+
         Assert.True(simulation.Stage(vessel));
         Run(4);
 
@@ -284,6 +290,8 @@ public class FlightTests {
         // Advancing the launch sequence with zero throttle arms the stage without spooling or firing engines.
         vessel.Controls.Throttle = 0;
 
+        // The pad's own step comes first.
+        Assert.True(simulation.Stage(vessel));
         Assert.True(simulation.Stage(vessel));
         Run(2);
 
@@ -478,6 +486,7 @@ public class FlightTests {
 
         stack.Controls.Throttle = 1;
         simulation.Stage(stack);
+        simulation.Stage(stack);
         Fly(simulation, 4);
         simulation.Stage(stack);
         Fly(simulation, 130);
@@ -554,6 +563,7 @@ public class FlightTests {
         var (simulation, stack, _) = OnPad(Load("starship-v3.json"));
 
         stack.Controls.Throttle = 1;
+        Assert.True(simulation.Stage(stack));
         Assert.True(simulation.Stage(stack));
         Fly(simulation, 4);
         Assert.True(simulation.Stage(stack));

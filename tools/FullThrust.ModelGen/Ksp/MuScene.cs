@@ -69,6 +69,9 @@ public sealed class MuModelBuilder {
     // Least roughness a fully metallic surface is given.
     private const float MirrorFloor = 0.32f;
 
+    // Least share of a smoothness map that is kept.
+    private const float DullFloor = 0.45f;
+
     public MuModelBuilder(int maxTexture) {
 
         _maxTexture = maxTexture;
@@ -176,11 +179,23 @@ public sealed class MuModelBuilder {
 
             var source = scene.File.Materials[index];
 
-            string? Slot(string name) => source.Textures.TryGetValue(name, out var slot) && slot.Texture >= 0 && slot.Texture < scene.File.Textures.Count
-                ? Path.Combine(scene.Folder, scene.File.Textures[slot.Texture] + ".dds")
-                : null;
+            string? Slot(string name) {
 
-            result = new MaterialData { Name = source.Name, Metallic = 1, Roughness = 1 };
+                if (!source.Textures.TryGetValue(name, out var slot) || slot.Texture < 0 || slot.Texture >= scene.File.Textures.Count) {
+
+                    return null;
+
+                }
+
+                var path = Path.Combine(scene.Folder, scene.File.Textures[slot.Texture]);
+
+                return System.IO.File.Exists(path + ".dds") ? path + ".dds" : path + ".png";
+
+            }
+
+            var cutOut = source.Shader.Contains("Alpha", StringComparison.Ordinal);
+
+            result = new MaterialData { Name = source.Name, Metallic = 1, Roughness = 1, AlphaMode = cutOut ? AlphaMode.Mask : AlphaMode.Opaque };
 
             if (source.Colors.TryGetValue("_Color", out var tint)) {
 
@@ -194,7 +209,7 @@ public sealed class MuModelBuilder {
 
             if (color is not null && System.IO.File.Exists(color)) {
 
-                result.BaseColorTexture = Texture(color, "color", () => BaseColor(color));
+                result.BaseColorTexture = Texture(color, cutOut ? "cutout" : "color", () => BaseColor(color, cutOut));
 
             }
 
@@ -204,7 +219,11 @@ public sealed class MuModelBuilder {
 
             }
 
-            if (mask is not null && System.IO.File.Exists(mask)) {
+            if (mask is not null && mask.Contains("MetallicSmoothness", StringComparison.Ordinal) && System.IO.File.Exists(mask)) {
+
+                result.MetallicRoughnessTexture = Texture($"{mask}|{source.Name}", "finish", () => UnityFinish(mask, source.Floats.GetValueOrDefault("_Metalness", 1), smoothness));
+
+            } else if (mask is not null && System.IO.File.Exists(mask)) {
 
                 // SEP's PackedMask keeps metal in red, smoothness in green and occlusion in blue; its PackedAO shader keeps
                 // metal in red and occlusion in green, with smoothness in the colour map's alpha as stock KSP shaders do.
@@ -244,11 +263,13 @@ public sealed class MuModelBuilder {
 
     }
 
-    private TextureData BaseColor(string path) {
+    private DdsImage Load(string path) => path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? DdsImage.LoadPng(path, _maxTexture) : DdsImage.Load(path, _maxTexture);
 
-        var image = DdsImage.Load(path, _maxTexture);
+    private TextureData BaseColor(string path, bool keepAlpha) {
 
-        for (var i = 3; i < image.Pixels.Length; i += 4) {
+        var image = Load(path);
+
+        for (var i = 3; !keepAlpha && i < image.Pixels.Length; i += 4) {
 
             image.Pixels[i] = 255;
 
@@ -258,21 +279,43 @@ public sealed class MuModelBuilder {
 
     }
 
-    // KSP normal maps keep x in alpha and y in green; z is rebuilt. Mirroring the model's z leaves tangent-space normals as they are.
+    // KSP normal maps keep x in alpha and y in green, plain ones x in red; z is rebuilt. Mirroring the model's z leaves tangent-space normals as they are.
     private TextureData Normal(string path) {
 
-        var image = DdsImage.Load(path, _maxTexture);
+        var image = Load(path);
         var pixels = image.Pixels;
+        var xAt = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? 0 : 3;
 
         for (var i = 0; i < pixels.Length; i += 4) {
 
-            var x = pixels[i + 3] / 255f * 2 - 1;
+            var x = pixels[i + xAt] / 255f * 2 - 1;
             var y = pixels[i + 1] / 255f * 2 - 1;
             var z = MathF.Sqrt(MathF.Max(1 - x * x - y * y, 0));
 
             pixels[i] = (byte)MathF.Round((x * 0.5f + 0.5f) * 255);
             pixels[i + 1] = (byte)MathF.Round((y * 0.5f + 0.5f) * 255);
             pixels[i + 2] = (byte)MathF.Round((z * 0.5f + 0.5f) * 255);
+            pixels[i + 3] = 255;
+
+        }
+
+        return new TextureData { Name = Path.GetFileNameWithoutExtension(path), Width = image.Width, Height = image.Height, Pixels = pixels, Srgb = false };
+
+    }
+
+    // Unity's own packing: metal in red, smoothness in alpha, each scaled by the material. A scale of none would leave steel as dull as chalk.
+    private TextureData UnityFinish(string path, float metalness, float smoothness) {
+
+        var image = Load(path);
+        var pixels = image.Pixels;
+
+        for (var i = 0; i < pixels.Length; i += 4) {
+
+            var metal = (byte)(pixels[i] * metalness);
+
+            pixels[i + 1] = (byte)MathF.Max(255 - pixels[i + 3] * MathF.Max(smoothness, DullFloor), MirrorFloor * metal);
+            pixels[i + 2] = metal;
+            pixels[i] = 255;
             pixels[i + 3] = 255;
 
         }

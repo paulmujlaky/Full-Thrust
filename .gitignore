@@ -22,3 +22,6 @@ cache/
 
 # Third-party asset sources kept for private use (see tools/FullThrust.ModelGen)
 external/
+
+# Pad B models converted from F3's GSE, all rights reserved (ModelGen pad-b)
+data/models/site/pad-b/

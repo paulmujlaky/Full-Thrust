@@ -4,6 +4,9 @@ namespace FullThrust.Assets.Tests;
 
 public class SiteStructureTests {
 
+    // Built by each developer from a mod that may not be redistributed, so a fresh clone lacks them.
+    private const string Private = "site/pad-b/";
+
     [Fact]
     public void SiteStructuresLoadAndStandOnTheirPlateau() {
 
@@ -15,13 +18,31 @@ public class SiteStructureTests {
 
         foreach (var (site, structure) in structures) {
 
-            var model = GltfModelLoader.Load(Path.Combine(AppContext.BaseDirectory, "data", "models", structure.Model));
+            Assert.Equal(3, structure.Position.Length);
+            Assert.True(structure.Count > 0);
+            Assert.True(Math.Sqrt(structure.Position[0] * structure.Position[0] + structure.Position[2] * structure.Position[2]) < site.Radius, $"{structure.Model} is off {site.Name}'s level ground.");
+
+            foreach (var motion in structure.Motions) {
+
+                Assert.Contains(site.Mount!.Channels, c => c.Name == motion.Channel);
+                Assert.True(motion.Axis.Any(a => a != 0), $"{structure.Model} turns about nothing.");
+
+            }
+
+            var file = Path.Combine(AppContext.BaseDirectory, "data", "models", structure.Model);
+
+            if (structure.Model.StartsWith(Private, StringComparison.Ordinal) && !File.Exists(file)) {
+
+                continue;
+
+            }
+
+            var model = GltfModelLoader.Load(file);
 
             Assert.True(model.TriangleCount > 0, structure.Model);
-            Assert.InRange(model.BoundsMin.Y, -0.1f, 0.1f);
 
-            Assert.Equal(3, structure.Position.Length);
-            Assert.True(Math.Sqrt(structure.Position[0] * structure.Position[0] + structure.Position[2] * structure.Position[2]) < site.Radius, $"{structure.Model} is off {site.Name}'s level ground.");
+            // Nothing hangs below the terrain further than a foundation would.
+            Assert.True(structure.Position[1] + model.BoundsMin.Y > -3, $"{structure.Model} reaches {structure.Position[1] + model.BoundsMin.Y:F1} m.");
 
         }
 

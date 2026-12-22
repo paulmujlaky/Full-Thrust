@@ -91,4 +91,7 @@ public struct ModelInstance {
     // Ice and heat on a stage's skin, packed for the mesh shader; zero for none.
     public int3 Skin;
 
+    // Times its own height the model is drawn out by; zero leaves it be.
+    public float Stretch;
+
 }

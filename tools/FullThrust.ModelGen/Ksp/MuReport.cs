@@ -34,6 +34,18 @@ public static class MuReport {
 
         }
 
+        foreach (var (node, clip) in file.Root.Descendants().SelectMany(n => n.Clips.Select(c => (n, c)))) {
+
+            Console.WriteLine($"  clip '{clip.Name}' on {node.Name}");
+
+            foreach (var curve in clip.Curves) {
+
+                Console.WriteLine($"    {curve.Path} {curve.Property}: {string.Join(" ", curve.Keys.Select(k => $"{k.X:F2}={k.Y:F4}"))}");
+
+            }
+
+        }
+
         Walk(file.Root, 0, depth);
 
     }

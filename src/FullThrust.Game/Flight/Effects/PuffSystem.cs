@@ -8,7 +8,7 @@ using FullThrust.Game.Flight.Exhaust;
 
 namespace FullThrust.Game.Flight.Effects;
 
-// Mirrors Puff in Shaders/puff.vert (std430, 64 bytes).
+// Mirrors Puff in Shaders/puff_common.glsl (std430, 80 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPuff {
 
@@ -24,15 +24,18 @@ public struct GpuPuff {
     // xyz the way it was thrown, in render space; w how much longer than wide it is drawn.
     public float4 Drift;
 
+    // rgb light of its own, w 1 for thrown water.
+    public float4 Glow;
+
 }
 
 // Everything loose around a vessel: dust and steam off the ground, cold vapor along the tanks, ice shaken off them, and propellant vented overboard.
-public sealed class PuffSystem {
+public sealed partial class PuffSystem {
 
-    public const int Capacity = 1536;
+    public const int Capacity = 5120;
 
     private const int DustCapacity = 700;
-    private const int FlakeCapacity = 1100;
+    private const int FlakeCapacity = Capacity - 450;
 
     // Largest step the motion stays sensible over; warp beyond it clears the air.
     private const double LongestStep = 0.25;
@@ -83,6 +86,16 @@ public sealed class PuffSystem {
         public float Seed;
         public float3 Albedo;
         public bool Solid;
+
+        // The launch pad whose walls and floors it runs along.
+        public LaunchPad? Pad;
+        public bool Water;
+
+        // How brightly it burns when thrown, 0 to 1.
+        public float Heat;
+
+        // Rate at which a lingering cloud loses its lift, per second; it goes on spreading as it hangs.
+        public float Cooling;
 
     }
 
@@ -148,6 +161,7 @@ public sealed class PuffSystem {
             TrackVessels(deltaTime);
             Move(deltaTime, time);
             KickUpGround(deltaTime, time);
+            WorkPads(deltaTime, time, camera);
 
             foreach (var vessel in _simulation.Vessels) {
 
@@ -215,8 +229,11 @@ public sealed class PuffSystem {
     private void Move(double deltaTime, double time) {
 
         var kept = 0;
+        var crowding = Math.Clamp((_padCount - TrenchCapacity * 0.75) / (TrenchCapacity * 0.25), 0, 1);
 
         _dustCount = 0;
+        _padCount = 0;
+        _waterCount = 0;
 
         for (var i = 0; i < _count; i++) {
 
@@ -255,7 +272,28 @@ public sealed class PuffSystem {
             puff.Radius += (float)(puff.Growth * deltaTime);
             puff.Growth *= (float)Math.Exp(-deltaTime * 0.7);
 
-            if (puff.Vessel is null) {
+            if (puff.Cooling > 0) {
+
+                puff.Weight *= (float)Math.Exp(-puff.Cooling * deltaTime);
+                puff.Radius += (float)(Spread * deltaTime);
+
+                // Room for fresh smoke comes from the oldest.
+                puff.Age += (float)(puff.Age > 8 ? 5 * crowding * deltaTime : 0);
+
+            }
+
+            if (puff.Pad is not null) {
+
+                if (!RunAlongPad(ref puff, deltaTime)) {
+
+                    continue;
+
+                }
+
+                _padCount += puff.Water ? 0 : 1;
+                _waterCount += puff.Water ? 1 : 0;
+
+            } else if (puff.Vessel is null) {
 
                 var height = puff.Position.Length();
                 var floor = puff.Floor + puff.Radius * 0.35;
@@ -296,6 +334,14 @@ public sealed class PuffSystem {
     private void KickUpGround(double deltaTime, double time) {
 
         foreach (var strike in _exhaust.Strikes) {
+
+            if (strike.Trench is { } pad) {
+
+                FillTrench(pad, strike, deltaTime);
+
+                continue;
+
+            }
 
             var body = _bodies[strike.Body];
             var toFixed = doubleQuat.Conjugate(body.RotationAt(time));
@@ -554,16 +600,24 @@ public sealed class PuffSystem {
             var local = _origin.ToLocal(world);
             var distance = (local - eye).Length();
             var age = puff.Age / puff.Life;
-            var fade = puff.Solid ? Math.Min((1 - age) * 5, 1) : Math.Min(puff.Age / 0.25f, 1) * (1 - age) * (ground ? 1 + age : 1 - age * 0.5f);
+            var fade = puff.Solid || puff.Water ? Math.Min((1 - age) * 5, 1) : Math.Min(puff.Age / 0.25f, 1) * (1 - age) * (ground ? 1 + age : 1 - age * 0.5f);
 
             var gpu = new GpuPuff {
 
                 PositionRadius = new float4(local, puff.Radius),
                 AlbedoOpacity = new float4(puff.Albedo, puff.Opacity * fade),
-                Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground ? 1 : 0),
+                Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground && !puff.Water ? 1 : 0),
                 Drift = ground ? new float4(SpaceMath.ToFloat(_bodies[puff.Body].RotationAt(time) * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : default,
+                Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * FireFade)), puff.Water ? 1 : 0),
 
             };
+
+            // Water is drawn out along the way it falls now, not the way it was thrown.
+            if (puff.Water) {
+
+                gpu.Drift = new float4(SpaceMath.ToFloat(_bodies[puff.Body].RotationAt(time) * double3.NormalizeOrZero(puff.Velocity)), (float)Math.Min(puff.Velocity.Length() / 6, 3));
+
+            }
 
             if (IsBehind(columns, eye, local, distance)) {
 
@@ -614,7 +668,9 @@ public sealed class PuffSystem {
         }
 
         _puffs[_count++] = puff;
-        _dustCount += puff.Vessel is null ? 1 : 0;
+        _dustCount += puff.Vessel is null && puff.Pad is null ? 1 : 0;
+        _padCount += puff.Pad is not null && !puff.Water ? 1 : 0;
+        _waterCount += puff.Water ? 1 : 0;
 
     }
 

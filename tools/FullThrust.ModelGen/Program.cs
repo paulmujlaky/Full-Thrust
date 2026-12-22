@@ -4,7 +4,7 @@ using FullThrust.Assets;
 using FullThrust.ModelGen;
 using FullThrust.ModelGen.Vehicles;
 
-// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json]] | vehicles [id]  | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
+// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json]] | vehicles [id] | pad-b [model prefix] | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
 var repository = FindRepository();
 var modelsRoot = Path.Combine(repository, "data", "models");
 
@@ -63,6 +63,15 @@ if (args.Length >= 2 && args[0] == "mu-nodes") {
 if (args.Length >= 1 && args[0] == "vehicles") {
 
     VehicleModels.Build(Path.Combine(repository, "data", "vehicles"), modelsRoot, args.Length >= 2 ? args[1] : null);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "pad-b") {
+
+    // Converts Pad B from the mod unpacked in external/f3s-gse (https://github.com/f346-KSP/F3s-GSE).
+    PadB.Build(Path.Combine(repository, "external", "f3s-gse", "F3s-GSE", "Game Data"), modelsRoot, args.Length >= 2 ? args[1] : "");
 
     return;
 

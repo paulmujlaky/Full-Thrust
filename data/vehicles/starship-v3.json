@@ -137,8 +137,18 @@
     }
   ],
   "sequence": [
+    // The water runs before ignition while the ship's arm swings clear, and stops once the vehicle is away.
+    { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water" }, { "do": "pad", "group": "ship-arm" } ] },
     { "name": "Engine start", "actions": [ { "do": "ignite", "stage": "booster" } ] },
-    { "name": "Liftoff", "actions": [ { "do": "release" } ] },
+    {
+      "name": "Liftoff",
+      "actions": [
+        { "do": "pad", "group": "clamps" },
+        { "do": "pad", "group": "booster-qd" },
+        { "do": "release", "delay": 0.5 },
+        { "do": "pad", "group": "water", "to": 0, "delay": 25 }
+      ]
+    },
     // Hot staging: the ship lights while five booster engines still burn, then pushes the booster away and keeps climbing; the pilot stays with the booster.
     {
       "name": "Hot staging",

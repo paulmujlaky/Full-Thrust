@@ -35,37 +35,72 @@
           { "covers": ["BroadleafForest", "Wetland", "Mangrove"], "texture": "brown_mud_leaves_01", "tileSize": 3, "relief": 0.03, "color": [0.055, 0.047, 0.033] }
         ],
         "sites": [ {
-          "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 160, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
-          // Kept clear of plants and rocks: the pad apron, and the access strip along its crawler lane.
+          "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 640, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          // Kept clear of plants and rocks: the pad's platform and the tank farm behind it.
           "clearings": [
-            { "points": [[0, 0]], "radius": 105, "blend": 30 },
-            { "points": [[60, -17], [1500, -17]], "radius": 9, "blend": 8 }
+            { "points": [[-40, 20]], "radius": 200, "blend": 30 },
+            { "points": [[-90, -80], [-150, -240], [-280, -410]], "radius": 125, "blend": 30 }
           ],
-          // Models in data/models/site, regenerated from data/models/recipes-site.json; the tower's arm reaches towards the pad centre.
+          // Pad B, converted from the F3's GSE mod by ModelGen pad-b, which prints this layout. x runs east from the tower to the mount, z south along the trench.
           "structures": [
-            { "name": "Service Tower", "model": "site/service-tower.glb", "position": [-22, 0, 0] },
-            { "model": "site/work-light.glb", "position": [-8, 0, 12] },
-            { "model": "site/work-light.glb", "position": [-8, 0, -12] },
-            { "model": "site/work-light.glb", "position": [14, 0, 14] },
-            { "model": "site/work-light.glb", "position": [14, 0, -14] },
-            { "model": "site/utility-box.glb", "position": [-26.5, 0, 6], "yawDeg": 180 },
-            { "model": "site/utility-box.glb", "position": [-25.9, 0, 6], "yawDeg": 180 },
-            { "model": "site/generator.glb", "position": [-16, 0, 7], "yawDeg": 30 },
-            { "model": "site/gas-bottle.glb", "position": [-28, 0, -7] },
-            { "model": "site/gas-bottle.glb", "position": [-28.4, 0, -7.3] },
-            { "model": "site/gas-bottle.glb", "position": [-27.7, 0, -7.5] },
-            { "model": "site/barrel.glb", "position": [-30, 0, -6] },
-            { "model": "site/barrel.glb", "position": [-30.6, 0, -5.6], "yawDeg": 40 },
-            { "model": "site/barrel.glb", "position": [-30.3, 0, -6.6], "yawDeg": 75 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, -5.6], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, -4], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, -2.4], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, -0.8], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, 0.8], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, 2.4], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, 4], "yawDeg": 90 },
-            { "model": "site/concrete-barrier.glb", "position": [-40, 0, 5.6], "yawDeg": 90 }
-          ]
+            { "name": "Launch Site", "model": "site/pad-b/ground.glb", "position": [0, 1.94, 0] },
+            { "name": "Launch Mount", "model": "site/pad-b/mount.glb", "position": [0, 0, 0] },
+            { "name": "Launch Tower", "model": "site/pad-b/tower.glb", "position": [-33, 12.1, 0] },
+            { "name": "Hold-down Arm", "model": "site/pad-b/clamp.glb", "position": [0.003, 23.728, -6.724], "count": 20, "motions": [ { "channel": "clamps", "axis": [-1, 0, 0], "degrees": 38.7 } ] },
+            { "name": "Hold-down Strut", "model": "site/pad-b/clamp-strut.glb", "position": [0.005, 23.668, -9.408], "count": 20, "motions": [ { "channel": "clamps", "axis": [-1, 0, 0], "degrees": 27.3 } ] },
+            { "name": "Booster Quick Disconnect A", "model": "site/pad-b/booster-qd-hood-a.glb", "position": [2.363, 28.358, -7.208], "motions": [ { "channel": "booster-qd", "axis": [-0.954, 0, -0.3], "degrees": 34.8 } ] },
+            { "name": "Booster Quick Disconnect B", "model": "site/pad-b/booster-qd-hood-b.glb", "position": [7.586, 28.358, 0.06], "motions": [ { "channel": "booster-qd", "axis": [0, 0, -1], "degrees": 34.8 } ] },
+            { "name": "Quick Disconnect Door A", "model": "site/pad-b/booster-qd-door-b.glb", "position": [2.358, 31.379, -7.047], "motions": [ { "channel": "booster-qd", "axis": [0.953, 0, 0.304], "degrees": 63.6 } ] },
+            { "name": "Quick Disconnect Door B", "model": "site/pad-b/booster-qd-door-a.glb", "position": [7.431, 31.379, 0.105], "motions": [ { "channel": "booster-qd", "axis": [0, 0, 1], "degrees": 63.6 } ] },
+            { "name": "Ship Quick Disconnect Base", "model": "site/pad-b/ship-qd-base.glb", "position": [-38.406, 92.487, 5.435] },
+            // Turned from how the mod parks it, so its plate meets the hull's centreline.
+            { "name": "Ship Quick Disconnect Arm", "model": "site/pad-b/ship-qd-arm.glb", "position": [-38.406, 92.487, 5.435], "yawDeg": 4.4, "motions": [ { "channel": "ship-arm", "axis": [0, -1, 0], "degrees": 60 } ] },
+            { "name": "Chopstick Pulleys", "model": "site/pad-b/arms-pulleys.glb", "position": [-33, 12.1, 0] },
+            { "name": "Chopstick Cables", "model": "site/pad-b/arms-cables.glb", "position": [-21.735, 155.069, -0.167], "motions": [ { "channel": "arms-lower", "stretch": 22.58 } ] },
+            { "name": "Chopstick Carriage", "model": "site/pad-b/arms-carriage.glb", "position": [-20.879, 139.256, 0.015], "motions": [ { "channel": "arms-lower", "travel": [0, -103, 0] } ] },
+            { "name": "Left Chopstick", "model": "site/pad-b/arm-left.glb", "position": [-20.879, 139.256, 0.015], "motions": [ { "channel": "arms-lower", "travel": [0, -103, 0] }, { "channel": "arms-close", "degrees": 56 } ] },
+            { "name": "Right Chopstick", "model": "site/pad-b/arm-right.glb", "position": [-20.879, 139.256, 0.015], "motions": [ { "channel": "arms-lower", "travel": [0, -103, 0] }, { "channel": "arms-close", "degrees": -56 } ] }
+          ],
+          "mount": {
+            // The booster's base ring is 0.838 m above its nozzles and sits on the mount's ring at 24.49 m.
+            "height": 23.65,
+            "channels": [
+              { "name": "water", "label": "Water deluge", "seconds": 4 },
+              { "name": "ship-arm", "label": "Ship arm away", "seconds": 12 },
+              { "name": "clamps", "seconds": 1.25 },
+              { "name": "booster-qd", "seconds": 2.1 },
+              { "name": "arms-close", "label": "Chopsticks closed", "seconds": 25 },
+              { "name": "arms-lower", "label": "Chopsticks lowered", "seconds": 90 }
+            ],
+            "trench": { "halfWidth": 7.7, "halfLength": 48, "cover": 13.9, "floor": 2, "ridge": 12.5, "rim": 12.1, "deck": 28.5, "deckHalf": [7.9, 7.7] },
+            "solids": [
+              // The ring the booster rests on, then the deck round it.
+              { "min": [-7, 21, -7], "max": [-4, 23.6, 7] },
+              { "min": [4, 21, -7], "max": [7, 23.6, 7] },
+              { "min": [-4, 21, -7], "max": [4, 23.6, -4] },
+              { "min": [-4, 21, 4], "max": [4, 23.6, 7] },
+              { "min": [-9.9, 20, -10.6], "max": [-6.3, 28.4, 10.6] },
+              { "min": [6.3, 20, -10.6], "max": [9.9, 28.4, 10.6] },
+              { "min": [-6.3, 20, -10.6], "max": [6.3, 28.4, -6.3] },
+              { "min": [-6.3, 20, 6.3], "max": [6.3, 28.4, 10.6] },
+              // Its legs, and the platform on either side and end of the trench.
+              { "min": [-9.9, 12.1, -14], "max": [-7.7, 20, 14] },
+              { "min": [7.7, 12.1, -14], "max": [9.9, 20, 14] },
+              { "min": [-170, 0, -100], "max": [-7.7, 12.1, 100] },
+              { "min": [7.7, 0, -60], "max": [45, 12.1, 90] },
+              { "min": [-7.7, 0, -85], "max": [7.7, 12.1, -48] },
+              { "min": [-7.7, 0, 48], "max": [7.7, 12.1, 130] },
+              { "min": [-290, 0, -470], "max": [-110, 12.1, -100] },
+              { "min": [-39.1, 12.1, -6.1], "max": [-26.9, 162, 6.1], "yawDeg": 45 }
+            ],
+            // The tower's vent, the ship's connection and the booster's two.
+            "vents": [
+              { "position": [-47.5, 87.6, -1.8] },
+              { "position": [-6.5, 98, 0.5], "channel": "ship-arm" },
+              { "position": [6, 31.4, 0.1], "channel": "booster-qd" },
+              { "position": [1.9, 31.4, -5.8], "channel": "booster-qd" }
+            ]
+          }
         } ],
         "canopyAlbedo": [0.042, 0.068, 0.026],
         "scatter": "earth.json",

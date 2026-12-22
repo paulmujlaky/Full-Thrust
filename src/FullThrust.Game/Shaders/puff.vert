@@ -11,6 +11,7 @@ layout(location = 4) flat out vec3 vSun;
 layout(location = 5) flat out vec3 vAmbient;
 layout(location = 6) flat out vec3 vGlow;
 layout(location = 7) flat out vec3 vGlowDirection;
+layout(location = 8) flat out vec4 vOwn;
 
 void main() {
 
@@ -63,6 +64,7 @@ void main() {
     vCorner = corner;
     vAlbedoOpacity = vec4(puff.albedoOpacity.rgb, puff.albedoOpacity.a * cover);
     vLook = puff.look;
+    vOwn = puff.glow;
     vCenterRadius = vec4(center, drawn);
     vSun = KeyIlluminanceAt(center);
     vAmbient = 0.5 * (AmbientIrradiance(center, frame.ambientUp.xyz) + AmbientIrradiance(center, -frame.ambientUp.xyz));

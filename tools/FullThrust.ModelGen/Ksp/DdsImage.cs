@@ -1,3 +1,5 @@
+using Brutal.StbApi;
+
 namespace FullThrust.ModelGen.Ksp;
 
 // A DXT1 or DXT5 texture decoded to RGBA8, taken from the largest mip level no bigger than a size limit.
@@ -67,6 +69,50 @@ public sealed class DdsImage {
                         block.Slice((y * 4 + x) * 4, 4).CopyTo(pixels.AsSpan(((by * 4 + y) * width + bx * 4 + x) * 4, 4));
 
                     }
+
+                }
+
+            }
+
+        }
+
+        return new DdsImage { Width = width, Height = height, Pixels = pixels };
+
+    }
+
+    // A PNG brought to the same row order and size limit; its sizes are powers of two.
+    public static DdsImage LoadPng(string path, int maxSize) {
+
+        using var image = Stb.Load(path, 4);
+
+        var step = 1;
+
+        while (Math.Max(image.Width, image.Height) / step > maxSize) {
+
+            step *= 2;
+
+        }
+
+        var source = image.AsSpan();
+        var width = image.Width / step;
+        var height = image.Height / step;
+        var pixels = new byte[width * height * 4];
+
+        for (var y = 0; y < height; y++) {
+
+            for (var x = 0; x < width; x++) {
+
+                for (var c = 0; c < 4; c++) {
+
+                    var sum = 0;
+
+                    for (var k = 0; k < step * step; k++) {
+
+                        sum += source[(((height - 1 - y) * step + k / step) * image.Width + x * step + k % step) * 4 + c];
+
+                    }
+
+                    pixels[(y * width + x) * 4 + c] = (byte)(sum / (step * step));
 
                 }
 

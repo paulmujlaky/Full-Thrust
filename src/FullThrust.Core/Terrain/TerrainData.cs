@@ -122,6 +122,101 @@ public sealed class SiteData {
     // Models stood on the graded ground: towers, lights and service equipment.
     public List<StructureData> Structures { get; set; } = [];
 
+    // The launch mount at the site's centre; without one a vehicle stands on the ground.
+    public LaunchMountData? Mount { get; set; }
+
+}
+
+// What a vehicle launches from. Its positions share the structures' frame.
+public sealed class LaunchMountData {
+
+    // Metres over the site at which a vehicle's own y = 0 stands.
+    public double Height { get; set; }
+
+    public List<PadChannelData> Channels { get; set; } = [];
+
+    public FlameTrenchData? Trench { get; set; }
+
+    public List<SolidData> Solids { get; set; } = [];
+
+    // Where cold vapour leaves the tower and its lines while a vehicle stands loaded.
+    public List<PadVentData> Vents { get; set; } = [];
+
+}
+
+public sealed class PadVentData {
+
+    public double[] Position { get; set; } = [0, 0, 0];
+
+    // The moving part whose leaving shuts it, if any.
+    public string? Channel { get; set; }
+
+}
+
+// Something on the pad that runs between 0 and 1: a moving part, or the water.
+public sealed class PadChannelData {
+
+    public string Name { get; set; } = "";
+
+    // Shown on the flight panel, for the pilot to work by hand, when it has one.
+    public string? Label { get; set; }
+
+    // Seconds from one end to the other.
+    public double Seconds { get; set; } = 1;
+
+    public double Start { get; set; }
+
+}
+
+// A trench along the frame's z that splits the exhaust at a ridge under the mount and lets it out at both ends.
+public sealed class FlameTrenchData {
+
+    public double HalfWidth { get; set; }
+
+    public double HalfLength { get; set; }
+
+    // How far the mount roofs it over to either side of the ridge.
+    public double Cover { get; set; }
+
+    public double Floor { get; set; }
+
+    public double Ridge { get; set; }
+
+    // Top of the trench's walls.
+    public double Rim { get; set; }
+
+    // The mount's water-fed deck: its height and half-sizes.
+    public double Deck { get; set; }
+
+    public double[] DeckHalf { get; set; } = [0, 0];
+
+}
+
+// A solid box: its lowest and highest corners before a turn about the up axis through its middle.
+public sealed class SolidData {
+
+    public double[] Min { get; set; } = [0, 0, 0];
+
+    public double[] Max { get; set; } = [0, 0, 0];
+
+    public double YawDeg { get; set; }
+
+}
+
+// How a pad channel moves a structure: a turn about its own origin, a slide, or a stretch of its height, each in full at 1.
+public sealed class StructureMotionData {
+
+    public string Channel { get; set; } = "";
+
+    public double[] Axis { get; set; } = [0, 1, 0];
+
+    public double Degrees { get; set; }
+
+    public double[] Travel { get; set; } = [0, 0, 0];
+
+    // Times its own height it grows by.
+    public double Stretch { get; set; }
+
 }
 
 // A model placed in its site's frame, the one clearings use: x and z across the ground, y up, metres from the site centre.
@@ -137,6 +232,11 @@ public sealed class StructureData {
 
     // Turn about the site's up axis.
     public double YawDeg { get; set; }
+
+    // Copies placed evenly round the site's centre.
+    public int Count { get; set; } = 1;
+
+    public List<StructureMotionData> Motions { get; set; } = [];
 
 }
 

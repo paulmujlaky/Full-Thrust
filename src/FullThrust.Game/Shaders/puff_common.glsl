@@ -5,6 +5,7 @@ struct Puff {
     vec4 albedoOpacity;
     vec4 look;
     vec4 drift;
+    vec4 glow;
 
 };
 
