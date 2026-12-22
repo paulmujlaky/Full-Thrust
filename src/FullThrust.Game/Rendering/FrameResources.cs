@@ -4,6 +4,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
 using FullThrust.Game.Terrain;
@@ -119,6 +120,17 @@ public struct FrameUniforms {
 
     // x: 1 when the cloud march ran last frame, so CloudDistance holds what it saw and passes behind cloud may skip their shading; y: frames old its texels may be; z: time warp.
     public float4 CloudCover;
+
+    // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
+    public PlumeVectors Plumes;
+    public float4 PlumeCount;
+
+}
+
+[InlineArray(ExhaustSystem.MaxColumnMotions * 4)]
+public struct PlumeVectors {
+
+    private float4 _element;
 
 }
 

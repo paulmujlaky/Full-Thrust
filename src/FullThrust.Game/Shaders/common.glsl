@@ -95,6 +95,10 @@ layout(set = 0, binding = 0) uniform Frame {
     // x: 1 when the cloud march ran last frame, so cloudDistance holds what it saw; y: frames old its texels may be (interleaved, each is marched every fourth); z: time warp, simulated seconds per real second.
     vec4 cloudCover;
 
+    // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
+    vec4 plumes[16];
+    vec4 plumeCount;
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;

@@ -28,6 +28,30 @@ public struct Pose {
 
 }
 
+// What exhaust does to the two ends of a stage.
+public struct EndState {
+
+    // Momentum flux of the gas striking each end this step, in pascals.
+    public double Fore;
+    public double Aft;
+
+    // 0 cold to 1 glowing.
+    public double ForeHeat;
+    public double AftHeat;
+
+}
+
+// Ice on the skin of one tank.
+public struct FrostState {
+
+    // 0 bare to 1 fully crusted.
+    public double Amount;
+
+    // Height in the vehicle frame that the liquid reached, and the ice formed up to.
+    public double Line;
+
+}
+
 public struct VesselControls {
 
     public double Throttle;
@@ -79,6 +103,9 @@ public enum VesselSituation {
 // all of them keep the vehicle's frame, so a placed engine or part never changes coordinates.
 public sealed class Vessel {
 
+    // Metres over which ice thins from whole to none below its edge.
+    public const double FrostFade = 14;
+
     public Vessel(VehicleDefinition vehicle, int spawn, int id, string name) {
 
         Vehicle = vehicle;
@@ -92,6 +119,9 @@ public sealed class Vessel {
         Engines = new EngineState[vehicle.Engines.Length];
         StageLit = new bool[vehicle.Stages.Length];
         StageMode = new int[vehicle.Stages.Length];
+        ReserveOpen = new bool[vehicle.Stages.Length];
+        Wash = new EndState[vehicle.Stages.Length];
+        Frost = new FrostState[vehicle.Tanks.Length];
         GroupTarget = new double[vehicle.Groups.Length];
         GroupFraction = new double[vehicle.Groups.Length];
         Steer = new double[vehicle.Parts.Length];
@@ -138,6 +168,14 @@ public sealed class Vessel {
 
     public int[] StageMode { get; }
 
+    // Whether the engines may draw on the stage's reserve tanks.
+    public bool[] ReserveOpen { get; }
+
+    public EndState[] Wash { get; }
+
+    // By the vehicle's tank index.
+    public FrostState[] Frost { get; }
+
     // Per deploy group: where it is heading and how far it has got, 0 stowed to 1 deployed.
     public double[] GroupTarget { get; }
 
@@ -169,6 +207,18 @@ public sealed class Vessel {
 
     public doubleQuat SasTarget;
 
+    // Falling through air as a lone stage with its flaps out.
+    public bool Gliding;
+
+    // Direction through the air last step.
+    public double3 Heading;
+
+    // Left to turn freely after a separation until the pilot takes the stick.
+    public bool Adrift;
+
+    // Dumping the active stage's main tanks overboard.
+    public bool Venting;
+
     // Torque from the cold-gas thrusters this step, in the vehicle frame.
     public double3 RcsTorque;
 
@@ -176,6 +226,9 @@ public sealed class Vessel {
     public int NextStep;
 
     public bool HasSequence;
+
+    // Sequence actions waiting for their moment.
+    public List<(double Time, SequenceActionData Action)> Pending { get; } = [];
 
     // Where it is clamped, in the body's rotating frame.
     public int AnchorBody;
@@ -442,7 +495,7 @@ public sealed class Vessel {
                 var tank = vehicle.Tanks[t];
                 var column = (tank.Top - tank.Bottom) * Tanks[t] / tank.Capacity;
 
-                inertia.Add(InertiaTensor.SolidCylinder(Tanks[t], stage.Radius * 0.95, column));
+                inertia.Add(InertiaTensor.SolidCylinder(Tanks[t], tank.Radius * 0.95, column));
                 inertia.AddOffset(Tanks[t], LiquidCenter(t) - center);
 
             }
@@ -469,14 +522,40 @@ public sealed class Vessel {
 
     private static double3 DryCenter(StageDefinition stage) => new(0, stage.Base + (stage.Data.DryCenter ?? stage.Data.Length * 0.45), 0);
 
-    // The liquid settles on the tank's floor.
-    private double3 LiquidCenter(int tank) {
+    // Height of the liquid's surface in the vehicle frame.
+    public double LiquidTop(int tank) {
 
         var definition = Vehicle.Tanks[tank];
 
-        return new double3(0, definition.Bottom + (definition.Top - definition.Bottom) * Tanks[tank] / definition.Capacity * 0.5, 0);
+        return definition.Bottom + (definition.Top - definition.Bottom) * Tanks[tank] / definition.Capacity;
 
     }
+
+    // Height in the vehicle frame above which a tank's ice is gone. It sinks down the whole stage, so the upper tank clears first.
+    public double FrostEdge(int tank) {
+
+        var bottom = double.MaxValue;
+        var top = double.MinValue;
+
+        foreach (var t in Vehicle.Stages[Vehicle.Tanks[tank].Stage].Tanks) {
+
+            if (Vehicle.Tanks[t].Reserve) {
+
+                continue;
+
+            }
+
+            bottom = Math.Min(bottom, Vehicle.Tanks[t].Bottom);
+            top = Math.Max(top, Vehicle.Tanks[t].Top);
+
+        }
+
+        return bottom + (top + FrostFade - bottom) * Frost[tank].Amount;
+
+    }
+
+    // The liquid settles on the tank's floor.
+    private double3 LiquidCenter(int tank) => new(0, (Vehicle.Tanks[tank].Bottom + LiquidTop(tank)) * 0.5, 0);
 
     public double3 PartCenter(int part) => PartPoses[part].Position + PartPoses[part].Rotation * VehicleDefinition.Vector(Vehicle.Parts[part].Data.CenterOfMass, "centerOfMass");
 

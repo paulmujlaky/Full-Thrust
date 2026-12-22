@@ -7,6 +7,10 @@ layout(location = 1) in vec3 vNormal;
 layout(location = 2) in vec4 vTangent;
 layout(location = 3) in vec2 vUv;
 
+// xyz where on the model, w how far its surface faces up the model's axis.
+layout(location = 4) in vec4 vLocal;
+layout(location = 5) flat in ivec3 vSkin;
+
 #include "mesh_material.glsl"
 layout(set = 1, binding = 2) uniform sampler2D metallicRoughnessMap;
 layout(set = 1, binding = 3) uniform sampler2D normalMap;
@@ -39,6 +43,36 @@ float WearNoise(vec2 uv, float frequency) {
     float d = WearHash(next);
 
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+
+}
+
+float Unpack(int bits, int shift, int mask) {
+
+    return float((bits >> shift) & mask);
+
+}
+
+// Mirrors Vessel.FrostFade.
+const float FROST_FADE = 14.0;
+
+// Ice on one tank, unpacked from StageSkin: patchy crust from the tank's floor up to the line the liquid reached, breaking into scattered patches towards the edge that sinks down the stage.
+float TankFrost(int bits, vec3 local, float pattern) {
+
+    float amount = clamp((Unpack(bits, 0, 4095) / 32.0 - local.y) / FROST_FADE, 0.0, 1.0);
+
+    if (amount <= 0.004) {
+
+        return 0.0;
+
+    }
+
+    float line = Unpack(bits, 12, 4095) / 32.0;
+    float bottom = Unpack(bits, 24, 255) / 2.0;
+    float ragged = pattern - 0.5;
+    float band = smoothstep(0.0, 0.8, line - local.y + ragged * 1.8) * smoothstep(0.0, 0.5, local.y - bottom + ragged * 0.7);
+    float bare = 1.03 - 1.02 * amount;
+
+    return band * smoothstep(bare - 0.22, bare + 0.22, pattern);
 
 }
 
@@ -130,6 +164,36 @@ void main() {
 
         layers.clearCoat *= 1.0 - dull;
         layers.anisotropy *= 1.0 - dull;
+
+    }
+
+    if ((vSkin.x | vSkin.y) != 0) {
+
+        float broad = texture(cloudNoise, vLocal.xyz * vec3(0.110, 0.045, 0.110)).r;
+        float runs = texture(cloudNoise, vLocal.xyz * vec3(0.20, 0.05, 0.20) + 0.37).g;
+        float grain = texture(cloudNoise, vLocal.xyz * vec3(0.55, 0.40, 0.55) + 0.71).b;
+        float pattern = smoothstep(0.36, 0.70, broad * 0.25 + runs * 0.45 + grain * 0.30);
+
+        // Tiles insulate the tank and never ice over; only bare steel does.
+        float ice = max(TankFrost(vSkin.x, vLocal.xyz, pattern), TankFrost(vSkin.y, vLocal.xyz, pattern)) * smoothstep(0.35, 0.75, s.metallic) * mix(0.80, 1.0, smoothstep(0.3, 0.6, grain));
+
+        s.albedo = mix(s.albedo, vec3(0.80, 0.84, 0.88) * mix(0.70, 1.0, smoothstep(0.30, 0.75, runs * 0.6 + grain * 0.4)), ice);
+        s.roughness = mix(s.roughness, 0.80, ice);
+        s.metallic *= 1.0 - ice;
+        layers.clearCoat *= 1.0 - ice;
+        layers.anisotropy *= 1.0 - ice;
+
+    }
+
+    if (vSkin.z != 0) {
+
+        float top = Unpack(vSkin.z, 16, 4095) / 32.0;
+        float fore = Unpack(vSkin.z, 0, 255) / 255.0 * smoothstep(top - 7.0, top - 4.0, vLocal.y) * (0.35 + 0.65 * clamp(vLocal.w, 0.0, 1.0));
+        float aft = Unpack(vSkin.z, 8, 255) / 255.0 * smoothstep(4.0, 0.5, vLocal.y) * (0.35 + 0.65 * clamp(-vLocal.w, 0.0, 1.0));
+        float heat = (fore + aft) * (0.65 + 0.70 * texture(cloudNoise, vLocal.xyz * 0.21).r);
+
+        // Steel shows dull red first and orange as it gets hotter.
+        s.emissive += mix(vec3(1.0, 0.10, 0.015), vec3(1.0, 0.36, 0.08), clamp(heat, 0.0, 1.0)) * (4.0e4 * heat * heat * heat);
 
     }
 

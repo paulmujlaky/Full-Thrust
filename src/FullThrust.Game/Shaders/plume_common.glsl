@@ -23,8 +23,56 @@ struct PlumeVolume {
     vec4 surface;
     ivec4 layerRange;
     ivec4 hullRange;
+    vec4 bounds;
+    vec4 wakeNear;
+    vec4 wakeFar;
 
 };
+
+// Where along its axis a jet volume begins: an engine's reaches up inside its bell.
+float PlumeStart(PlumeVolume v) {
+
+    return v.layerRange.z == PlumeScopeEngine ? -1.10 * v.originRadius.w : 0.0;
+
+}
+
+// Share of the exhaust that gets past the body standing in it: nothing right behind, filling in again further down.
+float PlumeWake(PlumeVolume v, vec3 p) {
+
+    float bodyRadius = v.wakeNear.w;
+
+    if (bodyRadius <= 0.0) {
+
+        return 1.0;
+
+    }
+
+    // Gas runs straight out from a point behind the bells, so the body's shadow is its outline seen from there.
+    vec3 axis = v.axisLength.xyz;
+    vec3 apex = v.originRadius.xyz - axis * v.wakeFar.w;
+    vec3 offset = p - apex;
+    vec3 toNear = v.wakeNear.xyz - apex;
+    vec3 toFar = v.wakeFar.xyz - apex;
+
+    float depth = max(dot(offset, axis), 0.1);
+    float nearDepth = max(dot(toNear, axis), 0.5);
+    float farDepth = max(dot(toFar, axis), 0.5);
+
+    vec3 ray = offset / depth - axis;
+    vec3 nearRay = toNear / nearDepth - axis;
+    vec3 side = toFar / farDepth - axis - nearRay;
+    float along = clamp(dot(ray - nearRay, side) / max(dot(side, side), 1e-5), 0.0, 1.0);
+    float bodyDepth = mix(nearDepth, farDepth, along);
+
+    float hidden = 1.0 - smoothstep(0.80, 1.20, length(ray - nearRay) * nearDepth / bodyRadius);
+
+    hidden = max(hidden, 1.0 - smoothstep(0.80, 1.20, length(ray - nearRay - side * along) * bodyDepth / bodyRadius));
+
+    float past = max(depth - nearDepth, 0.0);
+
+    return 1.0 - 0.94 * hidden * smoothstep(0.0, bodyRadius * 0.6, past) * exp(-max(past - bodyRadius * 4.0, 0.0) / (bodyRadius * 14.0));
+
+}
 
 // Mirrors GpuEffectLayer in Flight/Exhaust/ExhaustGpuTypes.cs.
 struct PlumeLayer {

@@ -176,11 +176,11 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
             }
 
-            _models.Draw(cmd, _layout, single, both, cutout, row.C2.Model, entity, before, frustum, depthOnly, cascade);
+            _models.Draw(cmd, _layout, single, both, cutout, row.C2.Model, row.C2.Skin, entity, before, frustum, depthOnly, cascade);
 
             if (row.C2.Shroud is { } shroud) {
 
-                _models.Draw(cmd, _layout, single, both, cutout, shroud, entity, before, frustum, depthOnly, cascade);
+                _models.Draw(cmd, _layout, single, both, cutout, shroud, row.C2.Skin, entity, before, frustum, depthOnly, cascade);
 
             }
 

@@ -18,6 +18,10 @@ public sealed class FlightController : IDisposable {
 
     private const double ThrottleRate = 0.6;
 
+    // Seconds the camera takes to settle on another part of the same stack, and how far off that may be.
+    private const double FocusEase = 0.8;
+    private const double FocusEaseRange = 200;
+
     private sealed class VehicleModels {
 
         public required int[] Stages;
@@ -34,6 +38,10 @@ public sealed class FlightController : IDisposable {
 
     private VehicleDefinition? _vehicle;
     private int _spawn = -1;
+
+    private Vessel? _focused;
+    private double3 _focusPoint;
+    private double3 _focusSlip;
     private Entity[] _stages = [];
     private Entity[] _engines = [];
     private Entity[] _parts = [];
@@ -124,7 +132,7 @@ public sealed class FlightController : IDisposable {
         _engines = [.. vehicle.Engines.Select((e, i) => Create($"{e.Engine.Data.Name} {i}", models.Engines[i]))];
         _parts = [.. vehicle.Parts.Select((p, i) => Create(p.Name, models.Parts[i]))];
 
-        Sync();
+        Sync(0);
 
         return true;
 
@@ -175,7 +183,7 @@ public sealed class FlightController : IDisposable {
     }
 
     // Entities follow whichever vessel now carries their stage, engine or part; those of lost vessels are destroyed.
-    private void Sync() {
+    private void Sync(double deltaTime) {
 
         foreach (var lost in Simulation.Removed) {
 
@@ -216,6 +224,7 @@ public sealed class FlightController : IDisposable {
         Simulation.Removed.Clear();
 
         var transforms = _world.Store<Transform>();
+        var models = _world.Store<ModelInstance>();
 
         for (var v = 0; v < Simulation.Vessels.Count; v++) {
 
@@ -239,6 +248,12 @@ public sealed class FlightController : IDisposable {
 
                 Place(transforms, _stages[s], vessel, new double3(0, vehicle.Stages[s].Base, 0), doubleQuat.Identity);
 
+                if (!_stages[s].IsNull) {
+
+                    models.Get(_stages[s]).Skin = StageSkin.Pack(vessel, s);
+
+                }
+
                 foreach (var e in vehicle.Stages[s].Engines) {
 
                     Place(transforms, _engines[e], vessel, vessel.EnginePoses[e].Position, vessel.EnginePoses[e].Rotation);
@@ -261,7 +276,21 @@ public sealed class FlightController : IDisposable {
 
         if (Simulation.Focus is { } focus) {
 
-            transforms.Get(FocusEntity) = new Transform(focus.CenterOfMass + focus.Rotation * new double3(0, FocusLift, 0), focus.Rotation);
+            var point = focus.CenterOfMass + focus.Rotation * new double3(0, FocusLift, 0);
+
+            if (focus != _focused) {
+
+                var slip = _focusPoint + focus.Velocity * deltaTime - point;
+
+                _focusSlip = _focused?.Spawn == focus.Spawn && slip.Length() < FocusEaseRange ? slip : double3.Zero;
+                _focused = focus;
+
+            }
+
+            _focusSlip *= Math.Exp(-deltaTime / (FocusEase / 3));
+            _focusPoint = point + _focusSlip;
+
+            transforms.Get(FocusEntity) = new Transform(_focusPoint, focus.Rotation);
 
         }
 
@@ -309,7 +338,9 @@ public sealed class FlightController : IDisposable {
 
         }
 
-        controls.Input = new double3(input.Axis(GlfwKey.W, GlfwKey.S), input.Axis(GlfwKey.Q, GlfwKey.E), input.Axis(GlfwKey.D, GlfwKey.A));
+
+        // The belly faces +X, so W tips the nose towards it about Z and D turns the nose to the right about X.
+        controls.Input = new double3(input.Axis(GlfwKey.A, GlfwKey.D), input.Axis(GlfwKey.Q, GlfwKey.E), input.Axis(GlfwKey.W, GlfwKey.S));
 
         if (input.WasPressed(GlfwKey.T)) {
 
@@ -342,6 +373,12 @@ public sealed class FlightController : IDisposable {
 
         }
 
+        if (input.WasPressed(GlfwKey.V)) {
+
+            Simulation.ToggleVent(vessel);
+
+        }
+
         if (input.WasPressed(GlfwKey.G)) {
 
             Simulation.ToggleGroup(vessel, "legs");
@@ -351,6 +388,7 @@ public sealed class FlightController : IDisposable {
         if (input.WasPressed(GlfwKey.F)) {
 
             Simulation.ToggleGroup(vessel, "fins");
+            Simulation.ToggleGroup(vessel, "flaps");
 
         }
 
@@ -422,7 +460,7 @@ public sealed class FlightController : IDisposable {
 
     private sealed class Syncer(FlightController owner) : ISystem {
 
-        public void Update(World world, in SimTime time) => owner.Sync();
+        public void Update(World world, in SimTime time) => owner.Sync(time.DeltaTime);
 
     }
 

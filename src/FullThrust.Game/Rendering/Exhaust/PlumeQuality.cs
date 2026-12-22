@@ -23,17 +23,17 @@ public static class PlumePresets {
 
         exhaust.EngineStepCount = quality switch {
 
-            PlumeQuality.High => 12,
-            PlumeQuality.Medium => 9,
-            _ => 6,
+            PlumeQuality.High => 20,
+            PlumeQuality.Medium => 16,
+            _ => 10,
 
         };
 
         exhaust.ClusterStepCount = quality switch {
 
-            PlumeQuality.High => 32,
-            PlumeQuality.Medium => 24,
-            _ => 18,
+            PlumeQuality.High => 48,
+            PlumeQuality.Medium => 36,
+            _ => 24,
 
         };
 

@@ -72,6 +72,44 @@ vec3 SampleHistory(vec2 uv) {
 
 }
 
+// Where the exhaust seen along a view ray was last frame, taken where the ray passes closest to a column's axis; `distance` is how far along the ray that is, 1e30 without a column.
+vec3 PreviousPlumePosition(vec3 direction, out float distance) {
+
+    int count = int(frame.plumeCount.x);
+    float best = 1e30;
+    vec3 before = vec3(0.0);
+
+    distance = 1e30;
+
+    for (int i = 0; i < count; i++) {
+
+        vec4 origin = frame.plumes[i * 4];
+        vec4 axis = frame.plumes[i * 4 + 1];
+        vec3 offset = frame.cameraPosition.xyz - origin.xyz;
+
+        float slant = dot(direction, axis.xyz);
+        float back = dot(direction, offset);
+        float down = dot(axis.xyz, offset);
+        float along = clamp((down - slant * back) / max(1.0 - slant * slant, 1e-4), 0.0, axis.w);
+        float reach = max(along * slant - back, 0.1);
+
+        vec3 gap = offset + direction * reach - axis.xyz * along;
+        float miss = length(gap) / origin.w;
+
+        if (miss < best) {
+
+            best = miss;
+            distance = reach;
+            before = frame.plumes[i * 4 + 2].xyz + frame.plumes[i * 4 + 3].xyz * along + gap;
+
+        }
+
+    }
+
+    return before;
+
+}
+
 // Falloff of the reconstruction filter with squared distance in output pixels, close to a Blackman-Harris window one pixel wide: measured in render pixels it blurred each frame before history could sharpen it.
 const float FilterFalloff = 2.29;
 
@@ -208,6 +246,22 @@ void main() {
 
     }
 
+    // Exhaust in front of the scene moves with its column, not with what shows through it.
+    if (plumeReactive > 0.5) {
+
+        float distance;
+        vec3 before = PreviousPlumePosition(direction, distance);
+
+        if (distance < 1e9 && (nearest <= 0.0 || distance < frame.projection[3][2] / nearest)) {
+
+            vec4 clip = frame.previousViewProjection * vec4(before, 1.0);
+
+            velocity = clip.w > 0.0 ? (ndc - clip.xy / clip.w) * 0.5 : vec2(2.0);
+
+        }
+
+    }
+
     vec2 historyUv = uv - velocity;
 
     if (any(lessThan(historyUv, vec2(0.0))) || any(greaterThan(historyUv, vec2(1.0)))) {
@@ -228,7 +282,7 @@ void main() {
 
     // Clip towards the mean rather than clamp per channel, which would shift the hue of rejected history.
     vec3 offset = previous - mean;
-    vec3 limit = spread * pc.params.y * mix(1.0, 0.75, motion) * mix(1.0, 0.55, plumeReactive) + 1e-5;
+    vec3 limit = spread * pc.params.y * mix(1.0, 0.75, motion) + 1e-5;
     vec3 ratio = abs(offset) / limit;
     float excess = max(ratio.x, max(ratio.y, ratio.z));
 
@@ -242,14 +296,8 @@ void main() {
 
     float weight = mix(pc.params.x, 0.2, motion);
 
-    // On reactive plume pixels, smooth fine dither when the camera is steady, and trust fresh samples immediately when orbiting.
-    if (plumeReactive > 0.0) {
-
-        float reactiveWeight = mix(0.18, 0.94, smoothstep(0.15, 1.50, pixelSpeed));
-
-        weight = mix(weight, max(weight, reactiveWeight), plumeReactive);
-
-    }
+    // Exhaust churns faster than its column moves, so its history counts for less, but still for enough to average out the march's dither.
+    weight = mix(weight, max(weight, mix(0.16, 0.25, motion)), plumeReactive);
 
     // Upscaled, this frame counts by how near its closest sample fell to the output pixel, in output pixels: the jitter sequence lands one close to each in turn.
     if (upscaling) {

@@ -88,4 +88,7 @@ public struct ModelInstance {
     public int? Shroud;
     public double DetailRange;
 
+    // Ice and heat on a stage's skin, packed for the mesh shader; zero for none.
+    public int3 Skin;
+
 }

@@ -153,6 +153,15 @@ public sealed class FlightPanel : IDebugPanel {
         ImGui.Checkbox("SAS (T)"u8, ref vessel.Controls.Sas);
         ImGui.SameLine();
         ImGui.Checkbox("RCS (R)"u8, ref vessel.Controls.Rcs);
+        ImGui.SameLine();
+
+        var venting = vessel.Venting;
+
+        if (ImGui.Checkbox("Vent (V)"u8, ref venting)) {
+
+            _flight.Simulation.ToggleVent(vessel);
+
+        }
 
         var groups = vessel.Vehicle.Groups;
 
@@ -170,8 +179,8 @@ public sealed class FlightPanel : IDebugPanel {
 
         }
 
-        ImGui.TextDisabled("Shift/Ctrl throttle, Z full, X idle, W/S A/D Q/E turn, Space stage"u8);
-        ImGui.TextDisabled("I engines on/off, M engine set, G legs, F fins, [ ] switch vessel"u8);
+        ImGui.TextDisabled("Shift/Ctrl throttle, Z full, X idle, W/S pitch, A/D yaw, Q/E roll, Space stage"u8);
+        ImGui.TextDisabled("I engines on/off, M engine set, G legs, F fins or flaps, V vent main tanks, [ ] switch vessel"u8);
 
     }
 

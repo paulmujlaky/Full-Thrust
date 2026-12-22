@@ -9,7 +9,7 @@ namespace FullThrust.Game.Rendering.Exhaust;
 
 // Renders every active engine plume, merged cluster column, and pad wall-jet at full scene resolution inside Hdr.TransparentPass
 // using instanced back-face bounding frustums raymarched against full-res reverse-Z scene depth.
-public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener {
+public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener, IFrameUniformsWriter {
 
     private const int FrustumSides = 16;
     private const int HeaderBytes = 16;
@@ -165,6 +165,20 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
     }
 
     public void OnResize(VkExtent2D extent) => WriteDepthDescriptors();
+
+    public void Fill(ref FrameUniforms uniforms, bool enabled) {
+
+        var motions = _exhaust.ColumnMotions;
+
+        for (var i = 0; i < motions.Length; i++) {
+
+            uniforms.Plumes[i] = motions[i];
+
+        }
+
+        uniforms.PlumeCount = new float4(enabled ? motions.Length / 4 : 0, 0.0f, 0.0f, 0.0f);
+
+    }
 
     public void Upload(in FrameContext frame) {
 

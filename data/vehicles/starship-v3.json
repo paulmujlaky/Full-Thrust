@@ -44,26 +44,34 @@
       // Height 72.3 m with the integrated hot-stage truss and 9 m diameter REP/PUB. Propellant 3,650 t (2,860 LOX + 790 CH4) PUB.
       // Dry mass EST from the V2 booster (275 t). Tank stations EST from propellant volumes.
       "id": "booster", "name": "Super Heavy", "base": 0, "length": 72.03, "diameter": 9, "dryMass": 280000, "dryCenter": 26,
-      "model": "vehicles/starship-v3/booster.glb", "separationSpeed": 2.0,
+      "model": "vehicles/starship-v3/booster.glb", "separationSpeed": 2.0, "separationThrottle": 0.4,
       "tanks": [
         { "propellant": "LOX", "mass": 2860000, "bottom": 3.3, "top": 39.9 },
         { "propellant": "CH4", "mass": 790000, "bottom": 39.9, "top": 67.8 }
       ],
       // 3 centre and 10 inner engines gimbal, 20 outer are fixed (PUB). Mount positions SEP; its centre three are not evenly spaced.
+      // Two of the inner ring join the centre three to carry the stack through hot staging (REP): the opposite pair level with them, square to the lone centre engine.
       "engines": [
         { "engine": "raptor-3", "group": "center", "count": 1, "ringRadius": 1.0, "phaseDeg": 0, "y": 2.892 },
         { "engine": "raptor-3", "group": "center", "count": 1, "ringRadius": 0.986, "phaseDeg": 107.7, "y": 2.892 },
         { "engine": "raptor-3", "group": "center", "count": 1, "ringRadius": 0.986, "phaseDeg": 252.3, "y": 2.892 },
-        { "engine": "raptor-3", "group": "inner", "count": 10, "ringRadius": 2.533, "phaseDeg": 18, "y": 3.148 },
+        { "engine": "raptor-3", "group": "staging", "count": 2, "ringRadius": 2.533, "phaseDeg": 90, "y": 3.148 },
+        { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 18, "y": 3.148 },
+        { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 54, "y": 3.148 },
+        { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 126, "y": 3.148 },
+        { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 162, "y": 3.148 },
         { "engine": "raptor-3", "group": "outer", "count": 20, "ringRadius": 4.31, "phaseDeg": 9, "y": 3.188, "gimbal": false }
       ],
       "engineModes": [
-        { "name": "33 engines", "groups": ["center", "inner", "outer"] },
-        { "name": "13 engines", "groups": ["center", "inner"] },
+        { "name": "33 engines", "groups": ["center", "staging", "inner", "outer"] },
+        { "name": "13 engines", "groups": ["center", "staging", "inner"] },
+        { "name": "5 engines", "groups": ["center", "staging"] },
         { "name": "3 engines", "groups": ["center"] }
       ],
       // Cold-gas thrusters fed from tank ullage (REP); thrust EST.
       "rcs": { "thrust": 40000, "y": 66, "isp": 70 },
+      // At hot staging the ship's exhaust tips the nose towards the rudder fin, which turns the one side without a grid fin into the plume; blocked vents on the hot-stage ring set the side (REP), offset EST.
+      "blastOffset": 0.28, "blastAzimuthDeg": 0,
       "parts": [
         // Three electric grid fins in a T, lowered onto the methane tank (PUB/REP). Stations and size SEP; deflection EST.
         {
@@ -81,11 +89,14 @@
     {
       // Height 52.1 m REP. Propellant 1,600 t REP, split at 3.6 EST. Dry mass EST (unpublished; earlier ships 100 to 120 t). Stations EST.
       // Azimuth 0 is the windward (tiled) centreline.
-      "id": "ship", "name": "Ship", "base": 72.03, "length": 52.11, "diameter": 9, "dryMass": 130000, "dryCenter": 17, "noseFineness": 0.8,
+      // The header tanks sit in the nose and bring the centre of mass forward to the centre of the belly for entry (REP); masses and stations EST.
+      "id": "ship", "name": "Ship", "base": 72.03, "length": 52.11, "diameter": 9, "dryMass": 130000, "dryCenter": 18.5, "noseFineness": 0.8, "noseLength": 15, "glideGroup": "flaps",
       "model": "vehicles/starship-v3/ship.glb", "separationSpeed": 1.0,
       "tanks": [
-        { "propellant": "LOX", "mass": 1252000, "bottom": 5.6, "top": 21.6 },
-        { "propellant": "CH4", "mass": 348000, "bottom": 21.6, "top": 34.0 }
+        { "propellant": "LOX", "mass": 1230000, "bottom": 5.6, "top": 21.6 },
+        { "propellant": "CH4", "mass": 341900, "bottom": 21.6, "top": 34.0 },
+        { "propellant": "LOX", "mass": 22000, "bottom": 46.0, "top": 48.6, "diameter": 3, "reserve": true },
+        { "propellant": "CH4", "mass": 6100, "bottom": 43.9, "top": 45.9, "diameter": 3, "reserve": true }
       ],
       // Three gimballed sea-level engines and three fixed vacuum engines (PUB); mount positions SEP.
       "engines": [
@@ -101,25 +112,25 @@
       "parts": [
         // Forward flaps shifted leeward on the nose, aft flaps on the sides (REP); stations, outlines and hinge lines SEP, travel EST.
         // Each model is the moving surface about its hull station; the hinge fairings are part of the ship body.
-        // They hold still until flap control is switched on.
+        // They hold still until the ship falls through air, then sit part folded to leeward: flat to the flow, folding would change nothing.
         {
           "id": "forward-flap-a", "model": "vehicles/starship-v3/forward-flap-a.glb", "count": 1, "ringRadius": 3.91, "phaseDeg": 110, "y": 45.203,
-          "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, 0.061], "rangeDeg": 35, "requires": "flaps" } ],
+          "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, 0.061], "neutralDeg": 30, "rangeDeg": 28, "requires": "flaps" } ],
           "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
         },
         {
           "id": "forward-flap-b", "model": "vehicles/starship-v3/forward-flap-b.glb", "count": 1, "ringRadius": 3.91, "phaseDeg": 250, "y": 45.203,
-          "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, -0.061], "rangeDeg": 35, "requires": "flaps" } ],
+          "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, -0.061], "neutralDeg": -30, "rangeDeg": 28, "requires": "flaps" } ],
           "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
         },
         {
           "id": "aft-flap-a", "model": "vehicles/starship-v3/aft-flap-a.glb", "count": 1, "ringRadius": 4.997, "phaseDeg": 90, "y": 5.683,
-          "motions": [ { "kind": "steer", "axis": [0, 1, 0], "rangeDeg": 35, "requires": "flaps" } ],
+          "motions": [ { "kind": "steer", "axis": [0, 1, 0], "neutralDeg": 40, "rangeDeg": 38, "requires": "flaps" } ],
           "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
         },
         {
           "id": "aft-flap-b", "model": "vehicles/starship-v3/aft-flap-b.glb", "count": 1, "ringRadius": 4.997, "phaseDeg": 270, "y": 5.683,
-          "motions": [ { "kind": "steer", "axis": [0, 1, 0], "rangeDeg": 35, "requires": "flaps" } ],
+          "motions": [ { "kind": "steer", "axis": [0, 1, 0], "neutralDeg": -40, "rangeDeg": 38, "requires": "flaps" } ],
           "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
         }
       ]
@@ -128,8 +139,15 @@
   "sequence": [
     { "name": "Engine start", "actions": [ { "do": "ignite", "stage": "booster" } ] },
     { "name": "Liftoff", "actions": [ { "do": "release" } ] },
-    // Hot staging: the ship lights while the booster's centre engines still burn, then the stages part.
-    { "name": "Hot staging", "actions": [ { "do": "mode", "stage": "booster", "group": "3 engines" }, { "do": "ignite", "stage": "ship" }, { "do": "separate", "stage": "booster" } ] },
+    // Hot staging: the ship lights while five booster engines still burn, then pushes the booster away and keeps climbing; the pilot stays with the booster.
+    {
+      "name": "Hot staging",
+      "actions": [
+        { "do": "mode", "stage": "booster", "group": "5 engines" },
+        { "do": "ignite", "stage": "ship", "delay": 0.4 },
+        { "do": "separate", "stage": "booster", "delay": 1.6, "focusLower": true }
+      ]
+    },
     { "name": "SECO", "actions": [ { "do": "shutdown", "stage": "ship" } ] }
   ]
 }

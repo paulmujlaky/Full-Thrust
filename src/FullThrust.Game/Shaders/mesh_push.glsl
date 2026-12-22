@@ -8,7 +8,7 @@ layout(push_constant) uniform Push {
     vec4 previous1;
     vec4 previous2;
 
-    // x: shadow cascade the depth-only shaders project into.
+    // x: shadow cascade the depth-only shaders project into. y, z: ice on two tanks, and w: heat in a stage's ends, packed by StageSkin.
     ivec4 view;
 
 } pc;

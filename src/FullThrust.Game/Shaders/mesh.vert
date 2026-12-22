@@ -12,6 +12,8 @@ layout(location = 0) out vec3 vWorldPosition;
 layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec4 vTangent;
 layout(location = 3) out vec2 vUv;
+layout(location = 4) out vec4 vLocal;
+layout(location = 5) flat out ivec3 vSkin;
 layout(location = 10) out vec4 vClip;
 layout(location = 11) out vec4 vPreviousClip;
 
@@ -30,6 +32,8 @@ void main() {
     vNormal = normalMatrix * inNormal;
     vTangent = vec4(mat3(pc.model) * inTangent.xyz, inTangent.w);
     vUv = inUv;
+    vLocal = vec4(inPosition, inNormal.y);
+    vSkin = pc.view.yzw;
 
     vClip = frame.unjitteredViewProjection * world;
     vPreviousClip = frame.previousViewProjection * vec4(dot(pc.previous0, local), dot(pc.previous1, local), dot(pc.previous2, local), 1.0);

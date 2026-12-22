@@ -107,9 +107,9 @@ vec3 FlowTurbulence(vec3 localPos, float scale, float scrollSpeed, float time, f
     float x = max(localPos.z, 0.0);
     float invScale = 1.0 / max(scale, 0.15);
 
-    // Filter only sub-pixel frequencies (features in cloudNoise span ~16 texels, so cap LOD gently to preserve crisp eddies).
-    float lodA = clamp(log2(max(pixelFootprint * invScale * 0.25 * 16.0, 1.0)), 0.0, 1.8);
-    float lodB = clamp(log2(max(pixelFootprint * invScale * 0.65 * 16.0, 1.0)), 0.0, 2.2);
+    // Detail finer than a pixel or a march step only shows up as grain.
+    float lodA = clamp(log2(max(pixelFootprint * invScale * 0.25 * 16.0, 1.0)), 0.0, 3.0);
+    float lodB = clamp(log2(max(pixelFootprint * invScale * 0.65 * 16.0, 1.0)), 0.0, 3.5);
 
     // Coarse rolling shear eddies advecting downstream.
     float advectedX = x * 0.38 * invScale - time * scrollSpeed * 0.28;
@@ -201,7 +201,6 @@ void SampleJetLayers(
     float mismatch = v.shape.w;
     float thinning = v.flow.y;
     float seed = v.flow.z;
-    float baseExitR = v.originRadius.w;
 
     for (int i = 0; i < count; i++) {
 
@@ -267,8 +266,8 @@ void SampleJetLayers(
         float radius = mix(seaLevelWidth, highAltWidth, smoothstep(0.05, 0.45, thinning));
         float rn = r / max(radius, 0.05);
 
-        // Quick radial reject before 3D noise fetches.
-        if (rn > 1.85 && kind != LayerKindVacuumFan) {
+        // Every layer has faded out by here, and the volume's bounds end here.
+        if (rn > 1.50 && kind != LayerKindVacuumFan) {
 
             continue;
 
@@ -287,7 +286,7 @@ void SampleJetLayers(
             if (scope == PlumeScopeEngine || kind == LayerKindVacuumFan) {
 
                 float invS = 1.0 / noiseScale;
-                float lod = clamp(log2(max(filterSize * invS * 0.25 * 16.0, 1.0)), 0.0, 1.8);
+                float lod = clamp(log2(max(filterSize * invS * 0.25 * 16.0, 1.0)), 0.0, 3.0);
                 float advectedX = max(localPos.z, 0.0) * 0.36 * invS - time * scrollSpeed * 0.28;
                 vec3 coordA = vec3(localPos.xy * invS, advectedX) * 0.26 + vec3(seed * 0.13, seed * 0.29, seed * 0.07);
                 vec4 nA = textureLod(cloudNoise, coordA, lod);
@@ -310,16 +309,22 @@ void SampleJetLayers(
 
         // Smooth start right at the nozzle lip so the jet never clips abruptly in front of the bell.
         float lipFade = smoothstep(0.0, max(exitR * 0.18, 0.06), x);
-        float axial = pow(max(1.0 - t, 0.0), axialFalloff) * lipFade;
+        float edgeOnset = smoothstep(0.05, 0.26, t);
+
+        // The tail breaks up into tongues of unequal length instead of ending on a plane.
+        float tongue = clamp(t + (0.5 - eddy) * 0.30 * edgeOnset, 0.0, 1.0);
+        float axial = pow(1.0 - tongue, axialFalloff) * (1.0 - t * t) * lipFade;
         float dilution = (exitR * exitR) / max(radius * radius, 1e-4);
 
         // Outer turbulent displacement + Kelvin-Helmholtz boundary waves stay laminar right at the nozzle lip
         // (eliminating near-exit sparkle) and ramp smoothly into dynamic rolling fire downstream.
         float angle = atan(localPos.y, localPos.x);
-        float edgeOnset = smoothstep(0.05, 0.26, t);
         float khRipple = sin(angle * 3.0 + x / max(exitR * 1.4, 0.35) - time * scrollSpeed * 0.9 + seed) * 0.08 * mixing;
         float edgeDisplace = ((eddy - 0.5) * 0.90 + (wisp - 0.5) * 0.40 + khRipple) * noiseAmp * edgeOnset;
         float radialDisplaced = max(rn + edgeDisplace, 0.0);
+
+        // Each layer fades by its own curved bell; fading by the volume's straight cone drew that cone in the sky.
+        float window = 1.0 - smoothstep(1.0, 1.5, max(rn, radialDisplaced));
         float density = 0.0;
         vec3 color = mix(layer.innerColorIntensity.rgb, layer.outerColorExtinction.rgb, smoothstep(0.14, 0.84, rn));
 
@@ -370,11 +375,17 @@ void SampleJetLayers(
             float shellR = exitR + fanMaxExpand * (1.0 - exp(-x * fanExitSlope / max(fanMaxExpand, 0.30)));
             float shellRn = r / max(shellR, 0.12);
 
-            if (shellRn > 1.75) {
+            if (shellRn > 1.60) {
 
                 continue;
 
             }
+
+            // Towards vacuum the gas has no rim at all: every fade reaches zero with zero slope, so nothing draws an outline.
+            float vacuum = smoothstep(0.50, 0.90, thinning);
+            float rimless = clamp(1.0 - shellRn * shellRn / 2.56, 0.0, 1.0);
+
+            window = mix(1.0 - smoothstep(1.0, 1.60, shellRn), rimless * rimless * rimless, vacuum);
 
             // Soft upper-atmosphere barrel-shock glow (completely vanishes in deep vacuum so no tangible outer shell forms).
             float barrelOnset = smoothstep(0.0, max(exitR * 2.5, 1.5), x);
@@ -382,24 +393,24 @@ void SampleJetLayers(
             float barrelShock = exp(-pow((shellRn - 0.68) / 0.32, 2.0)) * (0.28 + 0.32 * hollow) * barrelOnset * airRim;
 
             // Pure wide-tail Gaussian radial falloff dissolves seamlessly into black space with zero hard edge.
-            float radialGauss = exp(-shellRn * shellRn * mix(2.35, 3.35, thinning));
+            float radialGauss = exp(-shellRn * shellRn * mix(2.70, 1.40, vacuum));
             float interior = radialGauss * mix(0.84, 0.64, hollow);
 
             // Physical 2D flux dilution + deep exponential tail so the far end melts imperceptibly into vacuum.
             float areaDilution = pow(exitR / max(shellR, exitR), 1.65);
-            float zEff = x + exitR * 0.90;
+            float zEff = x + exitR * mix(0.90, 1.60, vacuum);
             float R = length(vec2(r, zEff));
             float cosTheta = clamp(zEff / max(R, 1e-4), 0.0, 1.0);
-            float angular = pow(cosTheta, mix(2.6, 2.2, thinning));
+            float angular = pow(cosTheta, mix(2.4, 5.0, vacuum));
             float distNorm = R / max(layerLen, 1.0);
             float expFade = exp(-pow(distNorm * 2.45, 1.75));
             float endFade = pow(clamp(1.0 - distNorm / 0.96, 0.0, 1.0), 2.5);
-            float smoothStart = smoothstep(0.0, max(exitR * 0.14, 0.08), x);
+            float smoothStart = smoothstep(0.0, max(exitR * mix(0.14, 1.10, vacuum), 0.08), x);
 
             float canopy = (barrelShock * 0.72 + interior) * areaDilution * angular * expFade * endFade * smoothStart * (0.86 + 0.28 * wisp);
 
-            color = mix(layer.innerColorIntensity.rgb, layer.outerColorExtinction.rgb, smoothstep(0.15, 0.95, shellRn));
-            color = mix(color, layer.tailColorFalloff.rgb, smoothstep(0.28, 0.92, t));
+            color = mix(layer.innerColorIntensity.rgb, layer.outerColorExtinction.rgb, smoothstep(0.15, 0.95, shellRn) * (1.0 - 0.65 * vacuum));
+            color = mix(color, layer.tailColorFalloff.rgb, smoothstep(0.28, 0.92, t) * (1.0 - 0.45 * vacuum));
             density = canopy;
 
         } else if (kind == LayerKindSheath) {
@@ -454,27 +465,28 @@ void SampleJetLayers(
 
             // LayerKindCore: blazing inner nozzle jet or Super Heavy's collective braided mega-plume core.
             // Radial power softens naturally as ambient pressure drops so mid-altitude plumes broaden instead of staying a hard pencil.
-            float effRadialPow = mix(radialPow, 1.25, smoothstep(0.10, 0.52, thinning));
+            float effRadialPow = mix(radialPow, 1.70, smoothstep(0.10, 0.52, thinning));
             float radialProfile = exp(-pow(radialDisplaced * mix(1.22, 1.02, thinning), effRadialPow));
 
             // Longitudinal engine streamlines + rolling turbulent pockets keep the core richly textured instead of flat white.
-            float streakMod = mix(0.62 + 0.72 * filament, 0.28 + 1.55 * (wisp * 0.45 + filament * 0.55), mixing);
+            float streakMod = mix(0.40 + 1.15 * filament, 0.22 + 1.65 * (wisp * 0.35 + filament * 0.65), mixing);
 
-            // Strong braided collective shock diamonds down Super Heavy's core at sea level & lower atmosphere:
-            // deep trough-to-peak contrast ensures Mach diamonds read clearly even under bright HDR bloom.
+            // The shock diamonds a whole cluster shares: a white-hot arrowhead pointing upstream that widens to a flat Mach disk, its glow trailing off behind.
             float shockBoost = 1.0;
 
             if (scope == PlumeScopeCluster && diamondCount > 0.5) {
 
                 float cell = x / max(spacing, 0.35);
                 float phase = fract(cell);
-                float cellFade = exp(-cell / max(diamondCount * 0.65, 1.0));
-                float node = exp(-pow((phase - 0.5) * diamondSharp * 2.1, 2.0)) * cellFade;
-                float pinchWall = exp(-pow(abs(rn - mix(0.20, 0.72, abs(phase - 0.5) * 2.0)) * 3.8, 2.0)) * cellFade;
-                float diamondWave = mix(1.0, 0.36 + 1.65 * node + 0.55 * pinchWall, cellFade * mismatch * (1.0 - thinning * 0.85));
+                float cellFade = exp(-cell / max(diamondCount * 0.45, 1.0));
+                float along = (phase - 0.28) / 0.34;
+                float halfWidth = mix(0.05, 0.60, clamp(along, 0.0, 1.0));
+                float head = smoothstep(0.0, 0.25, along) * (1.0 - smoothstep(1.0, 1.16, along)) * (1.0 - smoothstep(0.70, 1.10, rn / halfWidth));
+                float trail = step(1.0, along) * exp(-(along - 1.0) * 2.2) * exp(-pow(rn / 0.48, 2.0));
+                float diamond = max(head, trail * 0.45) * cellFade * mismatch * (1.0 - thinning * 0.85);
 
-                shockBoost = diamondWave;
-                color = mix(color, mix(layer.innerColorIntensity.rgb, vec3(0.90, 0.95, 1.0), 0.35), clamp(node * exp(-rn * rn * 2.2) * 0.90, 0.0, 1.0));
+                shockBoost = 1.0 + diamondSharp * 3.5 * diamond;
+                color = mix(color, vec3(1.0, 0.95, 0.98), clamp(diamond * 1.4, 0.0, 0.92));
 
             }
 
@@ -486,18 +498,7 @@ void SampleJetLayers(
 
         }
 
-        density *= handoff;
-
-        // Soft containment inside the inflated bounding frustum so no layer can ever clip a hard boundary edge.
-        float pad = max(v.surface.w, 1.15);
-        float maxCanopyWidth = v.rightSpread.w * v.axisLength.w;
-        float bulgeMargin = scope == PlumeScopeCluster ? maxCanopyWidth * (0.06 + 0.34 * thinning) : 0.0;
-        float boundSpread = scope == PlumeScopeCluster ? v.rightSpread.w * mix(0.88, 0.96, thinning) * pad : v.rightSpread.w * pad;
-        float boundR = (baseExitR * pad + bulgeMargin) + x * boundSpread;
-        float containStart = kind == LayerKindVacuumFan ? 0.68 : 0.86;
-        float containment = 1.0 - smoothstep(containStart, 1.0, r / max(boundR, 0.05));
-
-        density *= containment;
+        density *= handoff * window;
 
         if (density <= 1e-5) {
 
@@ -516,7 +517,7 @@ void SampleJetLayers(
 
 }
 
-// Evaluates luminous surface-impingement wall-jet disc hugging the launch pad, terrain, or ocean.
+// Gas turned sideways by whatever it strikes: flame running out over the ground, or a sheet shed past the rim of a stage's end.
 void SampleWallJet(
     PlumeVolume v,
     vec3 localPos,
@@ -545,7 +546,10 @@ void SampleWallJet(
     float rn = r / reach;
 
     // Wall-jet flame stays compact, fierce, and broken into turbulent radial tongues rather than a flat glowing circle.
-    float localThick = thickness * (0.42 + 0.48 * smoothstep(0.0, 0.75, rn));
+    float rim = v.shape.z;
+    float localThick = rim > 0.0
+        ? thickness * (0.30 + 0.60 * smoothstep(0.3 * rim, reach, r))
+        : thickness * (0.24 + 0.66 * smoothstep(0.0, 0.90, rn));
     float hn = max(h, 0.0) / max(localThick, 0.1);
     float vertical = exp(-3.0 * hn * hn) * smoothstep(-0.04 * thickness, 0.10 * thickness, h);
 
@@ -558,11 +562,15 @@ void SampleWallJet(
 
     // Ragged outer edge: strong flame tongues break up the circle into organic radial jets.
     float raggedRn = rn + (nA.r - 0.5) * 0.42 + (nB - 0.5) * 0.25;
-    float radialFade = pow(clamp(1.0 - raggedRn, 0.0, 1.0), 2.35);
+    float radialFade = pow(clamp(1.0 - raggedRn, 0.0, 1.0), rim > 0.0 ? 2.0 : 1.55);
     float stagnation = exp(-pow(r / max(coreR * 0.95, 0.5), 2.0));
-    float tongues = smoothstep(0.28, 0.82, nA.r * 0.55 + nA.g * 0.25 + nB * 0.35);
 
-    float field = vertical * (stagnation * 0.95 + radialFade * tongues * 1.25) * wallStrength;
+    // Streaks fan out from the strike point at speed, and only their crests burn brightly.
+    vec3 streakCoord = vec3(dirXY * 2.6, rn * 0.55 - time * 0.85) + vec3(v.flow.z * 0.23);
+    float streak = textureLod(cloudNoise, streakCoord, 0.0).r;
+    float tongues = smoothstep(0.34, 0.78, nA.r * 0.35 + nA.g * 0.20 + nB * 0.15 + streak * 0.40);
+
+    float field = vertical * (stagnation * 0.80 + radialFade * (0.10 + 1.45 * tongues * tongues)) * wallStrength;
 
     int first = v.layerRange.x;
     int count = v.layerRange.y;
@@ -574,6 +582,9 @@ void SampleWallJet(
 
         col = mix(col, layer.tailColorFalloff.rgb, smoothstep(0.32, 0.85, rn));
         col = mix(col, vec3(1.0, 0.96, 0.90), stagnation * 0.50);
+
+        // Orange is fuel burning in air; with none about, the sheet keeps the violet of the exhaust.
+        col = mix(col, vec3(0.86, 0.74, 1.0) * dot(col, vec3(0.3, 0.6, 0.1)), smoothstep(0.35, 0.75, v.flow.y) * (1.0 - 0.5 * stagnation));
 
         totalEmission += col * (layer.innerColorIntensity.w * field * 0.32);
 
@@ -610,19 +621,13 @@ void main() {
     vec3 up = normalize(cross(axis, right));
 
     int scope = v.layerRange.z;
-    float thinning = v.flow.y;
-    float pad = max(v.surface.w, 1.15);
-    float minH = scope == PlumeScopeWallJet ? -0.15 * len : (scope == PlumeScopeEngine ? -r0 * 1.10 : 0.0);
+    float minH = scope == PlumeScopeWallJet ? -0.15 * len : PlumeStart(v);
     float maxH = scope == PlumeScopeWallJet ? 1.25 * len : len;
-    float maxCanopyWidth = spread * len;
-    float bulgeMargin = scope == PlumeScopeCluster ? maxCanopyWidth * (0.06 + 0.34 * thinning) : 0.0;
-    float boundR0 = scope == PlumeScopeWallJet ? r0 * 1.08 : r0 * pad + bulgeMargin;
-    float boundSpread = scope == PlumeScopeWallJet ? 0.0 : (scope == PlumeScopeCluster ? spread * mix(0.88, 0.96, thinning) * pad : spread * pad);
 
     float tEnter;
     float tExit;
 
-    if (!IntersectFrustum(rayOrigin, rayDir, origin, axis, boundR0, boundSpread, minH, maxH, tEnter, tExit)) {
+    if (!IntersectFrustum(rayOrigin, rayDir, origin, axis, v.bounds.x, v.bounds.y, minH, maxH, tEnter, tExit)) {
 
         discard;
 
@@ -646,8 +651,8 @@ void main() {
     bool nearStart = xStart <= xEnd;
     float clusterBias = scope == PlumeScopeWallJet ? 0.0 : clamp(abs(xEnd - xStart) / max(r0 * 5.0, 1.0) * 0.32, 0.0, 0.68);
 
-    // Per-pixel blue-noise/IGN dither breaks up march slicing cleanly.
-    float jitter = FrameDither(gl_FragCoord.xy);
+    // Per-pixel dither breaks up march slicing; offset per volume, or overlapping jets would all err the same way and add up to grain.
+    float jitter = fract(FrameDither(gl_FragCoord.xy) + v.flow.z * 0.618034);
     float time = pc.params.y;
 
     // Only pay atmosphere LUT lookups when at least one layer in this volume scatters/absorbs light (e.g. RP-1 soot).
@@ -688,6 +693,7 @@ void main() {
         float s1 = nearStart ? mix(u1, u1 * u1, clusterBias) : (1.0 - mix(1.0 - u1, (1.0 - u1) * (1.0 - u1), clusterBias));
         float t = tEnter + mix(s0, s1, jitter) * span;
         float dt = max((s1 - s0) * span, 1e-4);
+        float filterSize = max(t * pixelAngle, dt * 0.5);
         vec3 p = rayOrigin + rayDir * t;
         vec3 rel = p - origin;
 
@@ -727,7 +733,7 @@ void main() {
             // Mesh-derived vessel hull & aero-surface SDF interaction:
             // blocks penetration into stages/flaps/fins, deflects volumetric flow tangentially around curved domes & ogives,
             // and wraps an anti-aliased stagnation & slipstream collar strictly across exhaust-contact surfaces.
-            float hullWindow = 1.0;
+            float hullWindow = PlumeWake(v, p);
             vec3 hullFlare = vec3(0.0);
             vec3 sampleLocalPos = localPos;
             float sampleR = r;
@@ -747,7 +753,7 @@ void main() {
                 float effThick = max(wrapThick, dt * 1.35);
                 float deflectBand = max(wrapThick * 2.4, r0 * 0.55);
 
-                hullWindow = smoothstep(0.0, max(r0 * 0.12, 0.09), clearance);
+                hullWindow *= smoothstep(0.0, max(r0 * 0.12, 0.09), clearance);
 
                 if (clearance < deflectBand && x > 0.20 && x < max(r0 * 16.0, 32.0)) {
 
@@ -782,7 +788,8 @@ void main() {
                         float flareNoise = 0.74 + 0.52 * textureLod(cloudNoise, flareCoord, 0.0).r;
                         float flareStrength = proximity * wrapFactor * radialWrap * axialDilution * energyNorm * flareNoise * v.flow.x;
 
-                        vec3 flareTint = mix(vec3(1.0, 0.52, 0.18), vec3(1.0, 0.94, 0.86), clamp(proximity * rawFacing * 1.15, 0.0, 1.0));
+                        vec3 flareEdge = mix(vec3(1.0, 0.52, 0.18), vec3(0.74, 0.56, 1.0), smoothstep(0.35, 0.75, v.flow.y));
+                        vec3 flareTint = mix(flareEdge, vec3(1.0, 0.94, 0.90), clamp(proximity * rawFacing * 1.15, 0.0, 1.0));
 
                         hullFlare = flareTint * (flareStrength * 2.3e5 * plumeHulls.items[nearestHull].meta.x);
 
@@ -811,9 +818,7 @@ void main() {
 
                 }
 
-                float pixelFootprint = t * pixelAngle;
-
-                SampleJetLayers(v, sampleLocalPos, sampleR, x, time, coreMergeWeight, diamondMergeWeight, pixelFootprint, emission, extinction, albedoSum);
+                SampleJetLayers(v, sampleLocalPos, sampleR, x, time, coreMergeWeight, diamondMergeWeight, filterSize, emission, extinction, albedoSum);
 
             }
 

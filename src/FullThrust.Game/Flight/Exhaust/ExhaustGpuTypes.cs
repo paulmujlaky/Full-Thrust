@@ -11,7 +11,7 @@ public enum PlumeVolumeScope {
 
 }
 
-// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 144 bytes).
+// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 192 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPlumeVolume {
 
@@ -21,10 +21,11 @@ public struct GpuPlumeVolume {
     // xyz unit exhaust axis (direction gas travels), w bounding frustum length in metres.
     public float4 AxisLength;
 
-    // xyz orthogonal right vector locked to the nozzle/vessel frame, w bounding frustum radial slope (dr/dx).
+    // xyz orthogonal right vector locked to the nozzle/vessel frame, w radial slope of the widest layer (dr/dx).
     public float4 RightSpread;
 
     // x merge start distance (m), y merge end distance (m), z Prandtl-Meyer shock cell spacing (m), w shock mismatch strength (0..1).
+    // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground).
     public float4 Shape;
 
     // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w ignition transient progress (0..1).
@@ -33,14 +34,21 @@ public struct GpuPlumeVolume {
     // xyz surface strike normal in render-local space, w distance along axis to strike plane (0 if no ground strike).
     public float4 Strike;
 
-    // Engine: xyz throat glow colour, w bound radius pad. Cluster/WallJet: x reach, y thickness, z strength, w pad.
+    // Engine: xyz throat glow colour. Cluster/WallJet: x reach, y thickness of the pad jet, z its strength (WallJet only).
     public float4 Surface;
 
     // x first layer index, y layer count, z scope (0 Engine, 1 Cluster, 2 WallJet), w march step count.
     public int4 LayerRange;
 
-    // x first hull index in hullIndices, y hull count, z cluster engine count (0 if none), w 1 if any layer scatters/absorbs light.
+    // x first hull index in hullIndices, y hull count, z engines feeding the column (0 if none), w 1 if any layer scatters/absorbs light.
     public int4 HullRange;
+
+    // Cone that holds every layer out to where it has faded: x radius at the exit, y slope (dr/dx).
+    public float4 Bounds;
+
+    // Axis of the body standing in the exhaust, nearest end first: xyz render-local ends; w its radius (0 if none), then how far behind the exit the gas seems to spread from.
+    public float4 WakeNear;
+    public float4 WakeFar;
 
 }
 

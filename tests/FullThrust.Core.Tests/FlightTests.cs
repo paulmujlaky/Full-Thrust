@@ -189,7 +189,7 @@ public class FlightTests {
                 // The propellant has to fit the tank it is said to be in.
                 var definition = vehicle.Tanks[tank];
                 var density = vehicle.Data.Propellants.First(p => p.Name == definition.Propellant).Density;
-                var volume = Math.PI * stage.Radius * stage.Radius * (definition.Top - definition.Bottom);
+                var volume = Math.PI * definition.Radius * definition.Radius * (definition.Top - definition.Bottom);
 
                 Assert.InRange(definition.Capacity / density / volume, 0.5, 1.02);
 
@@ -252,7 +252,7 @@ public class FlightTests {
         var count = simulation.Vessels.Count;
 
         Assert.True(simulation.Stage(vessel));
-        Run(1);
+        Run(3);
 
         Assert.True(simulation.Vessels.Count > count);
         Assert.False(vessel.Stages[first]);
@@ -303,6 +303,246 @@ public class FlightTests {
 
         Assert.Equal(0, vessel.Thrust);
         Assert.All(vessel.Engines, engine => Assert.Equal(0, engine.Level));
+
+    }
+
+    // The ship alone, tanks down to its landing reserve, falling belly first at `angle` between nose and flight path.
+    private static (FlightSimulation Simulation, Vessel Ship, double3 Up) Falling(double angle) {
+
+        var vehicle = Load("starship-v3.json");
+        var (simulation, vessel, system) = OnPad(vehicle);
+
+        simulation.Release(vessel);
+        simulation.Step(Step, Step);
+        simulation.Separate(vessel, 0);
+
+        for (var t = 0; t < vessel.Tanks.Length; t++) {
+
+            vessel.Tanks[t] = vehicle.Tanks[t].Reserve ? vehicle.Tanks[t].Capacity : 0;
+
+        }
+
+        var earth = system.StateAt(system.Find("Earth")!.Index, 0);
+        var up = double3.Normalize(vessel.Position - earth.Position);
+
+        vessel.Rotation = doubleQuat.Normalize(SpaceMath.FromTo(double3.UnitX, -up) * doubleQuat.CreateFromAxisAngle(double3.UnitZ, angle - Math.PI / 2));
+        vessel.Position += up * 15_000;
+        vessel.Velocity -= up * 150;
+        vessel.AngularVelocity = double3.Zero;
+        vessel.SasTarget = vessel.Rotation;
+        vessel.StateDirty = true;
+        simulation.Focus = vessel;
+
+        return (simulation, vessel, up);
+
+    }
+
+    private static double FlowAngle(Vessel vessel) => Math.Acos(Math.Clamp(double3.Dot(vessel.Rotation * double3.UnitY, vessel.Heading), -1, 1)) * 180 / Math.PI;
+
+    private static void Fly(FlightSimulation simulation, double seconds) {
+
+        for (var end = simulation.Time + seconds; simulation.Time < end;) {
+
+            simulation.Step(Step, simulation.Time + Step);
+
+        }
+
+    }
+
+    [Fact]
+    public void ShipFallsBellyFirstUnaided() {
+
+        var (simulation, ship, _) = Falling(80 * Math.PI / 180);
+
+        ship.Controls.Sas = false;
+        ship.Controls.Rcs = false;
+
+        for (var i = 0; i < 60; i++) {
+
+            Fly(simulation, 1);
+            Assert.InRange(FlowAngle(ship), 45, 125);
+
+        }
+
+        Assert.InRange(ship.Environment.AirSpeed, 60, 130);
+
+    }
+
+    // Propellant left in the main tanks pulls the tail down into the flow; venting it leaves only the reserves in the nose.
+    [Fact]
+    public void VentingKeepsTheEntryBellyFirst() {
+
+        var (simulation, ship, up) = Falling(65 * Math.PI / 180);
+        var tanks = ship.Vehicle.Tanks;
+
+        for (var t = 0; t < tanks.Length; t++) {
+
+            ship.Tanks[t] = tanks[t].Stage == ship.LowestStage ? tanks[t].Capacity * (tanks[t].Reserve ? 1 : 0.2) : 0;
+
+        }
+
+        ship.Position += up * 105_000;
+        ship.StateDirty = true;
+        simulation.ToggleVent(ship);
+
+        while (ship.Environment.DynamicPressure < 5000) {
+
+            Fly(simulation, 1);
+
+        }
+
+        Assert.False(ship.Venting);
+        Assert.InRange(FlowAngle(ship), 45, 90);
+
+        for (var t = 0; t < tanks.Length; t++) {
+
+            Assert.Equal(tanks[t].Reserve ? tanks[t].Capacity : 0, ship.Tanks[t], 3);
+
+        }
+
+    }
+
+    // Nothing scripted: a plume off to one side of a drifting stage shoves it away and turns it.
+    [Fact]
+    public void ExhaustPushesAndTurnsWhateverStandsInIt() {
+
+        var (simulation, ship, _) = Falling(90 * Math.PI / 180);
+        var (_, target, _) = Falling(90 * Math.PI / 180);
+
+        ship.Tanks[Array.FindIndex(ship.Vehicle.Tanks, t => t.Stage == 1 && t.Propellant == "LOX")] = 100_000;
+        ship.Tanks[Array.FindIndex(ship.Vehicle.Tanks, t => t.Stage == 1 && t.Propellant == "CH4")] = 30_000;
+        ship.Controls.Throttle = 1;
+        simulation.SetLit(ship, 1, true);
+        Fly(simulation, 4);
+
+        Assert.True(ExhaustColumn.TryFrom(ship, 1, out var column));
+
+        target.Rotation = ship.Rotation;
+        target.Position = column.Exit + column.Axis * 60 - target.Rotation * (target.Mass.CenterOfMass + new double3(0, 15, 0)) + ship.Rotation * new double3(0, 0, 2);
+
+        column.Wash(target, target.Stages.Length, out var force, out var torque);
+
+        Assert.True(double3.Dot(force, column.Axis) > 0, "The exhaust should push the stage away.");
+        Assert.True(force.Length() < column.Thrust, "A stage cannot catch more than all of the exhaust.");
+        Assert.True(torque.Length() > 1, "Off-centre gas should turn the stage.");
+
+    }
+
+    [Fact]
+    public void FrostSinksDownEachStageAndOutlastsTheBoostersFall() {
+
+        var (simulation, stack, _) = OnPad(Load("starship-v3.json"));
+        var boosterTank = Array.FindIndex(stack.Vehicle.Tanks, t => t.Stage == 0);
+        var shipTank = Array.FindIndex(stack.Vehicle.Tanks, t => t.Stage == 1);
+
+        Assert.Equal(1, stack.Frost[shipTank].Amount, 6);
+
+        stack.Controls.Throttle = 1;
+        simulation.Stage(stack);
+        Fly(simulation, 4);
+        simulation.Stage(stack);
+        Fly(simulation, 130);
+
+        Assert.InRange(stack.Frost[boosterTank].Amount, 0.6, 0.9);
+        Assert.True(stack.Frost[shipTank].Amount > stack.Frost[boosterTank].Amount, "The full ship should keep more ice than the drained booster.");
+
+        simulation.Stage(stack);
+        Fly(simulation, 4);
+
+        var booster = simulation.Focus!;
+
+        for (var i = 0; i < 500 && booster.Environment.GroundAltitude > 3000; i++) {
+
+            Fly(simulation, 1);
+
+        }
+
+        var tanks = stack.Vehicle.Tanks;
+        var edge = booster.FrostEdge(boosterTank);
+
+        Assert.True(edge - Vessel.FrostFade > tanks[boosterTank].Bottom, "No whole ice is left at the booster's foot.");
+        Assert.True(edge < tanks[boosterTank + 1].Bottom, "The booster's upper tank should be bare.");
+        Assert.True(stack.Frost[shipTank].Amount > 0.6, $"Ship ice left: {stack.Frost[shipTank].Amount:F2}.");
+
+        stack.Controls.Throttle = 0;
+        Fly(simulation, 1);
+        simulation.Coast(simulation.Time + 10_800);
+
+        Assert.True(stack.Frost[shipTank].Amount < 0.05, $"Frost left in space: {stack.Frost[shipTank].Amount:F2}.");
+
+    }
+
+    [Fact]
+    public void FlapsHoldAndSteerTheBellyflop() {
+
+        var (simulation, ship, _) = Falling(75 * Math.PI / 180);
+
+        ship.Controls.Rcs = false;
+        Fly(simulation, 20);
+
+        Assert.True(ship.Gliding);
+        Assert.InRange(FlowAngle(ship), 70, 80);
+        Assert.True(double3.Dot(ship.Rotation * double3.UnitX, ship.Heading) > 0.9, "The belly should face the flow.");
+
+        // Stick forward lowers the nose, back raises it, and neither rolls the ship off its belly.
+        ship.Controls.Input = new double3(0, 0, -1);
+        Fly(simulation, 2);
+        ship.Controls.Input = double3.Zero;
+        Fly(simulation, 3);
+
+        var lowered = FlowAngle(ship);
+
+        ship.Controls.Input = new double3(0, 0, 1);
+        Fly(simulation, 3);
+        ship.Controls.Input = double3.Zero;
+        Fly(simulation, 3);
+
+        Assert.True(lowered < 70, $"Nose down reached {lowered:F0} degrees.");
+        Assert.True(FlowAngle(ship) > lowered + 8, $"Nose up reached {FlowAngle(ship):F0} degrees from {lowered:F0}.");
+        Assert.True(Math.Abs(double3.Dot(ship.Rotation * double3.UnitZ, ship.Heading)) < 0.1, "The ship rolled off its belly.");
+
+        // Roll turns the belly out of the flow.
+        ship.Controls.Input = new double3(0, 1, 0);
+        Fly(simulation, 4);
+
+        Assert.True(Math.Abs(double3.Dot(ship.Rotation * double3.UnitZ, ship.Heading)) > 0.1, "The flaps did not roll the ship.");
+
+    }
+
+    [Fact]
+    public void HotStagingTipsTheBoosterAwayAndKeepsThePilotOnIt() {
+
+        var (simulation, stack, _) = OnPad(Load("starship-v3.json"));
+
+        stack.Controls.Throttle = 1;
+        Assert.True(simulation.Stage(stack));
+        Fly(simulation, 4);
+        Assert.True(simulation.Stage(stack));
+        Fly(simulation, 130);
+
+        var heading = stack.Rotation * double3.UnitY;
+
+        Assert.True(simulation.Stage(stack));
+        Fly(simulation, 1);
+
+        Assert.Equal(5, stack.Vehicle.Stages[0].Engines.Count(e => stack.Engines[e].Level > 0.5));
+
+        Fly(simulation, 1.5);
+
+        var booster = simulation.Focus!;
+
+        Assert.True(booster.Stages[0] && !booster.Stages[1]);
+        Assert.Equal(5, stack.Vehicle.Stages[0].Engines.Count(e => booster.Engines[e].Thrust > 0));
+
+        Fly(simulation, 5);
+
+        var turn = booster.AngularVelocity.Length() * 180 / Math.PI;
+        var gap = double3.Dot(stack.CenterOfMass - booster.CenterOfMass, heading);
+
+        Assert.InRange(turn, 1, 7);
+        Assert.True(double3.Dot(booster.Rotation * -double3.UnitX, heading) > 0.05, "The finless side should turn towards the ship.");
+        Assert.True(gap > 75, $"The stages are only {gap:F0} m apart.");
+        Assert.True(double3.Dot(stack.Rotation * double3.UnitY, heading) > 0.995, "The ship left its path.");
 
     }
 

@@ -81,6 +81,9 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             vessel.Tanks[t] = vehicle.Tanks[t].Capacity;
 
+            // Loading took long enough for ice to build up.
+            vessel.Frost[t] = new FrostState { Amount = vehicle.Tanks[t].Reserve ? 0 : 1, Line = vessel.LiquidTop(t) };
+
         }
 
         vessel.UpdatePoses(0);
@@ -140,6 +143,9 @@ public sealed class FlightSimulation : IWarpConstraint {
     public void Step(double deltaTime, double time) {
 
         var start = time - deltaTime;
+
+        RunPending(start);
+
         var focus = Focus ?? (_vessels.Count > 0 ? _vessels[0] : null);
 
         if (focus is null) {
@@ -177,9 +183,11 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             }
 
+            Vent(vessel, deltaTime);
             vessel.UpdatePoses(deltaTime);
             vessel.UpdateMass();
             FlightDynamics.UpdateEnvironment(vessel, _system, start);
+            FlightDynamics.UpdateGlide(vessel);
             FlightDynamics.UpdateEngines(vessel, deltaTime);
             FlightDynamics.UpdateControl(vessel, deltaTime);
 
@@ -192,6 +200,14 @@ public sealed class FlightSimulation : IWarpConstraint {
             SyncBody(vessel, push);
             FlightDynamics.Accumulate(vessel, out var force, out var torque);
             _bodies.AddForceAndTorque(vessel.Body, force, torque);
+
+        }
+
+        Wash();
+
+        foreach (var vessel in _vessels) {
+
+            FlightDynamics.UpdateSkin(vessel, deltaTime);
 
         }
 
@@ -229,6 +245,74 @@ public sealed class FlightSimulation : IWarpConstraint {
         }
 
         Time = time;
+
+    }
+
+    // Every exhaust bears on whatever flies in it. On its own vessel it only heats the stages below: the push there is internal.
+    private void Wash() {
+
+        foreach (var vessel in _vessels) {
+
+            for (var s = 0; s < vessel.Wash.Length; s++) {
+
+                vessel.Wash[s].Fore = 0;
+                vessel.Wash[s].Aft = 0;
+
+            }
+
+        }
+
+        foreach (var source in _vessels) {
+
+            for (var s = 0; s < source.Stages.Length; s++) {
+
+                if (source.Thrust <= 0 || !ExhaustColumn.TryFrom(source, s, out var column)) {
+
+                    continue;
+
+                }
+
+                foreach (var target in _vessels) {
+
+                    if ((target.CenterOfMass - column.Exit).Length() > ExhaustColumn.Range) {
+
+                        continue;
+
+                    }
+
+                    column.Wash(target, target == source ? s : target.Stages.Length, out var force, out var torque);
+
+                    if (target != source && target.Situation == VesselSituation.Flying) {
+
+                        _bodies.AddForceAndTorque(target.Body, force, torque);
+
+                    }
+
+                }
+
+            }
+
+        }
+
+    }
+
+    private void Vent(Vessel vessel, double deltaTime) {
+
+        if (!vessel.Venting || FlightDynamics.Vent(vessel, deltaTime)) {
+
+            return;
+
+        }
+
+        vessel.Venting = false;
+        Note($"{vessel.Name}: main tanks empty.");
+
+    }
+
+    public void ToggleVent(Vessel vessel) {
+
+        vessel.Venting = !vessel.Venting;
+        Note($"{vessel.Name}: {(vessel.Venting ? "venting main tanks" : "vents closed")}.");
 
     }
 
@@ -460,6 +544,10 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             }
 
+            Vent(vessel, time - Time);
+            vessel.UpdateMass();
+            FlightDynamics.UpdateSkin(vessel, time - Time);
+
             if (vessel.Situation == VesselSituation.Held || !vessel.RailsOrbit) {
 
                 FollowAnchor(vessel, time);
@@ -552,7 +640,7 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         var sequence = vessel.Vehicle.Data.Sequence;
 
-        if (!vessel.HasSequence || vessel.NextStep >= sequence.Count) {
+        if (!vessel.HasSequence || vessel.NextStep >= sequence.Count || vessel.Pending.Count > 0) {
 
             return false;
 
@@ -577,47 +665,13 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         foreach (var action in step.Actions) {
 
-            var stage = action.Stage is null ? -1 : vessel.Vehicle.StageIndex(action.Stage);
+            if (action.Delay > 0) {
 
-            switch (action.Do) {
+                vessel.Pending.Add((Time + action.Delay, action));
 
-                case "ignite":
-                    SetLit(vessel, stage, true);
-                    break;
+            } else {
 
-                case "shutdown":
-                    SetLit(vessel, stage, false);
-                    break;
-
-                case "release":
-                    Release(vessel);
-                    break;
-
-                case "separate":
-                    Separate(vessel, stage);
-                    break;
-
-                case "jettison":
-                    Jettison(vessel, action.Group ?? "");
-                    break;
-
-                case "deploy":
-                    ToggleGroup(vessel, action.Group ?? "");
-                    break;
-
-                case "mode":
-                    var mode = stage < 0 ? -1 : vessel.Vehicle.Stages[stage].Data.EngineModes.FindIndex(m => m.Name == action.Group);
-
-                    if (mode >= 0) {
-
-                        vessel.StageMode[stage] = mode;
-
-                    }
-
-                    break;
-
-                default:
-                    throw new InvalidDataException($"{vessel.Vehicle.Id}: unknown sequence action '{action.Do}'.");
+                Run(vessel, action);
 
             }
 
@@ -627,11 +681,113 @@ public sealed class FlightSimulation : IWarpConstraint {
 
     }
 
+    private void RunPending(double time) {
+
+        // A separation adds a vessel to the list, so it is walked by index.
+        for (var v = 0; v < _vessels.Count; v++) {
+
+            var vessel = _vessels[v];
+
+            for (var i = 0; i < vessel.Pending.Count;) {
+
+                if (vessel.Pending[i].Time > time) {
+
+                    i++;
+
+                    continue;
+
+                }
+
+                var action = vessel.Pending[i].Action;
+
+                vessel.Pending.RemoveAt(i);
+                Run(vessel, action);
+
+            }
+
+        }
+
+    }
+
+    private void Run(Vessel vessel, SequenceActionData action) {
+
+        var stage = action.Stage is null ? -1 : vessel.Vehicle.StageIndex(action.Stage);
+
+        switch (action.Do) {
+
+            case "ignite":
+                SetLit(vessel, stage, true);
+                break;
+
+            case "shutdown":
+                SetLit(vessel, stage, false);
+                break;
+
+            case "release":
+                Release(vessel);
+                break;
+
+            case "separate":
+                var focused = Focus == vessel;
+
+                if (Separate(vessel, stage) is { } lower && focused && action.FocusLower) {
+
+                    Focus = lower;
+
+                }
+
+                break;
+
+            case "jettison":
+                Jettison(vessel, action.Group ?? "");
+                break;
+
+            case "deploy":
+                ToggleGroup(vessel, action.Group ?? "");
+                break;
+
+            case "mode":
+                var mode = stage < 0 ? -1 : vessel.Vehicle.Stages[stage].Data.EngineModes.FindIndex(m => m.Name == action.Group);
+
+                if (mode >= 0) {
+
+                    vessel.StageMode[stage] = mode;
+
+                }
+
+                break;
+
+            default:
+                throw new InvalidDataException($"{vessel.Vehicle.Id}: unknown sequence action '{action.Do}'.");
+
+        }
+
+    }
+
     public void SetLit(Vessel vessel, int stage, bool lit) {
 
-        if (stage >= 0 && vessel.Stages[stage]) {
+        if (stage < 0 || !vessel.Stages[stage]) {
 
-            vessel.StageLit[stage] = lit;
+            return;
+
+        }
+
+        vessel.StageLit[stage] = lit;
+
+        if (!lit) {
+
+            return;
+
+        }
+
+        var tanks = vessel.Vehicle.Tanks;
+
+        // Engines relit after the main tanks ran dry burn what was held back for landing.
+        vessel.ReserveOpen[stage] = Array.Exists(vessel.Vehicle.Stages[stage].Tanks, t => !tanks[t].Reserve && vessel.Tanks[t] <= 1e-6);
+
+        foreach (var e in vessel.Vehicle.Stages[stage].Engines) {
+
+            vessel.Engines[e].Starved = false;
 
         }
 
@@ -684,14 +840,20 @@ public sealed class FlightSimulation : IWarpConstraint {
         var vehicle = vessel.Vehicle;
         var lower = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Stages[stage].Data.Name) { Situation = VesselSituation.Flying, Controls = vessel.Controls };
 
-        lower.Controls.Throttle = 0;
+        lower.Controls.Throttle = Math.Min(vessel.Controls.Throttle, vehicle.Stages[stage].Data.SeparationThrottle);
         lower.Controls.Input = double3.Zero;
+        lower.Adrift = vehicle.Stages[stage].Data.BlastOffset > 0;
+        lower.Venting = vessel.Venting;
+        vessel.Venting = false;
+        vessel.Controls.Input = double3.Zero;
 
         for (var s = 0; s <= stage; s++) {
 
             lower.Stages[s] = vessel.Stages[s];
             lower.StageLit[s] = vessel.StageLit[s];
             lower.StageMode[s] = vessel.StageMode[s];
+            lower.ReserveOpen[s] = vessel.ReserveOpen[s];
+            lower.Wash[s] = vessel.Wash[s];
             vessel.Stages[s] = false;
             vessel.StageLit[s] = false;
 
@@ -714,6 +876,7 @@ public sealed class FlightSimulation : IWarpConstraint {
             if (vehicle.Tanks[t].Stage <= stage) {
 
                 lower.Tanks[t] = vessel.Tanks[t];
+                lower.Frost[t] = vessel.Frost[t];
                 vessel.Tanks[t] = 0;
 
             }

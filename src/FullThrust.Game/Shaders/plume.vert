@@ -35,35 +35,12 @@ void main() {
     vec3 axis = v.axisLength.xyz;
     float len = v.axisLength.w;
     vec3 right = v.rightSpread.xyz;
-    float spread = v.rightSpread.w;
     vec3 up = normalize(cross(axis, right));
 
-    int scope = v.layerRange.z;
+    // A flat disc over the struck surface, or a cone around the jet from inside its bells to the end of its tail.
     float z = inPosition.z;
-    float h;
-    float radius;
-
-    if (scope == PlumeScopeWallJet) {
-
-        // Tight flat disc sitting over the struck pad / terrain / water surface.
-        h = mix(-0.18 * len, 1.35 * len, z);
-        radius = r0 * 1.12;
-
-    } else {
-
-        // Strictly enclose the smooth finite-angle expansion bell without wasting excess empty space at the base.
-        float thinning = v.flow.y;
-        float pad = max(v.surface.w, 1.15);
-        float startBack = scope == PlumeScopeEngine ? -r0 * 1.15 : -min(r0 * 0.10, 0.20);
-        float maxCanopyWidth = spread * len;
-        float bulgeMargin = scope == PlumeScopeCluster ? maxCanopyWidth * (0.06 + 0.34 * thinning) : 0.0;
-        float boundR0 = r0 * pad + bulgeMargin;
-        float boundSpread = scope == PlumeScopeCluster ? spread * mix(0.88, 0.96, thinning) * pad : spread * pad;
-
-        h = mix(startBack, len * 1.05, z);
-        radius = boundR0 + boundSpread * max(h, 0.0);
-
-    }
+    float h = v.layerRange.z == PlumeScopeWallJet ? mix(-0.18 * len, 1.35 * len, z) : mix(PlumeStart(v) - r0 * 0.05, len * 1.05, z);
+    float radius = (v.bounds.x + v.bounds.y * max(h, 0.0)) * 1.02;
 
     vec3 world = origin + axis * h + (right * inPosition.x + up * inPosition.y) * radius;
 

@@ -145,6 +145,11 @@ public sealed class PartSlot {
     // Per motion, the slot an aim motion points at; -1 otherwise.
     public required int[] Targets { get; init; }
 
+    public MotionData? Steer => Data.Motions.Find(m => m.Kind == "steer");
+
+    // Radians either side of neutral; 0 when it does not steer.
+    public required double SteerRange { get; init; }
+
 }
 
 public sealed class TankDefinition {
@@ -159,6 +164,10 @@ public sealed class TankDefinition {
     public required double Bottom { get; init; }
 
     public required double Top { get; init; }
+
+    public required double Radius { get; init; }
+
+    public required bool Reserve { get; init; }
 
 }
 
@@ -179,6 +188,15 @@ public sealed class StageDefinition {
     public double Top => Data.Base + Data.Length;
 
     public double Radius => Data.Diameter / 2;
+
+    // Width of the body at a height in the vehicle frame, narrowing along the nose.
+    public double WidthAt(double y) {
+
+        var along = Data.NoseLength > 0 ? Math.Clamp((y - Top) / Data.NoseLength + 1, 0, 1) : 0;
+
+        return Data.Diameter * (1 - along * along);
+
+    }
 
 }
 
@@ -327,6 +345,7 @@ public sealed class VehicleDefinition {
                         Rotation = doubleQuat.Normalize(AboutAxis(azimuth) * turn),
                         Azimuth = azimuth,
                         Targets = new int[part.Motions.Count],
+                        SteerRange = (part.Motions.Find(m => m.Kind == "steer")?.RangeDeg ?? 0) * Math.PI / 180,
 
                     });
 
@@ -380,7 +399,7 @@ public sealed class VehicleDefinition {
 
                 }
 
-                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top });
+                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve });
 
             }
 

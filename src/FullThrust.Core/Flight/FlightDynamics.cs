@@ -14,6 +14,33 @@ public static class FlightDynamics {
     private const double SteerRate = 1.0;
 
     private const double CrossflowDrag = 1.2;
+    private const int BodySlices = 12;
+
+    // Dynamic pressures at which a falling stage takes up its flaps, and at which its attitude hold starts following the flow.
+    private const double GlideOnset = 50;
+    private const double GlidePressure = 500;
+
+    // Turn rate a full stick asks for in a glide.
+    private const double GlideRate = 0.15;
+
+    // Time to dump a full tank.
+    private const double VentSeconds = 120;
+
+    // Gas striking a stage's end hard enough to make it glow, in pascals, and how fast the metal follows.
+    private const double GlowFlux = 120_000;
+    private const double HeatSeconds = 1.5;
+    private const double CoolSeconds = 7;
+
+    // Ice forms on cold tanks in thick, still air and leaves at these rates per second; stripping is per 10 kPa of dynamic pressure.
+    private const double FrostPressure = 50_000;
+    private const double FrostSpeed = 60;
+    private const double FrostSeconds = 600;
+    private const double ShakeRate = 0.004;
+    private const double StripRate = 0.002;
+    private const double SublimationRate = 0.0008;
+
+    // A full tank keeps its skin cold and loses ice at this share of the rate of an empty one.
+    private const double FullTankLoss = 0.3;
 
     public static void UpdateEnvironment(Vessel vessel, CelestialSystem system, double time) {
 
@@ -97,7 +124,7 @@ public static class FlightDynamics {
 
         foreach (var t in vehicle.Stages[stage].Tanks) {
 
-            if (vehicle.Tanks[t].Propellant != propellant || vessel.Tanks[t] <= 0) {
+            if (vehicle.Tanks[t].Propellant != propellant || vessel.Tanks[t] <= 0 || (vehicle.Tanks[t].Reserve && !vessel.ReserveOpen[stage])) {
 
                 continue;
 
@@ -120,6 +147,29 @@ public static class FlightDynamics {
 
     }
 
+    // Switches a lone stage's flaps on as it starts falling through air, and off once it no longer is; in between the pilot may override.
+    public static void UpdateGlide(Vessel vessel) {
+
+        var stage = vessel.LowestStage;
+
+        if (stage < 0 || stage != vessel.HighestStage || vessel.Vehicle.GroupIndex(vessel.Vehicle.Stages[stage].Data.GlideGroup) is not (>= 0 and var group)) {
+
+            return;
+
+        }
+
+        var environment = vessel.Environment;
+        var gliding = double3.Dot(environment.AirVelocity, environment.Gravity) > 0 && environment.DynamicPressure > (vessel.Gliding ? 0.5 : 1) * GlideOnset;
+
+        if (gliding != vessel.Gliding) {
+
+            vessel.Gliding = gliding;
+            vessel.GroupTarget[group] = gliding ? 1 : 0;
+
+        }
+
+    }
+
     // Attitude hold and the pilot's demand, shared out between engine gimbals, cold-gas thrusters and steering surfaces.
     public static void UpdateControl(Vessel vessel, double deltaTime) {
 
@@ -128,6 +178,7 @@ public static class FlightDynamics {
         var center = vessel.Mass.CenterOfMass;
         var authority = double3.Zero;
         var rcs = double3.Zero;
+        var surfaces = double3.Zero;
 
         for (var e = 0; e < vehicle.Engines.Length; e++) {
 
@@ -167,12 +218,11 @@ public static class FlightDynamics {
         for (var p = 0; p < vehicle.Parts.Length; p++) {
 
             vessel.SteerEffect[p] = SteerEffect(vessel, p, toLocal);
-
-            var range = SteerRange(vehicle.Parts[p].Data);
-
-            authority += new double3(Math.Abs(vessel.SteerEffect[p].X), Math.Abs(vessel.SteerEffect[p].Y), Math.Abs(vessel.SteerEffect[p].Z)) * range;
+            surfaces += new double3(Math.Abs(vessel.SteerEffect[p].X), Math.Abs(vessel.SteerEffect[p].Y), Math.Abs(vessel.SteerEffect[p].Z)) * vehicle.Parts[p].SteerRange;
 
         }
+
+        authority += surfaces;
 
         var command = vessel.Controls.Input;
         var piloting = command.LengthSquared() > 1e-4;
@@ -181,23 +231,42 @@ public static class FlightDynamics {
 
             command = double3.Zero;
 
+        } else if (vessel.Adrift && !piloting) {
+
+            vessel.SasTarget = vessel.Rotation;
+
         } else if (vessel.Controls.Sas) {
+
+            vessel.Adrift = false;
+
+            var gliding = vessel.Gliding && vessel.Thrust <= 0;
 
             if (piloting) {
 
                 vessel.SasTarget = vessel.Rotation;
 
+            } else if (gliding && vessel.Environment.DynamicPressure > GlidePressure && vessel.Heading != double3.Zero) {
+
+                // Falling through air, the angle to the flow is what is held, not the one to the stars.
+                vessel.SasTarget = doubleQuat.Normalize(Space.SpaceMath.FromTo(vessel.Heading, double3.Normalize(vessel.Environment.AirVelocity)) * vessel.SasTarget);
+
             }
 
-            // The pilot's axes are theirs; attitude hold damps the rest, and holds the heading once the pilot lets go.
+            // The pilot's axes are theirs; attitude hold damps the rest, and holds the heading once the pilot lets go. In a glide the stick asks for a turn rate instead.
             var error = piloting ? double3.Zero : toLocal * RotationVector(vessel.SasTarget * toLocal);
-            var rate = toLocal * vessel.AngularVelocity;
-            var wanted = vessel.Mass.Inertia.Multiply(error * (SasFrequency * SasFrequency) - rate * (2 * SasDamping * SasFrequency));
+            var rate = toLocal * vessel.AngularVelocity - (gliding ? command * GlideRate : double3.Zero);
+            var wanted = vessel.Mass.Inertia.Multiply(error * (SasFrequency * SasFrequency) - rate * (2 * SasDamping * SasFrequency)) - TrimTorque(vessel);
             var hold = new double3(Share(wanted.X, authority.X), Share(wanted.Y, authority.Y), Share(wanted.Z, authority.Z));
 
-            command = new double3(Math.Abs(command.X) > 0.01 ? command.X : hold.X, Math.Abs(command.Y) > 0.01 ? command.Y : hold.Y, Math.Abs(command.Z) > 0.01 ? command.Z : hold.Z);
+            command = new double3(!gliding && Math.Abs(command.X) > 0.01 ? command.X : hold.X, !gliding && Math.Abs(command.Y) > 0.01 ? command.Y : hold.Y, !gliding && Math.Abs(command.Z) > 0.01 ? command.Z : hold.Z);
+
+        } else {
+
+            vessel.Adrift = false;
 
         }
+
+        vessel.Heading = vessel.Environment.AirSpeed > 1 ? vessel.Environment.AirVelocity / vessel.Environment.AirSpeed : double3.Zero;
 
         for (var e = 0; e < vehicle.Engines.Length; e++) {
 
@@ -232,9 +301,49 @@ public static class FlightDynamics {
 
         vessel.RcsTorque = new double3(command.X * rcs.X, command.Y * rcs.Y, command.Z * rcs.Z);
 
-        for (var p = 0; p < vehicle.Parts.Length; p++) {
+        SteerSurfaces(vessel, new double3(command.X * surfaces.X, command.Y * surfaces.Y, command.Z * surfaces.Z), deltaTime);
 
-            var range = SteerRange(vehicle.Parts[p].Data);
+    }
+
+    // Least deflection of all surfaces together that makes a torque, so a demand about one axis does not leak into the others.
+    private static void SteerSurfaces(Vessel vessel, double3 torque, double deltaTime) {
+
+        var parts = vessel.Vehicle.Parts;
+        var x = double3.Zero;
+        var y = double3.Zero;
+        var z = double3.Zero;
+
+        for (var p = 0; p < parts.Length; p++) {
+
+            var effect = vessel.SteerEffect[p];
+            var weighted = effect * (parts[p].SteerRange * parts[p].SteerRange);
+
+            x += weighted * effect.X;
+            y += weighted * effect.Y;
+            z += weighted * effect.Z;
+
+        }
+
+        // Keeps the solution finite about axes the surfaces cannot turn.
+        var ease = 1 + 1e-4 * (x.X + y.Y + z.Z);
+
+        x.X += ease;
+        y.Y += ease;
+        z.Z += ease;
+
+        var volume = double3.Dot(x, double3.Cross(y, z));
+        var share = new double3(double3.Dot(torque, double3.Cross(y, z)), double3.Dot(x, double3.Cross(torque, z)), double3.Dot(x, double3.Cross(y, torque))) / volume;
+        var excess = 1.0;
+
+        for (var p = 0; p < parts.Length; p++) {
+
+            excess = Math.Max(excess, Math.Abs(double3.Dot(share, vessel.SteerEffect[p])) * parts[p].SteerRange);
+
+        }
+
+        for (var p = 0; p < parts.Length; p++) {
+
+            var range = parts[p].SteerRange;
 
             if (range <= 0 || !vessel.Parts[p]) {
 
@@ -242,9 +351,7 @@ public static class FlightDynamics {
 
             }
 
-            var effect = vessel.SteerEffect[p];
-            var strength = effect.Length();
-            var target = strength > 1 ? range * Math.Clamp(1.5 * double3.Dot(command, effect) / strength, -1, 1) : 0;
+            var target = SteerNeutral(vessel, p) + range * range * double3.Dot(share, vessel.SteerEffect[p]) / excess;
 
             vessel.Steer[p] = Vessel.Approach(vessel.Steer[p], target, SteerRate * deltaTime);
 
@@ -252,21 +359,35 @@ public static class FlightDynamics {
 
     }
 
-    private static double Share(double wanted, double available) => available > 1e-3 ? Math.Clamp(wanted / available, -1, 1) : 0;
+    // What the air does to the vessel with its surfaces at neutral, which attitude hold trims out.
+    private static double3 TrimTorque(Vessel vessel) {
 
-    private static double SteerRange(PartData part) {
+        if (vessel.Environment.Air.Density < 1e-7) {
 
-        foreach (var motion in part.Motions) {
-
-            if (motion.Kind == "steer") {
-
-                return motion.RangeDeg * Math.PI / 180;
-
-            }
+            return double3.Zero;
 
         }
 
-        return 0;
+        var force = double3.Zero;
+        var torque = double3.Zero;
+
+        Aerodynamics(vessel, ref force, ref torque);
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            torque -= vessel.SteerEffect[p] * (vessel.Steer[p] - SteerNeutral(vessel, p));
+
+        }
+
+        return torque;
+
+    }
+
+    private static double Share(double wanted, double available) => available > 1e-3 ? Math.Clamp(wanted / available, -1, 1) : 0;
+
+    private static double SteerNeutral(Vessel vessel, int part) {
+
+        return vessel.Vehicle.Parts[part].Steer is { } motion && vessel.GroupDeployed(vessel.Vehicle.GroupIndex(motion.Requires)) >= 0.99 ? motion.NeutralDeg * Math.PI / 180 : 0;
 
     }
 
@@ -433,14 +554,20 @@ public static class FlightDynamics {
 
             radius = Math.Max(radius, stage.Radius);
 
-            // Broadside drag on each length of the body, with the air's speed where that length is, so tumbling is damped.
-            var middle = new double3(0, stage.Base + stage.Data.Length * 0.5, 0);
-            var there = flow + double3.Cross(spin, middle - center);
-            var across = new double3(there.X, 0, there.Z);
-            var push = across * (-0.5 * density * CrossflowDrag * stage.Data.Diameter * stage.Data.Length * across.Length());
+            var slice = stage.Data.Length / BodySlices;
 
-            force += push;
-            torque += double3.Cross(middle - center, push);
+            // Broadside drag on each slice of the body, with the air's speed where that slice is, so tumbling is damped.
+            for (var i = 0; i < BodySlices; i++) {
+
+                var middle = new double3(0, stage.Base + slice * (i + 0.5), 0);
+                var there = flow + double3.Cross(spin, middle - center);
+                var across = new double3(there.X, 0, there.Z);
+                var push = across * (-0.5 * density * CrossflowDrag * stage.WidthAt(middle.Y) * slice * across.Length());
+
+                force += push;
+                torque += double3.Cross(middle - center, push);
+
+            }
 
         }
 
@@ -453,12 +580,98 @@ public static class FlightDynamics {
 
         force += double3.UnitY * (-pressure * area * AxialDrag(vessel.Environment.Mach, fineness) * direction.Y * Math.Abs(direction.Y));
 
-        // Slender-body lift acts on whichever end leads.
-        var lead = new double3(0, noseFirst ? vehicle.Stages[top].Top - radius : vehicle.Stages[bottom].Base + radius, 0);
-        var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * 2 * Math.Abs(direction.Y));
+        // Slender-body lift acts on whichever end leads, and fades as the body turns broadside (Jorgensen).
+        var taper = Math.Max(vehicle.Stages[top].Data.NoseLength * 0.5, radius);
+        var lead = new double3(0, noseFirst ? vehicle.Stages[top].Top - taper : vehicle.Stages[bottom].Base + radius, 0);
+        var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * 2 * Math.Abs(direction.Y) * Math.Sqrt(0.5 * (1 + Math.Abs(direction.Y))));
 
         force += lift;
         torque += double3.Cross(lead - center, lift);
+
+    }
+
+    // Dumps the active stage's main tanks evenly to both sides, so it neither pushes nor turns. Reserves are kept; false once there is nothing left.
+    public static bool Vent(Vessel vessel, double deltaTime) {
+
+        var stage = vessel.ActiveStage;
+        var left = false;
+
+        if (stage < 0) {
+
+            return false;
+
+        }
+
+        foreach (var t in vessel.Vehicle.Stages[stage].Tanks) {
+
+            var tank = vessel.Vehicle.Tanks[t];
+
+            if (tank.Reserve) {
+
+                continue;
+
+            }
+
+            vessel.Tanks[t] = Math.Max(0, vessel.Tanks[t] - tank.Capacity / VentSeconds * deltaTime);
+            left |= vessel.Tanks[t] > 0;
+
+        }
+
+        return left;
+
+    }
+
+    // Ice on the tanks and heat in the stage ends. Works for any length of step, as warp takes long ones.
+    public static void UpdateSkin(Vessel vessel, double deltaTime) {
+
+        var environment = vessel.Environment;
+        var tanks = vessel.Vehicle.Tanks;
+
+        for (var s = 0; s < vessel.Wash.Length; s++) {
+
+            ref var ends = ref vessel.Wash[s];
+
+            ends.ForeHeat = Warm(ends.ForeHeat, ends.Fore, deltaTime);
+            ends.AftHeat = Warm(ends.AftHeat, ends.Aft, deltaTime);
+
+        }
+
+        // The shaking of liftoff throws ice off, the airstream strips it, and what reaches vacuum sublimates.
+        var shaking = vessel.Situation == VesselSituation.Flying && vessel.Thrust > 0 && environment.Air.Pressure > FrostPressure ? ShakeRate : 0;
+        var stripping = StripRate * environment.DynamicPressure / 10_000;
+        var sublimation = SublimationRate * Math.Clamp(1 - environment.Air.Pressure / 2000, 0, 1);
+        var loss = shaking + stripping + sublimation;
+        var growing = environment.Air.Pressure > FrostPressure && environment.AirSpeed < FrostSpeed && shaking <= 0;
+
+        for (var t = 0; t < tanks.Length; t++) {
+
+            if (tanks[t].Reserve || !vessel.Stages[tanks[t].Stage]) {
+
+                continue;
+
+            }
+
+            ref var frost = ref vessel.Frost[t];
+            var liquid = vessel.LiquidTop(t);
+
+            frost.Line = Math.Max(liquid, frost.Line);
+            frost.Amount *= Math.Exp(-loss * double.Lerp(1, FullTankLoss, vessel.Tanks[t] / tanks[t].Capacity) * deltaTime);
+
+            if (growing && vessel.Tanks[t] > tanks[t].Capacity * 0.02) {
+
+                frost.Amount = Vessel.Approach(frost.Amount, 1, deltaTime / FrostSeconds);
+
+            }
+
+        }
+
+    }
+
+    private static double Warm(double heat, double flux, double deltaTime) {
+
+        var target = Math.Clamp(flux / GlowFlux, 0, 1);
+
+        return target + (heat - target) * Math.Exp(-deltaTime / (target > heat ? HeatSeconds : CoolSeconds));
 
     }
 

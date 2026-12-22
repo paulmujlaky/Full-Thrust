@@ -16,10 +16,12 @@ using FullThrust.Core.Terrain;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Flight;
+using FullThrust.Game.Flight.Effects;
 using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Rendering.Effects;
 using FullThrust.Game.Rendering.Exhaust;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
@@ -117,7 +119,7 @@ public sealed class GameOptions {
     // Metres per second the site camera travels along its yaw, holding its height above the ground.
     public double CameraSpeed;
 
-    // Each second the site camera multiplies its height by this and turns by these degrees; a scripted run counts seconds in captured frames.
+    // Each second the site camera multiplies its height by this and turns by these degrees, as the orbit camera also does in a scripted run, which counts seconds in captured frames.
     public double CameraClimb = 1;
     public double CameraTurn;
 
@@ -196,6 +198,7 @@ public sealed class GameApp : IDisposable {
     private CloudSource? _clouds;
     private WeatherSystem? _weather;
     private ExhaustSystem? _exhaust;
+    private PuffSystem? _puffs;
     private PlumeRenderer? _plumeRenderer;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
@@ -482,7 +485,13 @@ public sealed class GameApp : IDisposable {
 
         PlumePresets.Apply(PlumePresets.Parse(_options.PlumeQuality), _exhaust);
 
+        _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
+
+        var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
+
+        _renderer.AddPass(puffRenderer);
         _renderer.AddPass(_plumeRenderer);
+        _renderer.AddPass(puffRenderer.FrontPass);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
         _renderer.AddPass(new WeatherRenderer(_uploader, shaders, _renderer.Frames, _volumetrics.Noise, _weather, _bodies));
@@ -744,6 +753,13 @@ public sealed class GameApp : IDisposable {
         _weather?.AddLightningLights(_lighting.SiteLights);
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
 
+        if (_puffs is not null) {
+
+            _puffs.Wind = _weather?.Wind ?? default;
+            _puffs.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
+
+        }
+
         if (_exhaust is not null && _exhaust.Debug.ShowDebugBounds) {
 
             DrawExhaustDebugBounds();
@@ -865,6 +881,8 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        _camera.Rig.Yaw += _options.CameraTurn * _options.CaptureFrameSeconds * Math.PI / 180;
+
         var altitude = _bodies.SurfaceAltitude(body.Index, camera.Position, time);
 
         if (altitude < CameraClearance) {
@@ -971,8 +989,8 @@ public sealed class GameApp : IDisposable {
             };
 
             _lines.Line(start, end, color);
-            _lines.Circle(start, axis, v.OriginRadius.W, color, 24);
-            _lines.Circle(end, axis, v.OriginRadius.W + v.RightSpread.W * v.AxisLength.W, color, 24);
+            _lines.Circle(start, axis, v.Bounds.X, color, 24);
+            _lines.Circle(end, axis, v.Bounds.X + v.Bounds.Y * v.AxisLength.W, color, 24);
 
         }
 

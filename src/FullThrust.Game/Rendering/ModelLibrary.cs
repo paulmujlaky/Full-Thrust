@@ -526,7 +526,7 @@ public sealed class ModelLibrary : IDisposable {
     }
 
     // Records every instance of a catalog model; entity is the render-local placement of its owner.
-    public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, bool depthOnly, int cascade) {
+    public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, int3 skin, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, bool depthOnly, int cascade) {
 
         ref readonly var placement = ref _placements[definition];
 
@@ -556,7 +556,7 @@ public sealed class ModelLibrary : IDisposable {
                 Previous1 = new float4(before.X.Y, before.Y.Y, before.Z.Y, before.W.Y),
                 Previous2 = new float4(before.X.Z, before.Y.Z, before.Z.Z, before.W.Z),
 
-                View = new int4(cascade, 0, 0, 0),
+                View = new int4(cascade, skin.X, skin.Y, skin.Z),
 
             };
 
@@ -769,7 +769,7 @@ public struct MeshPush {
     public float4 Previous1;
     public float4 Previous2;
 
-    // x: shadow cascade the depth-only shaders project into.
+    // x: shadow cascade the depth-only shaders project into, yzw: the instance's skin.
     public int4 View;
 
 }

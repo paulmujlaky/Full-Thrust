@@ -114,6 +114,12 @@ public sealed class TankData {
 
     public double Top { get; set; }
 
+    // Across the tank; 0 for the full width of the stage.
+    public double Diameter { get; set; }
+
+    // Held back for landing: feeds only engines relit after the main tanks ran dry.
+    public bool Reserve { get; set; }
+
 }
 
 public sealed class EngineMountData {
@@ -185,6 +191,9 @@ public sealed class MotionData {
 
     // steer: degrees at full deflection either way. Which way helps is worked out from the airflow, so one definition serves ascent and descent.
     public double RangeDeg { get; set; }
+
+    // steer: where the surface sits with no demand on it. A flap broadside to the flow only gains authority once part folded.
+    public double NeutralDeg { get; set; }
 
     // steer: only once this group has deployed.
     public string? Requires { get; set; }
@@ -308,6 +317,20 @@ public sealed class StageData {
     // Nose shape for drag: 0 blunt, 1 a fine ogive.
     public double NoseFineness { get; set; } = 0.5;
 
+    // Length over which the top of the stage tapers to its tip.
+    public double NoseLength { get; set; }
+
+    // Deploy group switched on by itself while the stage falls through air alone, and off again once it stops.
+    public string? GlideGroup { get; set; }
+
+    // Most throttle its engines keep once it is the lower half of a separation; 0 cuts them.
+    public double SeparationThrottle { get; set; }
+
+    // Hot-stage vents that favour one side move the push of exhaust on the top this far off the axis, towards this azimuth.
+    public double BlastOffset { get; set; }
+
+    public double BlastAzimuthDeg { get; set; }
+
 }
 
 public sealed class SequenceActionData {
@@ -319,6 +342,12 @@ public sealed class SequenceActionData {
 
     // jettison and deploy: the group. mode: the engine mode's name.
     public string? Group { get; set; }
+
+    // Seconds after the step is pressed.
+    public double Delay { get; set; }
+
+    // separate: the pilot goes with the lower half.
+    public bool FocusLower { get; set; }
 
 }
 
