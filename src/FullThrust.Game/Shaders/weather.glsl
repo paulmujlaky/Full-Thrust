@@ -249,6 +249,9 @@ vec3 FogCentre(vec3 worldPosition) {
 
 }
 
+// Height of the fog layer in its scale heights.
+const float FogTop = 12.0;
+
 // Multiple scattering's lift on the skylight the fog scatters.
 const float FogSkyScattering = 1.35;
 
@@ -271,7 +274,7 @@ vec3 ApplyWeatherFog(vec3 radiance, vec3 worldPosition, float opacity, vec3 skyI
     float bottom = frame.atmosphereCenter.w;
     float scale = max(weather.fog.y, 1.0);
 
-    float top = bottom + 12.0 * scale;
+    float top = bottom + FogTop * scale;
     float b = dot(origin, direction);
     float c = dot(origin, origin) - top * top;
     float disc = b * b - c;

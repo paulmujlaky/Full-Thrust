@@ -24,6 +24,10 @@ public sealed class WeatherSystem {
     private const double StormBase = 1200;
     private const double StormTop = 12500;
 
+    // The fog is that of the ground below; between these altitudes it fades out, or one coast's mist would veil the whole planet.
+    private const double FogFadeStart = 15000;
+    private const double FogFadeEnd = 60000;
+
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
 
@@ -740,7 +744,7 @@ public sealed class WeatherSystem {
 
         }
 
-        FogExtinction = (float)(fogDensity * Math.Clamp(FogScale, 0.0f, 3.0f));
+        FogExtinction = (float)(fogDensity * Math.Clamp(FogScale, 0.0f, 3.0f) * (1.0 - SmoothStep(FogFadeStart, FogFadeEnd, Altitude)));
         FogHeight = (float)fogHeight;
 
         var rainTint = new float3(0.82f, 0.86f, 0.92f);

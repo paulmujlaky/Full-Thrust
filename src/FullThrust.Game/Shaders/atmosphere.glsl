@@ -983,7 +983,14 @@ vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
     vec3 camera = frame.cameraPosition.xyz;
     vec3 toTarget = worldPosition - camera;
     float dist = length(toTarget);
-    vec3 clampedTarget = camera + toTarget * (min(dist, 12000.0) / max(dist, 1e-3));
+    float near;
+    float far;
+
+    // Lit where the ray meets the fog: beside a high camera the sun still shines over a night below.
+    bool entered = RaySphere(PlanetRelative(camera), toTarget / max(dist, 1e-3), BottomRadius() + FogTop * max(weather.fog.y, 1.0), near, far);
+    float reach = (entered ? max(near, 0.0) : 0.0) + 12000.0;
+
+    vec3 clampedTarget = camera + toTarget * (min(dist, reach) / max(dist, 1e-3));
     vec3 lit = FogCentre(clampedTarget);
     vec3 up = normalize(PlanetRelative(lit));
     vec3 sky = AtmosphereIrradiance(lit, up) + NightIrradiance(lit, up);
