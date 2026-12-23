@@ -5,4 +5,8 @@
     <PackageReference Include="Ahwoo.Brutal.Numerics" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\FullThrust.Core\FullThrust.Core.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -6,10 +6,17 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 1, binding = 0, rgba16f) uniform writeonly image3D target;
 
+layout(push_constant) uniform Push {
+
+    // x: frames the slices take turns over; y: whose turn it is.
+    ivec4 turn;
+
+} pc;
+
 // Sky luminance per unit sun illuminance from just over the ground, for every height of the sun: what water and ground far from the camera reflect, whose sky is not the camera's.
 void main() {
 
-    ivec3 texel = ivec3(gl_GlobalInvocationID.xyz);
+    ivec3 texel = ivec3(gl_GlobalInvocationID.xy, int(gl_GlobalInvocationID.z) * pc.turn.x + pc.turn.y);
 
     if (any(greaterThanEqual(texel, ivec3(SurfaceSkyLutSize)))) {
 

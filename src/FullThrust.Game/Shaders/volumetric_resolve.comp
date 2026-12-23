@@ -8,6 +8,7 @@ layout(set = 1, binding = 0) uniform sampler2D current;
 layout(set = 1, binding = 1) uniform sampler2D distances;
 layout(set = 1, binding = 2) uniform sampler2D history;
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D resolved;
+layout(set = 1, binding = 4) uniform sampler2D surfaces;
 
 layout(push_constant) uniform Push {
 
@@ -22,7 +23,7 @@ layout(push_constant) uniform Push {
     // Inverse of the craft's rotation since last frame, applied about the render-local origin.
     vec4 craftTurn;
 
-    // xy: the pixel of each 2x2 block the march took this frame; z: 2 when it took only that one, 1 when it took them all.
+    // xy: the pixel of each block the march took this frame; z: pixels in a block, 1 when it took them all, 2 when every other in a checkerboard, 4 when one of each 2x2.
     ivec4 interleave;
 
 } pc;
@@ -93,10 +94,34 @@ vec4 ClipTowards(vec4 previous, vec4 mean, vec4 extent) {
 // The pixel nearest p on this frame's lattice of marched pixels.
 ivec2 Marched(ivec2 p, ivec2 size) {
 
-    int stride = pc.interleave.z;
+    if (pc.interleave.z == 2) {
+
+        int across = (p.x & ~1) + ((p.y + pc.interleave.x) & 1);
+
+        return ivec2(across < size.x ? across : across - 2, p.y);
+
+    }
+
+    int stride = pc.interleave.z > 1 ? 2 : 1;
     ivec2 anchor = p / stride * stride + pc.interleave.xy * (stride - 1);
 
     return anchor - stride * ivec2(greaterThan(anchor, size - 1));
+
+}
+
+// Log2 distance of the surface behind a texel, which ended its march.
+float SurfaceLog(ivec2 p) {
+
+    return log2(frame.projection[3][2] / max(texelFetch(surfaces, p, 0).r, 1e-12));
+
+}
+
+// How far a texel may speak for another: across a silhouette hardly at all, yet never nothing, so the closest surface wins where none matches.
+float Alike(float a, float b) {
+
+    float apart = (a - b) * 10.0;
+
+    return 1.0 / (1.0 + apart * apart);
 
 }
 
@@ -112,15 +137,46 @@ vec4 Current(ivec2 p, ivec2 size) {
 
     }
 
+    // In the checkerboard the four texels round a missing one were all marched.
+    if (pc.interleave.z == 2) {
+
+        float surface = SurfaceLog(p);
+        vec4 sum = vec4(0.0);
+        float weights = 0.0;
+
+        for (int i = 0; i < 4; i++) {
+
+            ivec2 hop = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
+
+            ivec2 tap = Marched(clamp(p + hop, ivec2(0), size - 1), size);
+            float weight = Alike(SurfaceLog(tap), surface);
+
+            sum += Compress(texelFetch(current, tap, 0)) * weight;
+            weights += weight;
+
+        }
+
+        return sum / weights;
+
+    }
+
     ivec2 across = clamp(anchor + ivec2(sign(offset.x) * 2, 0), ivec2(0), size - 1);
     ivec2 down = clamp(anchor + ivec2(0, sign(offset.y) * 2), ivec2(0), size - 1);
     ivec2 diagonal = clamp(anchor + sign(offset) * 2, ivec2(0), size - 1);
     vec2 f = vec2(abs(offset)) * 0.5;
 
-    vec4 top = mix(Compress(texelFetch(current, anchor, 0)), Compress(texelFetch(current, across, 0)), f.x);
-    vec4 bottom = mix(Compress(texelFetch(current, down, 0)), Compress(texelFetch(current, diagonal, 0)), f.x);
+    float surface = SurfaceLog(p);
+    vec4 weights = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
 
-    return mix(top, bottom, f.y);
+    weights *= vec4(Alike(SurfaceLog(anchor), surface), Alike(SurfaceLog(across), surface), Alike(SurfaceLog(down), surface), Alike(SurfaceLog(diagonal), surface));
+
+    vec4 sum = Compress(texelFetch(current, anchor, 0)) * weights.x;
+
+    sum += Compress(texelFetch(current, across, 0)) * weights.y;
+    sum += Compress(texelFetch(current, down, 0)) * weights.z;
+    sum += Compress(texelFetch(current, diagonal, 0)) * weights.w;
+
+    return sum / dot(weights, vec4(1.0));
 
 }
 
@@ -136,7 +192,8 @@ void main() {
 
     }
 
-    int stride = pc.interleave.z;
+    bool checkered = pc.interleave.z == 2;
+    int stride = pc.interleave.z > 1 ? 2 : 1;
     ivec2 anchor = Marched(pixel, size);
     bool fresh = anchor == pixel;
     vec4 sharp = Current(pixel, size);
@@ -154,21 +211,27 @@ void main() {
     vec2 own = texelFetch(distances, anchor, 0).rg;
     float shown = 0.0;
     float nearness = 0.0;
+    float weights = 0.0;
+    float surface = SurfaceLog(pixel);
 
-    // Statistics over this frame's marched pixels only: interleaved, they lie two apart.
+    // Statistics over this frame's marched pixels only: interleaved they lie two apart, and in the checkerboard on its diagonals. Only those before the same surface count, or a hull's edge takes in the sky's cloud and keeps what history shows of it.
     for (int y = -1; y <= 1; y++) {
 
         for (int x = -1; x <= 1; x++) {
 
-            ivec2 tap = Marched(clamp(anchor + ivec2(x, y) * stride, ivec2(0), size - 1), size);
+            ivec2 hop = checkered ? ivec2(x - y, x + y) : ivec2(x, y) * stride;
+            ivec2 tap = Marched(clamp(anchor + hop, ivec2(0), size - 1), size);
             vec4 neighbour = Compress(texelFetch(current, tap, 0));
             vec2 seen = texelFetch(distances, tap, 0).rg;
 
-            sum += neighbour;
-            squares += neighbour * neighbour;
+            float alike = Alike(SurfaceLog(tap), surface);
+
+            sum += neighbour * alike;
+            squares += neighbour * neighbour * alike;
+            weights += alike;
 
             // Each distance counts by how much volume its texel shows, the nearest texels most; volumes riding the craft move apart and stay out.
-            float share = (2.0 - abs(float(x))) * (2.0 - abs(float(y))) * (1.0 - seen.y) * step(0.0, seen.x);
+            float share = (2.0 - abs(float(x))) * (2.0 - abs(float(y))) * (1.0 - seen.y) * step(0.0, seen.x) * alike;
 
             shown += share;
             nearness += share / max(seen.x, 1.0);
@@ -178,8 +241,8 @@ void main() {
     }
 
     // Clip history to the neighbourhood's spread rather than its extremes: a dithered march is noisy enough that min-max lets moving history smear.
-    vec4 mean = sum / 9.0;
-    vec4 stdDev = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0)));
+    vec4 mean = sum / weights;
+    vec4 stdDev = sqrt(max(squares / weights - mean * mean, vec4(0.0)));
 
     // Time averages the march's dither; the neighbourhood steadies what the first frames of new ground show, but settled history keeps the frame's own edges, or every cloud outline blurred across three texels.
     vec4 now = mix(sharp, mean, 0.4);
@@ -250,7 +313,7 @@ void main() {
     // Between its marches a pixel mostly keeps its history, taking a little of the marched pixels around it.
     if (!fresh) {
 
-        weight *= 0.25;
+        weight *= checkered ? 0.5 : 0.25;
 
     }
 

@@ -107,6 +107,79 @@ public static class RenderPasses {
 
     }
 
+    // Colour and depth, shaded at the rates an image of texel-wide tiles gives wherever a pipeline takes them.
+    public static unsafe VkRenderPass CreateAdaptive(DeviceEx device, AttachmentDesc color, AttachmentDesc depth, int texel) {
+
+        var attachments = stackalloc VkAttachmentDescription2[3];
+
+        attachments[0] = Describe2(color);
+        attachments[1] = Describe2(depth);
+        attachments[2] = Describe2(new AttachmentDesc {
+
+            Format = HdrTarget.RateFormat,
+            Load = VkAttachmentLoadOp.Load,
+            Store = VkAttachmentStoreOp.Store,
+            Initial = VkImageLayout.General,
+            Final = VkImageLayout.General,
+
+        });
+
+        var colorRef = new VkAttachmentReference2 { Attachment = 0, Layout = color.Subpass, AspectMask = VkImageAspectFlags.ColorBit };
+        var depthRef = new VkAttachmentReference2 { Attachment = 1, Layout = depth.Subpass, AspectMask = VkImageAspectFlags.DepthBit };
+        var rateRef = new VkAttachmentReference2 { Attachment = 2, Layout = VkImageLayout.General, AspectMask = VkImageAspectFlags.ColorBit };
+
+        var rate = new VkFragmentShadingRateAttachmentInfoKHR {
+
+            FragmentShadingRateAttachment = &rateRef,
+            ShadingRateAttachmentTexelSize = new VkExtent2D { Width = texel, Height = texel },
+
+        };
+
+        var subpass = new VkSubpassDescription2 {
+
+            Next = &rate,
+            PipelineBindPoint = VkPipelineBindPoint.Graphics,
+            ColorAttachmentCount = 1,
+            ColorAttachments = &colorRef,
+            DepthStencilAttachment = &depthRef,
+
+        };
+
+        var dependencies = stackalloc VkSubpassDependency2[2];
+
+        dependencies[0] = new VkSubpassDependency2 { SrcSubpass = VK.SUBPASS_EXTERNAL, DstSubpass = 0, SrcStageMask = Stages, DstStageMask = Stages, SrcAccessMask = Writes, DstAccessMask = Access };
+        dependencies[1] = new VkSubpassDependency2 { SrcSubpass = 0, DstSubpass = VK.SUBPASS_EXTERNAL, SrcStageMask = Stages, DstStageMask = Stages, SrcAccessMask = Writes, DstAccessMask = Access };
+
+        return device.CreateRenderPass2(new VkRenderPassCreateInfo2 {
+
+            AttachmentCount = 3,
+            Attachments = attachments,
+            SubpassCount = 1,
+            Subpasses = &subpass,
+            DependencyCount = 2,
+            Dependencies = dependencies,
+
+        }, null);
+
+    }
+
+    private static VkAttachmentDescription2 Describe2(in AttachmentDesc a) {
+
+        return new VkAttachmentDescription2 {
+
+            Format = a.Format,
+            Samples = VkSampleCountFlags._1Bit,
+            LoadOp = a.Load,
+            StoreOp = a.Store,
+            StencilLoadOp = VkAttachmentLoadOp.DontCare,
+            StencilStoreOp = VkAttachmentStoreOp.DontCare,
+            InitialLayout = a.Initial,
+            FinalLayout = a.Final,
+
+        };
+
+    }
+
     private static VkAttachmentDescription Describe(in AttachmentDesc a) {
 
         return new VkAttachmentDescription {

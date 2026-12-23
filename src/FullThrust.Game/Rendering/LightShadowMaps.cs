@@ -37,6 +37,7 @@ public sealed class LightShadowMaps : IRenderPass {
     private readonly List<IDepthCaster> _casters = [];
 
     private readonly float4x4[] _viewProjection = new float4x4[MapCount];
+    private readonly ViewDetail[] _detail = new ViewDetail[MapCount];
     private readonly bool[] _faceUsed = new bool[MapCount];
     private readonly bool[] _drawn = new bool[MapCount];
 
@@ -143,6 +144,7 @@ public sealed class LightShadowMaps : IRenderPass {
                 var spot = SpaceMath.PerspectiveReverseZ(2 * outer + SpotMargin, 1, NearPlane);
 
                 _faceUsed[first] = true;
+                _detail[first] = ViewDetail.ForLight(origin, spot, Resolution);
                 _viewProjection[first] = float4x4.CreateLookTo(origin, axis, side) * spot;
                 uniforms.ShadowViewProjection[FirstMatrix + first] = _viewProjection[first];
                 lighting.LightShadowModes[light] = new float4(1, 0, 0, 0);
@@ -157,6 +159,7 @@ public sealed class LightShadowMaps : IRenderPass {
 
                 // A spotlight's beam never reaches the faces behind it; a face spans up to 55 degrees off its axis.
                 _faceUsed[map] = beam.W <= 0 || float3.Dot(axis, Forward[face]) > MathF.Cos(outer + 0.96f);
+                _detail[map] = ViewDetail.ForLight(origin, projection, Resolution);
                 _viewProjection[map] = float4x4.CreateLookTo(origin, Forward[face], Up[face]) * projection;
 
                 uniforms.ShadowViewProjection[FirstMatrix + map] = _viewProjection[map];
@@ -212,7 +215,7 @@ public sealed class LightShadowMaps : IRenderPass {
                 // Depth here is near over distance, so a constant bias means nothing; the receiver adds its own.
                 cmd.SetDepthBias(0.0f, 0.0f, -SlopeBias);
 
-                var context = new DepthContext(cmd, frame.FrameSet, DepthView.Light, FirstMatrix + map, frustum);
+                var context = new DepthContext(cmd, frame.FrameSet, DepthView.Light, FirstMatrix + map, frustum, _detail[map]);
 
                 foreach (var caster in _casters) {
 

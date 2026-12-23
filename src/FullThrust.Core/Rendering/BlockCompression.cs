@@ -4,7 +4,7 @@ using Brutal.Numerics;
 namespace FullThrust.Core.Rendering;
 
 // BC1 and BC3 encoders: colour endpoints along the block's weighted principal axis, refitted once by least squares; BC3 alpha spans the block's range.
-public static class BlockCompression {
+public static partial class BlockCompression {
 
     public const int Bc1BlockBytes = 8;
 
@@ -44,7 +44,7 @@ public static class BlockCompression {
 
                 var block = output.AsSpan(outputOffset + (by * blocksX + bx) * Bc3BlockBytes, Bc3BlockBytes);
 
-                EncodeAlpha(rgba, width, height, bx, by, block[..8]);
+                EncodeChannel(rgba, 3, width, height, bx, by, block[..8]);
                 EncodeColour(rgba, 4, width, height, bx, by, weights, block[8..]);
 
             }
@@ -53,7 +53,7 @@ public static class BlockCompression {
 
     }
 
-    private static void EncodeAlpha(ReadOnlySpan<byte> rgba, int width, int height, int bx, int by, Span<byte> output) {
+    private static void EncodeChannel(ReadOnlySpan<byte> rgba, int channel, int width, int height, int bx, int by, Span<byte> output) {
 
         Span<byte> values = stackalloc byte[16];
         byte lo = 255;
@@ -63,7 +63,7 @@ public static class BlockCompression {
 
             var x = Math.Min(bx * 4 + (p & 3), width - 1);
             var y = Math.Min(by * 4 + (p >> 2), height - 1);
-            var a = rgba[(y * width + x) * 4 + 3];
+            var a = rgba[(y * width + x) * 4 + channel];
 
             values[p] = a;
             lo = Math.Min(lo, a);

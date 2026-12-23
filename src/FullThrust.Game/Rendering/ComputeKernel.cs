@@ -42,7 +42,7 @@ public sealed class ComputeKernel : IDisposable {
 
         try {
 
-            return _device.CreateComputePipeline(default, new VkComputePipelineCreateInfo {
+            return _device.CreateComputePipeline(shaders.PipelineCache, new VkComputePipelineCreateInfo {
 
                 Stage = Presets.ShaderStage.Compute(module),
                 Layout = Layout,

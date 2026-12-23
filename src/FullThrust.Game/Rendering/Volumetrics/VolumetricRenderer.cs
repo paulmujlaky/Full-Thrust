@@ -21,7 +21,7 @@ public struct ResolvePush {
     // Inverse of the craft's rotation since last frame, for history that turns with it.
     public float4 CraftTurn;
 
-    // xy: the pixel of each 2x2 block marched this frame; z: 2 when only it was, 1 when all were.
+    // xy: the pixel of each block marched this frame; z: pixels in a block.
     public int4 Interleave;
 
 }
@@ -49,6 +49,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private readonly FloatingOrigin _origin;
 
     private readonly VolumeNoise _noise;
+    private readonly CloudColumnMap _columns;
     private readonly VolumeList _volumes = new(Capacity);
     private readonly List<IVolumeSource> _sources = [];
 
@@ -86,7 +87,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private float3 _previousCraftPosition;
     private floatQuat _previousCraftRotation = floatQuat.Identity;
 
-    public VolumetricRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, FloatingOrigin origin) {
+    public VolumetricRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, FloatingOrigin origin, int columnSize) {
 
         _device = device;
         _target = target;
@@ -94,6 +95,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _frames = frames;
 
         _noise = new VolumeNoise(device, shaders, frames.SetLayout);
+        _columns = new CloudColumnMap(device, shaders, frames.SetLayout, _noise, columnSize);
 
         _pointSampler = CreateSampler(device, VkFilter.Nearest);
         _linearSampler = CreateSampler(device, VkFilter.Linear);
@@ -108,12 +110,13 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             Descriptors.Binding(5, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(6, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(8, VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(9, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 3 * Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 * Renderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 * Renderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 3 * Renderer.FramesInFlight },
 
@@ -160,12 +163,13 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(3, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
 
         ]);
 
         _resolvePool = Descriptors.CreatePool(device, 2, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 8 },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 },
 
         ]);
@@ -200,8 +204,8 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     public int VolumeCount => _volumes.Count;
 
-    // Marches one pixel of each 2x2 block a frame, a quarter of the cost, and lets the resolve fill the others from history.
-    public bool Interleaved { get; set; }
+    // Pixels sharing each frame's one march, the resolve filling the others from history: 1 marches all, 2 every other in a checkerboard, 4 one of each 2x2 block.
+    public int Interleave { get; set; } = 1;
 
     // GPU milliseconds the march may take before the clouds shed sun steps, as above and inside storms; only the preset interleaves, as switching it with the eye's speed made the clouds' grain crawl and change.
     public double BudgetMs { get; set; }
@@ -279,7 +283,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     // Render pixels per march texel across, not necessarily whole: as fine as RayBudget allows, never finer than the render target.
     public float Scale { get; private set; } = 2;
 
-    // Rays the march may cast each frame; zero keeps half resolution. Interleaved, each frame marches a quarter of the texels, so the texels are four times as many and the clouds' history twice as sharp across.
+    // Rays the march may cast each frame; zero keeps half resolution. Interleaved, each ray serves several texels, so they are that many times as many and the clouds' history sharper for it.
     public int RayBudget {
 
         get => _rayBudget;
@@ -304,7 +308,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        var texels = (double)rays * (Interleaved ? 4 : 1);
+        var texels = (double)rays * Interleave;
 
         // Snapped to sixteenths, so a resize by a pixel does not nudge every texel's centre.
         return (float)Math.Max(MinScale, Math.Round(Math.Sqrt((double)extent.Width * extent.Height / texels) * 16) / 16);
@@ -347,6 +351,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             Descriptors.WriteStorageImage(_device, set, 4, _color.View);
             Descriptors.WriteStorageImage(_device, set, 5, _depth.View);
             Descriptors.WriteStorageImage(_device, set, 6, _distance.View);
+            Descriptors.WriteImage(_device, set, 9, _columns.View, _linearSampler, VkImageLayout.General);
 
         }
 
@@ -357,6 +362,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             Descriptors.WriteImage(_device, _resolveSets[k], 1, _distance.View, _pointSampler, VkImageLayout.General);
             Descriptors.WriteImage(_device, _resolveSets[k], 2, _history[1 - k].View, _linearSampler, VkImageLayout.General);
             Descriptors.WriteStorageImage(_device, _resolveSets[k], 3, _history[k].View);
+            Descriptors.WriteImage(_device, _resolveSets[k], 4, _depth.View, _pointSampler, VkImageLayout.General);
 
         }
 
@@ -369,6 +375,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         var cmd = frame.CommandBuffer;
 
         _noise.Prepare(cmd, frame.FrameSet);
+        _columns.Prepare(cmd);
         _color.Prepare(cmd);
         _depth.Prepare(cmd);
         _distance.Prepare(cmd);
@@ -407,22 +414,23 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
+        DescribeColumns(frame);
         UpdateBudget();
 
-        var interleaved = Interleaved;
-        var stride = interleaved ? 2 : 1;
-        var phase = interleaved ? Phases[_phase++ % Phases.Length] : default;
-        var interleave = new int4(phase.X, phase.Y, stride, 0);
+        var across = Interleave > 1 ? 2 : 1;
+        var down = Interleave > 2 ? 2 : 1;
+        var phase = Phases[_phase++ % Interleave];
+        var interleave = new int4(phase.X, phase.Y, Interleave, 0);
         var x = ComputeKernel.Groups(_color.Width, GroupSize);
         var y = ComputeKernel.Groups(_color.Height, GroupSize);
 
         Barriers.ShadersToCompute(cmd);
-        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], interleave, ComputeKernel.Groups(_color.Width, GroupSize * stride), ComputeKernel.Groups(_color.Height, GroupSize * stride), 1);
+        _march.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], interleave, ComputeKernel.Groups(_color.Width, GroupSize * across), ComputeKernel.Groups(_color.Height, GroupSize * down), 1);
         Barriers.ComputeToShaders(cmd);
 
-        // Interleaved, each texel is marched every fourth frame, and none can be trusted until each has been once.
+        // Interleaved, none can be trusted until each has been marched once.
         _marchesSinceReset++;
-        _marchedAge = !interleaved ? 1 : _marchesSinceReset >= Phases.Length ? Phases.Length : 0;
+        _marchedAge = _marchesSinceReset >= Interleave ? Interleave : 0;
 
         _written = 1 - _written;
 
@@ -447,6 +455,31 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         _previousViewProjection = viewProjection;
         _previousOrigin = origin;
         _historyValid = true;
+
+    }
+
+    // Only the nearest layer is ever marched: a further body's clouds are far enough off to be drawn as a sheet.
+    private void DescribeColumns(in FrameContext frame) {
+
+        VolumePrimitive? nearest = null;
+
+        foreach (var volume in _volumes.Items) {
+
+            if (volume.Kind.X == (int)VolumeKind.CloudLayer && (nearest is not { } other || Distance(volume) < Distance(other))) {
+
+                nearest = volume;
+
+            }
+
+        }
+
+        if (nearest is { } layer) {
+
+            _columns.Update(frame, layer);
+
+        }
+
+        static float Distance(in VolumePrimitive v) => new float3(v.Params0.X, v.Params0.Y, v.Params0.Z).Length() - v.Params0.W;
 
     }
 
@@ -490,7 +523,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
     private void UpdateBudget() {
 
-        if (BudgetMs <= 0 || Interleaved) {
+        if (BudgetMs <= 0) {
 
             _overBudget = false;
 
@@ -522,6 +555,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         _march.Dispose();
         _resolve.Dispose();
+        _columns.Dispose();
         _noise.Dispose();
         _color.Dispose();
         _depth.Dispose();

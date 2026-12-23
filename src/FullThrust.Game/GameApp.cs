@@ -3,6 +3,7 @@ using System.Globalization;
 using Brutal.GlfwApi;
 using Brutal.Logging;
 using Brutal.Numerics;
+using FullThrust.Assets;
 using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Diagnostics;
@@ -297,7 +298,7 @@ public sealed class GameApp : IDisposable {
         }
 
         VulkanContext.SetRenderScale(options.RenderScale);
-        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting, options.RenderScale);
+        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting, options.RenderScale, options.RenderScale < 1 && !options.NoTaa);
         _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain) { Visible = options.Overlay };
         _uploader = new GpuUploader(_vulkan);
 
@@ -429,17 +430,17 @@ public sealed class GameApp : IDisposable {
 
         var shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
 
-        using var shaders = new ShaderLibrary(_vulkan.Device, shaderRoot);
+        using var shaders = new ShaderLibrary(_vulkan, shaderRoot);
 
         var shapes = new DebugShapePass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin);
 
         _modelLibrary = new ModelLibrary(_vulkan, _uploader, _models, Path.Combine(AppContext.BaseDirectory, _options.ModelsDirectory));
 
-        _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"));
+        _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.Hdr, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _options.RenderScale < 1 ? Math.Min(_vulkan.SamplerAnisotropy, 4) : _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"));
 
         _terrain.ShowLevels = _options.DebugView == "levels";
         _renderer.AddPass(_terrain);
-        _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera);
+        _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera, _renderer.AdaptiveShading);
 
         _renderer.AddPass(_meshPass);
 
@@ -460,17 +461,17 @@ public sealed class GameApp : IDisposable {
         _weather.StormIntensityScale = _options.StormIntensity;
         _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
         _renderer.AddPass(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
-        _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin);
+        var cloudQuality = CloudPresets.Parse(_options.CloudQuality);
+
+        _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin, CloudPresets.ColumnSize(cloudQuality));
         _renderer.AddPass(_volumetrics);
         _renderer.AddPass(_volumetrics.CompositePass);
         _renderer.AddPass(new LightningPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _origin, _weather));
         _renderer.AddPass(new PrecipitationPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
 
-        var cloudQuality = CloudPresets.Parse(_options.CloudQuality);
-
         _clouds = new CloudSource(_bodies, _origin, _weather);
         CloudPresets.Apply(cloudQuality, _clouds);
-        _volumetrics.Interleaved = CloudPresets.Interleaved(cloudQuality);
+        _volumetrics.Interleave = CloudPresets.Interleave(cloudQuality);
         _volumetrics.BudgetMs = CloudPresets.MarchBudgetMs(cloudQuality);
         _volumetrics.RayBudget = CloudPresets.MarchRays(cloudQuality);
         _volumetrics.AddSource(_clouds);
@@ -515,9 +516,24 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_atmosphere);
 
         _occlusion = new AmbientOcclusion(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { ShowOcclusion = _options.DebugView == "ao" };
+
+        // Upscaling blends frames enough to hide the coarser search.
+        if (_options.RenderScale < 1 && !_options.NoTaa) {
+
+            _occlusion.Directions = 2;
+            _occlusion.Steps = 5;
+
+        }
+
         _renderer.Shadows.ShowCascades = _options.DebugView == "cascades";
         AddLightingPasses(shaders);
         _renderer.AddPass(_occlusion);
+
+        if (_renderer.AdaptiveShading) {
+
+            _renderer.AddPass(new AdaptiveShading(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
+
+        }
 
         _renderer.Prepass.AddCaster(_terrain);
         _renderer.Prepass.AddCaster(_meshPass);
@@ -577,6 +593,11 @@ public sealed class GameApp : IDisposable {
         var smoke = _options.SmokeFrames > 0;
 
         var start = Stopwatch.GetTimestamp();
+
+        Log.Info($"Started in {(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds:F1} s");
+
+        Task.Run(DerivedCache.Sweep);
+
         var last = start;
 
         var warmupFrames = -1L;
@@ -785,6 +806,7 @@ public sealed class GameApp : IDisposable {
         if (_puffs is not null) {
 
             _puffs.Wind = _weather?.Wind ?? default;
+            _puffs.KeyDirection = _lighting.KeyDirection;
             _puffs.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
 
         }

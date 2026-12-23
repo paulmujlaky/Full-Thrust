@@ -103,6 +103,16 @@ public class ExposureMeterTests {
     }
 
     [Fact]
+    public void WhiteSceneStaysBrighterThanGrey() {
+
+        var steam = 2.4e4;
+        var over = Math.Log2(steam * 100 / ExposureMeter.MeterConstant) - Meter.TargetEv(steam);
+
+        Assert.Equal(1, over, 6);
+
+    }
+
+    [Fact]
     public void DistantPlanetInBlackSpaceDoesNotBlowOut() {
 
         var weighted = new uint[ExposureMeter.Bins];

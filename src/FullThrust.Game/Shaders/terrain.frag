@@ -1,29 +1,16 @@
 #version 450
 #extension GL_KHR_shader_subgroup_quad : require
+#extension GL_EXT_demote_to_helper_invocation : require
 #define CLOUD_HIDDEN_QUAD
+#define TERRAIN_DEFERRED
 
 #include "common.glsl"
 #include "terrain_push.glsl"
+#include "terrain_surface.glsl"
 #include "terrain_materials.glsl"
 #include "ocean.glsl"
 
-layout(location = 0) in vec3 vWorldPosition;
-layout(location = 1) in vec3 vNormal;
-layout(location = 2) in vec4 vSurface;
-layout(location = 3) in vec3 vDetail;
-layout(location = 4) in vec2 vShore;
-layout(location = 5) in vec3 vUp;
-layout(location = 6) in vec3 vBodyNormal;
-layout(location = 7) in vec4 vWeights0;
-layout(location = 8) in vec4 vWeights1;
-layout(location = 9) in float vCanopy;
-layout(location = 12) in vec3 vNear;
-layout(location = 13) flat in uint vCover;
-layout(location = 14) in float vAltitude;
-layout(location = 15) in float vMorph;
-
 layout(location = 0) out vec4 outColor;
-
 
 // Integer avalanche (lowbias32); sine hashes lose precision and show grid artefacts at large cell indices.
 uint Scramble(uint x) {
@@ -86,7 +73,7 @@ float DetailNoise(float wavelength, float offset, float metresPerPixel) {
 // Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel. x: soft variation about zero; y: the same octaves creased into ridges, in metres, each as steep as the last, which is what broken rock looks like at any range.
 vec2 Detail(vec3 p) {
 
-    float footprint = length(fwidth(p)) * frame.outputSize.z;
+    float footprint = length(abs(surfaceDx) + abs(surfaceDy)) * frame.outputSize.z;
     vec2 sum = vec2(0.0);
     float amplitude = 0.5;
     float scale = 1.0 / 128.0;
@@ -189,6 +176,12 @@ vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPi
 
 void main() {
 
+    if (!FetchTerrain()) {
+
+        discard;
+
+    }
+
     TerrainBody body = terrain.bodies[TerrainSlot()];
     bool ocean = body.deepWater.w > 0.5;
 
@@ -211,7 +204,7 @@ void main() {
     // Ground behind cloud the composite will all but blot out is finished as haze alone, before any of its noise or texturing. The whole 2x2 quad decides together, so the derivatives below stay whole wherever it runs on.
     if (CloudHiddenQuad(TerrainSlot(), vWorldPosition)) {
 
-        outColor = SceneOutput(vec3(0.0), shadePos, gl_FragCoord.xy);
+        outColor = SceneOutput(vec3(0.0), shadePos, shadedAt);
 
         if (sagged) {
 
@@ -223,32 +216,31 @@ void main() {
 
     }
 
-
     vec3 n = normalize(vNormal);
     vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
     vec3 macro = SrgbToLinear(vSurface.rgb);
 
     // Derivatives are taken here, in uniform control flow, for the texture fetches inside branches below.
-    vec3 detailDx = dFdx(vDetail);
-    vec3 detailDy = dFdy(vDetail);
+    vec3 detailDx = surfaceDx;
+    vec3 detailDy = surfaceDy;
     float metresPerPixel = length(abs(detailDx) + abs(detailDy)) * frame.outputSize.z;
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
 
     // Relief the mesh is too coarse to carry, as a height whose screen slope tilts the shading normal.
     vec2 variation = Detail(vDetail);
     float d = variation.x;
-    vec2 reliefSlope = vec2(dFdx(d), dFdy(d));
-    vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y));
+    vec2 reliefSlope = vec2(dFdx(d), dFdy(d)) * joined / coarse;
+    vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y)) * joined / coarse;
     vec2 broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
-    vec2 broadSlope = vec2(dFdx(broad.x), dFdy(broad.x));
-    vec2 broadCreaseSlope = vec2(dFdx(broad.y), dFdy(broad.y));
-    vec3 worldDx = dFdx(vWorldPosition);
-    vec3 worldDy = dFdy(vWorldPosition);
+    vec2 broadSlope = vec2(dFdx(broad.x), dFdy(broad.x)) * joined / coarse;
+    vec2 broadCreaseSlope = vec2(dFdx(broad.y), dFdy(broad.y)) * joined / coarse;
+    vec3 worldDx = mat3(pc.model) * surfaceDx;
+    vec3 worldDy = mat3(pc.model) * surfaceDy;
 
     // A lake's ripples, filtered over the pixel: the derivatives are taken here, where every pixel still runs.
     vec2 lakePlane = WavePlane(vWorldPosition);
-    vec2 lakeDx = dFdx(lakePlane);
-    vec2 lakeDy = dFdy(lakePlane);
+    vec2 lakeDx = WavePlane(worldDx);
+    vec2 lakeDy = WavePlane(worldDy);
 
     // Under the sea the ground is its floor, lit as if no water stood over it and finished like any ground, haze and all: the sea drawn over it takes the haze back out to dim the floor through the water, and floor it never covers shows as hazed ground rather than a dark hole.
     if (ocean && shore < 0.0 && !lake) {
@@ -259,7 +251,7 @@ void main() {
         // No light comes back up through this much water, so the bed is not worth lighting.
         if (floorDepth > SeaFloorSeen) {
 
-            outColor = SceneOutput(vec3(0.0), shadePos, gl_FragCoord.xy);
+            outColor = SceneOutput(vec3(0.0), shadePos, shadedAt);
 
             if (sagged) {
 
@@ -275,7 +267,7 @@ void main() {
         vec3 bed = SeaFloor(body, floorDepth, detailDx, detailDy, metresPerPixel, floorNormal);
         float shadow = SunShadow(shadePos, normalize(vNormal));
 
-        outColor = SceneOutput(BedLight(bed, shadePos, floorNormal, shadow, ScreenOcclusion(gl_FragCoord.xy, bed)), shadePos, gl_FragCoord.xy);
+        outColor = SceneOutput(BedLight(bed, shadePos, floorNormal, shadow, ScreenOcclusion(shadedAt, bed)), shadePos, shadedAt);
 
         if (sagged) {
 
@@ -293,7 +285,7 @@ void main() {
         vec3 lakeUp = normalize(vUp);
         vec3 radiance = ShadeLake(lakePlane, lakeDx, lakeDy, -shore, mix(macro, vec3(0.07, 0.055, 0.035), 0.8), shadePos, lakeUp, v);
 
-        outColor = SceneOutput(radiance, shadePos, gl_FragCoord.xy);
+        outColor = SceneOutput(radiance, shadePos, shadedAt);
 
         if (sagged) {
 
@@ -356,7 +348,6 @@ void main() {
     }
 
     float scree = 0.0;
-    float altitudeStep = fwidth(vAltitude);
 
     if (weathered) {
 
@@ -598,6 +589,8 @@ void main() {
 
         }
 
+        fade = visible;
+
         DetailSample samples[Picks];
         float heightWeight[Picks];
         float top = 0.0;
@@ -612,19 +605,30 @@ void main() {
 
             }
 
-            float materialFade;
-            float scale = pick[i] < 4 ? body.tileScale0[pick[i]] : body.tileScale1[pick[i] - 4];
+            covered += pickWeight[i];
 
-            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, baseRoughness, materialFade);
-            fade = max(fade, materialFade);
+            float scale = pick[i] < 4 ? body.tileScale0[pick[i]] : body.tileScale1[pick[i] - 4];
 
             // Heights sharpen transitions at the fine level only, so the broad copies never print.
             float contrast = 0.45 * TileFade(metresPerPixel, scale);
+
+            // At its proudest, a lighter material has to come within the blend's band of what already stands, or it is not worth sampling.
+            if (pickWeight[i] + contrast < top - 0.35) {
+
+                pick[i] = -1;
+
+                continue;
+
+            }
+
+            float materialFade;
+
+            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, baseRoughness, materialFade);
+
             float breakup = (DetailNoise(32.0, float(pick[i]) * 17.0, metresPerPixel) - 0.5) * 0.5 + (DetailNoise(7.0, float(pick[i]) * 17.0 + 5.0, metresPerPixel) - 0.5) * 0.3;
 
             heightWeight[i] = pickWeight[i] + samples[i].height * contrast + breakup * contrast;
             top = max(top, heightWeight[i]);
-            covered += pickWeight[i];
 
         }
 
@@ -822,18 +826,18 @@ void main() {
     s.roughness = mix(s.roughness, max(s.roughness, 0.92), smoothstep(0.5, 6.0, metresPerPixel));
 
     // Specular anti-aliasing: normals that vary within a pixel widen its highlight instead of sparkling.
-    vec3 normalChange = fwidth(n);
+    vec3 normalChange = abs(dFdx(n)) * joined.x / coarse.x + abs(dFdy(n)) * joined.y / coarse.y;
 
     s.roughness = sqrt(clamp(s.roughness * s.roughness + min(dot(normalChange, normalChange) * 2.0, 0.4), 0.0, 1.0));
 
-    s.occlusion *= ScreenOcclusion(gl_FragCoord.xy, s.albedo);
+    s.occlusion *= ScreenOcclusion(shadedAt, s.albedo);
     s.albedo *= CascadeTint(vWorldPosition);
 
     vec3 shadeView = normalize(frame.cameraPosition.xyz - shadePos);
     float shadow = SunShadow(shadePos, normalize(vNormal)) * parallaxShadow;
     vec3 radiance = ShadeSurface(s, shadePos, n, shadeView, shadow);
 
-    outColor = SceneOutput(radiance, shadePos, gl_FragCoord.xy);
+    outColor = SceneOutput(radiance, shadePos, shadedAt);
 
     if (sagged) {
 

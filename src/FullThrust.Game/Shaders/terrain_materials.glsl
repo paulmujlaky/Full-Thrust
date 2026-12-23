@@ -107,14 +107,16 @@ HexTaps HexLattice(int layer, vec2 metres, float scale) {
 
 }
 
-// Weights peaked toward the nearest vertex by sharpness; a copy that would add almost nothing is left out and never fetched.
+// Weights peaked toward the nearest vertex by sharpness, eased to nothing where a copy would add little: it is then never fetched.
 vec3 HexPrior(vec3 barycentric, float sharpness) {
 
     vec3 w = pow(barycentric, vec3(sharpness));
 
     w /= w.x + w.y + w.z;
 
-    return w * step(0.01, w);
+    w = max(w - 0.08, 0.0);
+
+    return w / (w.x + w.y + w.z);
 
 }
 
@@ -132,6 +134,17 @@ void HexPlane(int layer, vec2 metres, vec2 gx, vec2 gy, float scale, float blur,
 
     HexTaps taps = HexLattice(layer, metres, scale);
     vec3 prior = HexPrior(taps.weights, sharpness);
+
+    // A blurred set shows none of what a long footprint would keep, so it takes a round one and a single sample.
+    if (blur > 1.0) {
+
+        float even = sqrt(max(abs(gx.x * gy.y - gx.y * gy.x), 0.0625 * max(dot(gx, gx), dot(gy, gy))));
+
+        gx = vec2(even, 0.0);
+        gy = vec2(0.0, even);
+
+    }
+
     vec4 albedos[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
     vec4 surfaces[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
 

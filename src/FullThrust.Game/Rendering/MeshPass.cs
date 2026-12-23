@@ -35,7 +35,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
     private Dictionary<Entity, float4x4> _previous = new(512);
     private Dictionary<Entity, float4x4> _current = new(512);
 
-    public unsafe MeshPass(DeviceEx device, VkRenderPass renderPass, VkRenderPass depthPass, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, World world, FloatingOrigin origin, ModelLibrary models, Camera camera) {
+    public unsafe MeshPass(DeviceEx device, VkRenderPass renderPass, VkRenderPass depthPass, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, World world, FloatingOrigin origin, ModelLibrary models, Camera camera, bool adaptive) {
 
         _device = device;
         _world = world;
@@ -53,11 +53,12 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
             RenderPass = renderPass,
             Layout = _layout,
+            Adaptive = adaptive,
             VertexShader = "mesh.vert",
             FragmentShader = "mesh.frag",
             VertexInput = VertexInput.For<MeshVertex>(),
             Cull = VkCullModeFlags.BackBit,
-            Depth = DepthMode.TestWrite,
+            Depth = DepthMode.Equal,
 
         };
 
@@ -67,7 +68,10 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
         _doubleSided = Pipelines.Create(device, shaders, desc);
 
+        desc.Adaptive = false;
         desc.RenderPass = depthPass;
+        desc.Depth = DepthMode.TestWrite;
+        desc.Prepass = true;
         desc.FragmentShader = "velocity.frag";
         desc.Cull = VkCullModeFlags.BackBit;
 
@@ -81,6 +85,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
         _cutoutDepth = Pipelines.Create(device, shaders, desc);
 
         desc.RenderPass = shadowPass;
+        desc.Prepass = false;
         desc.DepthOnly = true;
         desc.VertexShader = "mesh_shadow.vert";
         desc.ShadowCaster = true;
@@ -114,7 +119,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
         _models.ResetStats();
 
-        DrawAll(cmd, _singleSided, _doubleSided, default, Frustum.FromMatrix(frame.View * frame.Projection), false, -1);
+        DrawAll(cmd, _singleSided, _doubleSided, default, Frustum.FromMatrix(frame.View * frame.Projection), ViewDetail.ForCamera(frame), false, -1);
 
         DrawCount = _models.DrawCalls;
 
@@ -145,7 +150,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, single);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, context.FrameSet, []);
 
-        DrawAll(cmd, single, both, cutout, context.Frustum, true, context.Cascade);
+        DrawAll(cmd, single, both, cutout, context.Frustum, context.Detail, true, context.Cascade);
 
     }
 
@@ -168,12 +173,15 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
     }
 
-    private void DrawAll(CommandBuffer cmd, VkPipeline single, VkPipeline both, VkPipeline cutout, in Frustum frustum, bool depthOnly, int cascade) {
+    private void DrawAll(CommandBuffer cmd, VkPipeline single, VkPipeline both, VkPipeline cutout, in Frustum frustum, in ViewDetail view, bool depthOnly, int cascade) {
 
         foreach (var row in _world.Query<Transform, ModelInstance>()) {
 
             ref readonly var transform = ref row.C1;
             var range = row.C2.DetailRange;
+
+            // Drawn out, a coarse level's error would be drawn out with it.
+            var detail = row.C2.Stretch == 0 ? view : default;
             if (range > 0 && (transform.Position - _camera.Position).LengthSquared() > range * range) {
 
                 continue;
@@ -195,11 +203,11 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
             }
 
-            _models.Draw(cmd, _layout, single, both, cutout, row.C2.Model, row.C2.Skin, entity, before, frustum, depthOnly, cascade);
+            _models.Draw(cmd, _layout, single, both, cutout, row.C2.Model, row.C2.Skin, entity, before, frustum, detail, depthOnly, cascade);
 
             if (row.C2.Shroud is { } shroud) {
 
-                _models.Draw(cmd, _layout, single, both, cutout, shroud, row.C2.Skin, entity, before, frustum, depthOnly, cascade);
+                _models.Draw(cmd, _layout, single, both, cutout, shroud, row.C2.Skin, entity, before, frustum, detail, depthOnly, cascade);
 
             }
 

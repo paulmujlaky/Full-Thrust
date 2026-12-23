@@ -15,6 +15,9 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
     private const int StormWidth = 1024;
     private const int StormHeight = 512;
 
+    // Points across each of the two tiles of sky_cover.glsl.
+    private const int CoverSize = 256;
+
     private const int Layers = 3;
     private const double KeySpacing = 1800;
     private const int Slices = 32;
@@ -29,14 +32,18 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
     private readonly ClimateAtlas _climate;
     private readonly RenderTexture _weatherMap;
     private readonly RenderTexture _stormMap;
+    private readonly RenderTexture _skyCover;
     private readonly VkSampler _mapSampler;
     private readonly VkDescriptorSetLayout _mapLayout;
+    private readonly VkDescriptorSetLayout _coverLayout;
     private readonly VkDescriptorSetLayout _emptyLayout;
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet[] _mapSets = new VkDescriptorSet[Renderer.FramesInFlight];
+    private readonly VkDescriptorSet _coverSet;
     private readonly VkDescriptorSet _emptySet;
     private readonly ComputeKernel _gridKernel;
     private readonly ComputeKernel _probeKernel;
+    private readonly ComputeKernel _coverKernel;
     private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
     private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
     private readonly BufferEx[] _keyBuffers = new BufferEx[Renderer.FramesInFlight];
@@ -59,6 +66,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         _weatherMap = new RenderTexture(device, "WeatherMap", VkFormat.R8G8B8A8UNorm, MapWidth, MapHeight, Layers);
         _stormMap = new RenderTexture(device, "StormMap", VkFormat.R8G8B8A8UNorm, StormWidth, StormHeight, Layers);
+        _skyCover = new RenderTexture(device, "SkyCover", VkFormat.R16G16B16A16SFloat, CoverSize * 2, CoverSize);
 
         _mapSampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -79,17 +87,21 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         ]);
 
+        _coverLayout = Descriptors.CreateLayout(device, [Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit)]);
         _emptyLayout = Descriptors.CreateLayout(device, []);
-        _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight + 1, [
+        _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight + 2, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = Renderer.FramesInFlight * 2 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = Renderer.FramesInFlight * 2 + 1 },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
 
         _emptySet = Descriptors.Allocate(device, _pool, _emptyLayout);
+        _coverSet = Descriptors.Allocate(device, _pool, _coverLayout);
+        Descriptors.WriteStorageImage(device, _coverSet, 0, _skyCover.View);
         _gridKernel = new ComputeKernel(device, shaders, "weather_grid.comp", frames.SetLayout, _mapLayout, ByteSize.Of<int4>());
         _probeKernel = new ComputeKernel(device, shaders, "weather_probe.comp", frames.SetLayout, _emptyLayout, ByteSize.Zero);
+        _coverKernel = new ComputeKernel(device, shaders, "sky_cover.comp", frames.SetLayout, _coverLayout, ByteSize.Zero);
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
@@ -109,6 +121,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         frames.WriteImage(GlobalBindings.WeatherMap, _weatherMap.View, _mapSampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.StormMap, _stormMap.View, _mapSampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.SkyCover, _skyCover.View, _mapSampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.ClimateAtlas, _climate.View, _mapSampler);
 
     }
@@ -197,6 +210,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         _climate.Upload(cmd);
         _weatherMap.Prepare(cmd);
         _stormMap.Prepare(cmd);
+        _skyCover.Prepare(cmd);
 
         if (_builds.Count > 0) {
 
@@ -214,7 +228,9 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         }
 
+        Barriers.ShadersToCompute(cmd);
         _probeKernel.Dispatch(cmd, frame.FrameSet, _emptySet, 1, 1, 1);
+        _coverKernel.Dispatch(cmd, frame.FrameSet, _coverSet, ComputeKernel.Groups(CoverSize, 8), ComputeKernel.Groups(CoverSize, 8), 1);
         Barriers.ComputeToShaders(cmd);
 
     }
@@ -337,8 +353,10 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         _gridKernel.Dispose();
         _probeKernel.Dispose();
+        _coverKernel.Dispose();
         _weatherMap.Dispose();
         _stormMap.Dispose();
+        _skyCover.Dispose();
         _climate.Dispose();
 
         for (var i = 0; i < _buffers.Length; i++) {
@@ -353,6 +371,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
         _device.DestroySampler(_mapSampler, null);
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_mapLayout, null);
+        _device.DestroyDescriptorSetLayout(_coverLayout, null);
         _device.DestroyDescriptorSetLayout(_emptyLayout, null);
 
     }

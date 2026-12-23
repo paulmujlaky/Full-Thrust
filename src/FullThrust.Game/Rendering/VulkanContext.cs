@@ -32,6 +32,9 @@ public sealed class VulkanContext : IDisposable {
     // 1 when anisotropic filtering is unavailable.
     public float SamplerAnisotropy { get; }
 
+    // Pixels across one texel of a shading rate image, or zero where the GPU cannot vary its rate by one.
+    public int ShadingRateTexel { get; }
+
     // TAA's jitter averages the extra aliasing back out, so material textures can afford half a mip of extra detail, and more when it upscales.
     public static float MaterialLodBias { get; private set; } = -0.5f;
 
@@ -115,9 +118,9 @@ public sealed class VulkanContext : IDisposable {
         };
 
         var supported = PhysicalDevice.GetFeatures();
-        if (!supported.DepthClamp || !supported.ShaderStorageImageExtendedFormats || !supported.TextureCompressionBC || !supported.MultiDrawIndirect || !supported.DrawIndirectFirstInstance) {
+        if (!supported.GeometryShader || !supported.DepthClamp || !supported.ShaderStorageImageExtendedFormats || !supported.TextureCompressionBC || !supported.MultiDrawIndirect || !supported.DrawIndirectFirstInstance) {
 
-            throw new InvalidOperationException("The GPU lacks depth clamping, extended storage image formats, BC texture compression or multi-draw indirect, which shadows, compute effects, terrain imagery and ground scatter need.");
+            throw new InvalidOperationException("The GPU lacks geometry shaders, depth clamping, extended storage image formats, BC texture compression or multi-draw indirect, which shadows, compute effects, terrain imagery and ground scatter need.");
 
         }
 
@@ -131,18 +134,37 @@ public sealed class VulkanContext : IDisposable {
             DrawIndirectFirstInstance = true,
             ShaderSampledImageArrayDynamicIndexing = true,
 
+            // Shaders may ask which triangle they draw only with this.
+            GeometryShader = true,
+
         };
 
         SamplerAnisotropy = supported.SamplerAnisotropy ? Math.Min(16.0f, PhysicalDevice.GetProperties().Limits.MaxSamplerAnisotropy) : 1.0f;
 
         // Ground scatter picks each draw's textures from one array by material.
         var features12 = new VkPhysicalDeviceVulkan12Features { ShaderSampledImageArrayNonUniformIndexing = true };
-        var features13 = new VkPhysicalDeviceVulkan13Features { Synchronization2 = true, Next = &features12 };
+        var features13 = new VkPhysicalDeviceVulkan13Features { Synchronization2 = true, ShaderDemoteToHelperInvocation = true, Next = &features12 };
+
+        var shadingRate = new VkPhysicalDeviceFragmentShadingRateFeaturesKHR { PipelineFragmentShadingRate = true, AttachmentFragmentShadingRate = true };
+
+        ShadingRateTexel = FindShadingRateTexel();
+
+        if (ShadingRateTexel > 0) {
+
+            features12.Next = &shadingRate;
+
+        }
 
         var deviceExtensions = new HashSet<string>();
 
         VulkanHelpers.AddSwapchainExtensions(deviceExtensions);
         VulkanHelpers.AddMandatoryIfSupportedDeviceExtensions(deviceExtensions, PhysicalDevice);
+
+        if (ShadingRateTexel > 0) {
+
+            deviceExtensions.Add(VK.KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
+
+        }
 
         Device = PhysicalDevice.CreateDevice(new DeviceEx.CreateInfo {
 
@@ -154,6 +176,35 @@ public sealed class VulkanContext : IDisposable {
         });
 
         GraphicsQueue = Device.GetQueue(GraphicsFamily, 0);
+    }
+
+    private unsafe int FindShadingRateTexel() {
+
+        if (!PhysicalDevice.SupportsExtension(VK.KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) {
+
+            return 0;
+
+        }
+
+        var rate = new VkPhysicalDeviceFragmentShadingRateFeaturesKHR();
+        var features = new VkPhysicalDeviceFeatures2 { Next = &rate };
+
+        PhysicalDevice.GetFeatures2(ref features);
+
+        if (!rate.PipelineFragmentShadingRate || !rate.AttachmentFragmentShadingRate) {
+
+            return 0;
+
+        }
+
+        var limits = new VkPhysicalDeviceFragmentShadingRatePropertiesKHR();
+        var properties = new VkPhysicalDeviceProperties2 { Next = &limits };
+
+        PhysicalDevice.GetProperties2(ref properties);
+
+        // The image replaces the pipeline's own rate, which only such combiners can.
+        return limits.FragmentShadingRateNonTrivialCombinerOps ? Math.Clamp(16, limits.MinFragmentShadingRateAttachmentTexelSize.Width, limits.MaxFragmentShadingRateAttachmentTexelSize.Width) : 0;
+
     }
 
     private (PhysicalDevice Device, int Family) PickPhysicalDevice() {

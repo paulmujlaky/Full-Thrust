@@ -114,6 +114,34 @@ float FilteredRoughness(vec3 n, float roughness) {
 // Mirrors PadSkin.
 const int PAD_MARKER = 1 << 30;
 
+// Seconds a patch of running water is followed before it is drawn afresh; two half a cycle apart hide each other's start.
+const float FLOW_CYCLE = 1.6;
+
+// Broken water carried along at flow metres a second: x how much it foams, yzw which way its surface leans.
+vec4 RunningWater(vec3 p, vec3 flow) {
+
+    float cycle = frame.exposure.w / FLOW_CYCLE;
+    vec4 water = vec4(0.0);
+
+    for (int i = 0; i < 2; i++) {
+
+        float phase = fract(cycle + 0.5 * float(i));
+        vec3 q = p - flow * ((phase - 0.5) * FLOW_CYCLE) + float(i) * vec3(3.7, 1.3, 8.1);
+        vec4 broad = texture(cloudNoise, q * 0.075);
+        vec4 fine = texture(cloudNoise, q * 0.31 + (broad.gba - 0.47) * 0.3);
+
+        // Foam gathers in patches and is drawn out into lace between them.
+        float lace = 1.0 - smoothstep(0.02, 0.13, abs(fine.g - 0.48));
+        float foam = broad.g * 0.55 + fine.b * 0.30 + lace * 0.15;
+
+        water += vec4(foam, fine.gba - 0.47) * (1.0 - abs(2.0 * phase - 1.0));
+
+    }
+
+    return water;
+
+}
+
 // A launch pad after its water and fire: soot where the exhaust passed, a sheet of water running off while it flows, damp concrete after.
 // Positions are the pad's, x and z across it from the mount and y up; the trench runs along z.
 void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 geometric) {
@@ -159,37 +187,51 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
 
     }
 
-    float film = damp * runoff * (upward > 0.6 ? smoothstep(0.62, 0.38, blotch) : 0.8) * (trench ? 1.0 : smoothstep(42.0, 14.0, outside));
-    float seconds = frame.exposure.w;
+    bool level = upward > 0.6;
+    float along = abs(p.z);
 
-    // Down walls the water streaks; across the flat it ripples outwards.
-    vec3 flow = upward > 0.6 ? vec3(p.x, 0.0, p.z) * 1.3 - vec3(sign(p.x), 0.0, sign(p.z)) * seconds * 1.6 : vec3(p.x, p.y * 0.12 + seconds * 0.9, p.z) * 1.1;
-    vec4 ripple = texture(cloudNoise, flow * 0.35);
+    // The trench runs full from the bucket outwards; the platform holds a sheet that thins away from the mount.
+    float film = damp * smoothstep(0.0, 0.5, runoff) * (trench ? 1.0 : level ? smoothstep(52.0, 26.0, outside) * mix(smoothstep(0.62, 0.40, blotch), 1.0, runoff) : 0.8 * smoothstep(42.0, 14.0, outside));
 
-    // The noise repeats every few metres at that size; a broad one breaks the pattern up.
-    float gather = smoothstep(0.35, 0.65, texture(cloudNoise, flow.zyx * 0.053).g);
+    // Soaked concrete is about half as bright as dry, whatever the weather.
+    s.albedo *= mix(1.0, mix(0.50, 0.88, s.metallic), damp);
+    s.roughness = mix(s.roughness, min(s.roughness, 0.24), damp);
 
-    s.albedo = mix(s.albedo, WeatherWetAlbedo(s.albedo, 0.45 * (1.0 - s.metallic)), damp);
-    s.roughness = mix(s.roughness, WeatherWetRoughness(s.roughness), damp);
+    float white = 0.0;
 
-    n = normalize(mix(n, normalize(geometric + (ripple.gba - 0.47) * 0.35), film));
+    if (film > 0.01) {
 
-    // Broken water is white.
-    s.albedo = mix(s.albedo, vec3(0.62, 0.66, 0.68), film * smoothstep(0.52, 0.70, ripple.r * 0.5 + ripple.g * 0.5) * gather * 0.55);
-    layers.clearCoat = max(layers.clearCoat, max(damp * 0.5, film));
-    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, 0.07, max(damp * 0.6, film));
+        vec3 flow = !level ? vec3(0.0, -6.0, 0.0) : trench ? vec3(0.0, 0.0, sign(p.z) * 11.0) : vec3(p.x, 0.0, p.z) / max(round, 1.0) * 3.0;
+        vec4 water = RunningWater(p * (level ? vec3(1.0) : vec3(1.0, 0.25, 1.0)), flow);
+
+        // White where the deck's fans land and where the bucket throws it out, clearer as it runs on.
+        float churn = trench ? mix(1.0, 0.62, smoothstep(12.0, 46.0, along)) : level ? 0.35 + 0.60 * smoothstep(9.0, 15.0, round) * smoothstep(46.0, 28.0, round) : 0.45;
+        float amount = churn * smoothstep(0.1, 0.8, runoff);
+
+        white = film * smoothstep(0.74 - 0.42 * amount, 0.92 - 0.42 * amount, water.x) * smoothstep(0.0, 0.15, amount);
+        n = normalize(mix(n, normalize(geometric + water.yzw * (trench ? 0.55 : 0.30)), film));
+
+        // Clear water over the concrete swallows some light on the way down and back.
+        s.albedo *= 1.0 - 0.35 * film;
+        s.albedo = mix(s.albedo, vec3(0.74, 0.78, 0.80), white * 0.9);
+        s.metallic *= 1.0 - white;
+        s.roughness = mix(s.roughness, 0.55, white);
+
+    }
+
+    float gloss = max(damp * 0.6, film) * (1.0 - 0.8 * white);
+
+    layers.clearCoat = max(layers.clearCoat, gloss);
+    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, mix(0.16, 0.06, film), gloss);
 
 }
+
+// The depth prepass cut out what is transparent and settled what is in front.
+layout(early_fragment_tests) in;
 
 void main() {
 
     vec4 base = material.baseColor * texture(baseColorMap, vUv);
-
-    if (material.flags.x > 0.5 && base.a < material.params.w) {
-
-        discard;
-
-    }
 
     vec4 mr = texture(metallicRoughnessMap, vUv);
 
@@ -212,7 +254,7 @@ void main() {
         t = normalize(t);
 
         vec3 b = cross(n, t) * (vTangent.w < 0.0 ? -1.0 : 1.0);
-        vec3 tangentNormal = texture(normalMap, vUv).xyz * 2.0 - 1.0;
+        vec3 tangentNormal = UnpackNormal(texture(normalMap, vUv).xy);
 
         tangentNormal.xy *= material.emissive.w;
         n = normalize(mat3(t, b, n) * tangentNormal);

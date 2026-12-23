@@ -47,7 +47,7 @@ public sealed class ModelLibrary : IDisposable {
     private readonly DeviceEx _device;
 
     private readonly List<GpuModel> _models = [];
-    private readonly List<GpuTexture> _textures = [];
+    private readonly Dictionary<string, GpuTexture> _textures = [];
 
     private readonly Placement[] _placements;
 
@@ -80,39 +80,32 @@ public sealed class ModelLibrary : IDisposable {
         _whiteSrgb = new GpuTexture(uploader, "WhiteSrgb", [255, 255, 255, 255], 1, 1, srgb: true);
         _flatNormal = new GpuTexture(uploader, "FlatNormal", [128, 128, 255, 255], 1, 1, srgb: false);
 
-        var files = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var data = new List<ModelData>();
-        var names = new List<string>();
+        var files = catalog.Models.Select(m => m.File).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var data = new CookedModel[files.Count];
         var finishes = SurfaceFinishes.Load(Path.Combine(modelsRoot, "surfaces.json"));
+
+        // Cooking a model from scratch holds all its images at once, so only a few go together.
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => data[i] = ModelCooker.Load(Path.Combine(modelsRoot, files[i]), levels: true));
 
         _placements = new Placement[catalog.Count];
 
-        for (var i = 0; i < catalog.Count; i++) {
+        Parallel.For(0, catalog.Count, i => {
 
-            var definition = catalog[i];
+            var index = files.FindIndex(f => string.Equals(f, catalog[i].File, StringComparison.OrdinalIgnoreCase));
 
-            if (!files.TryGetValue(definition.File, out var index)) {
+            _placements[i] = Placement.Create(data[index], catalog[i], index);
 
-                var model = GltfModelLoader.Load(Path.Combine(modelsRoot, definition.File));
-
-                Log.Info($"Loaded {definition.File}: {model.TriangleCount} triangles, {model.Materials.Length} materials, {model.Textures.Length} textures");
-
-                index = data.Count;
-                files[definition.File] = index;
-                data.Add(model);
-                names.Add(definition.File.Replace('\\', '/'));
-
-            }
-
-            _placements[i] = Placement.Create(data[index], definition, index);
-
-        }
+        });
 
         var materialCount = 0;
 
-        foreach (var model in data) {
+        for (var i = 0; i < data.Length; i++) {
+
+            var model = data[i].Model;
 
             materialCount += model.Materials.Length;
+
+            Log.Info($"Loaded {files[i]}: {model.TriangleCount} triangles, {model.Materials.Length} materials, {data[i].Textures.Length} textures, {data[i].Parts.Length} parts");
 
         }
 
@@ -138,9 +131,9 @@ public sealed class ModelLibrary : IDisposable {
 
             var bytes = mapped.AsSpan<byte>();
 
-            for (var i = 0; i < data.Count; i++) {
+            for (var i = 0; i < data.Length; i++) {
 
-                _models.Add(Upload(uploader, data[i], finishes, names[i], bytes, ref materialBase));
+                _models.Add(Upload(uploader, data[i], finishes, files[i].Replace('\\', '/'), bytes, ref materialBase));
 
             }
 
@@ -156,7 +149,14 @@ public sealed class ModelLibrary : IDisposable {
 
     public int DrawCalls { get; private set; }
 
-    public void ResetStats() => DrawCalls = 0;
+    public long Triangles { get; private set; }
+
+    public void ResetStats() {
+
+        DrawCalls = 0;
+        Triangles = 0;
+
+    }
 
     // A single tapered frustum slice extracted from a stage model along its local Y axis.
     public readonly record struct HullSlice(float Y0, float R0, float Y1, float R1);
@@ -425,16 +425,22 @@ public sealed class ModelLibrary : IDisposable {
 
     }
 
-    private GpuModel Upload(GpuUploader uploader, ModelData model, SurfaceFinishes finishes, string file, Span<byte> materialBytes, ref int materialBase) {
+    private GpuModel Upload(GpuUploader uploader, CookedModel cooked, SurfaceFinishes finishes, string file, Span<byte> materialBytes, ref int materialBase) {
 
-        var textures = new GpuTexture[model.Textures.Length];
+        var model = cooked.Model;
+        var textures = new GpuTexture[cooked.Textures.Length];
 
         for (var i = 0; i < textures.Length; i++) {
 
-            var texture = model.Textures[i];
+            var texture = cooked.Textures[i];
 
-            textures[i] = new GpuTexture(uploader, texture.Name, texture.Pixels, texture.Width, texture.Height, texture.Srgb);
-            _textures.Add(textures[i]);
+            if (!_textures.TryGetValue(texture.Key, out var shared)) {
+
+                _textures[texture.Key] = shared = new GpuTexture(uploader, texture);
+
+            }
+
+            textures[i] = shared;
 
         }
 
@@ -478,7 +484,7 @@ public sealed class ModelLibrary : IDisposable {
         var vertices = uploader.CreateDeviceBuffer(model.Name + ".Vertices", model.Vertices.AsSpan(), VkBufferUsageFlags.VertexBufferBit);
         var indices = uploader.CreateDeviceBuffer(model.Name + ".Indices", model.Indices.AsSpan(), VkBufferUsageFlags.IndexBufferBit);
 
-        return new GpuModel(model, vertices, indices, sets, doubleSided);
+        return new GpuModel(cooked, vertices, indices, sets, doubleSided);
 
     }
 
@@ -534,11 +540,12 @@ public sealed class ModelLibrary : IDisposable {
 
     }
 
-    public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, int3 skin, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, bool depthOnly, int cascade) {
+    public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, int3 skin, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, in ViewDetail detail, bool depthOnly, int cascade) {
 
         ref readonly var placement = ref _placements[definition];
+        var middle = float3.Transform(placement.Center, entity);
 
-        if (!frustum.Intersects(float3.Transform(placement.Center, entity), placement.Radius)) {
+        if (!frustum.Intersects(middle, placement.Radius) || placement.Radius * 2 < detail.Allowance(middle, placement.Radius)) {
 
             return;
 
@@ -551,7 +558,7 @@ public sealed class ModelLibrary : IDisposable {
 
         var boundMaterial = -1;
         var boundPipeline = -1;
-        var part = 0;
+        var bound = 0;
 
         for (var i = 0; i < placement.Locals.Length; i++) {
 
@@ -569,47 +576,106 @@ public sealed class ModelLibrary : IDisposable {
 
             };
 
-            var mesh = source.Meshes[source.Instances[i].Mesh];
+            var range = model.MeshParts[source.Instances[i].Mesh];
+            var scale = placement.Scales[i];
+
             var pushed = false;
+            var runMaterial = -1;
+            var runFirst = 0;
+            var runCount = 0;
 
-            for (var p = mesh.FirstPrimitive; p < mesh.FirstPrimitive + mesh.PrimitiveCount; p++) {
+            // One turn past the end draws the last run.
+            for (var p = range.First; p <= range.First + range.Count; p++) {
 
-                var bounds = placement.Parts[part++];
+                var material = -1;
+                var level = default(PartLevel);
 
-                if (!frustum.Intersects(float3.Transform(new float3(bounds.X, bounds.Y, bounds.Z), entity), bounds.W)) {
+                if (p < range.First + range.Count) {
 
-                    continue;
+                    var sphere = placement.Parts[bound++];
+                    var center = float3.Transform(new float3(sphere.X, sphere.Y, sphere.Z), entity);
+
+                    if (!frustum.Intersects(center, sphere.W)) {
+
+                        continue;
+
+                    }
+
+                    var allowance = detail.Allowance(center, sphere.W);
+
+                    if (sphere.W * 2 < allowance) {
+
+                        continue;
+
+                    }
+
+                    ref readonly var part = ref model.Parts[p];
+
+                    level = model.Levels[part.FirstLevel];
+
+                    for (var l = part.LevelCount - 1; l > 0; l--) {
+
+                        if (model.Levels[part.FirstLevel + l].Error * scale <= allowance) {
+
+                            level = model.Levels[part.FirstLevel + l];
+                            break;
+
+                        }
+
+                    }
+
+                    if (level.IndexCount == 0) {
+
+                        continue;
+
+                    }
+
+                    material = part.Material;
+
+                    // Neighbours at one level lie next to each other in the index buffer and draw together.
+                    if (material == runMaterial && level.FirstIndex == runFirst + runCount) {
+
+                        runCount += level.IndexCount;
+                        continue;
+
+                    }
 
                 }
 
-                if (!pushed) {
+                if (runCount > 0) {
 
-                    cmd.PushConstants(layout, VkShaderStageFlags.VertexBit, ByteSize.Zero, push);
-                    pushed = true;
+                    if (!pushed) {
+
+                        cmd.PushConstants(layout, VkShaderStageFlags.VertexBit, ByteSize.Zero, push);
+                        pushed = true;
+
+                    }
+
+                    var pipeline = depthOnly && source.Materials[runMaterial].AlphaMode == AlphaMode.Mask
+                        ? 2 : model.DoubleSided[runMaterial] ? 1 : 0;
+
+                    if (pipeline != boundPipeline) {
+
+                        cmd.BindPipeline(VkPipelineBindPoint.Graphics, pipeline == 2 ? cutout : pipeline == 1 ? both : single);
+                        boundPipeline = pipeline;
+
+                    }
+
+                    if (runMaterial != boundMaterial && (!depthOnly || pipeline == 2)) {
+
+                        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, layout, 1, model.Sets[runMaterial], []);
+                        boundMaterial = runMaterial;
+
+                    }
+
+                    cmd.DrawIndexed(runCount, 1, runFirst, 0, 0);
+
+                    DrawCalls++;
+                    Triangles += runCount / 3;
 
                 }
 
-                var primitive = source.Primitives[p];
-
-                var pipeline = depthOnly && source.Materials[primitive.Material].AlphaMode == AlphaMode.Mask
-                    ? 2 : model.DoubleSided[primitive.Material] ? 1 : 0;
-
-                if (pipeline != boundPipeline) {
-
-                    cmd.BindPipeline(VkPipelineBindPoint.Graphics, pipeline == 2 ? cutout : pipeline == 1 ? both : single);
-                    boundPipeline = pipeline;
-
-                }
-
-                if (primitive.Material != boundMaterial) {
-
-                    cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, layout, 1, model.Sets[primitive.Material], []);
-                    boundMaterial = primitive.Material;
-
-                }
-
-                cmd.DrawIndexed(primitive.IndexCount, 1, primitive.FirstIndex, 0, 0);
-                DrawCalls++;
+                (runMaterial, runFirst, runCount) = (material, level.FirstIndex, level.IndexCount);
 
             }
 
@@ -625,7 +691,7 @@ public sealed class ModelLibrary : IDisposable {
 
         }
 
-        foreach (var texture in _textures) {
+        foreach (var texture in _textures.Values) {
 
             texture.Dispose();
 
@@ -647,9 +713,12 @@ public sealed class ModelLibrary : IDisposable {
         private readonly BufferEx _vertices;
         private readonly BufferEx _indices;
 
-        public GpuModel(ModelData data, BufferEx vertices, BufferEx indices, VkDescriptorSet[] sets, bool[] doubleSided) {
+        public GpuModel(CookedModel cooked, BufferEx vertices, BufferEx indices, VkDescriptorSet[] sets, bool[] doubleSided) {
 
-            Data = data;
+            Data = cooked.Model;
+            Parts = cooked.Parts;
+            Levels = cooked.Levels;
+            MeshParts = cooked.MeshParts;
             Sets = sets;
             DoubleSided = doubleSided;
 
@@ -659,6 +728,10 @@ public sealed class ModelLibrary : IDisposable {
         }
 
         public ModelData Data { get; }
+
+        public MeshPart[] Parts { get; }
+        public PartLevel[] Levels { get; }
+        public PartRange[] MeshParts { get; }
 
         public VkDescriptorSet[] Sets { get; }
 
@@ -690,12 +763,14 @@ public sealed class ModelLibrary : IDisposable {
         public readonly float Radius;
 
         public readonly float4x4[] Locals;
-        public readonly float4x4[] Normals;
 
-        // Bounding sphere of each instance's primitives, in draw order.
+        // The most each instance's matrix stretches a length.
+        public readonly float[] Scales;
+
+        // Bounding sphere of each instance's parts, in draw order.
         public readonly float4[] Parts;
 
-        private Placement(int model, float4x4[] locals, float4x4[] normals, float4[] parts, float3 min, float3 max) {
+        private Placement(int model, float4x4[] locals, float[] scales, float4[] parts, float3 min, float3 max) {
 
             Model = model;
             Min = min;
@@ -703,13 +778,14 @@ public sealed class ModelLibrary : IDisposable {
             Center = (min + max) * 0.5f;
             Radius = (max - min).Length() * 0.5f;
             Locals = locals;
-            Normals = normals;
+            Scales = scales;
             Parts = parts;
 
         }
 
-        public static Placement Create(ModelData model, ModelDefinition definition, int index) {
+        public static Placement Create(CookedModel cooked, ModelDefinition definition, int index) {
 
+            var model = cooked.Model;
             var radians = definition.RotationDeg * (Math.PI / 180);
             var rotation = float4x4.CreateRotationX((float)radians.X) * float4x4.CreateRotationY((float)radians.Y) * float4x4.CreateRotationZ((float)radians.Z);
 
@@ -741,53 +817,30 @@ public sealed class ModelLibrary : IDisposable {
             var placement = FitMatrix(definition, min, max) * float4x4.CreateTranslation(SpaceMath.ToFloat(definition.Offset));
             var fit = rotation * placement;
             var locals = new float4x4[model.Instances.Length];
-            var normals = new float4x4[model.Instances.Length];
-
-            for (var i = 0; i < locals.Length; i++) {
-
-                locals[i] = model.Instances[i].Transform * fit;
-
-                float4x4.Invert(locals[i], out var inverse);
-
-                normals[i] = float4x4.Transpose(inverse);
-
-            }
-
-            return new Placement(index, locals, normals, BoundParts(model, locals), float3.Transform(min, placement), float3.Transform(max, placement));
-
-        }
-
-        private static float4[] BoundParts(ModelData model, float4x4[] locals) {
-
+            var scales = new float[model.Instances.Length];
             var parts = new List<float4>();
 
             for (var i = 0; i < locals.Length; i++) {
 
-                var mesh = model.Meshes[model.Instances[i].Mesh];
+                var local = model.Instances[i].Transform * fit;
+                var range = cooked.MeshParts[model.Instances[i].Mesh];
 
-                foreach (var primitive in model.Primitives.AsSpan(mesh.FirstPrimitive, mesh.PrimitiveCount)) {
+                locals[i] = local;
+                scales[i] = MathF.Max(Stretch(float3.UnitX, local), MathF.Max(Stretch(float3.UnitY, local), Stretch(float3.UnitZ, local)));
 
-                    var min = new float3(float.MaxValue);
-                    var max = new float3(float.MinValue);
+                foreach (var part in cooked.Parts.AsSpan(range.First, range.Count)) {
 
-                    foreach (var index in model.Indices.AsSpan(primitive.FirstIndex, primitive.IndexCount)) {
-
-                        var position = float3.Transform(model.Vertices[index].Position, locals[i]);
-
-                        min = float3.Min(min, position);
-                        max = float3.Max(max, position);
-
-                    }
-
-                    parts.Add(new float4((min + max) * 0.5f, (max - min).Length() * 0.5f));
+                    parts.Add(new float4(float3.Transform(part.Center, local), part.Radius * scales[i]));
 
                 }
 
             }
 
-            return [.. parts];
+            return new Placement(index, locals, scales, [.. parts], float3.Transform(min, placement), float3.Transform(max, placement));
 
         }
+
+        private static float Stretch(float3 axis, in float4x4 matrix) => (float3.Transform(axis, matrix) - float3.Transform(float3.Zero, matrix)).Length();
 
         private static float4x4 FitMatrix(ModelDefinition definition, float3 min, float3 max) {
 

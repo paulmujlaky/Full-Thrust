@@ -22,10 +22,8 @@ public static class PadB {
     // Mount to tower axis, which brings the ship quick disconnect's tip to the hull.
     private const float TowerX = -33;
 
-    private const int LargeTextures = 2048;
-
-    // The game holds textures uncompressed, so everything seen from further off than the ground is halved.
-    private const int PartTextures = 1024;
+    // As large as the mod's own; block compression keeps them small in the game.
+    private const int LargestTexture = 4096;
 
     private const float BlackSteel = 0.042f;
     private const float PulleySteel = 0.16f;
@@ -65,7 +63,7 @@ public static class PadB {
         var turn = new Matrix4x4(0.374f, 0, 0.927f, 0, 0, 1, 0, 0, 0.927f, 0, -0.374f, 0, 0, 0, 0, 1);
         var top = 10.16f;
 
-        Write("ground", new Vector3(0, Platform - top, 0), 300000, 0.1f, 12, builder => builder.Add(scene, scene.File.Root, Matrix4x4.CreateTranslation(-center) * turn));
+        Write("ground", new Vector3(0, Platform - top, 0), 300000, 0.1f, 12, builder => builder.Add(scene, scene.File.Root, Matrix4x4.CreateTranslation(-center) * turn * Matrix4x4.CreateTranslation(0, Platform - top, 0)));
 
     }
 
@@ -219,7 +217,7 @@ public static class PadB {
 
         }
 
-        var builder = new MuModelBuilder(name == "ground" ? LargeTextures : PartTextures);
+        var builder = new MuModelBuilder(LargestTexture);
 
         fill(builder);
 

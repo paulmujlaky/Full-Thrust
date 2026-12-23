@@ -32,8 +32,14 @@ public static class CloudPresets {
 
     }
 
-    // At low the march takes one pixel of each 2x2 block a frame and the resolve keeps the rest: a quarter of the cost, but cloud edges moving with the wind go jagged and soft.
-    public static bool Interleaved(CloudQuality quality) => quality == CloudQuality.Low;
+    // Texels sharing one march a frame: low's quarter of the cost leaves cloud edges moving with the wind jagged and soft, while medium's checkerboard always has four fresh texels round a missing one.
+    public static int Interleave(CloudQuality quality) => quality switch {
+
+        CloudQuality.High => 1,
+        CloudQuality.Medium => 2,
+        _ => 4,
+
+    };
 
     // GPU milliseconds past which medium and high shed sun steps until the view gets cheaper: storm tops and anvils from inside cost several times a fair sky.
     public static double MarchBudgetMs(CloudQuality quality) => quality switch {
@@ -48,8 +54,17 @@ public static class CloudPresets {
     public static int MarchRays(CloudQuality quality) => quality switch {
 
         CloudQuality.High => 600_000,
-        CloudQuality.Medium => 360_000,
+        CloudQuality.Medium => 120_000,
         _ => 260_000,
+
+    };
+
+    // Points across the map of cloud columns the march reads its wide fields from.
+    public static int ColumnSize(CloudQuality quality) => quality switch {
+
+        CloudQuality.High => 1024,
+        CloudQuality.Medium => 512,
+        _ => 384,
 
     };
 

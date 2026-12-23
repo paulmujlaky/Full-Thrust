@@ -23,7 +23,7 @@ public struct TerrainPush {
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     public float4 Center;
 
-    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; yzw unused.
+    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; y: the chunk's place among those drawn; z: its first vertex; w unused.
     public int4 Body;
 
     // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z: the body's radius in metres; w: metres between the chunk's vertices.
@@ -61,12 +61,15 @@ public struct TerrainChunkRecord {
 }
 
 // Quadtree LOD terrain: chunks built on worker threads live in fixed slots of one vertex buffer, recycled LRU first.
-public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster, IFrameUniformsWriter {
+public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster, IFrameUniformsWriter, IResizeListener {
 
     public const double DetailPeriod = 65536;
 
     // Detail textures read coordinates wrapped this much tighter, where a float still resolves fractions of a millimetre.
     public const double NearDetailPeriod = 4096;
+
+    private const float FullSplitDistance = 2.2f;
+    private const int FullHeight = 1440;
 
     public const int SlotCount = 2048;
     private const int JobCount = 96;
@@ -75,6 +78,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private static readonly int VertexBytes = Marshal.SizeOf<TerrainVertex>();
 
     private readonly DeviceEx _device;
+    private readonly HdrTarget _target;
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
 
@@ -95,6 +99,16 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     private readonly BufferEx[] _staging = new BufferEx[Renderer.FramesInFlight];
     private readonly MappedMemory[] _stagingMapped = new MappedMemory[Renderer.FramesInFlight];
+
+    // Every drawn chunk's push constants, for shading to look up by pixel.
+    private readonly BufferEx[] _chunks = new BufferEx[Renderer.FramesInFlight];
+    private readonly MappedMemory[] _chunksMapped = new MappedMemory[Renderer.FramesInFlight];
+
+    private readonly VkDescriptorSetLayout _surfaceSetLayout;
+    private readonly VkDescriptorPool _surfacePool;
+    private readonly VkDescriptorSet[] _surfaceSets = new VkDescriptorSet[Renderer.FramesInFlight];
+    private readonly VkSampler _pointSampler;
+    private readonly VkPipelineLayout _surfaceLayout;
 
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
@@ -119,9 +133,10 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
-    public TerrainRenderer(DeviceEx device, GpuUploader uploader, VkRenderPass renderPass, VkRenderPass depthPass, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, CelestialSystem system, FloatingOrigin origin, float anisotropy, string texturesRoot) {
+    public TerrainRenderer(DeviceEx device, GpuUploader uploader, HdrTarget target, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, CelestialSystem system, FloatingOrigin origin, float anisotropy, string texturesRoot) {
 
         _device = device;
+        _target = target;
         _system = system;
         _origin = origin;
 
@@ -160,7 +175,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         });
 
-        _indices = uploader.CreateDeviceBuffer<ushort>("TerrainIndices", TerrainChunkBuilder.Indices, VkBufferUsageFlags.IndexBufferBit);
+        _indices = uploader.CreateDeviceBuffer<ushort>("TerrainIndices", TerrainChunkBuilder.Indices, VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.StorageBufferBit);
         uploader.Flush();
 
         for (var i = 0; i < _staging.Length; i++) {
@@ -178,6 +193,58 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         }
 
+        _pointSampler = device.CreateSampler(new VkSamplerCreateInfo { MagFilter = VkFilter.Nearest, MinFilter = VkFilter.Nearest, MipmapMode = VkSamplerMipmapMode.Nearest }, null);
+
+        _surfaceSetLayout = Descriptors.CreateLayout(device, [
+
+            Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(1, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(2, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(3, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+
+        ]);
+
+        _surfacePool = Descriptors.CreatePool(device, _surfaceSets.Length, [
+
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = _surfaceSets.Length },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 3 * _surfaceSets.Length },
+
+        ]);
+
+        for (var i = 0; i < _surfaceSets.Length; i++) {
+
+            _chunks[i] = device.CreateBuffer(new BufferEx.CreateInfo {
+
+                Name = "TerrainChunks",
+                BufferSize = ByteSize.Of<TerrainPush>(SlotCount),
+                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
+                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+
+            });
+
+            _chunksMapped[i] = _chunks[i].Map();
+            _surfaceSets[i] = Descriptors.Allocate(device, _surfacePool, _surfaceSetLayout);
+
+            Descriptors.WriteStorageBuffer(device, _surfaceSets[i], 1, _vertices.VkBuffer, _vertices.BufferSize);
+            Descriptors.WriteStorageBuffer(device, _surfaceSets[i], 2, _indices.VkBuffer, _indices.BufferSize);
+            Descriptors.WriteStorageBuffer(device, _surfaceSets[i], 3, _chunks[i].VkBuffer, _chunks[i].BufferSize);
+
+        }
+
+        OnResize(target.Extent);
+
+        _surfaceLayout = device.CreatePipelineLayout([frameLayout, _materials.SetLayout, _surfaceSetLayout], [], null);
+
+        _pipeline = Pipelines.Create(device, shaders, new PipelineDesc {
+
+            RenderPass = target.GroundPass,
+            Layout = _surfaceLayout,
+            VertexShader = "fullscreen.vert",
+            FragmentShader = "terrain.frag",
+            Adaptive = target.RateTexel > 0,
+
+        });
+
         _layout = device.CreatePipelineLayout([frameLayout, _materials.SetLayout], [
 
             new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Offset = ByteSize.Zero, Size = ByteSize.Of<TerrainPush>() },
@@ -188,10 +255,11 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             var desc = new PipelineDesc {
 
-                RenderPass = renderPass,
+                RenderPass = target.DepthPass,
+                Prepass = true,
                 Layout = _layout,
                 VertexShader = "terrain.vert",
-                FragmentShader = "terrain.frag",
+                FragmentShader = "terrain_id.frag",
                 VertexInput = VertexInput.For<TerrainVertex>(),
 
                 // Skirts face either way; the terrain itself never shows its back.
@@ -200,14 +268,11 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             };
 
-            _pipeline = Pipelines.Create(device, shaders, desc);
-
-            desc.RenderPass = depthPass;
-            desc.FragmentShader = "velocity.frag";
 
             _depthPipeline = Pipelines.Create(device, shaders, desc);
 
             desc.RenderPass = shadowPass;
+            desc.Prepass = false;
             desc.FragmentShader = null;
             desc.VertexShader = "terrain_shadow.vert";
             desc.ShadowCaster = true;
@@ -220,7 +285,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     public string Name => "Terrain";
 
-    public RenderStage Stage => RenderStage.Opaque;
+    public RenderStage Stage => RenderStage.Ground;
 
     public bool Enabled { get; set; } = true;
 
@@ -260,7 +325,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     public float SplitDistance {
 
-        get => (float)(_bodies.Length > 0 ? _bodies[0].Quadtree.SplitDistance : 2.2);
+        get => (float)(_bodies.Length > 0 ? _bodies[0].Quadtree.SplitDistance : FullSplitDistance);
 
         set {
 
@@ -269,6 +334,19 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
                 body.Quadtree.SplitDistance = value;
 
             }
+
+        }
+
+    }
+
+    // Sizes the mesh to the pixels that show it: finer, its triangles shrink to a few pixels and each still pays for whole quads. Below the floor a chunk would start to morph before it is clear of its finer neighbours.
+    public void OnResize(VkExtent2D extent) {
+
+        SplitDistance = Math.Clamp(FullSplitDistance * extent.Height / FullHeight, 1.67f, FullSplitDistance);
+
+        foreach (var set in _surfaceSets) {
+
+            Descriptors.WriteImage(_device, set, 0, _target.GroundView, _pointSampler);
 
         }
 
@@ -462,12 +540,12 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         }
 
-        CollectChunks();
+        CollectChunks(_chunksMapped[frame.FrameIndex].AsSpan<TerrainPush>());
 
     }
 
     // Places every selected, resident chunk once per frame for all the passes that draw it.
-    private void CollectChunks() {
+    private void CollectChunks(Span<TerrainPush> pushes) {
 
         _recordCount = 0;
 
@@ -523,6 +601,12 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         }
 
+        for (var i = 0; i < _recordCount; i++) {
+
+            pushes[i] = Describe(i, -1);
+
+        }
+
     }
 
     // This frame's drawn chunks, valid after Upload.
@@ -561,9 +645,16 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
+    // The prepass already found which triangle each pixel shows, so one triangle over the screen shades them all.
     public void Record(in FrameContext frame) {
 
-        DrawCount = DrawChunks(frame.CommandBuffer, _pipeline, frame.FrameSet, Frustum.FromMatrix(frame.View * frame.Projection), -1);
+        var cmd = frame.CommandBuffer;
+
+        cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _surfaceLayout, 0, frame.FrameSet, []);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _surfaceLayout, 1, _materials.Set, []);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _surfaceLayout, 2, _surfaceSets[frame.FrameIndex], []);
+        cmd.Draw(3, 1, 0, 0);
 
     }
 
@@ -575,9 +666,14 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         }
 
-        var pipeline = context.View == DepthView.Camera ? _depthPipeline : _shadowPipeline;
+        var camera = context.View == DepthView.Camera;
+        var draws = DrawChunks(context.CommandBuffer, camera ? _depthPipeline : _shadowPipeline, context.FrameSet, context.Frustum, context.Cascade);
 
-        DrawChunks(context.CommandBuffer, pipeline, context.FrameSet, context.Frustum, context.Cascade);
+        if (camera) {
+
+            DrawCount = draws;
+
+        }
 
     }
 
@@ -601,21 +697,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             }
 
-            var c = record.Center;
-            var detail = new double3(Wrap(c.X, NearDetailPeriod), Wrap(c.Y, NearDetailPeriod), Wrap(c.Z, NearDetailPeriod));
-            var slot = record.BodySlot | Page(c.X) << 8 | Page(c.Y) << 12 | Page(c.Z) << 16;
-
-            var push = new TerrainPush {
-
-                Model = record.Model,
-                Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -_bodies[record.BodySlot].CanopyReach),
-                Center = new float4(SpaceMath.ToFloat(c), cascade),
-                Body = new int4(slot, 0, 0, 0),
-                Morph = new float4(record.MorphStart, record.MorphEnd, (float)_bodies[record.BodySlot].Body.Radius, (float)(CubeSphere.EdgeLength(record.Node, _bodies[record.BodySlot].Body.Radius) / TerrainChunkBuilder.Quads)),
-
-            };
-
-            cmd.PushConstants(_layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, ByteSize.Zero, push);
+            cmd.PushConstants(_layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, ByteSize.Zero, Describe(i, cascade));
             cmd.DrawIndexed(cascade >= 0 ? TerrainChunkBuilder.GridIndexCount : TerrainChunkBuilder.Indices.Length, 1, 0, record.Slot * TerrainChunkBuilder.VertexCount, 0);
 
             draws++;
@@ -623,6 +705,27 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         }
 
         return draws;
+
+    }
+
+    private TerrainPush Describe(int index, int cascade) {
+
+        ref readonly var record = ref _records[index];
+
+        var body = _bodies[record.BodySlot];
+        var c = record.Center;
+        var detail = new double3(Wrap(c.X, NearDetailPeriod), Wrap(c.Y, NearDetailPeriod), Wrap(c.Z, NearDetailPeriod));
+        var slot = record.BodySlot | Page(c.X) << 8 | Page(c.Y) << 12 | Page(c.Z) << 16;
+
+        return new TerrainPush {
+
+            Model = record.Model,
+            Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -body.CanopyReach),
+            Center = new float4(SpaceMath.ToFloat(c), cascade),
+            Body = new int4(slot, index, record.Slot * TerrainChunkBuilder.VertexCount, 0),
+            Morph = new float4(record.MorphStart, record.MorphEnd, (float)body.Body.Radius, (float)(CubeSphere.EdgeLength(record.Node, body.Body.Radius) / TerrainChunkBuilder.Quads)),
+
+        };
 
     }
 
@@ -641,11 +744,17 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         _device.DestroyPipeline(_depthPipeline, null);
         _device.DestroyPipeline(_shadowPipeline, null);
         _device.DestroyPipelineLayout(_layout, null);
+        _device.DestroyPipelineLayout(_surfaceLayout, null);
+        _device.DestroyDescriptorPool(_surfacePool, null);
+        _device.DestroyDescriptorSetLayout(_surfaceSetLayout, null);
+        _device.DestroySampler(_pointSampler, null);
 
         for (var i = 0; i < _staging.Length; i++) {
 
             _stagingMapped[i].Dispose();
             _staging[i].Dispose();
+            _chunksMapped[i].Dispose();
+            _chunks[i].Dispose();
 
         }
 

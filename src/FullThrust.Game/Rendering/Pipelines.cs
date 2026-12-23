@@ -31,11 +31,17 @@ public unsafe struct PipelineDesc {
     public VkCullModeFlags Cull;
     public VkPipelineColorBlendStateCreateInfo* Blend;
 
+    // Draws into the depth prepass, which has a second colour target.
+    public bool Prepass;
+
     public DepthMode Depth;
     public bool DepthOnly;
 
     // Shadow casters: depth bias is set per pass, and geometry outside the depth range is clamped rather than clipped.
     public bool ShadowCaster;
+
+    // Shades as coarsely as the render pass's shading rate image allows; without one the render pass cannot.
+    public bool Adaptive;
 
     // Point-light shadow casters clip at the near plane, so the light's own fixture does not shade it.
     public bool ClipNear;
@@ -64,6 +70,14 @@ public static class Pipelines {
 
             var emptyInput = new VkPipelineVertexInputStateCreateInfo();
             var noColor = new VkPipelineColorBlendStateCreateInfo();
+
+            const VkColorComponentFlags AllChannels = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit;
+
+            var plain = stackalloc VkPipelineColorBlendAttachmentState[2];
+
+            plain[0] = plain[1] = new VkPipelineColorBlendAttachmentState { ColorWriteMask = AllChannels };
+
+            var prepass = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 2, Attachments = plain };
 
             // glTF and every generated mesh wind front faces counter-clockwise; the projection flips Y to match.
             var rasterization = new VkPipelineRasterizationStateCreateInfo {
@@ -95,8 +109,14 @@ public static class Pipelines {
 
             };
 
-            return device.CreateGraphicsPipeline(default, new VkGraphicsPipelineCreateInfo {
+            var rate = new VkPipelineFragmentShadingRateStateCreateInfoKHR { FragmentSize = new VkExtent2D { Width = 1, Height = 1 } };
 
+            rate.CombinerOps[0] = VkFragmentShadingRateCombinerOpKHR.KeepKHR;
+            rate.CombinerOps[1] = VkFragmentShadingRateCombinerOpKHR.ReplaceKHR;
+
+            return device.CreateGraphicsPipeline(shaders.PipelineCache, new VkGraphicsPipelineCreateInfo {
+
+                Next = desc.Adaptive ? &rate : null,
                 StageCount = desc.FragmentShader is null ? 1 : 2,
                 Stages = stages,
                 VertexInputState = desc.VertexInput is null ? &emptyInput : desc.VertexInput,
@@ -105,7 +125,7 @@ public static class Pipelines {
                 RasterizationState = &rasterization,
                 MultisampleState = Presets.Multisample.None,
                 DepthStencilState = &depth,
-                ColorBlendState = desc.DepthOnly || desc.FragmentShader is null ? &noColor : desc.Blend is null ? Presets.BlendState.BlendNone : desc.Blend,
+                ColorBlendState = desc.DepthOnly || desc.FragmentShader is null ? &noColor : desc.Prepass ? &prepass : desc.Blend is null ? Presets.BlendState.BlendNone : desc.Blend,
                 DynamicState = &dynamic,
                 Layout = desc.Layout,
                 RenderPass = desc.RenderPass,

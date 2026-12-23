@@ -1,0 +1,132 @@
+#version 450
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, r8ui) uniform writeonly uimage2D rates;
+layout(set = 1, binding = 1, r8ui) uniform writeonly uimage2D groundRates;
+layout(set = 1, binding = 2) uniform usampler2D groundIds;
+
+layout(push_constant) uniform Push {
+
+    // x: pixels across a tile; y: frame count.
+    ivec4 tile;
+
+} pc;
+
+// Contrast between neighbours, of a picture running 0 to 1, that sharing a sample between them would visibly lose.
+const float Visible = 0.006;
+
+// Tiles take turns to be shaded in full, or detail that a coarse rate had smoothed away would never be found again.
+const int Refresh = 16;
+
+// Contrast across (x) and down (y) from a point, in roughly even steps of perceived brightness. The picture is finer than the pixels shaded, so what changes over one of its texels changes more over one of them.
+vec2 Contrast(vec2 uv) {
+
+    vec4 green = textureGather(previousScene, uv, 1);
+    vec4 seen = sqrt(green / (1.0 + green));
+
+    return abs(vec2(seen.z, seen.x) - seen.w) / frame.outputSize.z;
+
+}
+
+// Whether a shadow edge runs down (x) or across (y) between a pixel and its neighbours.
+vec2 ShadowEdge(vec2 uv) {
+
+    vec4 shadow = textureGather(ambientOcclusion, uv + 0.5 * frame.viewport.zw, 1);
+
+    return abs(vec2(shadow.z, shadow.x) - shadow.w);
+
+}
+
+// Terrain at a pixel and all round it, so a tree's edge does not count as the ground's own detail.
+bool Ground(vec2 uv) {
+
+    vec2 reach = 1.5 * frame.viewport.zw;
+
+    return all(notEqual(textureGather(groundIds, uv - 0.5 * reach), uvec4(0u))) && all(notEqual(textureGather(groundIds, uv + reach), uvec4(0u)));
+
+}
+
+// What was seen of a tile's contrast.
+struct Detail {
+
+    vec2 squares;
+    vec2 most;
+    vec2 edges;
+    float count;
+
+};
+
+void Add(inout Detail d, vec2 change, vec2 edge) {
+
+    d.squares += change * change;
+    d.most = max(d.most, change);
+    d.edges = max(d.edges, edge);
+    d.count++;
+
+}
+
+// Two bits of log2 height, then two of log2 width.
+uvec4 Rate(Detail d) {
+
+    vec2 contrast = max(sqrt(d.squares / max(d.count, 1.0)), 0.3 * d.most);
+    bvec2 fine = bvec2(contrast.x > Visible || d.edges.x > 0.2, contrast.y > Visible || d.edges.y > 0.2);
+
+    return uvec4((fine.y ? 0u : 1u) | (fine.x ? 0u : 4u));
+
+}
+
+void main() {
+
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(tile, imageSize(rates)))) {
+
+        return;
+
+    }
+
+    ivec2 corner = tile * pc.tile.x;
+    vec2 middle = (vec2(corner) + 0.5 * float(pc.tile.x)) * frame.viewport.zw;
+    vec2 moved = textureLod(screenVelocity, min(middle, vec2(1.0) - frame.viewport.zw), 0.0).rg;
+    vec2 before = middle - moved;
+
+    if (lighting.history.z < 0.5 || any(lessThan(before, vec2(0.0))) || any(greaterThan(before, vec2(1.0))) || (tile.x * 5 + tile.y * 3 + pc.tile.y) % Refresh == 0) {
+
+        imageStore(rates, tile, uvec4(0u));
+        imageStore(groundRates, tile, uvec4(0u));
+
+        return;
+
+    }
+
+    Detail scene = Detail(vec2(0.0), vec2(0.0), vec2(0.0), 0.0);
+    Detail ground = scene;
+
+    for (int y = 0; y < pc.tile.x; y += 2) {
+
+        for (int x = 0; x < pc.tile.x; x += 2) {
+
+            ivec2 pixel = corner + ivec2(x, y);
+            vec2 uv = (vec2(pixel) + 0.5) * frame.viewport.zw;
+            vec2 change = Contrast(uv - moved);
+            vec2 edge = ShadowEdge(uv);
+
+            Add(scene, change, edge);
+
+            if (Ground(uv)) {
+
+                Add(ground, change, edge);
+
+            }
+
+        }
+
+    }
+
+    imageStore(rates, tile, Rate(scene));
+    imageStore(groundRates, tile, Rate(ground));
+
+}

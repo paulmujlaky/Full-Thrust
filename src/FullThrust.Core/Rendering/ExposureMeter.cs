@@ -43,6 +43,11 @@ public sealed class ExposureMeter {
 
     public double DimStops { get; init; } = 1.25;
 
+    // A frame metered above sunlit grey is full of something white, such as steam or cloud: each stop over leaves the image this share of a stop brighter, so it stays white.
+    public double WhiteFrameLuminance { get; init; } = 6e3;
+
+    public double WhiteFrameShare { get; init; } = 0.5;
+
     public static int Bin(double luminance) {
 
         if (!(luminance > 0)) {
@@ -150,14 +155,16 @@ public sealed class ExposureMeter {
 
     }
 
-    // EV100 that renders the metered luminance at the meter's grey, less the stops the eye does not adapt in dim light.
+    // EV100 that renders the metered luminance at the meter's grey, less the stops the eye does not adapt in dim light or before a white scene.
     public double TargetEv(double luminance) {
 
-        return Math.Log2(luminance * 100 / MeterConstant) + DimOffset(luminance);
+        return Math.Log2(luminance * 100 / MeterConstant) + DimOffset(luminance) - WhiteOffset(luminance);
 
     }
 
     private double DimOffset(double luminance) => Math.Min(DimShare * Math.Max(Math.Log2(DimLuminance / luminance), 0), DimStops);
+
+    private double WhiteOffset(double luminance) => WhiteFrameShare * Math.Max(Math.Log2(luminance / WhiteFrameLuminance), 0);
 
     private static int Percentile(ReadOnlySpan<uint> histogram, int first, double percentile) {
 

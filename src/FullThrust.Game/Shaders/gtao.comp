@@ -2,8 +2,7 @@
 
 #include "ao_common.glsl"
 
-const int Slices = 3;
-const int Steps = 6;
+// pc.size.zw: directions searched round each pixel, and steps along each.
 const float HalfPi = 1.5707963;
 
 float FastAcos(float x) {
@@ -79,9 +78,9 @@ void main() {
 
     float visibility = 0.0;
 
-    for (int slice = 0; slice < Slices; slice++) {
+    for (int slice = 0; slice < pc.size.z; slice++) {
 
-        float phi = (float(slice) + sliceNoise) * 3.14159265 / float(Slices);
+        float phi = (float(slice) + sliceNoise) * 3.14159265 / float(pc.size.z);
         vec2 omega = vec2(cos(phi), -sin(phi)) * radiusPixels;
 
         vec3 direction = vec3(cos(phi), sin(phi), 0.0);
@@ -99,9 +98,9 @@ void main() {
         float horizonCos0 = lowCos0;
         float horizonCos1 = lowCos1;
 
-        for (int step = 0; step < Steps; step++) {
+        for (int step = 0; step < pc.size.w; step++) {
 
-            float s = (float(step) + stepNoise) / float(Steps);
+            float s = (float(step) + stepNoise) / float(pc.size.w);
 
             s = mix(minStep, 1.0, s * s);
 
@@ -137,7 +136,7 @@ void main() {
 
     }
 
-    visibility = clamp(visibility / float(Slices), 0.0, 1.0);
+    visibility = clamp(visibility / float(pc.size.z), 0.0, 1.0);
 
     imageStore(rawOcclusion, pixel, vec4(pow(visibility, pc.params.z)));
 

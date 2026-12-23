@@ -6,6 +6,7 @@ struct Puff {
     vec4 look;
     vec4 drift;
     vec4 glow;
+    vec4 light;
 
 };
 

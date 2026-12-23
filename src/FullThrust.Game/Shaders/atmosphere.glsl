@@ -5,6 +5,7 @@ const vec2 MultiScatterLutSize = vec2(32.0, 32.0);
 const vec2 SkyViewLutSize = vec2(192.0, 108.0);
 const vec2 IrradianceLutSize = vec2(64.0, 16.0);
 
+#include "sky_cover.glsl"
 #include "weather.glsl"
 
 bool AtmosphereEnabled() {
@@ -651,8 +652,17 @@ vec3 EclipseLight(vec3 worldPosition) {
 
         }
 
+        float chord = length(toBody / distance - frame.sunDirection.xyz);
+
+        // Nearly always the body is nowhere near the sun, and an angle is at most half pi times its sine.
+        if (chord > 0.5 * PI * occluder.w / distance + sunRadius) {
+
+            continue;
+
+        }
+
         float bodyRadius = asin(occluder.w / distance);
-        float separation = 2.0 * asin(min(length(toBody / distance - frame.sunDirection.xyz) * 0.5, 1.0));
+        float separation = 2.0 * asin(min(chord * 0.5, 1.0));
         float overlap = 1.0 - smoothstep(abs(bodyRadius - sunRadius), bodyRadius + sunRadius, separation);
         float covered = overlap * min(1.0, bodyRadius * bodyRadius / (sunRadius * sunRadius));
 
@@ -701,16 +711,14 @@ vec3 AtmosphereIrradianceFrom(vec3 worldPosition, vec3 n, vec3 lightDirection, v
 
         vec3 relative = worldPosition - frame.cloudShell.xyz;
         float shell = length(relative);
-        vec3 body = QuaternionRotate(frame.cloudRotation, relative);
-        vec4 systems = WeatherSystems(body);
-        vec4 storm = StormSystems(body);
+        Overcast deck = OvercastOver(worldPosition);
         float under = 1.0 - smoothstep(frame.cloudShell.w, mix(frame.cloudShell.w, frame.cloudWeather.x, 0.45), shell);
         vec3 direct = Transmittance(r, sunCos) * SunVisibility(r, sunCos) * max(sunCos, 0.0) * sun;
 
-        sky = OvercastSky(sky, direct, systems, storm, under);
-        groundSky = OvercastSky(groundSky, groundSun, systems, storm, under);
-        groundSun *= 1.0 - OvercastAmount(systems, storm) * under;
-        albedo = mix(albedo, vec3(0.74), max(systems.a, storm.r * 0.9) * frame.cloudWeather.y * (1.0 - under));
+        sky = OvercastSky(sky, direct, deck, under);
+        groundSky = OvercastSky(groundSky, groundSun, deck, under);
+        groundSun *= 1.0 - deck.amount * under;
+        albedo = mix(albedo, vec3(0.74), deck.ceiling * frame.cloudWeather.y * (1.0 - under));
 
     }
 

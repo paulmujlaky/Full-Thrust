@@ -1,0 +1,56 @@
+#version 450
+
+#include "common.glsl"
+#include "volumetric.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image2D columnTarget;
+
+// The first eight fields of VolumePrimitive; push constants stop at 128 bytes.
+layout(push_constant) uniform Push {
+
+    ivec4 kind;
+    vec4 position;
+    vec4 axis;
+    vec4 medium;
+    vec4 emission;
+    vec4 params0;
+    vec4 params1;
+    vec4 params2;
+
+} pc;
+
+// Describes the cloud column over each point of the ground round the eye once a frame, for the march to look up at every step: rebuilt from the weather map and the wide noise octaves there, they cost it several times what the clouds themselves did.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    int size = imageSize(columnTarget).y;
+
+    if (any(greaterThanEqual(texel, ivec2(size)))) {
+
+        return;
+
+    }
+
+    VolumePrimitive layer = VolumePrimitive(pc.kind, pc.position, pc.axis, pc.medium, pc.emission, pc.params0, pc.params1, pc.params2, vec4(0.0), ivec4(0));
+
+    CloudColumnsRound(layer);
+
+    float width;
+    vec3 up = GroundMapDirection(columnMap, frame.cloudShell.w, (vec2(texel) + 0.5) / float(size) * 2.0 - 1.0, 2.0 / float(size), width);
+    float radius = layer.params0.w + layer.params2.y;
+    float seen = length(layer.params0.xyz + up * (radius + 1500.0) - frame.cameraPosition.xyz);
+
+    // Fields finer than a texel would crawl as the map follows the eye.
+    volumeFootprint = max(CloudFootprint(layer, seen, VolumePixelAngle()), 0.7 * width);
+
+    vec3 body = QuaternionRotate(layer.axis, up * radius);
+    CloudColumn column = CloudColumnAt(layer, body, radius);
+
+    imageStore(columnTarget, texel, vec4(column.cover, column.heaped, column.depth, column.lift));
+    imageStore(columnTarget, texel + ivec2(size, 0), vec4(column.local, column.size, column.top, column.grain));
+    imageStore(columnTarget, texel + ivec2(2 * size, 0), vec4(column.anvil, column.core, column.shelf, column.precip));
+    imageStore(columnTarget, texel + ivec2(3 * size, 0), vec4(WeatherPrecipitation(WeatherSystems(body), StormSystems(body)), ClimateLayer1(body).g, 0.0, 0.0));
+
+}

@@ -125,6 +125,11 @@ public struct FrameUniforms {
     public PlumeVectors Plumes;
     public float4 PlumeCount;
 
+    // How the maps of ground_map.glsl lie round the eye: the point of the clouded body under it, w the metres over which their spacing holds; east there, w how many e-folds the sky cover map reaches; and north.
+    public float4 GroundMapUp;
+    public float4 GroundMapEast;
+    public float4 GroundMapNorth;
+
 }
 
 [InlineArray(ExhaustSystem.MaxColumnMotions * 4)]
@@ -203,13 +208,16 @@ public static class GlobalBindings {
     public const int SurfaceHaze = 28;
     public const int SurfaceHazeTransmittance = 29;
 
+    // What the clouds do to the light over the ground round the eye: Rendering/Weather/WeatherRenderer.cs, sky_cover.glsl.
+    public const int SkyCover = 30;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 30;
+    public const int Count = 31;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 30;
+    public const int Weather = 31;
 
 }
 

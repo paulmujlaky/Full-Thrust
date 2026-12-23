@@ -29,11 +29,8 @@ void main() {
     ScatterMaterial material = materials[vMaterial];
     vec4 base;
 
-    if (!ScatterCoverage(material, base)) {
-
-        discard;
-
-    }
+    // Only pixels the prepass covered get here; a coarse fragment asking again would drop its neighbours too.
+    ScatterCoverage(material, base);
 
     // Foliage normals already point out of the crown, whichever side of a card is seen.
     vec3 geometric = normalize(gl_FrontFacing || (material.textures.w & 2) != 0 ? vNormal : -vNormal);
@@ -48,7 +45,7 @@ void main() {
             t = normalize(t);
 
             vec3 b = cross(n, t) * (vTangent.w < 0.0 ? -1.0 : 1.0);
-            vec3 tangentNormal = texture(scatterTextures[nonuniformEXT(material.textures.y)], vUv).xyz * 2.0 - 1.0;
+            vec3 tangentNormal = UnpackNormal(texture(scatterTextures[nonuniformEXT(material.textures.y)], vUv).xy);
 
             tangentNormal.xy *= material.params.w;
             n = normalize(mat3(t, b, n) * tangentNormal);

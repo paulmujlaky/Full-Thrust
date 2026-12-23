@@ -190,7 +190,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         ], null);
 
-        CreatePipelines(shaders, renderer.SceneRenderPass, renderer.DepthRenderPass, renderer.ShadowRenderPass);
+        CreatePipelines(shaders, renderer.SceneRenderPass, renderer.DepthRenderPass, renderer.ShadowRenderPass, renderer.AdaptiveShading);
         ShadeCanopy();
 
     }
@@ -386,12 +386,13 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     }
 
-    private void CreatePipelines(ShaderLibrary shaders, VkRenderPass scene, VkRenderPass depth, VkRenderPass shadow) {
+    private void CreatePipelines(ShaderLibrary shaders, VkRenderPass scene, VkRenderPass depth, VkRenderPass shadow, bool adaptive) {
 
         var desc = new PipelineDesc {
 
             RenderPass = scene,
             Layout = _layout,
+            Adaptive = adaptive,
             VertexShader = "scatter.vert",
             FragmentShader = "scatter.frag",
             VertexInput = VertexInput.For<ScatterVertex>(),
@@ -403,12 +404,14 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         _opaque[0] = Pipelines.Create(_device, shaders, desc);
         desc.Cull = VkCullModeFlags.None;
         _opaque[1] = Pipelines.Create(_device, shaders, desc);
-        desc.Depth = DepthMode.TestWrite;
         desc.VertexShader = "impostor.vert";
         desc.FragmentShader = "impostor.frag";
         _opaque[2] = Pipelines.Create(_device, shaders, desc);
 
+        desc.Adaptive = false;
         desc.RenderPass = depth;
+        desc.Depth = DepthMode.TestWrite;
+        desc.Prepass = true;
         desc.VertexShader = "scatter.vert";
         desc.FragmentShader = "scatter_depth.frag";
         desc.Cull = VkCullModeFlags.BackBit;
@@ -420,6 +423,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         _depth[2] = Pipelines.Create(_device, shaders, desc);
 
         desc.RenderPass = shadow;
+        desc.Prepass = false;
         desc.DepthOnly = true;
         desc.ShadowCaster = true;
         desc.VertexShader = "scatter.vert";

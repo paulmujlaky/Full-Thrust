@@ -5,9 +5,9 @@ const int LightningKnots = 12;
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 30) buffer WeatherBlock {
+layout(std430, set = 0, binding = 31) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 30) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 31) readonly buffer WeatherBlock {
 #endif
 
     vec4 local;
@@ -218,14 +218,13 @@ float OvercastDiffuse(vec4 systems, vec4 storm) {
 
 }
 
-vec3 OvercastSky(vec3 sky, vec3 direct, vec4 systems, vec4 storm, float under) {
+vec3 OvercastSky(vec3 sky, vec3 direct, Overcast deck, float under) {
 
     vec3 global = sky + direct;
-    float stormTint = clamp(storm.g * 0.55 + storm.b * 0.4, 0.0, 1.0);
-    vec3 cloudTone = mix(vec3(0.97, 1.0, 1.03), vec3(0.84, 0.90, 0.96), stormTint);
+    vec3 cloudTone = mix(vec3(0.97, 1.0, 1.03), vec3(0.84, 0.90, 0.96), deck.storm);
     vec3 grey = vec3(dot(global, vec3(0.2126, 0.7152, 0.0722))) * cloudTone;
 
-    return mix(sky, grey * OvercastDiffuse(systems, storm), OvercastAmount(systems, storm) * under);
+    return mix(sky, grey * deck.diffuse, deck.amount * under);
 
 }
 

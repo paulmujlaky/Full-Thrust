@@ -26,6 +26,9 @@ layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 1) uniform sampler3D shapeNoise;
 layout(set = 1, binding = 2) uniform sampler3D detailNoise;
 
+// Four square tiles side by side, one for each part of a column and one for its rain.
+layout(set = 1, binding = 9) uniform sampler2D cloudColumns;
+
 layout(std430, set = 1, binding = 3) readonly buffer Volumes {
 
     ivec4 count;
@@ -492,42 +495,49 @@ float CloudMeanTop(CloudColumn c) {
     return clamp(max(standardTop, max(c.anvil * 0.92, c.core * 0.94)), 0.06, 1.0);
 
 }
-// The column a share of the way from one to another: a march describes columns at knots along its ray and blends between them, so nothing steps where a new one is read.
-CloudColumn CloudColumnBetween(CloudColumn a, CloudColumn b, float share) {
 
-    return CloudColumn(
-        mix(a.cover, b.cover, share),
-        mix(a.heaped, b.heaped, share),
-        mix(a.depth, b.depth, share),
-        mix(a.lift, b.lift, share),
-        mix(a.local, b.local, share),
-        mix(a.size, b.size, share),
-        mix(a.top, b.top, share),
-        mix(a.grain, b.grain, share),
-        mix(a.anvil, b.anvil, share),
-        mix(a.core, b.core, share),
-        mix(a.shelf, b.shelf, share),
-        mix(a.precip, b.precip, share));
+// Pixels' cone at the march's resolution, in radians.
+float VolumePixelAngle() {
+
+    return 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
 
 }
 
-// The column under a point of a ray.
-CloudColumn CloudColumnOn(VolumePrimitive v, vec3 origin, vec3 direction, float t) {
+// How the baked columns lie round the eye. CloudColumnsRound finds it before any is looked up.
+GroundMap columnMap;
 
-    vec3 relative = origin + direction * t - v.params0.xyz;
+void CloudColumnsRound(VolumePrimitive v) {
 
-    return CloudColumnAt(v, QuaternionRotate(v.axis, relative), length(relative));
+    // Past where a pixel spans whole heaps the layer is a sheet and nothing is marched.
+    float reach = clamp(0.4 / (v.params2.z * VolumePixelAngle()), 600000.0, 0.8 * frame.cloudShell.w);
+
+    columnMap = GroundMapReaching(reach);
 
 }
 
-// A column whose weather map share came from knots, with its mesoscale fields read at p itself: what a cloud sample must use, so the cloud at p is a function of p and time alone.
-CloudColumn CloudColumnHere(VolumePrimitive v, CloudColumn c, vec3 p) {
+vec2 CloudColumnUv(vec3 p) {
 
-    vec3 relative = p - v.params0.xyz;
+    return GroundMapUv(columnMap, frame.cloudShell.xyz, frame.cloudShell.w, p);
 
-    CloudColumnFields(v, c, CloudDrifted(QuaternionRotate(v.axis, relative)), length(relative));
+}
 
-    return c;
+vec4 CloudColumnTile(vec2 uv, float tile) {
+
+    float margin = 0.5 / float(textureSize(cloudColumns, 0).y);
+
+    return textureLod(cloudColumns, vec2((clamp(uv.x, margin, 1.0 - margin) + tile) * 0.25, uv.y), 0.0);
+
+}
+
+// The column p stands in, as cloud_columns.comp found it this frame.
+CloudColumn CloudColumnMapped(vec3 p) {
+
+    vec2 uv = CloudColumnUv(p);
+    vec4 cover = CloudColumnTile(uv, 0.0);
+    vec4 heaps = CloudColumnTile(uv, 1.0);
+    vec4 storm = CloudColumnTile(uv, 2.0);
+
+    return CloudColumn(cover.r, cover.g, cover.b, cover.a, heaps.r, heaps.g, heaps.b, heaps.a, storm.r, storm.g, storm.b, storm.a);
 
 }
 
@@ -655,9 +665,22 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
         // Between the heaps of a fair sky nothing is left for the billows to shape.
         float spread = mix(0.24, 0.26, heaped);
         float horizontal = smoothstep(1.0 - local - spread - cloudMargin, 1.0 - local + spread - cloudMargin, heap);
-        bool shaped = horizontal > 0.0 || max(column.core, max(column.anvil, column.shelf)) > 0.04;
+        bool stormy = max(column.core, max(column.anvil, column.shelf)) > 0.04;
 
-        if (billowWeight > 0.0 && shaped) {
+        // The body's outline comes before its billows, which are only read where they could leave some cloud.
+        float standardTop = min(top, mix(0.06, 0.58, column.depth * column.depth * 0.45 + column.depth * 0.55));
+        bool standing = h > 0.0 && h < standardTop + 0.02 && horizontal > 0.0;
+        float localTop = mix(1.0, pow(max(horizontal, 1e-4), 1.32), heaped);
+        float uStd = clamp(h / max(standardTop * localTop, 0.02), 0.0, 1.0);
+        float envelope = standing ? horizontal * CloudTypeProfile(uStd, heaped, column.depth) * smoothstep(0.0, 0.12, localTop) : 0.0;
+
+        if (!stormy && envelope <= 0.0 && heapWeight >= 1.0) {
+
+            return s;
+
+        }
+
+        if (billowWeight > 0.0 && (stormy || envelope > 0.0)) {
 
             vec3 b = drifted * scale - vec3(0.0, weather.shapeDrift.y, 0.0);
             float primaryScale = mix(0.95, 1.15, heaped);
@@ -666,24 +689,22 @@ VolumeSample CloudDensity(VolumePrimitive v, CloudColumn column, vec3 p) {
             billowRaw = ShapeNoise(b * primaryScale, primaryScale * scale);
 
             float b1 = UniformBillows(billowRaw, ShapeBlur(primaryScale * scale));
-            float b2 = UniformBillows(ShapeNoise(CloudTurnA * b * secondaryScale + 0.37, secondaryScale * scale), ShapeBlur(secondaryScale * scale));
+            float share = mix(0.28, 0.42, heaped);
+            float b2 = stormy || mix(0.5, mix(b1, 1.0, share), billowWeight) > 1.0 - envelope
+                ? UniformBillows(ShapeNoise(CloudTurnA * b * secondaryScale + 0.37, secondaryScale * scale), ShapeBlur(secondaryScale * scale))
+                : 0.0;
 
-            shapeNoiseValue = mix(0.5, mix(b1, b2, mix(0.28, 0.42, heaped)), billowWeight);
+            shapeNoiseValue = mix(0.5, mix(b1, b2, share), billowWeight);
 
         }
 
         // 1. Standard cumulus / stratocumulus / stratus / congestus body.
-        float standardTop = min(top, mix(0.06, 0.58, column.depth * column.depth * 0.45 + column.depth * 0.55));
         float baseDensity = 0.0;
         float uLocal = u;
 
-        if (h > 0.0 && h < standardTop + 0.02) {
+        if (envelope > 0.0) {
 
-            float localTop = mix(1.0, pow(max(horizontal, 1e-4), 1.32), heaped);
-            float uStd = clamp(h / max(standardTop * localTop, 0.02), 0.0, 1.0);
-            float profile = CloudTypeProfile(uStd, heaped, column.depth) * smoothstep(0.0, 0.12, localTop);
-            float envelope = horizontal * profile;
-            float base = envelope > 0.0 ? clamp(Remap(shapeNoiseValue, 1.0 - envelope, 1.0, 0.0, 1.0), 0.0, 1.0) : 0.0;
+            float base = clamp(Remap(shapeNoiseValue, 1.0 - envelope, 1.0, 0.0, 1.0), 0.0, 1.0);
 
             baseDensity = base * mix(0.5, 1.0, smoothstep(0.0, 0.22, uStd)) * mix(1.0, 1.35, heaped);
             uLocal = uStd;
@@ -891,10 +912,9 @@ VolumeSample Rain(VolumePrimitive v, vec3 p) {
     vec3 relative = p - v.params0.xyz;
     float r = length(relative);
     vec3 body = QuaternionRotate(v.axis, relative);
-    vec4 clim0 = ClimateLayer0(body);
-    vec4 clim1 = ClimateLayer1(body);
+    float lift = CloudColumnTile(CloudColumnUv(p), 0.0).a;
 
-    float top = v.params1.x + clim0.r;
+    float top = v.params1.x + lift;
     float h = (r - v.params0.w) / (top - v.params0.w);
 
     if (h <= 0.0 || h >= 1.0) {
@@ -909,9 +929,10 @@ VolumeSample Rain(VolumePrimitive v, vec3 p) {
     float fallRate = mix(7.2, 2.4, WeatherSnowFraction());
     vec3 source = body - (windBody - up * dot(windBody, up)) * below / fallRate;
 
-    vec4 systems = WeatherSystems(source);
-    vec4 storm = StormSystems(source);
-    float precipitation = WeatherPrecipitation(systems, storm) * v.params1.y;
+    vec3 fallen = QuaternionRotate(vec4(-v.axis.xyz, v.axis.w), source) + v.params0.xyz;
+    vec4 falling = CloudColumnTile(CloudColumnUv(fallen), 3.0);
+    float core = CloudColumnTile(CloudColumnUv(fallen), 2.0).g;
+    float precipitation = falling.r * v.params1.y;
     float dustStorm = WeatherDustFraction();
 
     // Dust walls hug the lowest 1.2 km above ground rather than hanging from the cloud base.
@@ -943,7 +964,7 @@ VolumeSample Rain(VolumePrimitive v, vec3 p) {
     float curtains = DetailNoise(column * 1.7 + vec3(0.0, weather.detailDrift.y, 0.0), 1.7 * v.params2.z).g;
 
     // Arid air evaporates rain before it reaches the ground (virga); moist storms drive solid rain walls all the way to the surface.
-    float virga = clim1.g * (1.0 - WeatherWetness()) * (1.0 - storm.g * 0.6);
+    float virga = falling.g * (1.0 - WeatherWetness()) * (1.0 - core * 0.6);
     float reachGround = mix(mix(0.55, 1.0, h), smoothstep(0.25, 0.85, h), virga);
     float density = precipitation * shafts * reachGround * (0.55 + 0.45 * curtains) * smoothstep(0.0, 0.05, 1.0 - h);
 
@@ -1498,7 +1519,7 @@ bool CloudNear(VolumePrimitive v, CloudColumn column, vec3 p, float span) {
 
     vec3 drifted = CloudDrifted(QuaternionRotate(v.axis, relative));
 
-    // The knots' fields stand in for the point's own: a probe only needs to know cloud may be near, and the margin covers the towers rising between knots. Reading them again here inlined a third copy of the fields into the march.
+    // The margin covers towers rising between a probe and the next.
     if (h + reach <= minH || h - reach > column.top + 0.08) {
 
         return false;
@@ -1730,8 +1751,6 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
 }
 
-// Metres between the columns a march describes along its ray: the fields in them are several kilometres across and more.
-const float CloudColumnReach = 1500.0;
 
 // Halvings that put a cloud's first sample on its skin after a coarse step through clear air.
 const int CloudSeekRounds = 2;
@@ -1745,7 +1764,7 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
     const int Stride = 4;
 
-    float pixelAngle = 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
+    float pixelAngle = VolumePixelAngle();
     int budget = max(v.kind.y, 1);
 
     // A shell crossed in a few steps of the distance law is cut finer, or it would be all edge.
@@ -1754,18 +1773,14 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     // A steep ray crosses the clouds in their own height, however thick the shell they may rise in: from high above, steps sized to the shell stepped over whole heaps and left a hole under the eye.
     vec3 entry = origin + direction * enter - v.params0.xyz;
     float entryRadius = length(entry);
-    CloudColumn first = CloudColumnAt(v, QuaternionRotate(v.axis, entry), entryRadius);
+    CloudColumn first = CloudColumnMapped(origin + direction * enter);
     float crossing = first.cover < 0.01 ? 1e30 : CloudMeanTop(first) * CloudThickness(v) / max(abs(dot(direction, entry / entryRadius)), 0.02);
     float finest = min(shellFinest, max(crossing / 10.0, 24.0));
     // Jitter across a full probe stride so switching from probing to fine steps never stamps concentric radial rings onto flat cloud tops seen from above.
     float t = enter + jitter * min(CloudStep(v, enter) * float(Stride), max(finest * float(Stride), 24.0));
 
-    CloudColumn from;
-    CloudColumn to;
     CloudSky sky;
     float cosTheta = 0.0;
-    float knot = -1e30;
-    float reach = CloudColumnReach;
     vec3 skyPoint = origin;
     float skyRadius = -1e30;
     float sunDepth = 0.0;
@@ -1812,32 +1827,11 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         volumeFootprint = footprint;
 
-        if (t >= knot + reach) {
-
-            // The next knot along, or a fresh pair where a stride went past it.
-            bool next = t < knot + 2.0 * reach;
-
-            knot = next ? knot + reach : t;
-
-            // Knots a whole probe stride apart: two strides to a knot pair made every probe through clear air read two fresh columns instead of one.
-            reach = max(CloudColumnReach, float(Stride) * plain);
-
-            // A fresh pair reads its first knot through the same lookup as the second: each copy of the column's fields inlined into the march cost every pixel registers.
-            for (int k = next ? 1 : 0; k < 2; k++) {
-
-                from = to;
-                to = CloudColumnOn(v, origin, direction, min(knot + reach * float(k), exit));
-
-            }
-
-        }
-
-        // Only the probe for clear air trusts the blend between knots; a sample reads its own mesoscale fields.
-        CloudColumn knotColumn = CloudColumnBetween(from, to, clamp((t - knot) / reach, 0.0, 1.0));
+        CloudColumn column = CloudColumnMapped(p);
 
         if (probing) {
 
-            if (!CloudNear(v, knotColumn, p, span)) {
+            if (!CloudNear(v, column, p, span)) {
 
                 t += span;
                 clearStep = 0.0;
@@ -1849,10 +1843,10 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
             clear = 0;
             clearStep = 0.0;
             p = origin + direction * t;
+            column = CloudColumnMapped(p);
 
         }
 
-        CloudColumn column = CloudColumnHere(v, knotColumn, p);
         VolumeSample s = CloudDensity(v, column, p);
         float sampleAt = t;
         float dt = fine;
@@ -2007,6 +2001,8 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 // Marches one primitive between enter and exit, adding to the running result. Luminance is before exposure.
 void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
 
+    CloudColumnsRound(v);
+
     if (v.kind.x == VolumeShock) {
 
         MarchShock(v, origin, direction, enter, exit, jitter, result);
@@ -2018,7 +2014,7 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
     if (v.kind.x == VolumeCloudLayer) {
 
         // Once a pixel spans whole heaps the march only averages them, so far cloud is drawn as a sheet sooner for strong high-altitude FPS.
-        float footprint = enter * 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
+        float footprint = enter * VolumePixelAngle();
         float sheet = smoothstep(0.18, 0.32, footprint * v.params2.z);
 
         VolumeResult sheeted = result;
@@ -2046,7 +2042,7 @@ void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, fl
 
     }
 
-    float pixelAngle = 2.0 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
+    float pixelAngle = VolumePixelAngle();
 
     // Shells step no finer than they need: 60 m up close, about a pixel's footprint further away.
     float stepLength = max(60.0, enter * pixelAngle * 0.35);

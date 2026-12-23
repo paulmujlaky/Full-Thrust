@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using Brutal.StbApi;
+using FullThrust.Assets;
 using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Terrain;
@@ -9,6 +11,9 @@ public readonly record struct TextureSetMean(float3 Color, float Height, float R
 
 // Terrain texture sets as two BC3 arrays with full mip chains, level by level with every layer in turn: albedo with height, and the packed surface maps.
 public sealed class TerrainTextureSets {
+
+    // Part of the cache key: raise it when the output changes for the same images.
+    private const string Version = "1";
 
     // Normal y rides in green, the only six-bit channel; roughness and occlusion share the leftover precision.
     private static readonly float3 SurfaceWeights = new(0.2f, 1f, 0.2f);
@@ -35,13 +40,40 @@ public sealed class TerrainTextureSets {
     // Sets smaller than the largest are resampled up to it; means gets each set's averages. Flattened sets lose their broad variation, which a macro set supplies; a set with a roughness floor has its map lifted to start there.
     public static TerrainTextureSets Load(string root, IReadOnlyList<string> ids, IReadOnlySet<string> flatten, IReadOnlyDictionary<string, float> roughnessFloors, TextureSetMean[] means) {
 
-        var size = 0;
+        var sources = ids.Select(id => string.Join('\n', [
 
-        foreach (var id in ids) {
+            $"{id} {flatten.Contains(id)} {roughnessFloors.GetValueOrDefault(id)}",
+            .. Directory.GetFiles(Path.Combine(root, id)).Order(StringComparer.Ordinal).Select(DerivedCache.Stamp),
 
-            size = Math.Max(size, Resolution(Path.Combine(root, id), id));
+        ]));
+
+        var key = DerivedCache.Key([Version, .. sources]);
+
+        if (DerivedCache.Read("terrain/means", key) is { } cached && DerivedCache.Read("terrain/albedo", key) is { } albedo && DerivedCache.Read("terrain/surface", key) is { } surface) {
+
+            MemoryMarshal.Cast<byte, TextureSetMean>(cached).CopyTo(means);
+
+            var size = LargestSize(root, ids);
+
+            return new TerrainTextureSets(albedo, surface, size, 1 + (int)Math.Log2(size));
 
         }
+
+        var sets = Build(root, ids, flatten, roughnessFloors, means);
+
+        DerivedCache.Write("terrain/means", key, MemoryMarshal.AsBytes(means.AsSpan()));
+        DerivedCache.Write("terrain/albedo", key, sets.Albedo);
+        DerivedCache.Write("terrain/surface", key, sets.Surface);
+
+        return sets;
+
+    }
+
+    private static int LargestSize(string root, IReadOnlyList<string> ids) => ids.Max(id => Resolution(Path.Combine(root, id), id));
+
+    private static TerrainTextureSets Build(string root, IReadOnlyList<string> ids, IReadOnlySet<string> flatten, IReadOnlyDictionary<string, float> roughnessFloors, TextureSetMean[] means) {
+
+        var size = LargestSize(root, ids);
 
         var mipLevels = 1 + (int)Math.Log2(size);
         var levelOffsets = new long[mipLevels];

@@ -12,7 +12,7 @@ layout(set = 1, binding = 6, rg32f) uniform writeonly image2D volumeDistance;
 
 layout(push_constant) uniform Push {
 
-    // xy: which pixel of each 2x2 block is marched this frame; z: 2 when only that one is, 1 when every pixel is.
+    // xy: which pixel of each block is marched this frame; z: pixels in a block, 1 when each is marched, 2 when every other is in a checkerboard, 4 when one of each 2x2 is.
     ivec4 interleave;
 
 } pc;
@@ -23,16 +23,17 @@ const int MaxSegments = 8;
 void main() {
 
     ivec2 size = imageSize(volumeColor);
-    int stride = pc.interleave.z;
+    ivec2 block = ivec2(pc.interleave.z > 1 ? 2 : 1, pc.interleave.z > 2 ? 2 : 1);
     // Render pixels per march texel across, which need not be whole: each texel stands for the render pixel under its centre.
     float scale = VolumeScale();
     ivec2 limit = ivec2(frame.viewport.xy) - 1;
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * stride + pc.interleave.xy * (stride - 1);
+    ivec2 corner = ivec2(gl_GlobalInvocationID.xy) * block;
+    ivec2 pixel = corner + (pc.interleave.z == 2 ? ivec2((corner.y + pc.interleave.x) & 1, 0) : pc.interleave.xy * (block - 1));
 
     // Interleaved, the block's other pixels still need this frame's depth for the composite.
-    for (int i = 0; i < stride * stride; i++) {
+    for (int i = 0; i < pc.interleave.z; i++) {
 
-        ivec2 texel = ivec2(gl_GlobalInvocationID.xy) * stride + ivec2(i % stride, i / stride);
+        ivec2 texel = corner + ivec2(i & 1, i >> 1);
 
         if (all(lessThan(texel, size))) {
 

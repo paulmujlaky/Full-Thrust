@@ -28,6 +28,7 @@ public struct AtmosphereUniforms {
 public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
 
     private const int GroupSize = 8;
+    private const int AerialGroupSize = 4;
 
     private const int AerialWidth = 192;
     private const int AerialHeight = 108;
@@ -37,6 +38,9 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
     private const int SurfaceSkyWidth = 64;
     private const int SurfaceSkyHeight = 48;
     private const int SurfaceSkySlices = 32;
+
+    // Only the haze round the camera changes this table once built, and slowly, so its slices take turns.
+    private const int SurfaceSkyTurns = 8;
 
     private const double MarchFromAltitude = 12_000;
     private const double MarchBlend = 8_000;
@@ -60,6 +64,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
 
     private CelestialBody? _body;
     private CelestialBody? _built;
+    private int _turn;
     private float3 _center;
     private float _aerialDistance;
     private float _marchWeight;
@@ -202,6 +207,8 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
 
         Barriers.ShadersToCompute(cmd);
 
+        var turns = _built == _body ? SurfaceSkyTurns : 1;
+
         // The static tables depend only on the body, so they are rebuilt when the nearest atmosphere changes.
         if (_built != _body) {
 
@@ -217,8 +224,8 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         }
 
         _skyView.Dispatch(cmd, frame.FrameSet, GroupSize, 1);
-        _surfaceSky.Dispatch(cmd, frame.FrameSet, GroupSize, SurfaceSkySlices);
-        _aerialPerspective.Dispatch(cmd, frame.FrameSet, GroupSize, 1);
+        _surfaceSky.Dispatch(cmd, frame.FrameSet, GroupSize, SurfaceSkySlices / turns, new int4(turns, _turn++ % turns, 0, 0));
+        _aerialPerspective.Dispatch(cmd, frame.FrameSet, AerialGroupSize, 1);
         Barriers.ComputeToShaders(cmd);
 
     }
@@ -263,7 +270,7 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
             }
 
             _layout = Descriptors.CreateLayout(_device, bindings);
-            _kernel = new ComputeKernel(_device, shaders, shader, frames.SetLayout, _layout, ByteSize.Zero);
+            _kernel = new ComputeKernel(_device, shaders, shader, frames.SetLayout, _layout, ByteSize.Of<int4>());
             _set = Descriptors.Allocate(_device, owner._pool, _layout);
 
             for (var i = 0; i < outputs.Length; i++) {
@@ -290,9 +297,9 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         }
 
         // A group size of 1 dispatches one workgroup per texel.
-        public void Dispatch(CommandBuffer cmd, VkDescriptorSet frameSet, int groupSize, int depth) {
+        public void Dispatch(CommandBuffer cmd, VkDescriptorSet frameSet, int groupSize, int depth, int4 push = default) {
 
-            _kernel.Dispatch(cmd, frameSet, _set, ComputeKernel.Groups(_textures[0].Width, groupSize), ComputeKernel.Groups(_textures[0].Height, groupSize), depth);
+            _kernel.Dispatch(cmd, frameSet, _set, push, ComputeKernel.Groups(_textures[0].Width, groupSize), ComputeKernel.Groups(_textures[0].Height, groupSize), depth);
 
         }
 

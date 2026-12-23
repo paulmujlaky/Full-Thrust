@@ -75,6 +75,32 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
         uniforms.VolumeBody.Z = _driftStep;
         uniforms.VolumeBody.W = _weatherStep;
 
+        FillGroundMap(ref uniforms);
+
+    }
+
+    // Mirrors ground_map.glsl.
+    private void FillGroundMap(ref FrameUniforms uniforms) {
+
+        const double Steady = 2000;
+
+        // Past the horizon by as far as low sunlight crosses the clouds before it reaches the ground.
+        const double Beyond = 600_000;
+
+        double radius = _nearest.Params0.W;
+
+        var eye = _camera - _system.StateAt(_nearestBody!.Index, _time).Position;
+        var distance = eye.Length();
+        var up = eye / distance;
+        var east = double3.Normalize(double3.Cross(Math.Abs(up.Y) < 0.99 ? double3.UnitY : double3.UnitX, up));
+        var spacing = Math.Max(Steady, 0.5 * (distance - radius));
+        var below = Math.Min(radius / distance, 1);
+        var reach = Math.Min(radius * Math.Sqrt(1 - below * below) + Beyond, radius);
+
+        uniforms.GroundMapUp = new float4(SpaceMath.ToFloat(up), (float)spacing);
+        uniforms.GroundMapEast = new float4(SpaceMath.ToFloat(east), (float)Math.Log(1 + reach / spacing));
+        uniforms.GroundMapNorth = new float4(SpaceMath.ToFloat(double3.Cross(up, east)), 0);
+
     }
 
     public bool HasLayer => _nearestDistance != double.MaxValue;

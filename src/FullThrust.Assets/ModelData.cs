@@ -4,7 +4,7 @@ using Brutal.Numerics;
 namespace FullThrust.Assets;
 
 [StructLayout(LayoutKind.Sequential)]
-public struct MeshVertex {
+public record struct MeshVertex {
 
     public float3 Position;
     public float3 Normal;

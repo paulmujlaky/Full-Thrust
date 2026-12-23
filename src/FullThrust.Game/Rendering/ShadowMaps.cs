@@ -512,7 +512,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
             // Reverse-Z: pushing casters away from the sun lowers their depth.
             cmd.SetDepthBias(-ConstantBias, 0.0f, -SlopeBias);
 
-            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Shadow, i, Frustum.FromMatrix(_viewProjection[i], includeNear: false));
+            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Shadow, i, Frustum.FromMatrix(_viewProjection[i], includeNear: false), ViewDetail.ForTexel(_texel[i]));
 
             foreach (var caster in _casters) {
 
@@ -557,7 +557,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
             cmd.SetScissor(0, [new VkRect2D(new VkExtent2D { Width = HorizonResolution, Height = HorizonResolution })]);
             cmd.SetDepthBias(-ConstantBias, 0.0f, -SlopeBias);
 
-            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Horizon, HorizonIndex, Frustum.FromMatrix(_horizonViewProjection, includeNear: false));
+            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Horizon, HorizonIndex, Frustum.FromMatrix(_horizonViewProjection, includeNear: false), ViewDetail.ForTexel(_horizonTexel));
 
             foreach (var caster in _casters) {
 

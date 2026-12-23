@@ -39,7 +39,7 @@ public sealed class Renderer : IDisposable {
     private float2 _previousJitter;
     private bool _hasPrevious;
 
-    public Renderer(VulkanContext context, int2 framebufferSize, bool vsync, SceneLighting lighting, float renderScale) {
+    public Renderer(VulkanContext context, int2 framebufferSize, bool vsync, SceneLighting lighting, float renderScale, bool adaptiveShading) {
 
         _context = context;
         _vsync = vsync;
@@ -50,7 +50,7 @@ public sealed class Renderer : IDisposable {
 
         Swapchain = new Swapchain(context, framebufferSize, vsync);
         RenderScale = Math.Clamp(renderScale, MinimumRenderScale, 1.0f);
-        Hdr = new HdrTarget(device, Scaled(Swapchain.Extent), Swapchain.Extent);
+        Hdr = new HdrTarget(device, Scaled(Swapchain.Extent), Swapchain.Extent, adaptiveShading ? context.ShadingRateTexel : 0);
         Frames = new FrameResources(device);
         Shadows = new ShadowMaps(device, ShadowResolution);
         Prepass = new DepthPrepass();
@@ -99,6 +99,9 @@ public sealed class Renderer : IDisposable {
     public float RenderScale { get; }
 
     public HdrTarget Hdr { get; }
+
+    // Whether opaque surfaces may share one shaded sample between neighbouring pixels where last frame was smooth.
+    public bool AdaptiveShading => Hdr.RateTexel > 0;
 
     public FrameResources Frames { get; }
 
@@ -284,13 +287,17 @@ public sealed class Renderer : IDisposable {
         RecordOutside(frame, RenderStage.Prepare);
 
         // Reverse-Z: the far plane is depth 0.
-        BeginRenderPass(cmd, Hdr.DepthPass, Hdr.DepthFramebuffer, extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0, 0, 0, 0) } }, new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 0.0f } }]);
+        BeginRenderPass(cmd, Hdr.DepthPass, Hdr.DepthFramebuffer, extent, [default, default, new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 0.0f } }]);
         RecordStages(frame, RenderStage.Depth, RenderStage.Depth, extent);
         cmd.EndRenderPass();
 
         RecordOutside(frame, RenderStage.AfterDepth);
 
-        BeginRenderPass(cmd, Hdr.OpaquePass, Hdr.Framebuffer, extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = ClearColor } }]);
+        BeginRenderPass(cmd, Hdr.GroundPass, Hdr.GroundFramebuffer, extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = ClearColor } }]);
+        RecordStages(frame, RenderStage.Ground, RenderStage.Ground, extent);
+        cmd.EndRenderPass();
+
+        BeginRenderPass(cmd, Hdr.OpaquePass, Hdr.Framebuffer, extent, []);
         RecordStages(frame, RenderStage.Opaque, RenderStage.Opaque, extent);
         cmd.EndRenderPass();
 

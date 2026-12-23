@@ -8,17 +8,18 @@ namespace FullThrust.Game.Flight.Effects;
 // Places and speeds are the pad's: x across the trench, y up and z along it.
 public sealed partial class PuffSystem {
 
-    private const int TrenchCapacity = 1800;
-    private const int WaterCapacity = 1900;
+    private const int TrenchCapacity = 2700;
+    private const int WaterCapacity = 2700;
 
     // Beyond this the water and vapour are too small to see.
     private const double PadSight = 6000;
 
-    private const double TrenchRate = 105;
-    private const double DeckRate = 340;
-    private const double BucketRate = 160;
-    private const double SprayRate = 45;
-    private const double MistRate = 16;
+    private const double TrenchRate = 135;
+    private const double DeckRate = 300;
+    private const double VeilRate = 150;
+    private const double BucketRate = 190;
+    private const double SprayRate = 60;
+    private const double MistRate = 26;
     private const double LineVentRate = 11;
 
     // Share of a trench, from its middle, that gas runs along before its end turns it upwards.
@@ -33,15 +34,18 @@ public sealed partial class PuffSystem {
 
     private const float FireFade = 1.25f;
 
+    // Share of the water that lands which bursts into a splash.
+    private const double SplashShare = 0.30;
+
     private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
-    private static readonly float3 Water = new(0.74f, 0.78f, 0.80f);
+    private static readonly float3 Water = new(0.86f, 0.89f, 0.91f);
     private static readonly float3 Smoke = new(0.46f, 0.40f, 0.34f);
 
     private int _padCount;
     private int _waterCount;
 
-    // Keeps a puff inside the trench, over the platform and off the walls; false once water has landed.
-    private static bool RunAlongPad(ref Puff puff, double deltaTime) {
+    // Keeps a puff inside the trench, over the platform and off the walls; false once water has landed without a splash.
+    private bool RunAlongPad(ref Puff puff, double deltaTime) {
 
         var pad = puff.Pad!;
         var place = pad.ToPad(puff.Position);
@@ -59,7 +63,7 @@ public sealed partial class PuffSystem {
 
         if (puff.Water) {
 
-            return place.Y > floor;
+            return place.Y > floor || Splash(ref puff, pad, speed);
 
         }
 
@@ -91,6 +95,31 @@ public sealed partial class PuffSystem {
 
     }
 
+    // Water that lands bursts into a low skirt of spray running on the way it fell.
+    private bool Splash(ref Puff puff, LaunchPad pad, double3 speed) {
+
+        if (_random.NextDouble() > SplashShare) {
+
+            return false;
+
+        }
+
+        puff.Water = false;
+        puff.Velocity = pad.Frame * new double3(speed.X * 0.55 + Range(-3, 3), Range(1.5, 4.5), speed.Z * 0.55 + Range(-3, 3));
+        puff.Heading = pad.Frame * double3.NormalizeOrZero(new double3(speed.X, 0, speed.Z));
+        puff.Radius *= 0.8f;
+        puff.Growth = (float)Range(2.4, 4.6);
+        puff.Drag = 1.5f;
+        puff.Weight = 0.35f;
+        puff.Age = 0;
+        puff.Life = (float)Range(0.6, 1.4);
+        puff.Opacity = (float)Range(0.08, 0.20);
+        puff.Albedo = Steam;
+
+        return true;
+
+    }
+
     private Puff OnPad(LaunchPad pad, double3 place, double3 speed) => new() {
 
         Pad = pad,
@@ -103,7 +132,7 @@ public sealed partial class PuffSystem {
     };
 
     // The ridge halves the exhaust, and each half boils the water it meets and rolls out of its end of the trench.
-    private void FillTrench(LaunchPad pad, in ExhaustSystem.GroundStrike strike, double deltaTime) {
+    private void FillTrench(LaunchPad pad, in ExhaustSystem.GroundStrike strike, double deltaTime, double time) {
 
         var trench = pad.Data.Trench!;
         var power = strike.Strength * Math.Clamp(Math.Sqrt(strike.Thrust / 5e7), 0.25, 1.2);
@@ -112,24 +141,26 @@ public sealed partial class PuffSystem {
         for (var n = Births(TrenchRate * power * room * deltaTime); n > 0; n--) {
 
             var side = _random.NextDouble() < 0.5 ? -1 : 1;
-            var steam = _random.NextDouble() < 0.35 + 0.55 * pad.Runoff;
+            // It leaves in surges, and each carries its own share of steam, so the bank grows in towers rather than as one cone.
+            var gust = 1 + 0.26 * Math.Sin(time * 2.1 + side * 1.9) + 0.18 * Math.Sin(time * 3.7 - side * 0.8);
+            var steam = Math.Clamp(0.42 + 0.48 * pad.Runoff + 0.18 * Math.Sin(time * 0.9 + side * 1.3) + Range(-0.12, 0.12), 0, 1);
             var surge = _random.NextDouble() < 0.4;
 
             var place = new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.Floor + Range(1, 7), side * Range(trench.Cover * 0.7, trench.HalfLength * 0.8));
-            var speed = new double3(Range(-5, 5), Range(10, 26), side * (surge ? Range(62, 96) : Range(30, 60))) * (0.35 + 0.65 * power);
+            var speed = new double3(Range(-5, 5), Range(10, 26), side * (surge ? Range(62, 96) : Range(30, 60))) * ((0.35 + 0.65 * power) * gust);
             var age = (float)(_random.NextDouble() * deltaTime);
 
             Add(OnPad(pad, place + speed * age, speed) with {
 
                 Age = age,
-                Radius = (float)Range(3.2, 5.2),
-                Growth = (float)(Range(10, 17) * (0.5 + 0.5 * power)),
+                Radius = (float)Range(3.2, 5.4),
+                Growth = (float)(Range(10, 19) * (0.5 + 0.5 * power)),
                 Drag = (float)Range(0.38, 0.62),
-                Weight = steam ? -0.30f : -0.16f,
+                Weight = (float)double.Lerp(-0.16, -0.30, steam),
                 Life = (float)Range(45, 85),
                 Cooling = 0.11f,
-                Opacity = steam ? 0.80f : 0.66f,
-                Albedo = (steam ? Steam : Smoke) * (float)Range(0.88, 1.06),
+                Opacity = (float)double.Lerp(0.66, 0.82, steam),
+                Albedo = float3.Lerp(Smoke, Steam, (float)steam) * (float)Range(0.92, 1.06),
                 Heat = (float)(Math.Pow(_random.NextDouble(), 1.4) * power),
 
             });
@@ -169,14 +200,14 @@ public sealed partial class PuffSystem {
 
             }
 
-            RunWater(pad, deltaTime);
+            RunWater(pad, deltaTime, time);
             VentLines(pad, deltaTime);
 
         }
 
     }
 
-    private void RunWater(LaunchPad pad, double deltaTime) {
+    private void RunWater(LaunchPad pad, double deltaTime, double time) {
 
         var trench = pad.Data.Trench!;
         var flow = pad.Value(LaunchPad.Water);
@@ -184,17 +215,24 @@ public sealed partial class PuffSystem {
 
         for (var n = Births(DeckRate * flow * room * deltaTime); n > 0; n--) {
 
-            AddWater(OffFan(pad, flow), 0.8, 1.5, 0.60, 5.5, 0.12);
+            AddWater(OffFan(pad, flow, time), 0.8, 1.7, 0.80, 5.5, 0.10);
+
+        }
+
+        // Finer water torn off the sheets is held back by the air, and hangs behind them as a veil.
+        for (var n = Births(VeilRate * flow * room * deltaTime); n > 0; n--) {
+
+            AddWater(OffFan(pad, flow, time), 1.6, 2.8, 0.48, 6.5, 0.34);
 
         }
 
         // The fans tear into spray that hangs about the mount.
         for (var n = Births(SprayRate * flow * deltaTime); n > 0 && _padCount < TrenchCapacity; n--) {
 
-            Add(OffFan(pad, flow) with {
+            Add(OffFan(pad, flow, time) with {
 
-                Radius = (float)Range(1.0, 1.9),
-                Growth = (float)Range(2.5, 4.5),
+                Radius = (float)Range(1.2, 2.4),
+                Growth = (float)Range(2.8, 5.0),
                 Drag = 0.75f,
                 Weight = 0.45f,
                 Life = (float)Range(4, 8),
@@ -236,7 +274,7 @@ public sealed partial class PuffSystem {
                 Drag = 0.5f,
                 Weight = -0.02f,
                 Life = (float)Range(4, 7),
-                Opacity = (float)Range(0.10, 0.20),
+                Opacity = (float)Range(0.14, 0.28),
                 Albedo = Steam,
 
             });
@@ -260,14 +298,18 @@ public sealed partial class PuffSystem {
 
     }
 
-    // Water thrown up and out by one of the deck's fans, as at SpaceX's test of the same deck: some 10 m up, and down well clear of the mount.
-    private Puff OffFan(LaunchPad pad, double flow) {
+    // Water thrown up and out by one of the deck's fans, as at SpaceX's test of the same deck: high over the mount, and down well clear of it.
+    private Puff OffFan(LaunchPad pad, double flow, double time) {
 
-        var angle = (_random.Next(DeckFans) + 0.5 + Range(-0.24, 0.24)) * Math.Tau / DeckFans;
+        var fan = _random.Next(DeckFans);
+        var angle = (fan + 0.5 + Range(-0.42, 0.42)) * Math.Tau / DeckFans;
         var away = new double3(Math.Cos(angle), 0, Math.Sin(angle));
-        var reach = 0.3 + 0.7 * flow;
 
-        return OnPad(pad, away * Range(6.6, 7.8) + new double3(0, pad.Data.Trench!.Deck + 0.6, 0), (away * Range(8, 15) + new double3(0, Range(10.5, 15.5), 0)) * reach);
+        // The fans differ and waver, so their crests never line up.
+        var throwing = 1 + 0.13 * Math.Sin(fan * 2.4) + 0.09 * Math.Sin(time * 1.7 + fan * 1.9);
+        var reach = (0.3 + 0.7 * flow) * throwing;
+
+        return OnPad(pad, away * Range(6.6, 7.8) + new double3(0, pad.Data.Trench!.Deck + 0.6, 0), (away * Range(7, 16) + new double3(0, Range(10, 17), 0)) * reach);
 
     }
 

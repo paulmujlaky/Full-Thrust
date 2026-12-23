@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Brutal;
 using Brutal.Logging;
 using Brutal.Numerics;
@@ -70,6 +71,10 @@ public sealed class ScatterLibrary : IDisposable {
         Prototypes = new GpuScatterPrototype[prototypes.Count];
         ImpostorLayer = new int[prototypes.Count];
 
+        var cooked = new ConcurrentDictionary<string, CookedModel>(StringComparer.OrdinalIgnoreCase);
+
+        Parallel.ForEach(prototypes.SelectMany(p => p.Models).Distinct(StringComparer.OrdinalIgnoreCase), path => cooked[path] = ModelCooker.Load(Path.Combine(modelsRoot, path), levels: false));
+
         var ranges = SpeciesRanges(catalog);
         var buckets = 0;
         var templates = new List<(int Class, int4 Template)>();
@@ -88,7 +93,7 @@ public sealed class ScatterLibrary : IDisposable {
 
                 if (!files.TryGetValue(path, out var model)) {
 
-                    model = Load(uploader, Path.Combine(modelsRoot, path), species, vertices, indices, materials);
+                    model = Load(uploader, cooked[path], species, vertices, indices, materials);
                     files[path] = model;
 
                 }
@@ -350,25 +355,22 @@ public sealed class ScatterLibrary : IDisposable {
 
     }
 
-    private LoadedModel Load(GpuUploader uploader, string path, ScatterSpecies species, List<ScatterVertex> vertices, List<uint> indices, List<GpuScatterMaterial> materials) {
+    private LoadedModel Load(GpuUploader uploader, CookedModel cooked, ScatterSpecies species, List<ScatterVertex> vertices, List<uint> indices, List<GpuScatterMaterial> materials) {
 
-        var model = GltfModelLoader.Load(path);
-
-        model.ComputeBounds();
+        var model = cooked.Model;
 
         // Generated plants embed the same bark and foliage in every variant; upload each image once.
-        var slots = new int[model.Textures.Length];
+        var slots = new int[cooked.Textures.Length];
 
-        for (var t = 0; t < model.Textures.Length; t++) {
+        for (var t = 0; t < cooked.Textures.Length; t++) {
 
-            var texture = model.Textures[t];
-            var key = TextureKey(texture);
+            var texture = cooked.Textures[t];
 
-            if (!_textureSlots.TryGetValue(key, out var slot)) {
+            if (!_textureSlots.TryGetValue(texture.Key, out var slot)) {
 
                 slot = _textures.Count;
-                _textures.Add(new GpuTexture(uploader, texture.Name, texture.Pixels, texture.Width, texture.Height, texture.Srgb));
-                _textureSlots[key] = slot;
+                _textures.Add(new GpuTexture(uploader, texture));
+                _textureSlots[texture.Key] = slot;
 
             }
 
@@ -388,7 +390,7 @@ public sealed class ScatterLibrary : IDisposable {
                 BaseColor = material.BaseColor,
                 Textures = new int4(material.BaseColorTexture >= 0 ? slots[material.BaseColorTexture] : WhiteSrgb, material.NormalTexture >= 0 ? slots[material.NormalTexture] : -1, material.MetallicRoughnessTexture >= 0 ? slots[material.MetallicRoughnessTexture] : -1, (cutout ? 1 : 0) | (foliage ? 2 : 0)),
                 Params = new float4(material.Metallic, material.Roughness, material.AlphaCutoff, material.NormalScale),
-                Mean = new float4(MeanColor(material.BaseColorTexture >= 0 ? model.Textures[material.BaseColorTexture] : null) * new float3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z), 0),
+                Mean = new float4((material.BaseColorTexture >= 0 ? cooked.Textures[material.BaseColorTexture].Mean : float3.One) * new float3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z), 0),
 
             });
 
@@ -460,56 +462,6 @@ public sealed class ScatterLibrary : IDisposable {
         }
 
         return new LoadedModel(parts.ToArray(), shape);
-
-    }
-
-    // Linear mean of a colour texture, so ground tinting can carry a prop to the ground's brightness and keep its detail.
-    private static float3 MeanColor(TextureData? texture) {
-
-        if (texture is null || texture.Pixels.Length < 4) {
-
-            return float3.One;
-
-        }
-
-        var sum = float3.Zero;
-        var weight = 0f;
-        var pixels = texture.Pixels;
-
-        for (var i = 0; i + 3 < pixels.Length; i += 4 * 37) {
-
-            var alpha = pixels[i + 3] / 255f;
-            var color = new float3(Linear(pixels[i]), Linear(pixels[i + 1]), Linear(pixels[i + 2]));
-
-            sum += (texture.Srgb ? color : new float3(pixels[i], pixels[i + 1], pixels[i + 2]) / 255f) * alpha;
-            weight += alpha;
-
-        }
-
-        return weight > 0 ? sum / weight : float3.One;
-
-        static float Linear(byte value) {
-
-            var c = value / 255f;
-
-            return c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
-
-        }
-
-    }
-
-    private static string TextureKey(TextureData texture) {
-
-        var hash = 2166136261u;
-        var pixels = texture.Pixels;
-
-        for (var i = 0; i < pixels.Length; i += 61) {
-
-            hash = (hash ^ pixels[i]) * 16777619u;
-
-        }
-
-        return $"{texture.Name}|{texture.Width}x{texture.Height}|{texture.Srgb}|{hash:x8}";
 
     }
 

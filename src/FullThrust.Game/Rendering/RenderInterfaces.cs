@@ -15,6 +15,9 @@ public enum RenderStage {
     // Reads scene depth, e.g. ambient occlusion.
     AfterDepth,
 
+    // HDR colour cleared, and the terrain the prepass found shaded into it.
+    Ground,
+
     // HDR colour with the prepass depth.
     Opaque,
 
@@ -128,14 +131,16 @@ public readonly struct DepthContext {
     public readonly int Cascade;
 
     public readonly Frustum Frustum;
+    public readonly ViewDetail Detail;
 
-    public DepthContext(CommandBuffer commandBuffer, VkDescriptorSet frameSet, DepthView view, int cascade, in Frustum frustum) {
+    public DepthContext(CommandBuffer commandBuffer, VkDescriptorSet frameSet, DepthView view, int cascade, in Frustum frustum, in ViewDetail detail) {
 
         CommandBuffer = commandBuffer;
         FrameSet = frameSet;
         View = view;
         Cascade = cascade;
         Frustum = frustum;
+        Detail = detail;
 
     }
 

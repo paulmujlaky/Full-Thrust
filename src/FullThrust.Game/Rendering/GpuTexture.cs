@@ -1,6 +1,8 @@
 using Brutal;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Assets;
+using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering;
 
@@ -9,6 +11,8 @@ public sealed class GpuTexture : IDisposable {
 
     private readonly ImageEx _image;
     private readonly ImageViewEx _view;
+
+    public GpuTexture(GpuUploader uploader, CookedTexture texture) : this(uploader, texture.Name, Format(texture.Encoding), BlockCompression.Bc7BlockBytes, texture.Load(), texture.Width, texture.Height, texture.MipLevels, layers: 0) { }
 
     public GpuTexture(GpuUploader uploader, string name, ReadOnlySpan<byte> rgba, int width, int height, bool srgb, int layers = 0) {
 
@@ -61,7 +65,7 @@ public sealed class GpuTexture : IDisposable {
         });
 
         _image = image;
-        _view = image.CreateImageView(VkImageViewType._2DArray, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+        _view = image.CreateImageView(layers > 0 ? VkImageViewType._2DArray : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
 
         var staging = uploader.Stage(levels).VkBuffer;
         var cmd = uploader.Commands;
@@ -90,6 +94,14 @@ public sealed class GpuTexture : IDisposable {
         Barrier(cmd, image.VkImage, 0, MipLevels, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.TransferWriteBit, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.FragmentShaderBit);
 
     }
+
+    private static VkFormat Format(TextureEncoding encoding) => encoding switch {
+
+        TextureEncoding.Bc5 => VkFormat.Bc5UNormBlock,
+        TextureEncoding.Bc7Srgb => VkFormat.Bc7SRGBBlock,
+        _ => VkFormat.Bc7UNormBlock,
+
+    };
 
     public int MipLevels { get; }
 

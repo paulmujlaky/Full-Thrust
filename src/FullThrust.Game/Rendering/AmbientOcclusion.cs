@@ -88,6 +88,11 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
     public RenderStage Stage => RenderStage.AfterDepth;
 
+    // Directions searched round each pixel, and steps along each.
+    public int Directions { get; set; } = 3;
+
+    public int Steps { get; set; } = 6;
+
     // Stays on so the occlusion image is always valid to sample; Active switches the effect.
     public bool Enabled { get; set; } = true;
 
@@ -157,7 +162,7 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
                 Projection = new float4(projection.X.X, MathF.Abs(projection.Y.Y), projection.W.Z, 0),
                 Params = new float4(Radius, Falloff, Power, MaxRadiusPixels),
-                Size = new int4(frame.Extent.Width, frame.Extent.Height, 0, 0),
+                Size = new int4(frame.Extent.Width, frame.Extent.Height, Directions, Steps),
 
             };
 

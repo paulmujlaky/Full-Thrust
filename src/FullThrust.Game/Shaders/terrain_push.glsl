@@ -1,5 +1,5 @@
 // Mirrors TerrainPush in Terrain/TerrainRenderer.cs.
-layout(push_constant) uniform Push {
+struct TerrainChunk {
 
     mat4 model;
 
@@ -9,13 +9,30 @@ layout(push_constant) uniform Push {
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     vec4 center;
 
-    // x: the body's slot in the terrain material uniforms, with the detail page in bits 8-19; y: baked tile layer, -1 for none; z: levels between the tile and the chunk; w: the tile's texel size in metres, as float bits.
+    // x: the body's slot in the terrain material uniforms, with the detail page in bits 8-19; y: the chunk's place among those drawn; z: its first vertex.
     ivec4 body;
 
     // x, y: camera distances between which a vertex slides from its own level's surface onto its parent's; z: the body's radius in metres; w: metres between the chunk's vertices.
     vec4 morph;
 
-} pc;
+};
+
+#ifdef TERRAIN_DEFERRED
+
+// The chunk under this pixel.
+TerrainChunk pc;
+
+#else
+
+layout(push_constant) uniform Push {
+
+    TerrainChunk chunk;
+
+} push;
+
+#define pc push.chunk
+
+#endif
 
 // 0 near the camera, 1 where the next coarser level takes over, so neighbouring levels always meet.
 float TerrainMorph(vec3 position) {

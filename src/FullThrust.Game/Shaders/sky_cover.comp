@@ -1,0 +1,36 @@
+#version 450
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D target;
+
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    int size = imageSize(target).y;
+
+    if (frame.cloudShell.w <= 0.0 || any(greaterThanEqual(texel, ivec2(size)))) {
+
+        return;
+
+    }
+
+    float width;
+    vec3 up = GroundMapDirection(SkyCoverMap(), frame.cloudShell.w, (vec2(texel) + 0.5) / float(size) * 2.0 - 1.0, 2.0 / float(size), width);
+
+    // Halfway up the layer, where the light that reaches the ground crosses it.
+    vec3 body = QuaternionRotate(frame.cloudRotation, up * (0.5 * (frame.cloudShell.w + frame.cloudWeather.x)));
+    vec4 systems = WeatherSystems(body);
+    vec4 storm = StormSystems(body);
+
+    imageStore(target, texel, vec4(OvercastAmount(systems, storm), OvercastDiffuse(systems, storm), clamp(storm.g * 0.55 + storm.b * 0.4, 0.0, 1.0), max(systems.a, storm.r * 0.9)));
+
+    vec3 coord = body * frame.cloudWeather.z + vec3(frame.cloudWeather.w, 0.0, 0.0);
+    float billow = textureLod(cloudNoise, coord, log2(max(width * frame.cloudWeather.z * float(textureSize(cloudNoise, 0).x), 1.0))).r;
+    float cover = max(systems.a, max(storm.r * 0.9, storm.g));
+
+    imageStore(target, texel + ivec2(size, 0), vec4(clamp(cover * frame.cloudWeather.y * (0.7 + 0.6 * billow), 0.0, 1.0), 0.0, 0.0, 0.0));
+
+}

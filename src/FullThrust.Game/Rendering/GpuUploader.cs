@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Brutal;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
@@ -7,12 +8,15 @@ namespace FullThrust.Game.Rendering;
 // Load-time uploads into device-local memory: record, submit and wait. Never used per frame.
 public sealed class GpuUploader : IDisposable {
 
+    private const long MaxStaged = 256L << 20;
+
     private readonly VulkanContext _context;
     private readonly VkCommandPool _pool;
     private readonly CommandBuffer[] _cmd = new CommandBuffer[1];
     private readonly VkFence _fence;
 
     private readonly List<BufferEx> _staging = [];
+    private long _staged;
 
     private bool _recording;
 
@@ -55,8 +59,18 @@ public sealed class GpuUploader : IDisposable {
 
     }
 
-    // The returned buffer lives until Flush completes.
+    // The returned buffer lives until Flush completes; a long run of uploads is flushed in stretches, so staging never piles up.
     public BufferEx Stage<T>(ReadOnlySpan<T> data) where T : unmanaged {
+
+        var bytes = (long)data.Length * Unsafe.SizeOf<T>();
+
+        if (_staged > 0 && _staged + bytes > MaxStaged) {
+
+            Flush();
+
+        }
+
+        _staged += bytes;
 
         var buffer = Device.CreateBuffer(new BufferEx.CreateInfo {
 
@@ -122,6 +136,7 @@ public sealed class GpuUploader : IDisposable {
         }
 
         _staging.Clear();
+        _staged = 0;
 
     }
 

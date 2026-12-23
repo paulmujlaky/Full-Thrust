@@ -47,7 +47,7 @@ public sealed class DebugLinePass : IRenderPass {
 
         try {
 
-            _pipeline = CreatePipeline(renderPass, vertexShader, fragmentShader);
+            _pipeline = CreatePipeline(renderPass, vertexShader, fragmentShader, shaders.PipelineCache);
 
         } finally {
 
@@ -86,7 +86,7 @@ public sealed class DebugLinePass : IRenderPass {
 
     }
 
-    private unsafe VkPipeline CreatePipeline(VkRenderPass renderPass, VkShaderModule vertexShader, VkShaderModule fragmentShader) {
+    private unsafe VkPipeline CreatePipeline(VkRenderPass renderPass, VkShaderModule vertexShader, VkShaderModule fragmentShader, VkPipelineCache cache) {
 
         var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
 
@@ -142,7 +142,7 @@ public sealed class DebugLinePass : IRenderPass {
 
         };
 
-        var pipeline = _device.CreateGraphicsPipeline(default, new VkGraphicsPipelineCreateInfo {
+        var pipeline = _device.CreateGraphicsPipeline(cache, new VkGraphicsPipelineCreateInfo {
 
             StageCount = 2,
             Stages = stages,
@@ -159,8 +159,6 @@ public sealed class DebugLinePass : IRenderPass {
             Subpass = 0,
 
         }, null);
-
-
 
         return pipeline;
 

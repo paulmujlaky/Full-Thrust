@@ -2,7 +2,7 @@
 
 #include "common.glsl"
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 
 layout(set = 1, binding = 0, rgba16f) uniform writeonly image3D target;
 layout(set = 1, binding = 1, rgba16f) uniform writeonly image2D shafts;
@@ -31,17 +31,54 @@ const float ShaftDeepening = 0.35;
 // Share of the weather map's mean cloud shadow the haze takes.
 const float CoarseShaftShare = 0.75;
 
-// One thread per screen column marches its view ray once, storing in-scattering and mean transmittance at each slice end.
+// Mirrors AerialSlices in AtmosphereRenderer.cs.
+const int Slices = 64;
+const int Parts = 4;
+const int PartSlices = Slices / Parts;
+
+// Each stretch's own integral at every slice's end: luminance, then transmittance split over both.
+shared vec4 stretchLight[16][Slices];
+shared vec2 stretchClear[16][Slices];
+shared vec3 stretchLost[16][Parts];
+
+struct Integral {
+
+    vec3 luminance;
+    vec3 transmittance;
+
+};
+
+Integral StretchAt(uint cell, int slice) {
+
+    vec4 light = stretchLight[cell][slice];
+
+    return Integral(light.rgb, vec3(light.a, stretchClear[cell][slice]));
+
+}
+
+// A far stretch seen through a near one.
+Integral Behind(Integral near, Integral far) {
+
+    return Integral(near.luminance + near.transmittance * far.luminance, near.transmittance * far.transmittance);
+
+}
+
+float SliceEnd(int slice) {
+
+    float s = float(slice + 1) / float(Slices);
+
+    return frame.aerialPerspective.x * s * s;
+
+}
+
+// Four threads per screen column each march a stretch of its view ray, then join them, storing in-scattering and mean transmittance at each slice end. One thread's march was a single long chain of lookups with most of the GPU waiting on it.
 void main() {
 
     ivec3 size = imageSize(target);
     ivec2 column = ivec2(gl_GlobalInvocationID.xy);
-
-    if (any(greaterThanEqual(column, size.xy))) {
-
-        return;
-
-    }
+    uint cell = gl_LocalInvocationID.y * 4u + gl_LocalInvocationID.x;
+    int part = int(gl_LocalInvocationID.z);
+    int first = part * PartSlices;
 
     vec2 ndc = (vec2(column) + 0.5) / vec2(size.xy) * 2.0 - 1.0;
     vec3 direction = ViewDirection(ndc);
@@ -79,14 +116,11 @@ void main() {
 
     vec3 lost = vec3(0.0);
     vec2 shadow = BodyShadow(origin, direction, sunDirection);
-    float start = 0.0;
-    vec3 luminance = vec3(0.0);
-    vec3 transmittance = vec3(1.0);
+    float start = first > 0 ? SliceEnd(first - 1) : 0.0;
 
-    for (int k = 0; k < size.z; k++) {
+    for (int k = first; k < first + PartSlices; k++) {
 
-        float s = float(k + 1) / float(size.z);
-        float end = maxDistance * s * s;
+        float end = SliceEnd(k);
 
         float a = max(start, enter);
         float b = min(end, far);
@@ -106,7 +140,7 @@ void main() {
                 vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
                 // The shadow map only where the steps resolve its clouds, the smooth weather map everywhere else, so what the haze shows never hangs on where the samples fall.
                 float fine = (1.0 - smoothstep(FineShadowStart, FineShadowEnd, t)) * (1.0 - smoothstep(FineShadowStep, 2.0 * FineShadowStep, dt));
-                float clouded = mix(CloudShadow(p + frame.atmosphereCenter.xyz, 1.0 - fine), 1.0, smoothstep(ShadowFadeStart, ShadowFadeEnd, t));
+                float clouded = t < ShadowFadeEnd ? mix(CloudShadow(p + frame.atmosphereCenter.xyz, 1.0 - fine), 1.0, smoothstep(ShadowFadeStart, ShadowFadeEnd, t)) : 1.0;
 
                 // The shadow map's crisp shadows deepened past its soft value, so crepuscular beams read through the haze over land and sea; the sky's share of it comes from these same steps. The weather map's shadow is only the clouds' mean, spread over whole stretches of air: drawn in full, the sky beside the sun sank into a broad dark wedge.
                 clouded = max(clouded - ShaftDeepening * fine * (1.0 - clouded), 0.0);
@@ -120,25 +154,59 @@ void main() {
 
         }
 
-        if (ground > start) {
-
-            // A surface reads between two slices by its depth. The slice the ground ends in is stored drawn out past it, so that the reading at the ground's own depth is the whole integral: held at the ground's value instead, every slice showed as a ring of thin haze across land and sea.
-            float reached = k == 0 ? ground / end : sqrt(ground / maxDistance) * float(size.z) - float(k);
-            float share = ground < end ? 1.0 / max(reached, 0.1) : 1.0;
-
-            luminance += (result.luminance - luminance) * share;
-            transmittance = max(transmittance + (result.transmittance - transmittance) * share, vec3(0.0));
-
-        }
-
-        imageStore(target, ivec3(column, k), vec4(luminance, dot(transmittance, vec3(1.0 / 3.0))));
-        imageStore(transmittanceTarget, ivec3(column, k), vec4(transmittance, 1.0));
-
+        stretchLight[cell][k] = vec4(result.luminance, result.transmittance.x);
+        stretchClear[cell][k] = result.transmittance.yz;
         start = end;
 
     }
 
+    stretchLost[cell][part] = lost;
+
+    barrier();
+
+    // What lies between the eye and each stretch.
+    Integral before[Parts];
+
+    before[0] = Integral(vec3(0.0), vec3(1.0));
+    lost = stretchLost[cell][0];
+
+    for (int i = 1; i < Parts; i++) {
+
+        before[i] = Behind(before[i - 1], StretchAt(cell, i * PartSlices - 1));
+        lost += before[i].transmittance * stretchLost[cell][i];
+
+    }
+
+    // The slice the ground ends in; those past it repeat it.
+    int last = ground < maxDistance ? clamp(int(ceil(sqrt(ground / maxDistance) * float(Slices))) - 1, 0, Slices - 1) : Slices;
+
+    for (int k = first; k < first + PartSlices; k++) {
+
+        int slice = min(k, last);
+        Integral air = Behind(before[slice / PartSlices], StretchAt(cell, slice));
+
+        if (slice == last) {
+
+            // A surface reads between two slices by its depth. The slice the ground ends in is stored drawn out past it, so that the reading at the ground's own depth is the whole integral: held at the ground's value instead, every slice showed as a ring of thin haze across land and sea.
+            Integral nearer = slice > 0 ? Behind(before[(slice - 1) / PartSlices], StretchAt(cell, slice - 1)) : before[0];
+            float reached = slice == 0 ? ground / SliceEnd(0) : sqrt(ground / maxDistance) * float(Slices) - float(slice);
+            float share = 1.0 / max(reached, 0.1);
+
+            air.luminance = nearer.luminance + (air.luminance - nearer.luminance) * share;
+            air.transmittance = max(nearer.transmittance + (air.transmittance - nearer.transmittance) * share, vec3(0.0));
+
+        }
+
+        imageStore(target, ivec3(column, k), vec4(air.luminance, dot(air.transmittance, vec3(1.0 / 3.0))));
+        imageStore(transmittanceTarget, ivec3(column, k), vec4(air.transmittance, 1.0));
+
+    }
+
     // The sky-view table knows nothing of clouds, so the sky subtracts what their shadows took from this column.
-    imageStore(shafts, column, vec4(lost, 0.0));
+    if (part == 0) {
+
+        imageStore(shafts, column, vec4(lost, 0.0));
+
+    }
 
 }

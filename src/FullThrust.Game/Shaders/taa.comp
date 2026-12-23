@@ -115,6 +115,9 @@ vec3 PreviousPlumePosition(vec3 direction, out float distance) {
 // Falloff of the reconstruction filter with squared distance in output pixels, close to a Blackman-Harris window one pixel wide: measured in render pixels it blurred each frame before history could sharpen it.
 const float FilterFalloff = 2.29;
 
+// The same across render pixels, for what history does not show yet: the sharp filter alone draws the render grid there.
+const float FreshFalloff = 1.2;
+
 // A render target smaller than the output is upscaled here: each output pixel gathers the jittered samples around it and takes this frame in by how close they landed.
 void main() {
 
@@ -141,6 +144,8 @@ void main() {
     vec3 squares = vec3(0.0);
     vec3 filtered = vec3(0.0);
     float weights = 0.0;
+    vec3 softened = vec3(0.0);
+    float softWeights = 0.0;
     float closest = 1e9;
     float nearest = 0.0;
     float shows = 1.0;
@@ -166,6 +171,11 @@ void main() {
 
             filtered += c * w;
             weights += w;
+
+            float wide = exp(-FreshFalloff * distance2 / (scale.x * scale.y));
+
+            softened += c * wide;
+            softWeights += wide;
             closest = min(closest, distance2);
 
             float depth = texelFetch(sceneDepth, tap, 0).r;
@@ -313,6 +323,12 @@ void main() {
     if (upscaling) {
 
         weight *= mix(0.25, 1.0, exp(-FilterFalloff * closest));
+
+        // History far outside this frame's neighbourhood shows something else: ground just bared from behind a hull.
+        float bared = smoothstep(1.5, 4.0, excess) * motion;
+
+        current = mix(current, softened / softWeights, bared);
+        weight = mix(weight, 0.8, bared);
 
     }
 

@@ -92,12 +92,17 @@ layout(set = 0, binding = 0) uniform Frame {
     // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered; w: frames rendered, wrapped.
     vec4 outputSize;
 
-    // x: 1 when the cloud march ran last frame, so cloudDistance holds what it saw; y: frames old its texels may be (interleaved, each is marched every fourth); z: time warp, simulated seconds per real second.
+    // x: 1 when the cloud march ran last frame, so cloudDistance holds what it saw; y: frames old its texels may be (more than one when interleaved); z: time warp, simulated seconds per real second.
     vec4 cloudCover;
 
     // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
     vec4 plumes[16];
     vec4 plumeCount;
+
+    // How the maps of ground_map.glsl lie round the eye: the point of the clouded body under it, w the metres over which their spacing holds; east there, w how many e-folds the sky cover map reaches; and north.
+    vec4 groundMapUp;
+    vec4 groundMapEast;
+    vec4 groundMapNorth;
 
 } frame;
 
@@ -254,6 +259,15 @@ bool CloudHiddenQuad(int body, vec3 world) {
 }
 #endif
 
+// Normal maps keep x and y alone.
+vec3 UnpackNormal(vec2 stored) {
+
+    vec2 n = stored * 2.0 - 1.0;
+
+    return vec3(n, sqrt(max(1.0 - dot(n, n), 0.0)));
+
+}
+
 // Screen-space motion in UV units from clip positions without jitter: this frame's and last frame's.
 vec2 ScreenVelocity(vec4 current, vec4 previous) {
 
@@ -290,8 +304,6 @@ vec3 AmbientIrradiance(vec3 p, vec3 n) {
     return mix(hemisphere, atmosphere, weight);
 
 }
-
-float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, float coverage);
 
 // Within the first distance of the camera a point shares its sky-view table; past the second it may lie under another sun, and the surface sky table gives the sky over its own ground.
 const float CameraSkyNear = 4000.0;
@@ -369,8 +381,7 @@ vec3 EnvironmentRadiance(vec3 p, vec3 direction, float roughness) {
         float far;
         if (length(relative) < frame.cloudShell.w && RaySphere(relative, direction, frame.cloudShell.w, near, far)) {
 
-            vec3 body = QuaternionRotate(frame.cloudRotation, relative + direction * far);
-            float cloud = CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y);
+            float cloud = CloudCoverAt(p + direction * far);
             float day = max(0.0, dot(up, frame.sunDirection.xyz));
             float visibility = (1.0 - roughness / 0.36) * smoothstep(horizon, horizon + 0.10, mu);
             sky = mix(sky, frame.sunIlluminance.rgb * (0.22 * day / PI), smoothstep(0.03, 0.55, cloud) * visibility);
@@ -536,11 +547,12 @@ bool LightShadowCoord(int index, vec3 p, vec3 normal, out vec4 coord) {
 
 }
 
+// Under a tenth of the darkest step a display shows, on a white surface.
 bool PointLightFaint(int index, float distanceSquared) {
 
     vec3 intensity = frame.lightIntensities[index].rgb;
 
-    return max(intensity.r, max(intensity.g, intensity.b)) * frame.exposure.x < 1e-6 * distanceSquared;
+    return max(intensity.r, max(intensity.g, intensity.b)) * frame.exposure.x < 1e-4 * distanceSquared;
 
 }
 
@@ -680,7 +692,7 @@ void CloudOvercast(vec3 p, vec3 n, vec3 sun, inout vec3 irradiance, inout vec3 s
     vec3 up = normalize(relative);
     // The shadow map looks along the sun, so once it is low the cloud it finds stands far off, or at night across the planet: the sky is greyed by the cloud overhead instead. Taken along the sun, far sea at night reflected a clear sky as a bright horizon line.
     float alongSun = smoothstep(0.1, 0.3, dot(up, frame.sunDirection.xyz));
-    float cover = mix(CloudCoverAbove(p), clamp(1.0 - CloudShadow(p), 0.0, 1.0), alongSun);
+    float cover = (alongSun < 1.0 ? CloudCoverAbove(p) * (1.0 - alongSun) : 0.0) + (alongSun > 0.0 ? clamp(1.0 - CloudShadow(p), 0.0, 1.0) * alongSun : 0.0);
     float skyView = 0.5 + 0.5 * dot(n, up);
     float daylight = max(dot(up, frame.sunDirection.xyz), 0.0);
     vec3 transmitted = sun * daylight * cover;
@@ -727,7 +739,10 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
 
     vec3 r = reflect(-v, reflectionNormal);
     vec3 irradiance = AmbientIrradiance(p, n);
-    vec3 sky = EnvironmentRadiance(p, r, roughness);
+
+    // The sky model is unfiltered, so rough lobes lean on its irradiance; past a point nothing else is left of a dielectric's faint reflection, and the sky is not worth looking up.
+    float mirrored = (1.0 - roughness) * (s.metallic > 0.0 ? 1.0 : 1.0 - smoothstep(0.7, 0.85, roughness));
+    vec3 sky = mirrored > 0.0 ? EnvironmentRadiance(p, r, roughness) : vec3(0.0);
 
     CloudOvercast(p, n, key, irradiance, sky);
 
@@ -735,8 +750,8 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
 
     irradiance *= eclipse;
 
-    // The sky model is unfiltered, so rough lobes lean on its irradiance; the probe's mips are filtered already.
-    sky = mix(sky, irradiance / PI, roughness) * eclipse;
+    // The probe's mips are filtered already.
+    sky = mix(irradiance / PI, sky, mirrored) * eclipse;
 
     float local = ProbeWeight(p) * s.probe;
 
@@ -773,13 +788,19 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
         float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
         vec3 pl = toLight * inversesqrt(max(dot(toLight, toLight), 1e-6));
 
+        // By day the floodlights round the pad add nothing past their own feet.
+        if (PointLightFaint(i, distanceSquared)) {
+
+            continue;
+
+        }
+
         // Unshadowed lights still cannot reach below the surface they skim, nor past the relief of rough ground.
         float skim = dot(s.geometricNormal, pl);
         float exposed = s.relief > 0.0 ? smoothstep(0.0, s.relief, skim) : step(0.0, skim);
         float reach = exposed * BeamWeight(i, pl);
 
-        // A plume tens of kilometres up adds nothing the display can show, so its shadow is not looked up either.
-        if (reach <= 0.0 || dot(n, pl) <= 0.0 || PointLightFaint(i, distanceSquared)) {
+        if (reach <= 0.0 || dot(n, pl) <= 0.0) {
 
             continue;
 
@@ -1128,16 +1149,6 @@ vec4 ClimateLayer1(vec3 body) {
 
 }
 
-float CloudWeather(sampler3D noise, vec3 body, float inverseScale, float drift, float coverage) {
-
-    vec3 coord = body * inverseScale + vec3(drift, 0.0, 0.0);
-    float cover = max(WeatherSystems(body).a, max(StormSystems(body).r * 0.9, StormSystems(body).g));
-    float billow = texture(noise, coord).r;
-
-    return clamp(cover * coverage * (0.7 + 0.6 * billow), 0.0, 1.0);
-
-}
-
 // Side of the square the cloud shadow map covers across the sunlight.
 const float CloudShadowExtent = 64000.0;
 const float CloudShadowFadeStart = 20000.0;
@@ -1266,7 +1277,7 @@ float CloudShadow(vec3 worldPosition, float blur) {
     float share = max(smoothstep(0.8, 1.0, edge), blur);
     float mapped = 1.0;
 
-    if (edge < 1.0) {
+    if (edge < 1.0 && share < 1.0) {
 
         vec4 texels = CloudShadowTexels(uv);
         float opacity = 1.0 - texels.r;
@@ -1293,8 +1304,7 @@ float CloudShadow(vec3 worldPosition, float blur) {
 
     }
 
-    vec3 body = QuaternionRotate(frame.cloudRotation, relative + frame.sunDirection.xyz * far);
-    float cover = smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
+    float cover = smoothstep(0.0, 0.5, CloudCoverAt(worldPosition + frame.sunDirection.xyz * far));
     // The weather map has no heights: fair-weather tops stand a tenth of the shell up, storm decks under half, and air above them stays lit.
     float tops = frame.cloudShell.w + (frame.cloudWeather.x - frame.cloudShell.w) * mix(0.1, 0.45, cover);
     float coarse = 1.0 - 0.85 * cover * (1.0 - smoothstep(tops - 0.3 * (tops - frame.cloudShell.w), tops, length(relative)));
@@ -1322,9 +1332,7 @@ float CloudCoverAbove(vec3 worldPosition) {
 
     }
 
-    vec3 body = QuaternionRotate(frame.cloudRotation, relative * (middle / max(r, 1.0)));
-
-    return smoothstep(0.0, 0.5, CloudWeather(cloudNoise, body, frame.cloudWeather.z, frame.cloudWeather.w, frame.cloudWeather.y));
+    return smoothstep(0.0, 0.5, CloudCoverAt(worldPosition));
 
 }
 

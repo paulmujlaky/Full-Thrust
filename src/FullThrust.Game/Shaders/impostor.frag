@@ -22,6 +22,9 @@ layout(location = 15) flat in vec3 vViewAxis;
 
 layout(location = 0) out vec4 outColor;
 
+// The depth prepass already settled which crown covers each pixel, so hidden ones are rejected before shading.
+layout(early_fragment_tests) in;
+
 #include "impostor_surface.glsl"
 
 // Same as ScatterAlbedo, for inputs named alike.
@@ -42,11 +45,8 @@ void main() {
     vec2 dx;
     vec2 dy;
 
-    if (!ImpostorCoverage(albedo, dx, dy)) {
-
-        discard;
-
-    }
+    // Only pixels the prepass covered get here; a coarse fragment asking again would drop its neighbours too.
+    ImpostorCoverage(albedo, dx, dy);
 
     vec4 packed = ImpostorBlend(impostorNormal, dx, dy) / max(albedo.a, 1e-3);
     vec3 color = albedo.rgb / max(albedo.a, 1e-3);
@@ -76,6 +76,7 @@ void main() {
         n = LeafNormal(n, v);
 
     }
+
     float shadow = SunShadow(p, n);
     vec3 radiance = ShadeSurface(s, p, n, v, shadow);
 

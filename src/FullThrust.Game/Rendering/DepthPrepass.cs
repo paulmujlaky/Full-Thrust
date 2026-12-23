@@ -15,7 +15,7 @@ public sealed class DepthPrepass : IRenderPass {
 
     public void Record(in FrameContext frame) {
 
-        var context = new DepthContext(frame.CommandBuffer, frame.FrameSet, DepthView.Camera, -1, Frustum.FromMatrix(frame.View * frame.Projection));
+        var context = new DepthContext(frame.CommandBuffer, frame.FrameSet, DepthView.Camera, -1, Frustum.FromMatrix(frame.View * frame.Projection), ViewDetail.ForCamera(frame));
 
         foreach (var caster in _casters) {
 

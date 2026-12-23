@@ -13,6 +13,13 @@ layout(location = 6) flat out vec3 vGlow;
 layout(location = 7) flat out vec3 vGlowDirection;
 layout(location = 8) flat out vec4 vOwn;
 
+// How much longer than wide it is.
+layout(location = 9) flat out float vStretch;
+
+// What the air between leaves of its light, and adds to it.
+layout(location = 10) flat out vec3 vClear;
+layout(location = 11) flat out vec3 vHaze;
+
 void main() {
 
     Puff puff = puffs.items[int(pc.params.x) + gl_InstanceIndex];
@@ -65,8 +72,16 @@ void main() {
     vAlbedoOpacity = vec4(puff.albedoOpacity.rgb, puff.albedoOpacity.a * cover);
     vLook = puff.look;
     vOwn = puff.glow;
+    vStretch = stretch;
     vCenterRadius = vec4(center, drawn);
-    vSun = KeyIlluminanceAt(center);
-    vAmbient = 0.5 * (AmbientIrradiance(center, frame.ambientUp.xyz) + AmbientIrradiance(center, -frame.ambientUp.xyz));
+
+    vec4 clip = frame.viewProjection * vec4(center, 1.0);
+    vec2 seenAt = clamp(clip.xy / max(clip.w, 1e-3) * 0.5 + 0.5, 0.0, 1.0) * frame.viewport.xy;
+
+    vClear = ApplyAerialPerspective(vec3(1.0), center, seenAt, 0.0);
+    vHaze = ApplyAerialPerspective(vec3(0.0), center, seenAt, 1.0);
+
+    vSun = KeyIlluminanceAt(center) * puff.light.x * CloudShadow(center);
+    vAmbient = 0.5 * puff.light.y * (AmbientIrradiance(center, frame.ambientUp.xyz) + AmbientIrradiance(center, -frame.ambientUp.xyz));
 
 }

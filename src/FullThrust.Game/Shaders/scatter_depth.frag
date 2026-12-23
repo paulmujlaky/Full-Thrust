@@ -16,6 +16,7 @@ layout(location = 11) in vec4 vPreviousClip;
 
 // Ignored by the shadow pass, which has no colour attachment.
 layout(location = 0) out vec2 outVelocity;
+layout(location = 1) out uint outGround;
 
 #include "scatter_surface.glsl"
 
@@ -30,5 +31,6 @@ void main() {
     }
 
     outVelocity = ScreenVelocity(vClip, vPreviousClip);
+    outGround = 0u;
 
 }
