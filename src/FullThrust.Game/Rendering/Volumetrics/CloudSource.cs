@@ -52,12 +52,8 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
     public int MarchSteps { get; set; } = 112;
 
+    // Fixed by the preset: shed while the GPU was slow, they lit and darkened every cloud on screen at once whenever a moving eye crossed the limit.
     public int SunSteps { get; set; } = 5;
-
-    // Steps towards the sun while the march is over its GPU budget: the first keep their places and the last spans the rest, so only light from deep inside coarsens.
-    public int BudgetSunSteps { get; set; } = 3;
-
-    public bool OverBudget { get; set; }
 
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
@@ -212,9 +208,8 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
         }
 
-        // Mirrors WeatherRenderer.WriteDrift.
         var time = _weather.Time;
-        var angle = clouds.WindSpeed * 1.6 * time / _nearestBody.Radius;
+        var angle = DriftAngle(clouds, _nearestBody.Radius);
         var step = angle - _driftAngle;
         var elapsed = time - _weatherTime;
 
@@ -224,6 +219,9 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
         _weatherTime = time;
 
     }
+
+    // Mirrors WeatherRenderer.WriteDrift.
+    private double DriftAngle(CloudData clouds, double radius) => clouds.WindSpeed * 1.6 * _weather.Time / radius;
 
     public void Collect(VolumeList volumes) {
 
@@ -243,10 +241,11 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
         var turn = body.RotationAt(_time) * doubleQuat.CreateFromAxisAngle(double3.UnitY, clouds.WeatherLongitudeDeg * Math.PI / 180);
         var rotation = new doubleQuat(-turn.X, -turn.Y, -turn.Z, turn.W);
+        var drifted = doubleQuat.CreateFromAxisAngle(double3.UnitY, -DriftAngle(clouds, body.Radius)) * rotation;
 
         return new VolumePrimitive {
 
-            Kind = new int4((int)VolumeKind.CloudLayer, MarchSteps, OverBudget ? Math.Min(BudgetSunSteps, SunSteps) : SunSteps, SunSteps),
+            Kind = new int4((int)VolumeKind.CloudLayer, MarchSteps, SunSteps, 0),
             Position = new float4(_origin.ToLocal(center), outer),
             Axis = new float4((float)rotation.X, (float)rotation.Y, (float)rotation.Z, (float)rotation.W),
             Medium = new float4(1, 1, 1, (float)clouds.Extinction),
@@ -256,6 +255,9 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
             // x: lift headroom over terrain, y: nominal base offset above inner shell radius (for low shelf clouds).
             Params2 = new float4(body.Terrain is not null ? (float)SurfaceClimateMap.MaxLift : 0, (float)ShelfDropBelowBase, (float)(1 / clouds.ShapeScale), (float)(1 / clouds.DetailScale)),
+
+            // Render-local axes to the frame that drifts with the layer.
+            Params3 = new float4((float)drifted.X, (float)drifted.Y, (float)drifted.Z, (float)drifted.W),
 
         };
 

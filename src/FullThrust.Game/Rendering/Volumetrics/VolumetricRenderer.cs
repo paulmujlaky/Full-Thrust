@@ -32,7 +32,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     public const int Capacity = 96;
 
     private const int GroupSize = 8;
-    private const int HeaderBytes = 16;
+    private const int HeaderBytes = 16 * (1 + CloudColumnMap.HeaderVectors);
 
     // Each frame keeps a tenth of the new march and nine tenths of the reprojected history.
     private const float NewFrameWeight = 0.1f;
@@ -84,6 +84,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private int _phase;
     private float4x4 _previousViewProjection;
     private double3 _previousOrigin;
+    private float4 _eye;
     private float3 _previousCraftPosition;
     private floatQuat _previousCraftRotation = floatQuat.Identity;
 
@@ -207,17 +208,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     // Pixels sharing each frame's one march, the resolve filling the others from history: 1 marches all, 2 every other in a checkerboard, 4 one of each 2x2 block.
     public int Interleave { get; set; } = 1;
 
-    // GPU milliseconds the march may take before the clouds shed sun steps, as above and inside storms; only the preset interleaves, as switching it with the eye's speed made the clouds' grain crawl and change.
-    public double BudgetMs { get; set; }
-
-    // The march's measured GPU time, fed each frame by whoever owns the profiler.
-    public double MeasuredMs { get; set; }
-
-    public bool OverBudget => _overBudget;
-
-    private bool _overBudget;
-    private int _budgetHold;
-
     public VolumeNoise Noise => _noise;
 
     // Emitters add lights while collecting; they reach shaders in the next frame's uniforms.
@@ -244,6 +234,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         Lights.Fill(ref uniforms, enabled);
+        _eye = uniforms.CameraPosition;
         uniforms.VolumeBody = new float4(GroundBody, Scale, 0, 0);
 
         // Uniforms are written before the frame records, so this says whether the march ran in the frame before, and how many frames old its texels may be.
@@ -414,8 +405,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         }
 
-        DescribeColumns(frame);
-        UpdateBudget();
+        DescribeColumns(frame, MemoryMarshal.Cast<byte, float4>(bytes[16..HeaderBytes]));
 
         var across = Interleave > 1 ? 2 : 1;
         var down = Interleave > 2 ? 2 : 1;
@@ -459,7 +449,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     }
 
     // Only the nearest layer is ever marched: a further body's clouds are far enough off to be drawn as a sheet.
-    private void DescribeColumns(in FrameContext frame) {
+    private void DescribeColumns(in FrameContext frame, Span<float4> header) {
 
         VolumePrimitive? nearest = null;
 
@@ -475,7 +465,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         if (nearest is { } layer) {
 
-            _columns.Update(frame, layer);
+            _columns.Update(frame, layer, _eye, header);
 
         }
 
@@ -512,41 +502,6 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
         var t = 2 * float3.Cross(axis, v);
 
         return v + q.W * t + float3.Cross(axis, t);
-
-    }
-
-    // A march with fewer sun steps costs about this share of a full one, which says whether a full march would fit again.
-    private const double SunShedCostShare = 0.8;
-
-    // Frames each budget decision holds, so the smoothed timing settles and the switch never flickers at the budget's edge.
-    private const int BudgetHoldFrames = 90;
-
-    private void UpdateBudget() {
-
-        if (BudgetMs <= 0) {
-
-            _overBudget = false;
-
-            return;
-
-        }
-
-        if (_budgetHold > 0) {
-
-            _budgetHold--;
-
-            return;
-
-        }
-
-        var over = _overBudget ? MeasuredMs / SunShedCostShare > BudgetMs * 0.85 : MeasuredMs > BudgetMs;
-
-        if (over != _overBudget) {
-
-            _overBudget = over;
-            _budgetHold = BudgetHoldFrames;
-
-        }
 
     }
 

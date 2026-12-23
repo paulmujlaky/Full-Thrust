@@ -26,12 +26,22 @@ layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 1) uniform sampler3D shapeNoise;
 layout(set = 1, binding = 2) uniform sampler3D detailNoise;
 
-// Four square tiles side by side, one for each part of a column and one for its rain.
+// Four square tiles side by side, one for each part of a column and one for its rain, and the grids of CloudColumnMap.cs under one another.
 layout(set = 1, binding = 9) uniform sampler2D cloudColumns;
+
+// Mirrors CloudColumnMap.cs.
+const int ColumnLevels = 9;
 
 layout(std430, set = 1, binding = 3) readonly buffer Volumes {
 
     ivec4 count;
+
+    // The axes of the plane the column grids lie in, which drifts with the clouds, and the middle of each. w: metres between the finest's points; how far from the eye it serves; log2 of the share of that at which it starts giving way.
+    vec4 columnUp;
+    vec4 columnEast;
+    vec4 columnNorth;
+    vec4 columnMiddles[ColumnLevels];
+
     VolumePrimitive items[];
 
 } volumes;
@@ -321,6 +331,12 @@ vec3 CloudDrifted(vec3 body) {
 
 }
 
+vec3 CloudUndrifted(vec3 drifted) {
+
+    return vec3(drifted.x * weather.shapeDrift.w + drifted.z * weather.detailDrift.w, drifted.y, drifted.z * weather.shapeDrift.w - drifted.x * weather.detailDrift.w);
+
+}
+
 struct CloudColumn {
 
     float cover;
@@ -503,39 +519,56 @@ float VolumePixelAngle() {
 
 }
 
-// How the baked columns lie round the eye. CloudColumnsRound finds it before any is looked up.
-GroundMap columnMap;
+// Where a point's column lies in the grids of CloudColumnMap.cs: in the one whose reach it is within, and how far that has given way to the next.
+struct ColumnSpot {
 
-void CloudColumnsRound(VolumePrimitive v) {
+    vec2 near;
+    vec2 far;
+    float share;
 
-    // Past where a pixel spans whole heaps the layer is a sheet and nothing is marched.
-    float reach = clamp(0.4 / (v.params2.z * VolumePixelAngle()), 600000.0, 0.8 * frame.cloudShell.w);
+};
 
-    columnMap = GroundMapReaching(reach);
+vec2 CloudColumnGrid(vec2 plane, float level) {
 
-}
+    float size = float(textureSize(cloudColumns, 0).x / 4);
+    vec2 uv = (plane - volumes.columnMiddles[int(level)].xy) / (volumes.columnUp.w * exp2(level) * size) + 0.5;
 
-vec2 CloudColumnUv(vec3 p) {
+    uv = clamp(uv, 0.5 / size, 1.0 - 0.5 / size);
 
-    return GroundMapUv(columnMap, frame.cloudShell.xyz, frame.cloudShell.w, p);
-
-}
-
-vec4 CloudColumnTile(vec2 uv, float tile) {
-
-    float margin = 0.5 / float(textureSize(cloudColumns, 0).y);
-
-    return textureLod(cloudColumns, vec2((clamp(uv.x, margin, 1.0 - margin) + tile) * 0.25, uv.y), 0.0);
+    return vec2(uv.x * 0.25, (uv.y + level) / float(ColumnLevels));
 
 }
 
-// The column p stands in, as cloud_columns.comp found it this frame.
+// By distance from the eye alone, never where the grids happen to lie.
+ColumnSpot CloudColumnSpot(vec3 p) {
+
+    vec3 relative = p - frame.cloudShell.xyz;
+    vec2 plane = vec2(dot(relative, volumes.columnEast.xyz), dot(relative, volumes.columnNorth.xyz)) * (2.0 * frame.cloudShell.w / (length(relative) + dot(relative, volumes.columnUp.xyz)));
+
+    float grid = clamp(log2(max(distance(p, frame.cameraPosition.xyz) / volumes.columnEast.w, 0.5)) + 1.0, 0.0, float(ColumnLevels - 1));
+    float level = floor(grid);
+    float share = smoothstep(1.0 + volumes.columnNorth.w, 1.0, grid - level);
+
+    return ColumnSpot(CloudColumnGrid(plane, level), CloudColumnGrid(plane, min(level + 1.0, float(ColumnLevels - 1))), share);
+
+}
+
+vec4 CloudColumnTile(ColumnSpot spot, float tile) {
+
+    vec2 corner = vec2(tile * 0.25, 0.0);
+    vec4 column = textureLod(cloudColumns, spot.near + corner, 0.0);
+
+    return spot.share > 0.0 ? mix(column, textureLod(cloudColumns, spot.far + corner, 0.0), spot.share) : column;
+
+}
+
+// The column p stands in, as cloud_columns.comp found it.
 CloudColumn CloudColumnMapped(vec3 p) {
 
-    vec2 uv = CloudColumnUv(p);
-    vec4 cover = CloudColumnTile(uv, 0.0);
-    vec4 heaps = CloudColumnTile(uv, 1.0);
-    vec4 storm = CloudColumnTile(uv, 2.0);
+    ColumnSpot spot = CloudColumnSpot(p);
+    vec4 cover = CloudColumnTile(spot, 0.0);
+    vec4 heaps = CloudColumnTile(spot, 1.0);
+    vec4 storm = CloudColumnTile(spot, 2.0);
 
     return CloudColumn(cover.r, cover.g, cover.b, cover.a, heaps.r, heaps.g, heaps.b, heaps.a, storm.r, storm.g, storm.b, storm.a);
 
@@ -912,7 +945,7 @@ VolumeSample Rain(VolumePrimitive v, vec3 p) {
     vec3 relative = p - v.params0.xyz;
     float r = length(relative);
     vec3 body = QuaternionRotate(v.axis, relative);
-    float lift = CloudColumnTile(CloudColumnUv(p), 0.0).a;
+    float lift = CloudColumnTile(CloudColumnSpot(p), 0.0).a;
 
     float top = v.params1.x + lift;
     float h = (r - v.params0.w) / (top - v.params0.w);
@@ -930,8 +963,9 @@ VolumeSample Rain(VolumePrimitive v, vec3 p) {
     vec3 source = body - (windBody - up * dot(windBody, up)) * below / fallRate;
 
     vec3 fallen = QuaternionRotate(vec4(-v.axis.xyz, v.axis.w), source) + v.params0.xyz;
-    vec4 falling = CloudColumnTile(CloudColumnUv(fallen), 3.0);
-    float core = CloudColumnTile(CloudColumnUv(fallen), 2.0).g;
+    ColumnSpot spot = CloudColumnSpot(fallen);
+    vec4 falling = CloudColumnTile(spot, 3.0);
+    float core = CloudColumnTile(spot, 2.0).g;
     float precipitation = falling.r * v.params1.y;
     float dustStorm = WeatherDustFraction();
 
@@ -1438,6 +1472,9 @@ vec3 CloudLight(VolumePrimitive v, CloudSky sky, vec3 p, float extinction, float
 
 }
 
+// Steps to the full reach towards the light. A march with fewer takes the first of them and stretches its last over the rest, which stays closer to the full light than fewer spread evenly.
+const int CloudSunSpacing = 5;
+
 // Optical depth from a cloud sample towards its key light: cubic spacing keeps the first step in the local billow scale, then skips fine billows on outer steps for speed.
 float CloudSunDepth(VolumePrimitive v, CloudColumn column, CloudSky sky, vec3 p) {
 
@@ -1448,8 +1485,6 @@ float CloudSunDepth(VolumePrimitive v, CloudColumn column, CloudSky sky, vec3 p)
     }
 
     int steps = max(v.kind.z, 1);
-    // Steps sit where the full count puts them even while the budget sheds some, the last stretching to the end: respaced, every self-shadow on screen moved when the budget switched.
-    int spacing = max(v.kind.w, steps);
     vec3 sun = sky.sunDirection;
     float footprint = volumeFootprint;
     bool savedBillows = cloudBillows;
@@ -1465,7 +1500,7 @@ float CloudSunDepth(VolumePrimitive v, CloudColumn column, CloudSky sky, vec3 p)
 
     for (int i = 0; i < steps; i++) {
 
-        float u = i == steps - 1 ? 1.0 : float(i + 1) / float(spacing);
+        float u = i == steps - 1 ? 1.0 : float(i + 1) / float(CloudSunSpacing);
         float t = reach * u * u * u;
 
         // Billows only shade their neighbours where a pixel can see them.
@@ -2000,8 +2035,6 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
 // Marches one primitive between enter and exit, adding to the running result. Luminance is before exposure.
 void MarchVolume(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
-
-    CloudColumnsRound(v);
 
     if (v.kind.x == VolumeShock) {
 

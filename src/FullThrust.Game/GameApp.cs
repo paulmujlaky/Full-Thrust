@@ -472,7 +472,6 @@ public sealed class GameApp : IDisposable {
         _clouds = new CloudSource(_bodies, _origin, _weather);
         CloudPresets.Apply(cloudQuality, _clouds);
         _volumetrics.Interleave = CloudPresets.Interleave(cloudQuality);
-        _volumetrics.BudgetMs = CloudPresets.MarchBudgetMs(cloudQuality);
         _volumetrics.RayBudget = CloudPresets.MarchRays(cloudQuality);
         _volumetrics.AddSource(_clouds);
 
@@ -845,17 +844,9 @@ public sealed class GameApp : IDisposable {
 
         if (_volumetrics is not null) {
 
-            _volumetrics.MeasuredMs = _renderer.PassMs(_volumetrics);
-
             var frameTime = _clock.FrameTime;
 
             _volumetrics.WarpRate = frameTime.RealDeltaTime > 0 ? frameTime.DeltaTime / frameTime.RealDeltaTime : 1;
-
-            if (_clouds is not null) {
-
-                _clouds.OverBudget = _volumetrics.OverBudget;
-
-            }
 
         }
 

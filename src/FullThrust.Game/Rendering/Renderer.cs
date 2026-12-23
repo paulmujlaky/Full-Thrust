@@ -133,15 +133,6 @@ public sealed class Renderer : IDisposable {
 
     public IReadOnlyList<IRenderPass> Passes => _passes;
 
-    // Smoothed GPU milliseconds of a pass over recent frames, or zero for one not profiled.
-    public double PassMs(IRenderPass pass) {
-
-        var index = _passes.IndexOf(pass);
-
-        return index >= 0 && index < GpuProfiler.MaxScopes ? Profiler.ScopeMs(index) : 0;
-
-    }
-
     public long FramesRendered { get; private set; }
 
     // Shaders see the frame count wrapped here, a multiple of every dither cycle and exact in a float.

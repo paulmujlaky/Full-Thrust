@@ -27,8 +27,7 @@ public static class CloudPresets {
 
         };
 
-        clouds.SunSteps = quality == CloudQuality.Low ? 3 : quality == CloudQuality.Medium ? 4 : 5;
-        clouds.BudgetSunSteps = Math.Max(clouds.SunSteps - 2, 2);
+        clouds.SunSteps = quality == CloudQuality.High ? 5 : 3;
 
     }
 
@@ -41,15 +40,6 @@ public static class CloudPresets {
 
     };
 
-    // GPU milliseconds past which medium and high shed sun steps until the view gets cheaper: storm tops and anvils from inside cost several times a fair sky.
-    public static double MarchBudgetMs(CloudQuality quality) => quality switch {
-
-        CloudQuality.High => 4.0,
-        CloudQuality.Medium => 2.4,
-        _ => 0,
-
-    };
-
     // Rays a full march may cast: past this, large screens march at a third or a quarter of their resolution instead of half, so the cost stops growing with the pixels.
     public static int MarchRays(CloudQuality quality) => quality switch {
 
@@ -59,12 +49,12 @@ public static class CloudPresets {
 
     };
 
-    // Points across the map of cloud columns the march reads its wide fields from.
+    // Points across each grid of cloud columns the march reads its wide fields from: 75 m apart in the finest at medium.
     public static int ColumnSize(CloudQuality quality) => quality switch {
 
-        CloudQuality.High => 1024,
+        CloudQuality.High => 640,
         CloudQuality.Medium => 512,
-        _ => 384,
+        _ => 320,
 
     };
 
