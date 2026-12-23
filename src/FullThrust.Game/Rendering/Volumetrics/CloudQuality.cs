@@ -58,13 +58,14 @@ public static class CloudPresets {
 
     };
 
+    // Texels across the cloud shadow map, in whole strips of CloudShadowMap: 125 m apart at medium.
     public static int ShadowSize(CloudQuality quality) {
 
         return quality switch {
 
-            CloudQuality.High => 512,
-            CloudQuality.Medium => 384,
-            _ => 256,
+            CloudQuality.High => 768,
+            CloudQuality.Medium => 512,
+            _ => 384,
 
         };
 

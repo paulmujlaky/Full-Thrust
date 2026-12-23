@@ -1787,14 +1787,22 @@ void CloudSheet(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 }
 
 
-// Halvings that put a cloud's first sample on its skin after a coarse step through clear air.
-const int CloudSeekRounds = 2;
+// How closely a march finds a cloud's skin after a coarse step through clear air, in pixels across the ray and in metres.
+const float CloudSkinPixels = 2.0;
+const float CloudSkinFinest = 12.0;
+
+// Optical depth, and metres, a march may cross before it traces the sun again.
+const float CloudSunStretch = 0.8;
+const float CloudSunReach = 250.0;
+
+// Light still getting through where a march stops.
+const float CloudOpaque = 0.05;
 
 // Climb and run after which a march finds its sun and sky again: a low sun dims by several per cent over a hundred metres of height, but hardly at all over kilometres of ground.
 const float CloudSkyRise = 150.0;
 const float CloudSkyReach = 4000.0;
 
-// Clouds: strides probe for cloud and skip clear air, fine steps take over inside it, and the sun is traced from every sample the eye still sees into, every third deeper in. Where a ray starts within its first step changes every frame, so the resolve averages the steps away instead of the eye seeing them crawl.
+// Clouds: strides probe for cloud and skip clear air, then every sample is placed from the cloud's own skin, so what a pixel shows hangs on the cloud and not on where the ray's steps happened to fall. Only the search for the skin starts at a new offset every frame, for the resolve to average away the wisps it steps over.
 void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, float exit, float jitter, inout VolumeResult result) {
 
     const int Stride = 4;
@@ -1821,7 +1829,6 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     float sunDepth = 0.0;
     vec3 lastLight = vec3(0.0);
     VolumeSample last = VolumeSample(0.0, vec3(0.0));
-    int sinceSun = 2;
     int clear = Stride;
     int lit = 0;
     float lastExtinction = 0.0;
@@ -1839,10 +1846,17 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
     vec3 lamps = vec3(0.0);
     vec3 lampsAt = vec3(1e30);
 
-    // Rounds of halving left while seeking a cloud's skin (-1: back at the nearest hit), and the stretch it lies in.
-    int seek = 0;
+    // The stretch a cloud's skin lies in while the march seeks it.
+    bool seeking = false;
     float seekLo = 0.0;
     float seekHi = 0.0;
+
+    // The longest the next step may be: from a cloud's skin inward each doubles the last, as the thin rim says nothing of how dense the cloud behind it is.
+    float longest = 1e30;
+
+    // Optical depth crossed since the sun was last traced, and where that was.
+    float crossed = 1e30;
+    float sunAt = 0.0;
 
     for (int i = 0; i < budget + 128 && t < exit && lit < budget; i++) {
 
@@ -1876,7 +1890,6 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
             }
 
             clear = 0;
-            clearStep = 0.0;
             p = origin + direction * t;
             column = CloudColumnMapped(p);
 
@@ -1884,63 +1897,71 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         VolumeSample s = CloudDensity(v, column, p);
         float sampleAt = t;
-        float dt = fine;
+        float skin = max(t * pixelAngle * CloudSkinPixels, CloudSkinFinest);
         bool hit = s.extinction > 1e-6;
+        bool visible = result.transmittance > 0.15;
 
-        // First hit after a coarse clear step bisects back onto the cloud skin so entry stays within one mean free path without ray-step slices. The march's own next samples do the halving, so the cloud is read from one place in the shader.
-        if (seek > 0) {
+        // The first hit after a coarse clear step halves its way back to the cloud's skin. The march's own next samples do the halving, so the cloud is read from one place in the shader.
+        if (seeking) {
 
             seekHi = hit ? t : seekHi;
             seekLo = hit ? seekLo : t;
-            seek--;
 
-            if (seek > 0 || !hit) {
+            if (seekHi - seekLo > skin) {
 
-                // Halve again, or go back to the nearest sample known to be in cloud.
-                t = seek > 0 ? 0.5 * (seekLo + seekHi) : seekHi;
-                seek = seek > 0 ? seek : -1;
+                t = 0.5 * (seekLo + seekHi);
 
                 continue;
 
             }
 
-            dt = min(seekHi - seekLo, plain);
+            seeking = false;
+            clearStep = 0.0;
 
-        } else if (seek < 0) {
+            // Ended just outside, it goes back to the nearest sample known to be in cloud.
+            if (!hit) {
 
-            seek = 0;
-            dt = min(seekHi - seekLo, plain);
+                t = seekHi;
 
-        } else if (lastExtinction <= 1e-6 && hit && clearStep > 24.0 && result.transmittance > 0.15) {
+                continue;
+
+            }
+
+        } else if (lastExtinction <= 1e-6 && hit && clearStep > skin && visible) {
 
             seekLo = t - clearStep;
             seekHi = t;
-            seek = CloudSeekRounds;
+            seeking = true;
             t = 0.5 * (seekLo + seekHi);
 
             continue;
 
         }
 
-        // The first sample in a cloud stands for no more than its skin, or its light would come from deeper the further off the cloud is.
-        if (lastExtinction <= 1e-6 && s.extinction > 1e-6) {
+        float dt = min(fine, longest);
 
-            dt = min(dt, SkinStep(s.extinction, sampleAt, pixelAngle));
-
-        }
-
-        t = sampleAt + dt;
-
-        if (s.extinction <= 1e-6) {
+        if (!hit) {
 
             clear++;
             lastExtinction = 0.0;
             clearStep = dt;
-            sinceSun = 2;
+            longest = 1e30;
+            crossed = 1e30;
+            t = sampleAt + dt;
 
             continue;
 
         }
+
+        // The first sample in a cloud stands for no more than its skin, or its light would come from deeper the further off the cloud is.
+        if (lastExtinction <= 1e-6) {
+
+            dt = min(dt, min(SkinStep(s.extinction, sampleAt, pixelAngle), visible ? skin : dt));
+
+        }
+
+        longest = 2.0 * dt;
+        t = sampleAt + dt;
 
         float above = cloudAbove;
         float core = cloudCore;
@@ -1971,13 +1992,12 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         }
 
-        // Every sample traces its own sun while the cloud still shows: borrowing a neighbour's put bright and dark specks wherever each frame's offset made it borrow.
-        int sunCadence = result.transmittance > 0.35 ? 1 : 3;
-
-        if (sinceSun >= sunCadence) {
+        // Traced by how much cloud the ray has crossed, less often the less of it the eye still sees.
+        if (crossed > CloudSunStretch / max(result.transmittance, 0.25) || sampleAt - sunAt > max(CloudSunReach, 2.5 * plain)) {
 
             sunDepth = CloudSunDepth(v, column, sky, p);
-            sinceSun = 0;
+            sunAt = sampleAt;
+            crossed = 0.0;
 
         }
 
@@ -1986,7 +2006,6 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         clear = 0;
         clearStep = 0.0;
-        sinceSun++;
         lit++;
 
         // Flash glow changes over the channel's kilometres, so it is found again only after the march moves a hundred and fifty metres.
@@ -2011,9 +2030,14 @@ void MarchCloud(VolumePrimitive v, vec3 origin, vec3 direction, float enter, flo
 
         lastExtinction = s.extinction;
 
-        // The cloud a march stops in goes on past it: kept, the last per cent let the sun's disc, a million times the sky, shine through overcast.
-        if (result.transmittance < 0.02) {
+        // Until it is traced again, the light's path grows or shrinks by the cloud just crossed along it.
+        crossed += s.extinction * dt;
+        sunDepth = max(sunDepth - s.extinction * dt * cosTheta, 0.0);
 
+        // The cloud a march stops in goes on past it, lit as its last sample was: kept, the last of the light let the sun's disc, a million times the sky, shine through overcast.
+        if (result.transmittance < CloudOpaque) {
+
+            AccumulateSample(s, lastLight, v.medium.rgb, t, 1e6, result);
             result.transmittance = 0.0;
 
             return;

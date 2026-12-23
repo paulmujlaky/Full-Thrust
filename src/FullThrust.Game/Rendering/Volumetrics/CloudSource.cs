@@ -16,6 +16,9 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
     private const double StormShellThickness = 12400;
     private const double ShelfDropBelowBase = 320;
 
+    // Weather seconds a frame may take before Hurried: well past a slow frame's own length, so only time warp counts.
+    private const double StripStep = 0.25;
+
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
     private readonly WeatherSystem _weather;
@@ -104,6 +107,9 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
     public double HeightAbove => _heightAbove;
 
     public VolumePrimitive Nearest => _nearest;
+
+    // Whether the weather moved on too far since last frame for maps of it to be refreshed a strip at a time.
+    public bool Hurried { get; private set; } = true;
 
     public void Update(double3 camera, double universalTime) {
 
@@ -203,6 +209,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
             _driftAngle = double.NaN;
             _driftStep = 0;
             _weatherStep = 0;
+            Hurried = true;
 
             return;
 
@@ -215,6 +222,7 @@ public sealed class CloudSource : IVolumeSource, IFrameUniformsWriter {
 
         _driftStep = double.IsFinite(step) && Math.Abs(step) < 0.02 ? (float)step : 0;
         _weatherStep = double.IsFinite(elapsed) && elapsed >= 0 && elapsed < 3600 ? (float)elapsed : 0;
+        Hurried = !(elapsed >= 0 && elapsed < StripStep);
         _driftAngle = angle;
         _weatherTime = time;
 

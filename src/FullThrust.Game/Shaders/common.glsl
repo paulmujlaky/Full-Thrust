@@ -1154,8 +1154,8 @@ const float CloudShadowExtent = 64000.0;
 const float CloudShadowFadeStart = 20000.0;
 const float CloudShadowFadeEnd = 40000.0;
 
-// Centre of the cloud shadow map with u and v across the sunlight, snapped to whole texels so shadows hold still as the camera moves.
-vec3 CloudShadowCenter(out vec3 u, out vec3 v) {
+// Axes of the plane across the sunlight that the cloud shadow map lies in.
+void CloudShadowAxes(out vec3 u, out vec3 v) {
 
     vec3 sun = frame.sunDirection.xyz;
     vec3 side = abs(sun.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -1163,36 +1163,19 @@ vec3 CloudShadowCenter(out vec3 u, out vec3 v) {
     u = normalize(cross(sun, side));
     v = cross(sun, u);
 
-    // Counted from a point on the turning ground, not the planet's centre, so the grid neither slides under the clouds nor loses float precision.
-    vec3 camera = frame.cameraPosition.xyz - frame.groundAnchor.xyz;
-    float texel = CloudShadowExtent / float(textureSize(cloudShadowMap, 0).x);
-    vec2 snapped = floor(vec2(dot(camera, u), dot(camera, v)) / texel) * texel;
-
-    return frame.groundAnchor.xyz + u * snapped.x + v * snapped.y;
-
 }
 
-// Share of the cloud shadow map's warp that is linear; the rest is quadratic, so texels near the camera are this fraction of a uniform map's.
-const float CloudShadowWarp = 0.1;
-
-// Metres from the map's centre, as a fraction of its half-width, for a texture coordinate in [-1, 1]: fine texels under the camera, coarse ones far out.
-vec2 CloudShadowUnwarp(vec2 s) {
-
-    return s * (CloudShadowWarp + (1.0 - CloudShadowWarp) * abs(s));
-
-}
-
+// Where a point falls in that plane, in widths of the map: it repeats across the ground, so each texel stays on its own spot until the camera leaves it half a map behind. Counted from a point on the turning ground, or the clouds' shadows would slide through the texels.
 vec2 CloudShadowUv(vec3 worldPosition) {
 
     vec3 u;
     vec3 v;
-    vec3 offset = worldPosition - CloudShadowCenter(u, v);
-    vec2 reach = vec2(dot(offset, u), dot(offset, v)) / (0.5 * CloudShadowExtent);
 
-    // Inverse of CloudShadowUnwarp.
-    vec2 s = (sqrt(CloudShadowWarp * CloudShadowWarp + 4.0 * (1.0 - CloudShadowWarp) * abs(reach)) - CloudShadowWarp) / (2.0 * (1.0 - CloudShadowWarp));
+    CloudShadowAxes(u, v);
 
-    return sign(reach) * s * 0.5 + 0.5;
+    vec3 offset = worldPosition - frame.groundAnchor.xyz;
+
+    return vec2(dot(offset, u), dot(offset, v)) / CloudShadowExtent;
 
 }
 
@@ -1273,7 +1256,8 @@ float CloudShadow(vec3 worldPosition, float blur) {
     vec2 uv = CloudShadowUv(worldPosition);
     // Far away the map's texels alias against grazing surfaces such as glittering water, so the smooth weather map takes over.
     float distant = smoothstep(CloudShadowFadeStart, CloudShadowFadeEnd, length(worldPosition - frame.cameraPosition.xyz));
-    float edge = max(max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0, distant);
+    vec2 outward = abs(uv - CloudShadowUv(frame.cameraPosition.xyz)) * 2.0;
+    float edge = max(max(outward.x, outward.y), distant);
     float share = max(smoothstep(0.8, 1.0, edge), blur);
     float mapped = 1.0;
 
@@ -1285,9 +1269,7 @@ float CloudShadow(vec3 worldPosition, float blur) {
         if (opacity > 1e-3) {
 
             // Only the cloud sunward of the point shades it, taken as thickening evenly from where the cloud begins to where the light runs out: air beside and above a cloud's top had drawn its shadow too, as beams rising out of the cloud.
-            vec3 u;
-            vec3 v;
-            float along = dot(worldPosition - CloudShadowCenter(u, v), frame.sunDirection.xyz);
+            float along = dot(worldPosition - frame.groundAnchor.xyz, frame.sunDirection.xyz);
             float top = texels.g / opacity;
             float bottom = texels.b / opacity;
             float crossed = clamp((top - along) / max(top - bottom, 1.0), 0.0, 1.0);

@@ -85,6 +85,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
     private float4x4 _previousViewProjection;
     private double3 _previousOrigin;
     private float4 _eye;
+    private bool _hurried;
     private float3 _previousCraftPosition;
     private floatQuat _previousCraftRotation = floatQuat.Identity;
 
@@ -246,6 +247,12 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
             if (source is IFrameUniformsWriter writer) {
 
                 writer.Fill(ref uniforms, enabled);
+
+            }
+
+            if (source is CloudSource clouds) {
+
+                _hurried = clouds.Hurried;
 
             }
 
@@ -465,7 +472,7 @@ public sealed class VolumetricRenderer : IRenderPass, IResizeListener, IFrameUni
 
         if (nearest is { } layer) {
 
-            _columns.Update(frame, layer, _eye, header);
+            _columns.Update(frame, layer, _eye, _hurried, header);
 
         }
 

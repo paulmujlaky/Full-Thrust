@@ -509,7 +509,7 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(new WeatherRenderer(_uploader, shaders, _renderer.Frames, _volumetrics.Noise, _weather, _bodies));
 
         // Cloud shadows come first among the preparation passes: the aerial perspective table shades its haze with them.
-        _renderer.AddPass(new CloudShadowMap(_vulkan.Device, shaders, _renderer.Frames, _volumetrics.Noise, _clouds, CloudPresets.ShadowSize(cloudQuality)));
+        _renderer.AddPass(new CloudShadowMap(_vulkan.Device, shaders, _renderer.Frames, _volumetrics.Noise, _clouds, _lighting, CloudPresets.ShadowSize(cloudQuality)));
 
         _atmosphere = new AtmosphereRenderer(_vulkan.Device, shaders, _renderer.Frames, _bodies, _origin);
         _renderer.AddPass(_atmosphere);

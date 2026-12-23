@@ -30,7 +30,8 @@ const float MaxCrossing = 22000.0;
 // Distances count along the sunlight from the map's plane, which CloudShadow measures the same way.
 void main() {
 
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    // kind.w: the first row of the strip refreshed this frame.
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.kind.w);
     ivec2 size = imageSize(cloudShadowTarget);
 
     if (any(greaterThanEqual(texel, size))) {
@@ -43,15 +44,16 @@ void main() {
 
     vec3 u;
     vec3 v;
-    vec3 center = CloudShadowCenter(u, v);
-    vec2 s = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
-    vec2 offset = CloudShadowUnwarp(s) * (0.5 * CloudShadowExtent);
 
-    // Width of this texel on the ground: the warp makes it a tenth of the average under the camera.
-    float texelSize = CloudShadowExtent / float(size.x) * (CloudShadowWarp + 2.0 * (1.0 - CloudShadowWarp) * max(abs(s.x), abs(s.y)));
+    CloudShadowAxes(u, v);
+
+    // The repeat of this texel that lies nearest the camera.
+    vec2 uv = (vec2(texel) + 0.5) / vec2(size);
+    vec2 offset = (uv + floor(CloudShadowUv(frame.cameraPosition.xyz) - uv + 0.5)) * CloudShadowExtent;
+    float texelSize = CloudShadowExtent / float(size.x);
 
     vec3 sun = frame.sunDirection.xyz;
-    vec3 line = center + u * offset.x + v * offset.y - layer.params0.xyz;
+    vec3 line = frame.groundAnchor.xyz + u * offset.x + v * offset.y - layer.params0.xyz;
 
     float outerNear;
     float outerFar;
@@ -71,13 +73,21 @@ void main() {
     float dt = (end - start) / float(Steps);
     float depth = 0.0;
 
-    // Wisps finer than a texel or a step alias differently each time the map moves under the camera, which shimmers on the ground; the shadow of a whole cloud does not need them.
+    // Wisps finer than a texel or a step alias as the clouds drift through the map, which shimmers on the ground; the shadow of a whole cloud does not need them.
     volumeFootprint = max(max(3.0 * texelSize, dt), 250.0);
     cloudBillows = false;
 
     // One column for the whole line: it crosses a few kilometres of fields that span sixteen and more.
     vec3 middle = line + sun * (0.5 * (start + end));
     CloudColumn column = CloudColumnAt(layer, QuaternionRotate(layer.axis, middle), length(middle));
+
+    if (column.cover < 0.01) {
+
+        imageStore(cloudShadowTarget, texel, vec4(1.0, 0.0, 0.0, 0.0));
+
+        return;
+
+    }
 
     // Where the cloud begins from the sun's side, and how far into the line the light runs out or the cloud ends.
     bool found = false;

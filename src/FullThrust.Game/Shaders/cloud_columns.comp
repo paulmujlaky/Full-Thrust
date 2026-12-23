@@ -14,6 +14,7 @@ layout(push_constant) uniform Push {
     vec4 params1;
     vec4 params2;
 
+    // w: the first row of the strip refreshed.
     vec4 up;
     vec4 east;
     vec4 north;
@@ -26,7 +27,7 @@ layout(push_constant) uniform Push {
 // Describes the cloud column over each point of one grid, for the march to look up at every step: rebuilt from the weather map and the wide noise octaves there, they cost it several times what the clouds themselves did.
 void main() {
 
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, int(pc.up.w));
     int size = imageSize(columnTarget).x / 4;
 
     if (any(greaterThanEqual(texel, ivec2(size)))) {

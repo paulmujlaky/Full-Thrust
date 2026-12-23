@@ -1,13 +1,20 @@
 using Brutal;
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 
 namespace FullThrust.Game.Rendering.Volumetrics;
 
-// Sunlight left after crossing the nearest cloud layer, marched through its full density on a sun-aligned grid around the camera.
+// Sunlight left after crossing the nearest cloud layer, marched through its full density on a sun-aligned grid that stands still on the ground round the camera.
 public sealed class CloudShadowMap : IRenderPass {
 
     private const int GroupSize = 8;
+
+    // Frames a refresh is spread over: in so few the clouds drift a hundredth of a texel.
+    private const int Strips = 8;
+
+    // Metres the camera may move in a frame before the strips fall behind it. Picking a new ground anchor moves it further too, which shifts every texel.
+    private const float Leap = 500;
 
     // CloudShadowFadeEnd in common.glsl: from higher up every visible surface takes the weather map instead.
     private const double MaxHeightAbove = 40_000;
@@ -15,6 +22,7 @@ public sealed class CloudShadowMap : IRenderPass {
     private readonly DeviceEx _device;
     private readonly VolumeNoise _noise;
     private readonly CloudSource _clouds;
+    private readonly SceneLighting _lighting;
 
     // Covers CloudShadowExtent in common.glsl, where surfaces, haze and the sky look it up.
     private readonly int _size;
@@ -26,11 +34,16 @@ public sealed class CloudShadowMap : IRenderPass {
     private readonly VkDescriptorSet _set;
     private readonly ComputeKernel _kernel;
 
-    public CloudShadowMap(DeviceEx device, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, CloudSource clouds, int size) {
+    private bool _filled;
+    private int _strip;
+    private float3 _anchor;
+
+    public CloudShadowMap(DeviceEx device, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, CloudSource clouds, SceneLighting lighting, int size) {
 
         _device = device;
         _noise = noise;
         _clouds = clouds;
+        _lighting = lighting;
         _size = size;
 
         // r: transmittance; g, b: where along the sunlight the cloud begins and ends, weighted by its opacity, so air above a cloud stays lit.
@@ -41,8 +54,8 @@ public sealed class CloudShadowMap : IRenderPass {
             MagFilter = VkFilter.Linear,
             MinFilter = VkFilter.Linear,
             MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            AddressModeU = VkSamplerAddressMode.Repeat,
+            AddressModeV = VkSamplerAddressMode.Repeat,
             AddressModeW = VkSamplerAddressMode.ClampToEdge,
 
         }, null);
@@ -89,6 +102,8 @@ public sealed class CloudShadowMap : IRenderPass {
 
         if (!_clouds.Visible || !_clouds.HasLayer || _clouds.HeightAbove > MaxHeightAbove) {
 
+            _filled = false;
+
             return;
 
         }
@@ -96,10 +111,20 @@ public sealed class CloudShadowMap : IRenderPass {
         _noise.Prepare(cmd, frame.FrameSet);
         Barriers.ShadersToCompute(cmd);
 
+        var anchor = _lighting.ShadowAnchor;
+        var whole = !_filled || _clouds.Hurried || (anchor - _anchor).Length() > Leap;
         var groups = ComputeKernel.Groups(_size, GroupSize);
+        var rows = whole ? groups : groups / Strips;
+        var push = _clouds.Nearest.Push;
 
-        _kernel.Dispatch(cmd, frame.FrameSet, _set, _clouds.Nearest.Push, groups, groups, 1);
+        push.Kind.W = whole ? 0 : _strip * rows * GroupSize;
+
+        _kernel.Dispatch(cmd, frame.FrameSet, _set, push, groups, rows, 1);
         Barriers.ComputeToShaders(cmd);
+
+        _filled = true;
+        _strip = (_strip + 1) % Strips;
+        _anchor = anchor;
 
     }
 

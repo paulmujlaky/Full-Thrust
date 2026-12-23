@@ -24,8 +24,11 @@ public sealed class CloudColumnMap : IDisposable {
     private const double Reach = 0.4;
     private const double Stray = 0.1;
 
-    // Share of its reach at which a grid starts giving way to the next.
-    private const double Handover = 0.8;
+    // Share of its reach at which a grid starts giving way to the next: past it every lookup reads both.
+    private const double Handover = 0.9;
+
+    // Frames a grid's refresh is spread over.
+    private const int Strips = 4;
 
     // Cosine of how far round the body the eye may go before the grids are laid out afresh under it, which their flat plane stretches away from.
     private const double Settled = 0.98;
@@ -37,6 +40,7 @@ public sealed class CloudColumnMap : IDisposable {
         public float4 Params1;
         public float4 Params2;
 
+        // w: the first row of the strip refreshed.
         public float4 Up;
         public float4 East;
         public float4 North;
@@ -64,6 +68,7 @@ public sealed class CloudColumnMap : IDisposable {
     private readonly double2[] _middles = new double2[Levels];
     private readonly bool[] _built = new bool[Levels];
     private int _turn;
+    private int _strip;
 
     public CloudColumnMap(DeviceEx device, ShaderLibrary shaders, VkDescriptorSetLayout frameLayout, VolumeNoise noise, int size) {
 
@@ -101,8 +106,8 @@ public sealed class CloudColumnMap : IDisposable {
 
     private double Spacing(int level) => Width / _size * (1 << level);
 
-    // Rebuilds the grids the eye has strayed from and one other a frame, as the weather in them changes slowly, and says where they lie for the march.
-    public void Update(in FrameContext frame, in VolumePrimitive layer, float4 camera, Span<float4> header) {
+    // Rebuilds the grids the eye has strayed from and a strip of one other a frame, as the weather in them changes slowly, or the whole of it when time is hurried; and says where they lie for the march.
+    public void Update(in FrameContext frame, in VolumePrimitive layer, float4 camera, bool hurried, Span<float4> header) {
 
         var radius = (double)layer.Params0.W;
         var offset = new double3((double)camera.X - layer.Params0.X, (double)camera.Y - layer.Params0.Y, (double)camera.Z - layer.Params0.Z);
@@ -124,7 +129,13 @@ public sealed class CloudColumnMap : IDisposable {
         var under = new double2(double3.Dot(eye, _east), double3.Dot(eye, _north)) * (2 * radius / (1 + double3.Dot(eye, _up)));
         var (first, last) = Needed(layer, distance);
 
-        _turn = _turn < first || _turn >= last ? first : _turn + 1;
+        _strip = hurried ? 0 : (_strip + 1) % Strips;
+
+        if (_strip == 0) {
+
+            _turn = _turn < first || _turn >= last ? first : _turn + 1;
+
+        }
 
         var cmd = frame.CommandBuffer;
         var groups = ComputeKernel.Groups(_size, GroupSize);
@@ -145,16 +156,24 @@ public sealed class CloudColumnMap : IDisposable {
             var off = under - _middles[level];
             var strayed = Math.Max(Math.Abs(off.X), Math.Abs(off.Y)) > Stray * Width * (1 << level);
 
-            if (_built[level] && !strayed && level != _turn) {
+            var moved = !_built[level] || strayed;
+
+            if (!moved && level != _turn) {
 
                 continue;
 
             }
 
             var spacing = Spacing(level);
+            var whole = moved || hurried;
+            var rows = whole ? groups : groups / Strips;
 
-            _middles[level] = new double2(Math.Round(under.X / spacing), Math.Round(under.Y / spacing)) * spacing;
-            _built[level] = true;
+            if (moved) {
+
+                _middles[level] = new double2(Math.Round(under.X / spacing), Math.Round(under.Y / spacing)) * spacing;
+                _built[level] = true;
+
+            }
 
             _kernel.Dispatch(cmd, frame.FrameSet, _set, new ColumnPush {
 
@@ -162,13 +181,13 @@ public sealed class CloudColumnMap : IDisposable {
                 Params1 = layer.Params1,
                 Params2 = layer.Params2,
 
-                Up = new float4(SpaceMath.ToFloat(_up), 0),
+                Up = new float4(SpaceMath.ToFloat(_up), whole ? 0 : _strip * rows * GroupSize),
                 East = new float4(SpaceMath.ToFloat(_east), 0),
                 North = new float4(SpaceMath.ToFloat(_north), 0),
 
                 Level = new float4((float)_middles[level].X, (float)_middles[level].Y, (float)spacing, level),
 
-            }, groups, groups, 1);
+            }, groups, rows, 1);
 
         }
 
