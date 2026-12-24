@@ -98,6 +98,16 @@ float Drawn(Origins from, float tile, float footprint) {
 
 }
 
+// As Drawn, for patterns so small that nobody sees them repeat.
+float FinelyDrawn(Origins from, float tile, float footprint) {
+
+    float first = Waves(textureLod(cloudNoise, from.first.at / tile, CloudLod(footprint * from.first.pinch, tile)).rg);
+    float second = Waves(textureLod(cloudNoise, from.second.at / tile + 0.43, CloudLod(footprint * from.second.pinch, tile)).rg);
+
+    return frame.cloudPatterns.y * first + frame.cloudPatterns.z * second;
+
+}
+
 // Metres a second by which the high winds outrun the clouds below them, over the hours the patterns remember.
 vec3 ShearAt(vec3 body, Origins below, Origins aloft) {
 
@@ -122,7 +132,7 @@ float CirrusDepth(vec3 body, float amount, float footprint) {
 
     Origins from = OriginsAloft(body);
 
-    float veil = 0.6 * Drawn(from, 520000.0, footprint) + 0.55 * Drawn(from, 110000.0, footprint) + 0.45 * Drawn(from, 24000.0, footprint) + 0.35 * Drawn(from, 5300.0, footprint);
+    float veil = 0.6 * Drawn(from, 520000.0, footprint) + 0.6 * Drawn(from, 90000.0, footprint) + 0.5 * FinelyDrawn(from, 14000.0, footprint);
 
     return amount * 1.6 * smoothstep(-0.9, 2.2, veil + 1.1 * Probit(clamp(amount * 0.85, 0.0, 0.95)));
 

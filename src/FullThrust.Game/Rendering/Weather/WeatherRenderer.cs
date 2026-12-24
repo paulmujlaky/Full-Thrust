@@ -67,6 +67,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
     private readonly CelestialSystem _system;
     private readonly WeatherSystem _weather;
     private readonly CloudNoise _noise;
+    private readonly CloudNoise _shapes;
 
     private readonly Dictionary<CelestialBody, Planet> _planets = [];
     private Planet? _planet;
@@ -95,7 +96,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
     private bool _composed;
     private double3 _camera;
 
-    public WeatherRenderer(GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, CloudNoise noise, WeatherSystem weather, CelestialSystem system) {
+    public WeatherRenderer(GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, CloudNoise noise, CloudNoise shapes, WeatherSystem weather, CelestialSystem system) {
 
         var device = uploader.Device;
 
@@ -105,6 +106,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         _system = system;
         _weather = weather;
         _noise = noise;
+        _shapes = shapes;
 
         _weatherMap = new CubeTexture(device, "WeatherMap", VkFormat.R16G16B16A16SFloat, MapSize);
         _stormMap = new CubeTexture(device, "StormMap", VkFormat.R16G16B16A16SFloat, MapSize);
@@ -162,6 +164,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         }
 
         frames.WriteImage(GlobalBindings.CloudNoise, noise.View, noise.Sampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.CloudShapes, shapes.View, shapes.Sampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.WeatherMap, _weatherMap.View, _sampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.StormMap, _stormMap.View, _sampler, VkImageLayout.General);
 
@@ -242,6 +245,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         var cmd = frame.CommandBuffer;
 
         _noise.Prepare(cmd);
+        _shapes.Prepare(cmd);
         _weatherMap.Prepare(cmd);
         _stormMap.Prepare(cmd);
 
@@ -455,6 +459,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         _weatherMap.Dispose();
         _stormMap.Dispose();
         _noise.Dispose();
+        _shapes.Dispose();
 
         for (var i = 0; i < _states.Length; i++) {
 

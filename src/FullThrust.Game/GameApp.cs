@@ -571,7 +571,10 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(puffRenderer.FrontPass);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
-        _weatherRenderer = new WeatherRenderer(_uploader, shaders, _renderer.Frames, new CloudNoise(_vulkan.Device, shaders), _weather, _bodies);
+        var cloudNoise = new CloudNoise(_vulkan.Device, shaders, "CloudNoise", "cloud_noise.comp");
+        var cloudShapes = new CloudNoise(_vulkan.Device, shaders, "CloudShapes", "cloud_shapes.comp");
+
+        _weatherRenderer = new WeatherRenderer(_uploader, shaders, _renderer.Frames, cloudNoise, cloudShapes, _weather, _bodies);
         _renderer.AddPass(_weatherRenderer);
 
         var cloudColumns = new CloudColumns(_vulkan.Device, shaders, _renderer.Frames, _weather);

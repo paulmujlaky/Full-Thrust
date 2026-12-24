@@ -7,7 +7,7 @@ using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Rendering.Clouds;
 
-// Works the columns of cloud over the ground out ahead of all that draws them, a strip of each map a frame, and how high they reach. Marching, shading and shadows then read a column where each had to work it out afresh, dozens of times along every ray.
+// Works the columns of cloud over the ground out ahead of all that draws them, a strip of a map at a time, and how high they reach. Marching, shading and shadows then read a column where each had to work it out afresh, dozens of times along every ray.
 public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
 
     // Mirrors cloud_maps.glsl.
@@ -22,7 +22,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
 
     private const int GroupSize = 8;
 
-    // Frames a refresh of the maps is spread over, and strips of one face of the globe.
+    // Strips of a map, and of a face of the globe.
     private const int Strips = 16;
     private const int FaceStrips = 24;
     private const int GlobeStrips = FaceStrips * CubeTexture.Faces;
@@ -55,12 +55,13 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private readonly ComputeKernel _bound;
     private readonly ComputeKernel _globe;
 
+    // The globe takes its turn after the maps.
+    private readonly StripTurns _turns = new([.. Enumerable.Repeat(Strips, Maps), GlobeStrips]);
+
     private CelestialBody? _body;
     private bool _stormsKnown;
     private int _moves;
     private double2 _eye;
-    private int _strip;
-    private int _globeStrip;
 
     public CloudColumns(DeviceEx device, ShaderLibrary shaders, FrameResources frames, WeatherSystem weather) {
 
@@ -141,25 +142,24 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
 
         Barriers.ShadersToCompute(cmd);
 
-        Span<int> counts = stackalloc int[Maps];
+        Span<(int First, int Count)> strips = stackalloc (int, int)[Maps];
 
         for (var map = 0; map < Maps; map++) {
 
             var width = Texels * Spacing * (1 << map);
-            var due = Math.Max(moved / (Slack * width), elapsed / Fresh);
 
-            counts[map] = whole ? Strips : (int)Math.Clamp(Math.Ceiling(due * Strips), 1, Strips);
+            strips[map] = _turns.Take(map, whole ? 1 : Math.Max(moved / (Slack * width), elapsed / Fresh));
 
-            Refresh(frame, _column, _columnSet, map, counts[map], Texels / Strips, ComputeKernel.Groups(Texels, GroupSize), Texels / Strips / GroupSize);
+            Refresh(frame, _column, _columnSet, map, strips[map], Texels / Strips, ComputeKernel.Groups(Texels, GroupSize), Texels / Strips / GroupSize);
 
         }
 
-        RefreshGlobe(frame, fresh ? GlobeStrips : (int)Math.Clamp(Math.Ceiling(elapsed / GlobeFresh * GlobeStrips), 1, FaceStrips));
+        RefreshGlobe(frame, _turns.Take(Maps, fresh ? 1 : Math.Min(elapsed / GlobeFresh, 1.0 / CubeTexture.Faces)));
         Barriers.ComputeToShaders(cmd);
 
         for (var map = 0; map < Maps; map++) {
 
-            Refresh(frame, _bound, _boundsSet, map, counts[map], BoundsTexels / Strips, ComputeKernel.Groups(BoundsTexels, GroupSize), BoundsTexels / Strips);
+            Refresh(frame, _bound, _boundsSet, map, strips[map], BoundsTexels / Strips, ComputeKernel.Groups(BoundsTexels, GroupSize), BoundsTexels / Strips);
 
         }
 
@@ -169,29 +169,27 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         _stormsKnown = _weather.StormsKnown;
         _moves = Grid.Moves;
         _eye = Grid.Eye;
-        _strip = (_strip + 1) % Strips;
 
     }
 
-    // Some strips of a map, of so many rows each, on from the one whose turn it is.
-    private void Refresh(in FrameContext frame, ComputeKernel kernel, VkDescriptorSet set, int map, int count, int rows, int groups, int groupRows) {
+    // Some strips of a map, of so many rows each.
+    private static void Refresh(in FrameContext frame, ComputeKernel kernel, VkDescriptorSet set, int map, (int First, int Count) strips, int rows, int groups, int groupRows) {
 
-        for (var i = 0; i < count; i++) {
+        for (var i = 0; i < strips.Count; i++) {
 
-            kernel.Dispatch(frame.CommandBuffer, frame.FrameSet, set, new int4(map, (_strip + i) % Strips * rows, 0, 0), groups, groupRows, 1);
+            kernel.Dispatch(frame.CommandBuffer, frame.FrameSet, set, new int4(map, (strips.First + i) % Strips * rows, 0, 0), groups, groupRows, 1);
 
         }
 
     }
 
-    private void RefreshGlobe(in FrameContext frame, int count) {
+    private void RefreshGlobe(in FrameContext frame, (int First, int Count) strips) {
 
         ReadOnlySpan<int> sizes = [CoverSize, ShapeSize];
 
-        for (var i = 0; i < count; i++) {
+        for (var i = 0; i < strips.Count; i++) {
 
-            var face = _globeStrip / FaceStrips;
-            var strip = _globeStrip % FaceStrips;
+            var (face, strip) = Math.DivRem((strips.First + i) % GlobeStrips, FaceStrips);
 
             for (var part = 0; part < sizes.Length; part++) {
 
@@ -206,8 +204,6 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
                 }
 
             }
-
-            _globeStrip = (_globeStrip + 1) % GlobeStrips;
 
         }
 

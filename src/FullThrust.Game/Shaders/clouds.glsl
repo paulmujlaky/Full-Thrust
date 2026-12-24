@@ -2,7 +2,7 @@
 // Every shape is a potential in standard deviations of the noise that makes it: cloud fills the air where it is above zero, so a column under a cover c is set -probit(c) below, and the share of sky filled comes out as c however coarse the noise is read.
 
 // Metres over which each use of the noise repeats: single clouds, their billows and the lumps on those, clusters and patches of clouds, thunderstorms, and whole fields of either.
-const float CloudTile = 13000.0;
+const float CloudTile = 26000.0;
 const float BillowTile = 1900.0;
 const float CrispTile = 430.0;
 const float ClusterTile = 150000.0;
@@ -11,6 +11,11 @@ const float StormTile = 430000.0;
 const float FieldTile = 1100000.0;
 
 const float CloudNoiseSize = 128.0;
+
+// Smooth waves, rounded heaps and lumps, from cloud_shapes.comp. Standard deviations the range of each spans.
+layout(set = 0, binding = 41) uniform sampler3D cloudShapes;
+
+const float ShapesRange = 8.0;
 
 // Mean and spread of the noise's channels.
 const float ShapeMean = 0.670;
@@ -29,8 +34,12 @@ const float LeastLow = -2.6;
 const float LeastDeck = -2.3;
 const float LeastStorm = -2.5;
 
-// The steepest the noise climbs along a ray, in standard deviations a metre, where it matters: found by sending rays through it, nearly none meets cloud sooner.
+// By how much more the sides of thunderstorms fall away than their potential does on the maps.
+const float TowerSteepness = 4.0;
+
+// The steepest the noise climbs along a ray, in standard deviations a metre, where it matters: found by sending rays through it, nearly none meets cloud sooner. Its lumps, which small clouds are made of, climb faster.
 const float NoiseRise = 1.0 / 450.0;
+const float LumpRise = 1.0 / 270.0;
 
 struct CloudColumn {
 
@@ -79,8 +88,9 @@ struct CloudShape {
 
     vec3 potential;
 
-    // How that changes with every metre of height, and by how much outlines are smeared.
+    // How that changes with every metre of height, how steeply the noise in it may climb along a ray, and by how much outlines are smeared.
     vec3 steep;
+    vec3 rise;
     vec3 width;
 
     // Share of the water of dense cloud that each layer holds: sheets thin out towards their edges.
@@ -121,25 +131,29 @@ float Probit(float share) {
 
 }
 
-// How much of the noise's spread is left in a mip, squared.
-float SpreadKept(float lod) {
+// How much of the noise's spread is left in a mip, squared, where its shapes are so many texels wide.
+float SpreadKept(float lod, float texels) {
 
-    float width = exp2(lod) / 18.0;
+    float width = exp2(lod) / texels;
 
     return 1.0 / (1.0 + width * width);
 
 }
 
+// The mip of the noise that shows no more than a footprint does. It rests on whole mips and passes quickly from each to the next, for a reading between two costs as much as one of both.
 float CloudLod(float footprint, float tile) {
 
-    return max(log2(footprint * CloudNoiseSize / tile), 0.0);
+    float lod = max(log2(footprint * CloudNoiseSize / tile), 0.0);
+    float whole = floor(lod);
+
+    return whole + smoothstep(0.35, 0.65, lod - whole);
 
 }
 
 // Standard deviations of the noise of single clouds that a footprint averages away, which still fill their share of the air.
 float LostAt(float footprint) {
 
-    return 1.55 * sqrt(1.0 - SpreadKept(CloudLod(footprint, CloudTile)));
+    return 1.55 * sqrt(1.0 - SpreadKept(CloudLod(footprint, CloudTile), 9.0));
 
 }
 
@@ -247,10 +261,26 @@ float RiseTo(float gap, float climb) {
 
 }
 
-// Metres along a ray before a potential that lies a gap below the outline of a cloud can come up to it, where it changes by steep with every metre of height. Where the layer thins away from its middle the nearer slope is the gentler, so a step this long never passes through the outline.
-float RoomTo(float gap, float steep, float climb) {
+// Metres along a ray until it stands some way lower, or a very long way when the ground curves away first.
+float FallTo(float gap, float climb) {
 
-    return max(gap, 0.0) / max(NoiseRise + steep * climb, 0.2 * NoiseRise);
+    float squared = climb * climb - 2.0 * gap / frame.cloudWeather.z;
+
+    return climb < 0.0 && squared > 0.0 ? 2.0 * gap / (sqrt(squared) - climb) : 1e7;
+
+}
+
+// Metres along a ray before a potential that lies a gap below the outline of a cloud can come up to it, where it changes by steep with every metre of height. Where the layer thins away from its middle the nearer slope is the gentler, so a step this long never passes through the outline.
+float RoomTo(float gap, float rise, float steep, float climb) {
+
+    return max(gap, 0.0) / max(rise + steep * climb, 0.2 * rise);
+
+}
+
+// How much of the way low clouds have come from scattered puffs to great heaps.
+float GrownLarge(CloudColumn c) {
+
+    return smoothstep(-0.9, 0.5, c.low);
 
 }
 
@@ -273,14 +303,12 @@ CloudNoise NoiseAt(vec3 q, float footprint) {
 
     CloudNoise n;
 
-    float lod = CloudLod(footprint, CloudTile);
     vec3 p = q * ((1.0 + frame.cloudDrift.x / frame.cloudWeather.z) / CloudTile);
-    vec3 shape = textureLod(cloudNoise, p, lod).rgb;
-    vec2 second = textureLod(cloudNoise, Askew * p * Second + 0.37, max(lod - 0.79, 0.0)).rg;
+    vec3 shapes = (textureLod(cloudShapes, p, CloudLod(footprint, CloudTile)).rgb - 0.5) * ShapesRange;
 
-    n.waves = 0.8 * Waves(shape.rg) + 0.6 * Waves(second);
-    n.lumps = (shape.b - CellMean) / CellSpread;
-    n.heaps = (0.8 * (shape.r - ShapeMean) + 0.6 * (second.r - ShapeMean)) / ShapeSpread + 0.25 * n.lumps;
+    n.waves = shapes.r;
+    n.heaps = shapes.g;
+    n.lumps = shapes.b;
     n.lost = LostAt(footprint);
 
     return n;
@@ -292,14 +320,16 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
     CloudShape s;
 
-    // Low clouds: heaps that narrow as they rise, or a sheet with a level top, both off a level base.
+    // Low clouds: heaps that narrow as they rise, or a sheet with a level top, both off a level base. Where little rises, what does is small.
     float y = (height - c.base) / c.depth;
     float over = max(y - 0.62, 0.0);
-    float heap = c.low + mix(n.waves, n.heaps, smoothstep(0.05, 0.4, y)) - 1.7 * y;
+    float large = GrownLarge(c);
+    float heap = c.low + mix(n.lumps, mix(n.waves, n.heaps, smoothstep(0.05, 0.4, y)), large) - 1.7 * y;
     float sheet = c.low + 0.65 * n.waves - 56.0 * over * over;
 
     s.potential.x = mix(sheet, heap, c.cumuliform);
     s.steep.x = -mix(112.0 * over, 1.7, c.cumuliform) / c.depth;
+    s.rise = vec3(mix(NoiseRise, mix(LumpRise, NoiseRise, large), c.cumuliform), NoiseRise, NoiseRise);
     s.body.x = mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform);
 
     // The layered deck thins towards its top and its base.
@@ -324,7 +354,9 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
         float burst = 1.0 + 0.1 * clamp(c.storm - 0.6, 0.0, 1.0);
         float capped = max(rise - burst + 0.03, 0.0);
-        float tower = c.storm - 0.45 * rise + mix(0.6 * n.waves, 0.55 * n.heaps + 0.16 * n.lumps, smoothstep(0.02, 0.15, rise));
+
+        // Towers stand on what lies below them, so the noise only shapes their sides: were it to count for more, bits of cloud would hang about them.
+        float tower = TowerSteepness * (c.storm - 0.45 * rise) + mix(0.6 * n.waves, 0.4 * n.heaps + 0.15 * n.lumps, smoothstep(0.02, 0.15, rise));
 
         // Anvils spread from towers; where there are none, noise alone must not make one. Their edges are torn, but the thick of them lies smooth.
         float anvil = c.anvil + 1.55 + (0.38 * n.waves + 0.08 * n.lumps) * smoothstep(-2.3, -0.8, c.anvil) * mix(1.0, 0.25, smoothstep(0.6, 2.4, c.anvil + 1.55));
@@ -345,7 +377,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
     s.bed = !towers && s.potential.y > s.potential.x ? c.deckBase : c.base;
 
     // Each layer loses as much to the mips as the noise counts for in it.
-    s.width = mix(0.13, 0.6, s.ice) + n.lost * vec3(mix(0.65, 1.0, c.cumuliform), 0.6, mix(0.6, 0.35, spreading));
+    s.width = mix(0.13, 0.6, s.ice) + n.lost * vec3(mix(0.65, mix(1.7, 1.0, large), c.cumuliform), 0.6, mix(0.6, 0.35, spreading));
 
     return s;
 
@@ -357,6 +389,22 @@ float FilledBy(CloudShape s, float grown, float height) {
     vec3 share = s.body * smoothstep(vec3(0.0), 2.0 * s.width, s.potential + grown + s.width);
 
     return max(share.x, max(share.y, share.z)) * smoothstep(-25.0, 60.0, height - s.bed);
+
+}
+
+// How much of the billows shows at a footprint.
+float BillowsShown(float footprint) {
+
+    float lod = CloudLod(footprint, BillowTile);
+
+    return SpreadKept(lod, 18.0) * smoothstep(5.0, 3.0, lod);
+
+}
+
+// How far beyond the outline of the smooth shapes finer ones may reach, in standard deviations.
+float FringeAt(CloudNoise n, float shown) {
+
+    return n.lost + 0.3 + 0.5 * shown;
 
 }
 
@@ -382,25 +430,24 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float foot
     float ice = s.shape.ice;
     float potential = max(low, max(deck, storm));
 
-    // How far beyond the outline of the smooth shapes finer ones may reach.
-    float billowLod = CloudLod(footprint, BillowTile);
-    float shown = billows ? SpreadKept(billowLod) * smoothstep(5.0, 3.0, billowLod) : 0.0;
-    float fringe = s.noise.lost + 0.3 + 0.5 * shown;
+    float shown = billows ? BillowsShown(footprint) : 0.0;
+    float fringe = FringeAt(s.noise, shown);
+    float room = min(RoomTo(-low - fringe, s.shape.rise.x, s.shape.steep.x, climb), RoomTo(-deck - fringe, s.shape.rise.y, s.shape.steep.y, climb));
 
-    float room = min(RoomTo(-low - fringe, s.shape.steep.x, climb), min(RoomTo(-deck - fringe, s.shape.steep.y, climb), storm > NoCloud ? RoomTo(-storm - fringe, s.shape.steep.z, climb) : 1e9));
+    room = storm > NoCloud ? min(room, RoomTo(-storm - fringe, s.shape.rise.z, s.shape.steep.z, climb)) : room;
 
     // Finer shapes matter only near the outline.
     float near = smoothstep(-1.1, -0.6, potential) * (1.0 - smoothstep(1.4, 1.9, potential));
 
     if (shown > 0.02 && near > 0.0) {
 
-        vec4 fine = textureLod(cloudNoise, q * ((1.0 + frame.cloudDrift.y / frame.cloudWeather.z) / BillowTile), billowLod);
+        vec4 fine = textureLod(cloudNoise, q * ((1.0 + frame.cloudDrift.y / frame.cloudWeather.z) / BillowTile), CloudLod(footprint, BillowTile));
         float billow = dot(fine.gba - CellMean, vec3(0.5, 0.32, 0.18)) / 0.075;
         float wisp = Waves(fine.rg);
 
         // Rising tops billow outward; bases, sheets and ice fray into wisps. So does cloud too thin to rise, where billows would show from below as a net of bright cracks.
         float grown = height - c.base;
-        float heaped = smoothstep(60.0, 300.0, grown) * smoothstep(0.25, 0.95, c.low + s.noise.waves) * c.cumuliform;
+        float heaped = smoothstep(60.0, 300.0, grown) * smoothstep(0.25, 0.95, c.low + mix(s.noise.lumps, s.noise.waves, GrownLarge(c))) * c.cumuliform;
         float towering = smoothstep(300.0, 1200.0, grown) * smoothstep(0.25, 0.95, c.storm + 0.6 * s.noise.waves) * (1.0 - ice);
         float puffed = storm > max(low, deck) ? towering : low >= deck ? heaped : 0.0;
 
@@ -410,9 +457,10 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float foot
         s.relief = amount * mix(0.34 * wisp, 0.3 * billow, puffed);
 
         float crispLod = CloudLod(footprint, CrispTile);
-        float crisp = SpreadKept(crispLod) * smoothstep(5.0, 3.0, crispLod);
+        float crisp = SpreadKept(crispLod, 18.0) * smoothstep(5.0, 3.0, crispLod);
 
-        if (crisp > 0.02) {
+        // Lumps upon the billows, which only matter where the outline is near.
+        if (crisp > 0.02 && potential + s.relief + max(s.shape.width.x, max(s.shape.width.y, s.shape.width.z)) > -0.6) {
 
             vec4 curls = textureLod(cloudNoise, q * ((1.0 + frame.cloudDrift.y / frame.cloudWeather.z) / CrispTile) + 0.21, crispLod);
             float curl = dot(curls.gba - CellMean, vec3(0.5, 0.32, 0.18)) / 0.075;
@@ -429,9 +477,9 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float foot
     s.inside = min(max(within.x, max(within.y, within.z)), (height - s.shape.bed + 25.0) / 60.0);
 
     // From below the way is clear as far as the base.
-    float lowest = max(c.low, c.storm) > LeastLow ? c.base : c.deckBase;
+    float lowest = (max(c.low, c.storm) > LeastLow ? c.base : c.deckBase) - 25.0;
 
-    s.room = height < lowest - 25.0 ? max(room, RiseTo(lowest - 25.0 - height, climb)) : room;
+    s.room = height < lowest ? max(room, RiseTo(lowest - height, climb)) : room;
     s.extinction = 0.0;
     s.filled = 0.0;
 
@@ -460,7 +508,7 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float foot
 vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
 
     vec2 finer = vec2(0.0, n.lost);
-    vec2 heap = max(c.low + n.heaps + finer, 0.0) / 1.7;
+    vec2 heap = max(c.low + mix(n.lumps, n.heaps, GrownLarge(c)) + finer, 0.0) / 1.7;
     vec2 sheet = max(c.low + 0.65 * (n.waves + finer), 0.0);
     vec2 roof = c.base + c.depth * mix(0.62 * smoothstep(0.0, 0.4, sheet) + sqrt(sheet / 56.0), heap, c.cumuliform);
 
@@ -473,7 +521,7 @@ vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
 
     if (max(c.storm, c.anvil) > LeastStorm) {
 
-        float tower = smoothstep(-0.2, 0.4, c.storm + 0.6 * (n.waves + n.lost));
+        float tower = smoothstep(-0.2, 0.4, TowerSteepness * (c.storm - 0.15) + 0.4 * (n.heaps + n.lost));
         float anvil = smoothstep(-0.2, 0.4, c.anvil + 1.55 + 0.38 * n.waves);
         float bed = mix(mix(c.base, c.stormTop, 0.78), c.base, tower);
 

@@ -20,7 +20,7 @@ public sealed class CloudLight : IRenderPass {
     private const int GroupSize = 8;
     private const int GroupSlices = 5;
 
-    // Frames a refresh is spread over.
+    // Strips of a box.
     private const int Strips = Voxels / GroupSize;
 
     // Weather seconds in which the sun or the clouds move on by enough to show.
@@ -50,10 +50,11 @@ public sealed class CloudLight : IRenderPass {
     private readonly ComputeKernel _extinctionKernel;
     private readonly ComputeKernel _lightKernel;
 
+    private readonly StripTurns _turns = new([.. Enumerable.Repeat(Strips, Boxes)]);
+
     private CelestialBody? _body;
     private int _moves;
     private double2 _eye;
-    private int _strip;
 
     public CloudLight(DeviceEx device, ShaderLibrary shaders, FrameResources frames, WeatherSystem weather, CloudGrid grid) {
 
@@ -127,25 +128,24 @@ public sealed class CloudLight : IRenderPass {
         var moved = whole ? 0 : Math.Max(Math.Abs(_grid.Eye.X - _eye.X), Math.Abs(_grid.Eye.Y - _eye.Y));
         var elapsed = Math.Abs(_weather.Elapsed);
 
-        Span<int> counts = stackalloc int[Boxes];
+        Span<(int First, int Count)> strips = stackalloc (int, int)[Boxes];
 
         for (var box = 0; box < Boxes; box++) {
 
             var width = Voxels * Spacing * Math.Pow(3, box);
-            var due = Math.Max(moved / (Slack * width), elapsed / Fresh);
 
-            counts[box] = whole ? Strips : (int)Math.Clamp(Math.Ceiling(due * Strips), 1, Strips);
+            strips[box] = _turns.Take(box, whole ? 1 : Math.Max(moved / (Slack * width), elapsed / Fresh));
 
         }
 
         Barriers.ShadersToCompute(cmd);
-        Dispatch(frame, _extinctionKernel, _extinctionSet, counts, Slices / GroupSlices);
+        Dispatch(frame, _extinctionKernel, _extinctionSet, strips, Slices / GroupSlices);
         Barriers.ComputeToShaders(cmd);
 
         // What shades a cloud is read from the light of the refresh before, so new ground takes two.
         for (var pass = whole ? 0 : 1; pass < 2; pass++) {
 
-            Dispatch(frame, _lightKernel, _lightSet, counts, 1);
+            Dispatch(frame, _lightKernel, _lightSet, strips, 1);
             Barriers.ComputeToShaders(cmd);
 
         }
@@ -153,17 +153,16 @@ public sealed class CloudLight : IRenderPass {
         _body = body;
         _moves = _grid.Moves;
         _eye = _grid.Eye;
-        _strip = (_strip + 1) % Strips;
 
     }
 
-    private void Dispatch(in FrameContext frame, ComputeKernel kernel, VkDescriptorSet set, ReadOnlySpan<int> counts, int depth) {
+    private void Dispatch(in FrameContext frame, ComputeKernel kernel, VkDescriptorSet set, ReadOnlySpan<(int First, int Count)> strips, int depth) {
 
         for (var box = 0; box < Boxes; box++) {
 
-            for (var i = 0; i < counts[box]; i++) {
+            for (var i = 0; i < strips[box].Count; i++) {
 
-                kernel.Dispatch(frame.CommandBuffer, frame.FrameSet, set, new int4(box, (_strip + i) % Strips * GroupSize, 0, 0), ComputeKernel.Groups(Voxels, GroupSize), 1, depth);
+                kernel.Dispatch(frame.CommandBuffer, frame.FrameSet, set, new int4(box, (strips[box].First + i) % Strips * GroupSize, 0, 0), ComputeKernel.Groups(Voxels, GroupSize), 1, depth);
 
             }
 

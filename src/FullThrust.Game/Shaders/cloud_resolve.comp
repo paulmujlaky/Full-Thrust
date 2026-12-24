@@ -91,10 +91,16 @@ void main() {
     vec2 seen = ownSeen.rg;
     float gathered = 0.0;
 
-    if (pc.grid.w > 0) {
+    vec2 uv = (vec2(texel) + 0.5) * VolumeScale() * frame.viewport.zw;
+    vec3 direction = ViewDirection(uv * 2.0 - 1.0 + frame.jitter.xy);
+    Past clear = PastOf(direction, ownSeen.r);
 
-        vec2 uv = (vec2(texel) + 0.5) * VolumeScale() * frame.viewport.zw;
-        vec3 direction = ViewDirection(uv * 2.0 - 1.0 + frame.jitter.xy);
+    // Where neither the rays nor the past hold any cloud, there is nothing more to work out.
+    if (pc.grid.w > 0 && now.a > 0.9999 && clear.shown && all(greaterThan(textureGather(pastSeen, clear.uv, 1), vec4(0.9999)))) {
+
+        gathered = textureLod(pastSeen, clear.uv, 0.0).a;
+
+    } else if (pc.grid.w > 0) {
 
         // This texel may show the nearest cloud the rays round it saw, something between them that only the past knows of, or the furthest; whichever stood where it would have.
         float distance = closest < 0.5 ? ownSeen.r : nearDistance;

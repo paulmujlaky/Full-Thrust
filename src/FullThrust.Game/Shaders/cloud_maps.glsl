@@ -105,6 +105,13 @@ ColumnSpot SpotAt(vec3 p, float footprint) {
 
 }
 
+// Metres between the columns read at a spot.
+float SpacingAt(ColumnSpot spot) {
+
+    return ColumnSpacing * exp2(float(spot.map));
+
+}
+
 CloudColumn MapColumn(ColumnSpot spot, int map, int layers) {
 
     CloudColumn c = NoColumn();

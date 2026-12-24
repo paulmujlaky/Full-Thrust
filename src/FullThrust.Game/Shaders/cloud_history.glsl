@@ -12,7 +12,7 @@ layout(push_constant) uniform Push {
     // xy which of the resolved texels under each ray it goes through this frame, z how many of them there are across, w 1 when there is a history.
     ivec4 grid;
 
-    // x this frame's exposure over the last one's, y most steps along a ray.
+    // x this frame's exposure over the last one's, y most looks along a ray, z rays across the square behind each scout, w above 0 where others went before them.
     vec4 march;
 
 } pc;

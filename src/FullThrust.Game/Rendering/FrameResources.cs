@@ -250,8 +250,11 @@ public static class GlobalBindings {
     public const int CloudPatterns = 39;
     public const int CloudPatternsAloft = 40;
 
+    // The noise that shapes single clouds: Rendering/Clouds/CloudNoise.cs, cloud_shapes.comp, clouds.glsl.
+    public const int CloudShapes = 41;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 41;
+    public const int Count = 42;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
@@ -259,7 +262,7 @@ public static class GlobalBindings {
     public static int Elements(int binding) => binding is CloudPatterns or CloudPatternsAloft ? 4 : 1;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 41;
+    public const int Weather = 42;
 
 }
 

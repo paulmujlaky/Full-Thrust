@@ -158,7 +158,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     float narrow = Drawn(below, 160000.0, footprint);
     float streaks = 0.75 * broad + 0.66 * narrow;
 
-    // Rising air keeps to rounder shapes, of every size from single showers to fields a few hundred kilometres wide.
+    // Rising air keeps to rounder shapes, of every size from single showers to fields a few hundred kilometres wide. They count for more than the noise of single clouds does, for in nature the wider a pattern the stronger it is; the other way about, a sky full of cumulus looks from orbit like so much gravel.
     vec2 clusters = WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint);
     float fields = WideWaves(domain, frame.cloudDrift.w, FieldTile, footprint);
     float groups = WideWaves(domain, frame.cloudDrift.z, MesoTile, footprint);
@@ -174,7 +174,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     if (weatherHere.r > 0.01) {
 
         float open = clamp(weatherHere.g - 1.0, 0.0, 1.0);
-        float heaps = 0.3 * fields + 0.35 * clusters.g + 0.45 * groups + 0.25 * broad + 0.4 * narrow;
+        float heaps = 0.4 * fields + 0.5 * clusters.g + 0.9 * groups + 0.35 * broad + 0.6 * narrow;
         float sheet = 0.7 * streaks + 0.25 * clusters.r;
 
         if (c.cumuliform < 1.0 || open > 0.0) {
@@ -189,7 +189,10 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
 
         }
 
-        c.low = Probit(weatherHere.r) * mix(1.27, 1.4, c.cumuliform) + mix(sheet, heaps, c.cumuliform);
+        c.low = Probit(weatherHere.r) * mix(1.27, 1.75, c.cumuliform) + mix(sheet, heaps, c.cumuliform);
+
+        // Where all of the sky is taken already, more lift no longer makes cumulus tower as much higher.
+        c.low -= 0.6 * max(c.low - 0.8, 0.0) * c.cumuliform;
 
     }
 
@@ -213,7 +216,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     }
 
     // Rain falls from the towers, not from the anvils they spread.
-    c.rain = max(c.rain, clamp(0.55 + 0.6 * c.storm, 0.0, 1.0));
+    c.rain = max(c.rain, clamp(0.3 + 0.7 * c.storm, 0.0, 1.0));
     c.eye = 1e6;
     c.cirrus = weatherHere.a;
 
