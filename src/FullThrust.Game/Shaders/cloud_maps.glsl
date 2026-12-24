@@ -251,7 +251,7 @@ CloudBounds BoundsAt(ColumnSpot spot) {
 
     if (spot.map >= ColumnMaps || spot.map == ColumnMaps - 1 && spot.coarser > 0.0) {
 
-        bounds.top = 1.12 * TropopauseHeight(SineLatitude(spot.up));
+        bounds.top = HighestStorm * TropopauseHeight(SineLatitude(spot.up));
         bounds.bottom = -500.0;
         bounds.stormy = true;
         bounds.reach = 150000.0;

@@ -33,7 +33,7 @@ float Lobes(vec3 uvw, int frequency) {
 
 }
 
-// All that shapes a single cloud, ready for one reading: r smooth waves, g rounded heaps of two sizes, for of one alone a sky full of cumulus looks from orbit like gravel, b the lumps upon the tallest of them. Each is in standard deviations.
+// All that shapes a single cloud, ready for one reading, and read again smaller for the finer shapes upon it: r smooth waves, g rounded heaps of two sizes, for of one alone a sky full of cumulus looks from orbit like gravel, b the lumps upon the tallest of them. Each is in standard deviations.
 void main() {
 
     ivec3 size = imageSize(target);

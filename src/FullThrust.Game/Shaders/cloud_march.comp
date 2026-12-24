@@ -721,9 +721,10 @@ void main() {
             Gather(seen, before, t, depth / met, min(left / through, 1.0));
             through = left;
 
-            if (s.extinction > 0.0 && placeCount < MostPlaces && (fresh || seen.depth > PlaceDepth && seen.transmittance > 0.12)) {
+            // The share of the light that would fall to a place here from the cloud since the last. Whatever comes from further on falls to it as well.
+            float later = fresh ? seen.share : seen.deeper / max(seen.depth, 1e-5);
 
-                float later = fresh ? seen.share : seen.deeper / seen.depth;
+            if (s.extinction > 0.0 && placeCount < MostPlaces && (fresh || seen.depth > PlaceDepth && later + seen.transmittance > 0.12)) {
 
                 Settle(seen, later);
                 places[placeCount] = vec4(t, later, s.inside, s.relief);

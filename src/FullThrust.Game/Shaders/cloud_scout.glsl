@@ -15,11 +15,10 @@ layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 // rgb a bit for each stretch that may hold cloud, a between which distances they lie.
 layout(set = 1, binding = 6, rgba32ui) uniform uimage2D scouted;
 
-// What a scout found, between two distances from the eye.
+// What a scout found, from some way off the eye on.
 struct Way {
 
     float from;
-    float to;
 
     // Doublings of distance in each stretch.
     float growth;
@@ -90,7 +89,7 @@ Way WayOf(uvec4 found) {
 
     vec2 reach = unpackHalf2x16(found.a) * 1000.0;
 
-    return Way(reach.x, reach.y, max(log2((reach.y + EvenStretches) / (reach.x + EvenStretches)) / float(Stretches), 1e-6), found.rgb);
+    return Way(reach.x, max(log2((reach.y + EvenStretches) / (reach.x + EvenStretches)) / float(Stretches), 1e-6), found.rgb);
 
 }
 

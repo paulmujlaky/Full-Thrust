@@ -148,14 +148,30 @@ float FinelyDrawn(Origins from, float tile, float footprint) {
 
 }
 
+// Seconds the winds have had so far for each of a pair of patterns.
+vec2 PatternAges() {
+
+    return max(vec2(frame.cloudPatterns.w, fract(frame.cloudPatterns.w + 0.5)) * PatternSeconds, 1.0);
+
+}
+
+// The patterns as they would stand had the winds had no more than some hours for them: drawn out into fibres, but not into needles.
+Origins Fresher(Origins from, float hours) {
+
+    vec2 shares = min(hours * 3600.0 / PatternAges(), 1.0);
+
+    from.first = Origin(mix(from.here, from.first.at, shares.x), mix(1.0, from.first.pinch, shares.x));
+    from.second = Origin(mix(from.here, from.second.at, shares.y), mix(1.0, from.second.pinch, shares.y));
+
+    return from;
+
+}
+
 // Metres a second by which the high winds outrun the clouds below them, over the hours the patterns remember.
 vec3 ShearAt(vec3 body, Origins below, Origins aloft) {
 
-    float first = frame.cloudPatterns.w * PatternSeconds;
-    float second = fract(frame.cloudPatterns.w + 0.5) * PatternSeconds;
-    vec2 weights = frame.cloudPatterns.yz * frame.cloudPatterns.yz;
-
-    vec3 shear = (below.first.at - aloft.first.at) * (weights.x / max(first, 1.0)) + (below.second.at - aloft.second.at) * (weights.y / max(second, 1.0));
+    vec2 weights = frame.cloudPatterns.yz * frame.cloudPatterns.yz / PatternAges();
+    vec3 shear = (below.first.at - aloft.first.at) * weights.x + (below.second.at - aloft.second.at) * weights.y;
 
     return shear - body * dot(shear, body);
 
@@ -170,9 +186,14 @@ float CirrusDepth(vec3 body, float amount, float footprint) {
 
     }
 
-    Origins from = OriginsAloft(body);
+    // Ice falls into slower air as it drifts, so none of its fibres runs quite straight.
+    vec4 sway = textureLod(cloudNoise, body * (frame.cloudWeather.z / 90000.0), max(CloudLod(footprint, 90000.0), 2.0));
+    vec3 aside = 1000.0 * vec3(0.7 * Waves(sway.rg), (sway.ba - CellMean) / CellSpread);
 
-    float veil = 0.6 * Drawn(from, 520000.0, footprint) + 0.6 * Drawn(from, 90000.0, footprint) + 0.5 * FinelyDrawn(from, 14000.0, footprint);
+    Origins from = OriginsAloft(normalize(body + aside / frame.cloudWeather.z));
+    Origins fresh = Fresher(from, 9.0);
+
+    float veil = 0.6 * Drawn(from, 520000.0, footprint) + 0.55 * Drawn(fresh, 90000.0, footprint) + 0.5 * FinelyDrawn(fresh, 14000.0, footprint);
 
     return amount * 1.6 * smoothstep(-0.9, 2.2, veil + 1.1 * Probit(clamp(amount * 0.85, 0.0, 0.95)));
 
