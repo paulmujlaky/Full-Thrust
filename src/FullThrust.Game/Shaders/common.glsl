@@ -108,7 +108,7 @@ layout(set = 0, binding = 0) uniform Frame {
     // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered; w: frames rendered, wrapped.
     vec4 outputSize;
 
-    // x: 1 when clouds were drawn last frame, so cloudDistance holds what was seen; y: frames old it may be; z: time warp, simulated seconds per real second.
+    // x: 1 when clouds were drawn last frame, so pastCloudDistance holds what was seen; y: frames old it may be; z: time warp, simulated seconds per real second.
     vec4 cloudCover;
 
     // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
@@ -228,7 +228,7 @@ bool CloudHidden(int body, vec3 world) {
     }
 
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-    ivec2 size = textureSize(cloudDistance, 0);
+    ivec2 size = textureSize(pastCloudDistance, 0);
     ivec2 centre = ivec2(floor(uv * frame.viewport.xy / VolumeScale()));
 
     if (any(lessThan(centre, ivec2(2))) || any(greaterThanEqual(centre, size - 2))) {
@@ -251,7 +251,7 @@ bool CloudHidden(int body, vec3 world) {
 
         for (int x = -1; x <= 1; x++) {
 
-            vec2 seen = CloudSeen(centre + ivec2(x, y) * 2).xy;
+            vec2 seen = texelFetch(pastCloudDistance, centre + ivec2(x, y) * 2, 0).rg;
 
             // Volumes riding a craft move with it, not the ground.
             if (seen.x <= 0.0 || seen.y > CloudHiddenTransmission) {

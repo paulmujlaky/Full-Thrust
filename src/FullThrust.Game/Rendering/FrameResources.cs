@@ -256,8 +256,11 @@ public static class GlobalBindings {
     // What shapes the columns of cloud: beside CloudColumns.
     public const int CloudForms = 42;
 
+    // CloudDistance as the frame before left it, for what is drawn ahead of the clouds: common.glsl.
+    public const int PastCloudDistance = 43;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 43;
+    public const int Count = 44;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
@@ -265,7 +268,7 @@ public static class GlobalBindings {
     public static int Elements(int binding) => binding is CloudPatterns or CloudPatternsAloft ? 4 : 1;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 43;
+    public const int Weather = 44;
 
 }
 
@@ -379,6 +382,9 @@ public sealed class FrameResources : IDisposable {
         }
 
     }
+
+    // One image per frame in flight, written at load like WriteImage.
+    public void WriteImage(int frameIndex, int binding, VkImageView view, VkSampler sampler, VkImageLayout layout) => Descriptors.WriteImage(_device, _sets[frameIndex], binding, view, sampler, layout);
 
     // One buffer per frame in flight, written at load like WriteImage.
     public void WriteStorageBuffer(int frameIndex, int binding, VkBuffer buffer, ByteSize size) => Descriptors.WriteStorageBuffer(_device, _sets[frameIndex], binding, buffer, size);

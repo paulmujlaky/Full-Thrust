@@ -18,7 +18,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private const int BoundsTexels = Texels / GroupSize;
     private const double Spacing = 1000;
 
-    private const int CoverSize = 1024;
+    private const int CoverSize = 768;
     private const int ShapeSize = 256;
 
     private const int GroupSize = 8;

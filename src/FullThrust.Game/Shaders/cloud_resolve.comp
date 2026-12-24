@@ -15,9 +15,8 @@ layout(set = 1, binding = 2) uniform sampler2D marchedNews;
 
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D resolved;
 
-// As pastSeen: once for the next frame here, and once for everything else.
-layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D resolvedPast;
-layout(set = 1, binding = 7, rgba16f) uniform writeonly image2D resolvedSeen;
+// As pastSeen, for the next frame here and for everything else.
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D resolvedSeen;
 
 // Rays go through one texel in each block of them a frame. That texel takes what its ray saw; the others keep what they held where it stood last frame, put right by as much as the rays round them found it changed. So a still sky settles to one ray for each texel and then stands still, with nothing blurred.
 void main() {
@@ -183,10 +182,7 @@ void main() {
 
     gathered = min(gathered + exp(-0.7 * closest), 16.0);
 
-    vec4 kept = vec4(min(seen.r * 1e-3, 60000.0), result.a, min(seen.g * 1e-3, 60000.0), gathered);
-
     imageStore(resolved, texel, Unsqueeze(result));
-    imageStore(resolvedPast, texel, kept);
-    imageStore(resolvedSeen, texel, kept);
+    imageStore(resolvedSeen, texel, vec4(min(seen.r * 1e-3, 60000.0), result.a, min(seen.g * 1e-3, 60000.0), gathered));
 
 }
