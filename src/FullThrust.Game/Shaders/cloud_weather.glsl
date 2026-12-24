@@ -1,7 +1,74 @@
-// What the weather makes of the air over a point of the ground: the column of cloud there, worked out from the weather maps and from noise too coarse to need a height. Costly, so it is done once for each texel of the maps in cloud_maps.glsl. Needs clouds.glsl.
+// What the weather makes of the air over a point of the ground: the column of cloud there, worked out from the weather maps and from noise too coarse to need a height. Costly, so it is done once for each texel of the maps in cloud_maps.glsl. Needs clouds.glsl, weather_sphere.glsl and cloud_patterns.glsl.
+
+// Metres across the cells that air overturning above the open sea settles into.
+const float CellWidth = 34000.0;
+
+// Hours for which the winds aloft carry off what storms send up, and how many times along the way it is looked for.
+const float AnvilHours = 2.5;
+const int AnvilSteps = 5;
+
+// How far a point stands from the walls between cells scattered evenly through space, as a share of their width: 0 on a wall, 0.4 in the middle of most.
+float WithinCell(vec3 p) {
+
+    ivec3 cell = ivec3(floor(p));
+    vec3 f = p - vec3(cell);
+    float nearest = 9.0;
+    float next = 9.0;
+
+    for (int k = 0; k < 27; k++) {
+
+        ivec3 offset = ivec3(k % 3, k / 3 % 3, k / 9) - 1;
+        vec3 away = vec3(offset) + SphereRandom(cell + offset, 91u) - f;
+        float d = dot(away, away);
+
+        next = d < nearest ? nearest : min(next, d);
+        nearest = min(nearest, d);
+
+    }
+
+    return sqrt(next) - sqrt(nearest);
+
+}
+
+// Potential of thunderstorms, which gather into clusters of every size.
+float StormAt(vec3 body, vec3 domain, float footprint) {
+
+    float storms = textureLod(stormMap, body, 0.0).r;
+
+    if (storms <= 0.02) {
+
+        return NoCloud;
+
+    }
+
+    float clusters = 0.6 * WideWaves(domain, frame.cloudDrift.w, FieldTile, footprint) + 0.55 * WideWaves(domain, frame.cloudDrift.w, 0.6 * StormTile, footprint) + 0.35 * WideNoise(domain, frame.cloudDrift.w, StormTile, footprint).g + 0.45 * WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint).g;
+
+    return clusters - mix(4.4, 1.55, sqrt(storms));
+
+}
+
+// Potential of the anvils storms spread: what the high winds have carried off from towers that stand upwind, ever thinner and more frayed.
+float AnvilAt(vec3 body, vec3 domain, vec3 shear, float storm, float fibres, float footprint) {
+
+    vec4 toLocal = vec4(-frame.cloudRotation.xyz, frame.cloudRotation.w);
+    vec3 back = shear * (-AnvilHours * 3600.0 / (float(AnvilSteps) * frame.cloudWeather.z));
+    vec3 step = QuaternionRotate(frame.cloudDomain, QuaternionRotate(toLocal, back));
+    float anvil = storm;
+
+    for (int i = 1; i <= AnvilSteps; i++) {
+
+        float age = float(i) / float(AnvilSteps);
+
+        anvil = max(anvil, StormAt(normalize(body + back * float(i)), normalize(domain + step * float(i)), footprint) - 1.2 * age * age + 0.5 * age * fibres);
+
+    }
+
+    return anvil;
+
+}
 
 // A hurricane's own cloud over whatever the maps hold: a clear eye, the ring of storms round it, a dense canopy and rainbands spiralling in at some twelve degrees.
-void ApplyCyclones(vec3 body, float cluster, float cell, inout CloudColumn c) {
+void ApplyCyclones(vec3 body, float footprint, inout CloudColumn c) {
 
     for (int i = 0; i < 6; i++) {
 
@@ -25,35 +92,40 @@ void ApplyCyclones(vec3 body, float cluster, float cell, inout CloudColumn c) {
         // No eyewall is a true circle.
         float eyewall = shape.x * (1.0 + 0.07 * cos(2.0 * angle + shape.y - shape.w * side) + 0.04 * cos(3.0 * angle - 2.0 * shape.y));
 
+        // Noise wound up round the eye as the winds wind up the cloud, tighter the further in.
+        float wind = 4.7 * log(max(r / eyewall, 0.2));
+        float turned = angle + wind - shape.w * side;
+        vec3 wound = vec3(vec2(cos(turned), sin(turned)) * r, shape.y * 90000.0);
+        float streaks = 0.75 * Waves(textureLod(cloudNoise, wound / 420000.0, CloudLod(4.8 * footprint, 420000.0)).rg)
+            + 0.66 * Waves(textureLod(cloudNoise, wound / 110000.0, CloudLod(4.8 * footprint, 110000.0)).rg);
+
         // Weak storms have no eye yet.
         float open = smoothstep(0.42, 0.7, strength);
-        float wind = 4.7 * log(max(r / eyewall, 0.2)) + 0.35 * cluster;
-        float arms = cos(angle + wind - shape.w * side) + 0.55 * cos(2.0 * angle + 2.0 * wind + shape.y);
-        float canopy = max(mix(0.24, 0.36, strength) * shape.z * (1.0 + 0.16 * cos(angle - shape.y) + 0.15 * arms + 0.06 * cluster), 2.5 * eyewall);
-        float fine = cos(5.0 * angle + 3.4 * wind + 1.4 * cell);
+        float arms = cos(turned) + 0.55 * cos(2.0 * angle + 2.0 * wind + shape.y);
+        float canopy = max(mix(0.24, 0.36, strength) * shape.z * (1.0 + 0.16 * cos(angle - shape.y) + 0.15 * arms + 0.07 * streaks), 2.5 * eyewall);
 
         float dense = clamp((canopy - r) / (0.14 * canopy), -3.0, 2.6);
-        float bands = 1.15 * arms + 0.5 * fine + 0.6 * cell - mix(0.4, 3.6, smoothstep(0.25, 1.15, r / shape.z));
+        float bands = 0.85 * arms + 0.95 * streaks - mix(0.4, 3.6, smoothstep(0.25, 1.15, r / shape.z));
         float share = smoothstep(0.12, 0.35, strength) * (1.0 - smoothstep(1.05, 1.35, r / shape.z));
-
-        float swirl = max(dense, bands) + 0.25 * fine;
+        float swirl = max(dense, bands) + 0.3 * streaks;
 
         // The canopy slopes away from the eyewall, rippled by the bands beneath it.
-        float roof = mix(1.03, 0.84, smoothstep(0.0, 1.1, r / canopy)) + 0.028 * fine + 0.03 * arms + 0.02 * cell;
+        float roof = mix(1.03, 0.84, smoothstep(0.0, 1.1, r / canopy)) + 0.03 * streaks + 0.03 * arms;
 
         c.storm = mix(c.storm, max(swirl, NoCloud), share);
+        c.anvil = mix(c.anvil, max(swirl, NoCloud), share);
         c.deck = mix(c.deck, max(swirl - 0.6, NoCloud), share);
         c.low = mix(c.low, max(c.low, swirl + 0.4), share);
         c.rain = mix(c.rain, clamp(0.45 * swirl, 0.0, 1.0), share);
         c.cirrus = max(c.cirrus, share * strength * 0.75 * smoothstep(0.8, 1.05, r / canopy) * (1.0 - smoothstep(1.5, 2.6, r / canopy)));
         c.stormTop = mix(c.stormTop, c.stormTop * mix(0.8, 1.02, strength) * roof, share);
-        c.eye = min(c.eye, open > 0.0 ? r - 0.72 * open * eyewall + 1100.0 * cell + 700.0 * fine : 1e6);
+        c.eye = min(c.eye, open > 0.0 ? r - 0.72 * open * eyewall + 1200.0 * streaks : 1e6);
 
         // Low cloud trapped beneath sinking air curls through the calm of the eye.
         float calm = open * (1.0 - smoothstep(0.6, 0.95, r / eyewall));
         float curl = cos(angle - 5.0 * r / eyewall - shape.w * side) + 0.4 * cos(3.0 * angle - 9.0 * r / eyewall + shape.y);
 
-        c.low = mix(c.low, 0.55 + 0.75 * curl + 0.5 * cell, calm);
+        c.low = mix(c.low, 0.55 + 0.75 * curl + 0.4 * streaks, calm);
         c.depth = mix(c.depth, 900.0, calm);
         c.cumuliform = mix(c.cumuliform, 0.3, calm);
         c.rain *= 1.0 - calm;
@@ -72,55 +144,72 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
     vec4 weatherHere = textureLod(weatherMap, body, 0.0);
     vec4 stormHere = textureLod(stormMap, body, 0.0);
 
+    // Winds draw patches of cloud out into streaks and curl them round each other.
+    Origins below = OriginsBelow(body);
+    float broad = Drawn(below, 700000.0, footprint);
+    float streaks = 0.75 * broad + 0.66 * Drawn(below, 160000.0, footprint);
+
+    // Rising air keeps to rounder shapes, of every size from single showers to fields a few hundred kilometres wide.
     vec2 clusters = WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint);
-    float cluster = clusters.r;
-    float cell = clusters.g;
+    float fields = WideWaves(domain, frame.cloudDrift.w, FieldTile, footprint);
+    float groups = WideWaves(domain, frame.cloudDrift.z, MesoTile, footprint);
 
     CloudColumn c;
 
-    c.cumuliform = weatherHere.g;
-
-    // Winds draw patches of cloud out into streaks and curl them round each other.
-    vec2 meso = textureLod(cloudNoise, domain * ((frame.cloudWeather.z + frame.cloudDrift.z) / MesoTile) + 0.19, max(CloudLod(footprint, MesoTile), 2.5)).rg;
-    float patches = Waves(meso);
-
+    c.cumuliform = min(weatherHere.g, 1.0);
     c.base = stormHere.b * 1000.0;
     c.depth = max(stormHere.a * 1000.0, 120.0);
+    c.low = NoCloud;
 
-    // Cumulus gathers in clusters; a sheet breaks into closed cells tens of kilometres wide, bright in the middle and thin at the seams (Wood and Hartmann 2006).
-    float clump = mix(0.75 * cell + 0.35 * cluster, 0.6 * cluster + 0.25 * cell, c.cumuliform);
+    // Each pattern takes nothing from the share of sky under cloud: that share is what the noise as a whole must come out at.
+    if (weatherHere.r > 0.01) {
 
-    c.low = weatherHere.r > 0.01 ? Probit(weatherHere.r) * 1.25 + clump + 0.6 * patches : NoCloud;
+        float open = clamp(weatherHere.g - 1.0, 0.0, 1.0);
+        float heaps = 0.5 * fields + 0.3 * clusters.g + 0.35 * groups + 0.55 * streaks;
+        float sheet = 0.7 * streaks + 0.25 * clusters.r;
 
-    c.deck = weatherHere.b > 0.02 ? Probit(weatherHere.b) * 1.4 + 0.65 * cluster + 0.3 * cell + 0.5 * patches : NoCloud;
+        if (c.cumuliform < 1.0 || open > 0.0) {
+
+            // Air overturning beneath a lid settles into cells: over cool water a sheet split by thin seams, behind a cold front rings of cumulus round clear middles (Wood and Hartmann 2006).
+            float within = WithinCell(domain * ((frame.cloudWeather.z + frame.cloudDrift.z) / CellWidth) + 0.25 * vec3(clusters, broad));
+            float soft = footprint / CellWidth;
+
+            sheet += 0.8 * (smoothstep(0.0, 0.26 + soft, within) - 0.62) / 0.36;
+            heaps = mix(heaps, 1.1 * (0.38 - smoothstep(0.03, 0.36 + soft, within)) / 0.36 + 0.5 * streaks + 0.25 * clusters.r, open);
+
+        }
+
+        c.low = Probit(weatherHere.r) * mix(1.27, 1.45, c.cumuliform) + mix(sheet, heaps, c.cumuliform);
+
+    }
+
+    // The deck keeps some of its texture where the sky is quite covered.
+    c.deck = weatherHere.b > 0.02 ? Probit(min(weatherHere.b, 0.965)) * 1.02 + 0.8 * streaks + 0.15 * clusters.r : NoCloud;
     c.rain = stormHere.g * smoothstep(-0.8, 0.9, c.deck);
     c.stormTop = TropopauseHeight(body.y);
     c.deckBase = DeckBase(c.base, c.rain);
     c.deckTop = DeckTop(c.deck, c.deckBase, c.stormTop);
 
-    c.storm = NoCloud;
+    c.storm = StormAt(body, domain, footprint);
+    c.anvil = c.storm;
 
-    float storms = stormHere.r;
+    if (stormHere.r > 0.02) {
 
-    if (storms > 0.02) {
+        Origins aloft = OriginsAloft(body);
+        float fibres = 0.7 * Drawn(aloft, 260000.0, footprint) + 0.7 * Drawn(aloft, 60000.0, footprint);
 
-        c.storm = WideNoise(domain, frame.cloudDrift.w, StormTile, footprint).g + 0.3 * cluster + 0.2 * cell - mix(4.4, 1.55, sqrt(storms));
-
-        // Rain falls from the towers, not from the anvils they spread.
-        c.rain = max(c.rain, clamp(0.55 + 0.6 * c.storm, 0.0, 1.0));
+        c.anvil = AnvilAt(body, domain, ShearAt(body, below, aloft), c.storm, fibres, footprint);
 
     }
 
+    // Rain falls from the towers, not from the anvils they spread.
+    c.rain = max(c.rain, clamp(0.55 + 0.6 * c.storm, 0.0, 1.0));
     c.eye = 1e6;
-    c.cirrus = weatherHere.a * clamp(0.75 + 0.3 * cluster, 0.0, 1.5);
+    c.cirrus = weatherHere.a;
 
-    ApplyCyclones(body, cluster, cell, c);
-
-    c.anvil = c.storm;
-
+    ApplyCyclones(body, footprint, c);
     FindExtent(c);
 
     return c;
 
 }
-

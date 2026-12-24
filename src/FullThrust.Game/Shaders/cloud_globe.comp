@@ -2,8 +2,9 @@
 
 #include "common.glsl"
 #include "clouds.glsl"
-#include "cloud_weather.glsl"
 #include "weather_sphere.glsl"
+#include "cloud_patterns.glsl"
+#include "cloud_weather.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 

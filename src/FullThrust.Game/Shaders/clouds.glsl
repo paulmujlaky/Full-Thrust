@@ -1,13 +1,14 @@
 // One description of every cloud, the same from the pad and from orbit: a column of air, and what fills it at each height. The columns come out of the maps in cloud_maps.glsl. Needs common.glsl.
 // Every shape is a potential in standard deviations of the noise that makes it: cloud fills the air where it is above zero, so a column under a cover c is set -probit(c) below, and the share of sky filled comes out as c however coarse the noise is read.
 
-// Metres over which each use of the noise repeats: single clouds, their billows, patches and clusters of clouds, and thunderstorms.
+// Metres over which each use of the noise repeats: single clouds, their billows and the lumps on those, clusters and patches of clouds, thunderstorms, and whole fields of either.
 const float CloudTile = 13000.0;
 const float BillowTile = 1900.0;
 const float CrispTile = 430.0;
 const float ClusterTile = 150000.0;
 const float MesoTile = 61000.0;
 const float StormTile = 430000.0;
+const float FieldTile = 1100000.0;
 
 const float CloudNoiseSize = 128.0;
 
@@ -81,6 +82,9 @@ struct CloudShape {
     // How that changes with every metre of height, and by how much outlines are smeared.
     vec3 steep;
     vec3 width;
+
+    // Share of the water of dense cloud that each layer holds: sheets thin out towards their edges.
+    vec3 body;
 
     float ice;
 
@@ -157,6 +161,13 @@ vec2 WideNoise(vec3 domain, float slide, float tile, float footprint) {
     vec2 sum = textureLod(cloudNoise, p, CloudLod(footprint, tile)).rg + textureLod(cloudNoise, Askew * p * Second + 0.37, CloudLod(footprint, tile / Second)).rg;
 
     return (sum - 2.0 * vec2(ShapeMean, CellMean)) / (1.4142 * vec2(ShapeSpread, CellSpread));
+
+}
+
+// Smooth waves of every length from a fifth of a tile down, in standard deviations.
+float WideWaves(vec3 domain, float slide, float tile, float footprint) {
+
+    return Waves(textureLod(cloudNoise, domain * ((frame.cloudWeather.z + slide) / tile), CloudLod(footprint, tile)).rg);
 
 }
 
@@ -237,6 +248,13 @@ float RoomTo(float gap, float steep, float climb) {
 
 }
 
+// Share of the water of dense cloud in a sheet, by how far within its outline the whole of it lies.
+float SheetBody(float least, float full, float potential) {
+
+    return mix(least, 1.0, smoothstep(0.0, full, potential));
+
+}
+
 // Extinction per metre in the thick of a cloud at a height, which turns to ice towards the tropopause.
 float DenseExtinction(float height, float tropopause) {
 
@@ -276,6 +294,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
     s.potential.x = mix(sheet, heap, c.cumuliform);
     s.steep.x = -mix(112.0 * over, 1.7, c.cumuliform) / c.depth;
+    s.body.x = mix(SheetBody(0.3, 1.8, c.low + 0.65 * n.waves), 1.0, c.cumuliform);
 
     // The layered deck thins towards its top and its base.
     float thick = max(c.deckTop - c.deckBase, 1.0);
@@ -284,6 +303,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
     s.potential.y = c.deck + 0.6 * n.waves - hold * middle * middle * middle * middle;
     s.steep.y = -8.0 * hold * middle * middle * middle / thick;
+    s.body.y = SheetBody(0.08, 2.4, c.deck + 0.6 * n.waves);
 
     // Thunderstorms: towers off a level base that flare into an anvil where the stratosphere stops them, and burst through it above the strongest updraughts.
     float full = max(c.stormTop - c.base, 1.0);
@@ -292,6 +312,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
     s.potential.z = NoCloud;
     s.steep.z = 0.0;
+    s.body.z = 1.0;
 
     if (max(c.storm, c.anvil) > LeastStorm) {
 
@@ -304,6 +325,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
         s.potential.z = min(mix(tower, anvil, spreading) - 26.0 * capped, EyeWall(c, height, n.heaps));
         s.steep.z = (6.0 * spreading * (1.0 - spreading) - (capped > 0.0 ? 26.0 : 0.0)) / full;
+        s.body.z = mix(1.0, SheetBody(0.12, 1.6, anvil), spreading);
 
     }
 
@@ -323,10 +345,10 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
 }
 
-// Share of the air a shape fills; grown is how far billows push its outline out.
+// Share of the air a shape fills as densely as cloud can; grown is how far billows push its outline out.
 float FilledBy(CloudShape s, float grown, float height) {
 
-    vec3 share = smoothstep(vec3(0.0), 2.0 * s.width, s.potential + grown + s.width);
+    vec3 share = s.body * smoothstep(vec3(0.0), 2.0 * s.width, s.potential + grown + s.width);
 
     return max(share.x, max(share.y, share.z)) * smoothstep(-25.0, 60.0, height - s.bed);
 
@@ -436,12 +458,12 @@ vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
     vec2 sheet = max(c.low + 0.65 * (n.waves + finer), 0.0);
     vec2 roof = c.base + c.depth * mix(0.62 * smoothstep(0.0, 0.4, sheet) + sqrt(sheet / 56.0), heap, c.cumuliform);
 
-    vec2 around = 0.8 * WaterExtinction * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
+    vec2 around = 0.8 * WaterExtinction * mix(SheetBody(0.3, 1.8, c.low + 0.65 * n.waves), 1.0, c.cumuliform) * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
 
     float middle = 0.5 * (c.deckBase + c.deckTop);
     vec2 reach = 0.5 * (c.deckTop - c.deckBase) * pow(clamp((c.deck + 0.6 * (n.waves + finer)) / (2.8 + 1.1 * max(c.deck, 0.0)), 0.0, 1.0), vec2(0.25));
 
-    around += DenseExtinction(middle, c.stormTop) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
+    around += DenseExtinction(middle, c.stormTop) * SheetBody(0.08, 2.4, c.deck + 0.6 * n.waves) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
 
     if (max(c.storm, c.anvil) > LeastStorm) {
 
@@ -449,7 +471,7 @@ vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
         float anvil = smoothstep(-0.2, 0.4, c.anvil + 1.55 + 0.38 * n.waves);
         float bed = mix(mix(c.base, c.stormTop, 0.78), c.base, tower);
 
-        around += anvil * DenseExtinction(height, c.stormTop) * max(vec2(c.stormTop - max(height, bed), min(height, c.stormTop) - bed), 0.0);
+        around += anvil * mix(SheetBody(0.12, 1.6, c.anvil + 1.55 + 0.38 * n.waves), 1.0, tower) * DenseExtinction(height, c.stormTop) * max(vec2(c.stormTop - max(height, bed), min(height, c.stormTop) - bed), 0.0);
 
     }
 
@@ -470,34 +492,5 @@ float RainAt(CloudColumn c, vec3 q, float height, float footprint) {
     float streaks = (textureLod(cloudNoise, fall, CloudLod(footprint, 9000.0)).g - CellMean) / CellSpread;
 
     return 0.0011 * c.rain * c.rain * clamp(0.65 + 0.4 * streaks, 0.0, 1.6) * smoothstep(-1200.0, 400.0, height);
-
-}
-
-// Fibres of ice drawn out by the high winds: optical depth of the cirrus where a ray crosses it.
-float CirrusDepth(vec3 body, vec3 domain, float amount, float footprint) {
-
-    if (amount <= 0.01) {
-
-        return 0.0;
-
-    }
-
-    // High winds blow mostly along the parallels, so the noise is stretched east and west; it wraps in whole tiles.
-    float latitude = asin(clamp(body.y, -1.0, 1.0));
-    float longitude = atan(-body.z, body.x) / (2.0 * PI);
-    float north = latitude * frame.cloudWeather.z;
-
-    vec4 broad = textureLod(cloudNoise, domain * (frame.cloudWeather.z / 95000.0), CloudLod(footprint, 95000.0));
-    float bend = Waves(broad.rg);
-
-    vec3 fibres = vec3(longitude * 180.0, north / 34000.0 + 0.09 * bend, 0.37 + 0.05 * bend);
-    vec3 threads = vec3(longitude * 640.0, north / 7000.0 + 0.3 * bend, 0.71 + 0.1 * bend);
-
-    float fibre = Waves(textureLod(cloudNoise, fibres, CloudLod(footprint, 34000.0)).rg);
-    float thread = Waves(textureLod(cloudNoise, threads, CloudLod(footprint, 7000.0)).rg);
-
-    float veil = 0.55 * bend + 0.6 * fibre + 0.4 * thread + Probit(clamp(amount * 0.85, 0.0, 0.95)) * 1.1;
-
-    return amount * 1.6 * smoothstep(-0.9, 2.2, veil) * smoothstep(1.0, 0.97, abs(body.y));
 
 }

@@ -2,6 +2,8 @@
 
 #include "common.glsl"
 #include "clouds.glsl"
+#include "weather_sphere.glsl"
+#include "cloud_patterns.glsl"
 #include "cloud_weather.glsl"
 #include "cloud_maps.glsl"
 
