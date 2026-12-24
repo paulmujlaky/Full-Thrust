@@ -1,6 +1,8 @@
 # Full-Thrust
 A spaceflight simulation game in the spirit of Kerbal Space Program, developed off of the BRUTAL custom-engine framework.
 
+[![Header](/docs/header.png)](/docs/header.png)
+
 ## Planned Features
 - Realistic orbital mechanics and physics simulation
 - Customizable spacecraft design and construction
