@@ -2,6 +2,7 @@
 
 #include "common.glsl"
 #include "clouds.glsl"
+#include "cloud_maps.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -22,12 +23,13 @@ void main() {
     vec3 up = GroundMapDirection(SkyCoverMap(), frame.cloudWeather.z, (vec2(texel) + 0.5) / float(size) * 2.0 - 1.0, 2.0 / float(size), width);
 
     // The sky over a point is lit from kilometres round it, so what single clouds do is averaged out.
-    CloudColumn c = ColumnAt(QuaternionRotate(frame.cloudRotation, up), QuaternionRotate(frame.cloudDomain, up), max(width, 6000.0));
+    ColumnSpot spot = SpotAt(up * frame.cloudWeather.z, max(width, 6000.0));
+    CloudColumn c = ReadColumn(spot, AllLayers);
 
     float low = smoothstep(-1.5, 1.5, c.low) * mix(1.0, 0.8, c.cumuliform);
     float deck = smoothstep(-1.2, 1.0, c.deck);
     float storm = smoothstep(-1.6, 0.2, c.storm);
-    float veil = 1.0 - exp(-c.cirrus * 0.6);
+    float veil = 1.0 - exp(-ReadCirrus(spot) * 0.6);
 
     float cover = 1.0 - (1.0 - low) * (1.0 - deck) * (1.0 - storm);
 

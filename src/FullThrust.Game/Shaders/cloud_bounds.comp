@@ -1,0 +1,63 @@
+#version 450
+
+#include "common.glsl"
+#include "clouds.glsl"
+#include "cloud_maps.glsl"
+
+layout(local_size_x = 8, local_size_y = 1) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray target;
+
+layout(push_constant) uniform Push {
+
+    // x which map, y the first row refreshed this frame.
+    ivec4 strip;
+
+} pc;
+
+// How high and how low cloud reaches among the columns under each texel and as many again on every side, so that a ray may leap over what holds none.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
+    int map = pc.strip.x;
+    int size = imageSize(target).x;
+
+    if (any(greaterThanEqual(texel, ivec2(size)))) {
+
+        return;
+
+    }
+
+    float extents = float(map * ColumnSheets + 3);
+    float storms = float(map * ColumnSheets + 2);
+    float top = 0.0;
+    float bottom = 100.0;
+    float lowTop = 0.0;
+    float storm = NoCloud;
+
+    for (int y = -BoundsSpan; y < 2 * BoundsSpan; y += 2) {
+
+        for (int x = -BoundsSpan; x < 2 * BoundsSpan; x += 2) {
+
+            // Four texels at a time.
+            vec2 uv = vec2(texel * BoundsSpan + ivec2(x, y) + 1) / ColumnTexels;
+            vec4 tops = textureGather(cloudColumns, vec3(uv, extents), 1);
+            vec4 bottoms = textureGather(cloudColumns, vec3(uv, extents), 2);
+            vec4 lows = textureGather(cloudColumns, vec3(uv, extents), 3);
+            vec4 towers = textureGather(cloudColumns, vec3(uv, storms), 0);
+            vec4 anvils = textureGather(cloudColumns, vec3(uv, storms), 1);
+
+            top = max(top, max(max(tops.x, tops.y), max(tops.z, tops.w)));
+            bottom = min(bottom, min(min(bottoms.x, bottoms.y), min(bottoms.z, bottoms.w)));
+            lowTop = max(lowTop, max(max(lows.x, lows.y), max(lows.z, lows.w)));
+
+            towers = max(towers, anvils);
+            storm = max(storm, max(max(towers.x, towers.y), max(towers.z, towers.w)));
+
+        }
+
+    }
+
+    imageStore(target, ivec3(texel, map), vec4(top, bottom, lowTop, storm));
+
+}

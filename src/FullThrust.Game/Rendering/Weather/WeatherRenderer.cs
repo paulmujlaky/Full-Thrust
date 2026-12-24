@@ -32,7 +32,6 @@ public struct ProbePush {
 public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniformsWriter {
 
     private const int MapSize = 512;
-    private const int CoverSize = 256;
     private const int GroupSize = 8;
 
     // The maps are refreshed a strip of rows at a time, all of them once in this many weather seconds or frames.
@@ -74,18 +73,14 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
     private readonly CubeTexture _weatherMap;
     private readonly CubeTexture _stormMap;
-    private readonly RenderTexture _skyCover;
 
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _composeLayout;
     private readonly VkDescriptorSetLayout _probeLayout;
-    private readonly VkDescriptorSetLayout _coverLayout;
     private readonly VkDescriptorPool _pool;
-    private readonly VkDescriptorSet _coverSet;
 
     private readonly ComputeKernel _compose;
     private readonly ComputeKernel _probe;
-    private readonly ComputeKernel _cover;
 
     private readonly BufferEx[] _states = new BufferEx[Renderer.FramesInFlight];
     private readonly MappedMemory[] _stateMemory = new MappedMemory[Renderer.FramesInFlight];
@@ -112,7 +107,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
         _weatherMap = new CubeTexture(device, "WeatherMap", VkFormat.R16G16B16A16SFloat, MapSize);
         _stormMap = new CubeTexture(device, "StormMap", VkFormat.R16G16B16A16SFloat, MapSize);
-        _skyCover = new RenderTexture(device, "SkyCover", VkFormat.R16G16B16A16SFloat, CoverSize * 2, CoverSize);
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -127,7 +121,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         }, null);
 
         var bodies = system.Bodies.ToArray().Where(b => b.HasWeather).ToArray();
-        var sets = bodies.Length * 2 + 1;
+        var sets = Math.Max(bodies.Length * 2, 1);
 
         _composeLayout = Descriptors.CreateLayout(device, [
             Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
@@ -137,19 +131,14 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         ]);
 
         _probeLayout = Descriptors.CreateLayout(device, [Pair(0), Pair(1), Pair(2), Pair(3)]);
-        _coverLayout = Descriptors.CreateLayout(device, [Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit)]);
 
         _pool = Descriptors.CreatePool(device, sets, [
             new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 17 * sets },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * sets },
         ]);
 
-        _coverSet = Descriptors.Allocate(device, _pool, _coverLayout);
-        Descriptors.WriteStorageImage(device, _coverSet, 0, _skyCover.View);
-
         _compose = new ComputeKernel(device, shaders, "weather_compose.comp", _composeLayout, ByteSize.Of<ComposePush>());
         _probe = new ComputeKernel(device, shaders, "weather_probe.comp", frames.SetLayout, _probeLayout, ByteSize.Of<ProbePush>());
-        _cover = new ComputeKernel(device, shaders, "sky_cover.comp", frames.SetLayout, _coverLayout, ByteSize.Zero);
 
         foreach (var body in bodies) {
 
@@ -174,7 +163,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         frames.WriteImage(GlobalBindings.CloudNoise, noise.View, noise.Sampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.WeatherMap, _weatherMap.View, _sampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.StormMap, _stormMap.View, _sampler, VkImageLayout.General);
-        frames.WriteImage(GlobalBindings.SkyCover, _skyCover.View, _sampler, VkImageLayout.General);
 
         // Shaders read some climate even in a system without weather.
         frames.WriteImage(GlobalBindings.SurfaceClimate, bodies.Length > 0 ? _planets[bodies[0]].Simulation.Climate.View : _weatherMap.View, _sampler, VkImageLayout.General);
@@ -246,7 +234,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         _noise.Prepare(cmd);
         _weatherMap.Prepare(cmd);
         _stormMap.Prepare(cmd);
-        _skyCover.Prepare(cmd);
 
         if (_planet is not { } planet) {
 
@@ -271,7 +258,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         Compose(cmd, planet, share, sunVector);
 
         _probe.Dispatch(cmd, frame.FrameSet, planet.Probe, new ProbePush { State = new float4(share, 1 - simulation.Current, 0, 0), Sun = sunVector }, 1, 1, 1);
-        _cover.Dispatch(cmd, frame.FrameSet, _coverSet, ComputeKernel.Groups(CoverSize, GroupSize), ComputeKernel.Groups(CoverSize, GroupSize), 1);
         Barriers.ComputeToShaders(cmd);
 
         CopyStorms(cmd, frame.FrameIndex, simulation);
@@ -429,7 +415,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
         _compose.Dispose();
         _probe.Dispose();
-        _cover.Dispose();
 
         foreach (var planet in _planets.Values) {
 
@@ -439,7 +424,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
         _weatherMap.Dispose();
         _stormMap.Dispose();
-        _skyCover.Dispose();
         _noise.Dispose();
 
         for (var i = 0; i < _states.Length; i++) {
@@ -455,7 +439,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_composeLayout, null);
         _device.DestroyDescriptorSetLayout(_probeLayout, null);
-        _device.DestroyDescriptorSetLayout(_coverLayout, null);
 
     }
 

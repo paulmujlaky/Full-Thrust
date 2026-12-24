@@ -1,0 +1,49 @@
+#version 450
+
+#include "common.glsl"
+#include "clouds.glsl"
+#include "cloud_weather.glsl"
+#include "weather_sphere.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// See cloud_maps.glsl.
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray cover;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image2DArray shape;
+
+// Mirrors the push of _globe in Rendering/Clouds/CloudColumns.cs.
+layout(push_constant) uniform Push {
+
+    // x face, y the first row refreshed this frame, z 1 for the shape of the low clouds rather than the cover.
+    ivec4 strip;
+
+} pc;
+
+// Works out the columns of a strip of one face of the globe, for whatever lies past the maps round the eye.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID.x, int(gl_GlobalInvocationID.y) + pc.strip.y, pc.strip.x);
+    int size = pc.strip.z > 0 ? imageSize(shape).x : imageSize(cover).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    vec3 domain = CubeDirection(texel.z, CubeUv(texel.xy, size));
+    vec4 toLocal = vec4(-frame.cloudDomain.xyz, frame.cloudDomain.w);
+    vec3 up = QuaternionRotate(toLocal, domain);
+    CloudColumn c = ColumnAt(QuaternionRotate(frame.cloudRotation, up), domain, 0.5 * PI * frame.cloudWeather.z / float(size));
+
+    if (pc.strip.z > 0) {
+
+        imageStore(shape, texel, vec4(c.base * 1e-3, c.depth * 1e-3, c.cumuliform, c.rain));
+
+        return;
+
+    }
+
+    imageStore(cover, texel, vec4(c.low, c.deck, c.storm, c.cirrus));
+
+}

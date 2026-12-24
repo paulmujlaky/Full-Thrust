@@ -1,0 +1,215 @@
+#version 450
+
+#include "common.glsl"
+#include "clouds.glsl"
+#include "cloud_maps.glsl"
+#include "cloud_light.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image3D target;
+layout(set = 1, binding = 1, rgba8) uniform writeonly image3D flowTarget;
+
+layout(push_constant) uniform Push {
+
+    // x which box, y the first row refreshed this frame.
+    ivec4 strip;
+
+} pc;
+
+const int Slices = int(LightSlices);
+
+// Steps towards the sun, from which it comes in straight.
+const int SunSteps = 14;
+
+// Ways out of a cloud followed besides straight up and down.
+const int Ways = 8;
+
+// Metres from the middle of a cloud to its side where voxels are too wide to show it.
+const float Breadth = 400.0;
+
+// Share of light that comes through an optical depth, straight or not.
+float Passed(float depth) {
+
+    return 1.0 / (1.0 + 2.0 * Diffusion * depth);
+
+}
+
+// Optical depth from a point to where the light of the sun comes in, in steps that lengthen as they go.
+float DepthTowards(vec3 p, float height, vec3 key, float climb, float own, float step, int box) {
+
+    // Metres to where the air holds no more cloud, or to where a low sun has crossed so much that the way was clear or the light is gone.
+    float reach = min(RiseTo(max(LightTop - height, 1.0), climb), 160000.0);
+    float depth = own * min(0.5 * step, reach);
+    float from = 0.5 * step;
+
+    // As long a first step as the voxel, and each longer than the last by as much as brings the final one to the end.
+    float growth = max(pow(max(reach / step, 1.0), 1.0 / float(SunSteps)), 1.0);
+
+    growth = 1.0 + (growth - 1.0) * 1.35;
+
+    for (int i = 0; i < SunSteps && from < reach; i++) {
+
+        float to = min(max(from * growth, from + step), reach);
+        float at = 0.5 * (from + to);
+
+        // Long steps read voxels as long.
+        int coarse = max(box, int(log2(max((to - from) / LightSpacing, 1.0)) / 1.5849625));
+
+        depth += CloudinessAt(p + key * at, coarse).r * (to - from);
+        from = to;
+
+        if (depth > 80.0) {
+
+            break;
+
+        }
+
+    }
+
+    return depth;
+
+}
+
+// Works a stack of voxels out at once, from the extinction round it and, for what other clouds shade, from the light of the refresh before.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
+    int box = pc.strip.x;
+
+    if (any(greaterThanEqual(texel, ivec2(LightVoxels)))) {
+
+        return;
+
+    }
+
+    float spacing = LightWidth(box) / LightVoxels;
+    vec3 up = GridDirection(GridTexelPlace(texel, LightVoxels, spacing));
+    vec3 key = Moonlit(up) ? weather.moonDirection.xyz : frame.sunDirection.xyz;
+    vec3 across = normalize(frame.cloudGridEast.xyz - up * dot(frame.cloudGridEast.xyz, up));
+    vec3 along = cross(up, across);
+    float climb = dot(up, key);
+
+    float tropopause = TropopauseHeight(SineLatitude(up));
+    float lost = LostAt(2.0 * spacing);
+
+    // Of each slice: its thickness, extinction in the thick of a cloud there, and the share cloud fills.
+    float thick[Slices];
+    float dense[Slices];
+    float filled[Slices];
+    float straight[Slices];
+
+    // The first slice clear of all cloud.
+    int clear = 0;
+
+    for (int k = 0; k < Slices; k++) {
+
+        vec2 cloud = texelFetch(cloudExtinction, ivec3(texel, box * Slices + k), 0).rg;
+
+        thick[k] = SliceHeight(float(k + 1) / LightSlices) - SliceHeight(float(k) / LightSlices);
+        dense[k] = DenseExtinction(SliceHeight((float(k) + 0.5) / LightSlices), tropopause);
+        straight[k] = cloud.r;
+        filled[k] = cloud.g;
+        clear = cloud.g > 0.0 ? min(k + 1, Slices - 1) : clear;
+
+    }
+
+    // Light that falls on the top, less what other clouds keep off it.
+    float overhead = max(climb, 0.0) * Passed(OpticalDepth(texelFetch(cloudLight, ivec3(texel, box * Slices + clear), 0).a));
+
+    // Four ways out to the sides and four up at a slant.
+    vec3 ways[Ways];
+
+    for (int i = 0; i < 4; i++) {
+
+        float turn = 0.5 * PI * float(i);
+
+        ways[i] = across * cos(turn) + along * sin(turn);
+        ways[i + 4] = normalize(across * cos(turn + 0.25 * PI) + along * sin(turn + 0.25 * PI) + up);
+
+    }
+
+    for (int k = 0; k < Slices; k++) {
+
+        float height = SliceHeight((float(k) + 0.5) / LightSlices);
+        vec3 p = up * (frame.cloudWeather.z + height);
+
+        // How readily light comes in from each side, and what falls there.
+        float open[Ways];
+        float falls[Ways];
+
+        float above = 0.5 * dense[k] * thick[k];
+        float below = above;
+
+        for (int i = 0; i < Slices; i++) {
+
+            float cloud = dense[i] * CloudAbove(filled[i], filled[k], lost) * thick[i];
+
+            above += i > k ? cloud : 0.0;
+            below += i < k ? cloud : 0.0;
+
+        }
+
+        float upward = 1.0 / (0.5 + Diffusion * above);
+        float downward = 1.0 / (0.5 + Diffusion * below);
+        float sum = upward + downward;
+        float sun = upward * overhead + downward * max(-climb, 0.0);
+        float sky = upward;
+
+        for (int i = 0; i < Ways; i++) {
+
+            // Sheets are thin, so ways that lead up are followed in steps as short as the slices are.
+            bool slant = i >= 4;
+            float unit = slant ? 0.7 * thick[k] : 0.5 * spacing;
+            float near = CloudinessAt(p + ways[i] * (2.0 * unit), box).g;
+            float middle = CloudinessAt(p + ways[i] * (5.0 * unit), box).g;
+            float far = CloudinessAt(p + ways[i] * (11.0 * unit), box).g;
+            float facing = max(dot(ways[i], key), 0.0);
+
+            // Level ways soon leave a cloud too small for the voxels to show, for others that fill their share of the air.
+            float within = dense[k] * min(unit, Breadth) + SpreadDepth(filled[k], dense[k] * max(unit - Breadth, 0.0));
+
+            near = SpreadDepth(slant ? CloudAbove(near, filled[k], lost) : near, dense[k] * 2.0 * unit);
+            middle = SpreadDepth(slant ? CloudAbove(middle, filled[k], lost) : middle, dense[k] * 4.0 * unit);
+            far = SpreadDepth(far, dense[k] * 8.0 * unit);
+            open[i] = 1.0 / (0.5 + Diffusion * (within + near + middle + far));
+
+            // A side turned to the sun is lit only as far as nothing stands in the way of where the cloud ends.
+            if (facing > 0.0) {
+
+                facing *= Passed(ShadeAt(p + ways[i] * (unit * mix(2.0, mix(5.0, 15.0, smoothstep(0.3, 2.0, middle)), smoothstep(0.3, 2.0, near))), box));
+
+            }
+
+            falls[i] = facing;
+            sun += open[i] * facing;
+            sky += open[i] * (slant ? 0.85 : 0.5);
+            sum += open[i];
+
+        }
+
+        sun /= sum;
+        sky /= sum;
+
+        // What comes in on one side goes out by the others.
+        vec3 flow = up * (downward * (max(-climb, 0.0) - sun) - upward * (overhead - sun));
+
+        for (int i = 0; i < Ways; i++) {
+
+            flow -= ways[i] * (open[i] * (falls[i] - sun));
+
+        }
+
+        flow *= 0.25 / max(sun, 1e-4);
+        flow /= max(length(flow), 1.0);
+
+        float fall = min(0.25 * (upward * (1.0 - sky) + downward * sky), min(sky, 1.0 - sky));
+        float depth = DepthTowards(p, height, key, climb, straight[k], min(spacing, thick[k] / max(abs(climb), 0.05)), box);
+        ivec3 voxel = ivec3(texel, box * Slices + k);
+
+        imageStore(target, voxel, vec4(sun, sky, fall, 1.0 / (1.0 + depth)));
+        imageStore(flowTarget, voxel, PackFlow(flow));
+
+    }
+
+}

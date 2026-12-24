@@ -1,0 +1,41 @@
+#version 450
+
+#include "common.glsl"
+#include "clouds.glsl"
+#include "cloud_weather.glsl"
+#include "cloud_maps.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray target;
+
+layout(push_constant) uniform Push {
+
+    // x which map, y the first row refreshed this frame.
+    ivec4 strip;
+
+} pc;
+
+// Works out the columns of a strip of one map, each in the repeat of its texel that lies nearest the eye.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
+    int map = pc.strip.x;
+
+    if (any(greaterThanEqual(texel, imageSize(target).xy))) {
+
+        return;
+
+    }
+
+    float spacing = ColumnSpacing * exp2(float(map));
+    vec3 up = GridDirection(GridTexelPlace(texel, ColumnTexels, spacing));
+    CloudColumn c = ColumnAt(QuaternionRotate(frame.cloudRotation, up), QuaternionRotate(frame.cloudDomain, up), spacing);
+    int sheet = map * ColumnSheets;
+
+    imageStore(target, ivec3(texel, sheet), vec4(c.low, c.base * 1e-3, c.depth * 1e-3, c.cumuliform));
+    imageStore(target, ivec3(texel, sheet + 1), vec4(c.deck, c.deckBase * 1e-3, c.deckTop * 1e-3, c.rain));
+    imageStore(target, ivec3(texel, sheet + 2), vec4(c.storm, c.anvil, c.stormTop * 1e-3, c.eye * 1e-3));
+    imageStore(target, ivec3(texel, sheet + 3), vec4(c.cirrus, c.top * 1e-3, c.bottom * 1e-3, c.lowTop * 1e-3));
+
+}

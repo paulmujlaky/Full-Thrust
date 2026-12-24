@@ -16,7 +16,7 @@ const float ChannelLuminance = 6.0e6;
 void main() {
 
     float distance = length(vPosition - frame.cameraPosition.xyz);
-    vec4 seen = texelFetch(cloudDistance, min(ivec2(gl_FragCoord.xy / VolumeScale()), textureSize(cloudDistance, 0) - 1), 0);
+    vec3 seen = CloudSeen(ivec2(gl_FragCoord.xy / VolumeScale()));
     float clouded = mix(1.0, seen.g, smoothstep(seen.b - 200.0, mix(seen.b, seen.r, 0.5) + 300.0, distance));
 
     float height = length(PlanetRelative(vPosition)) - BottomRadius();

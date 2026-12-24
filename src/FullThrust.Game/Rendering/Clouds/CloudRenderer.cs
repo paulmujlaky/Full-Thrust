@@ -7,24 +7,27 @@ using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Rendering.Clouds;
 
-// Mirrors Push in Shaders/cloud_resolve.comp.
+// Mirrors Push in Shaders/cloud_history.glsl.
 [StructLayout(LayoutKind.Sequential)]
-public struct CloudResolvePush {
+public struct CloudPush {
 
-    public int4 March;
-    public float4 Exposure;
+    public int4 Grid;
+    public float4 March;
 
 }
 
-// Marches a coarse grid of rays through the clouds after the opaque scene, gathers them over frames into an image twice as fine, and Composite lays that over the scene.
+// Marches a coarse grid of rays through the clouds after the opaque scene, gathers them over frames into an image as fine as the scene, and Composite lays that over it.
 public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniformsWriter {
 
     private const int GroupSize = 8;
 
-    // Resolved texels across one ray; the ray visits each of the four in turn, opposite corners first.
-    private const int Upscale = 2;
+    // Resolved texels across one ray, at least and at most.
+    private const int LeastBlock = 2;
+    private const int MostBlock = 4;
 
-    private static readonly int2[] Phases = [new(0, 0), new(1, 1), new(1, 0), new(0, 1)];
+    // The order rays visit the texels of their blocks in, each far from the one before.
+    private static readonly int2[] Quarters = [new(0, 0), new(1, 1), new(1, 0), new(0, 1)];
+    private static readonly int2[] Ninths = [new(0, 0), new(1, 1), new(2, 2), new(1, 0), new(2, 1), new(0, 2), new(2, 0), new(0, 1), new(1, 2)];
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
@@ -34,10 +37,11 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
     private readonly CloudQuality _quality;
 
     private readonly RenderTexture _marched;
-    private readonly RenderTexture _marchedDistance;
-    private readonly RenderTexture _distance;
+    private readonly RenderTexture _marchedSeen;
+    private readonly RenderTexture _marchedNews;
+    private readonly RenderTexture _seen;
     private readonly RenderTexture[] _history = new RenderTexture[2];
-    private readonly RenderTexture[] _reach = new RenderTexture[2];
+    private readonly RenderTexture[] _past = new RenderTexture[2];
 
     private readonly VkSampler _point;
     private readonly VkSampler _linear;
@@ -45,9 +49,9 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
     private readonly VkDescriptorSetLayout _marchLayout;
     private readonly VkDescriptorSetLayout _resolveLayout;
     private readonly VkDescriptorPool _pool;
-    private readonly VkDescriptorSet _marchSet;
 
-    // Set k reads the other history and resolves into history k.
+    // Sets k read the other history, and history k is resolved into.
+    private readonly VkDescriptorSet[] _marchSets = new VkDescriptorSet[2];
     private readonly VkDescriptorSet[] _resolveSets = new VkDescriptorSet[2];
 
     private readonly ComputeKernel _march;
@@ -59,6 +63,7 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
     private bool _historyValid;
     private float _exposure;
     private float _scale = 1;
+    private int _block = LeastBlock;
 
     public CloudRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, WeatherSystem weather, SceneLighting lighting, CloudQuality quality) {
 
@@ -76,6 +81,9 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
             Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(1, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(2, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(3, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
         ]);
 
         _resolveLayout = Descriptors.CreateLayout(device, [
@@ -83,32 +91,37 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(3, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
-            Descriptors.Binding(4, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(6, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(7, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
         ]);
 
-        _pool = Descriptors.CreatePool(device, 3, [
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 9 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 8 },
+        _pool = Descriptors.CreatePool(device, 4, [
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 16 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 12 },
         ]);
 
-        _marchSet = Descriptors.Allocate(device, _pool, _marchLayout);
-        _resolveSets[0] = Descriptors.Allocate(device, _pool, _resolveLayout);
-        _resolveSets[1] = Descriptors.Allocate(device, _pool, _resolveLayout);
+        for (var k = 0; k < 2; k++) {
 
-        _march = new ComputeKernel(device, shaders, "cloud_march.comp", frames.SetLayout, _marchLayout, ByteSize.Of<int4>());
-        _resolve = new ComputeKernel(device, shaders, "cloud_resolve.comp", frames.SetLayout, _resolveLayout, ByteSize.Of<CloudResolvePush>());
+            _marchSets[k] = Descriptors.Allocate(device, _pool, _marchLayout);
+            _resolveSets[k] = Descriptors.Allocate(device, _pool, _resolveLayout);
+
+        }
+
+        _march = new ComputeKernel(device, shaders, "cloud_march.comp", frames.SetLayout, _marchLayout, ByteSize.Of<CloudPush>());
+        _resolve = new ComputeKernel(device, shaders, "cloud_resolve.comp", frames.SetLayout, _resolveLayout, ByteSize.Of<CloudPush>());
 
         var (rays, texels) = Sizes(target.Extent);
 
         _marched = new RenderTexture(device, "CloudRays", VkFormat.R16G16B16A16SFloat, rays.X, rays.Y);
-        _marchedDistance = new RenderTexture(device, "CloudRayDistance", VkFormat.R32G32SFloat, rays.X, rays.Y);
-        _distance = new RenderTexture(device, "CloudDistance", VkFormat.R32G32B32A32SFloat, texels.X, texels.Y);
+        _marchedSeen = new RenderTexture(device, "CloudRaysSeen", VkFormat.R32G32B32A32SFloat, rays.X, rays.Y);
+        _marchedNews = new RenderTexture(device, "CloudRaysNews", VkFormat.R16G16B16A16SFloat, rays.X, rays.Y);
+        _seen = new RenderTexture(device, "CloudsSeen", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);
         _history[0] = new RenderTexture(device, "Clouds0", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);
         _history[1] = new RenderTexture(device, "Clouds1", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);
-        _reach[0] = new RenderTexture(device, "CloudReach0", VkFormat.R32G32SFloat, texels.X, texels.Y);
-        _reach[1] = new RenderTexture(device, "CloudReach1", VkFormat.R32G32SFloat, texels.X, texels.Y);
+        _past[0] = new RenderTexture(device, "CloudsPast0", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);
+        _past[1] = new RenderTexture(device, "CloudsPast1", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);
 
         WriteDescriptors();
 
@@ -145,12 +158,13 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
         var (rays, texels) = Sizes(extent);
 
         _marched.Resize(rays.X, rays.Y);
-        _marchedDistance.Resize(rays.X, rays.Y);
-        _distance.Resize(texels.X, texels.Y);
+        _marchedSeen.Resize(rays.X, rays.Y);
+        _marchedNews.Resize(rays.X, rays.Y);
+        _seen.Resize(texels.X, texels.Y);
         _history[0].Resize(texels.X, texels.Y);
         _history[1].Resize(texels.X, texels.Y);
-        _reach[0].Resize(texels.X, texels.Y);
-        _reach[1].Resize(texels.X, texels.Y);
+        _past[0].Resize(texels.X, texels.Y);
+        _past[1].Resize(texels.X, texels.Y);
 
         _historyValid = false;
         _drawn = false;
@@ -165,12 +179,13 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
         var cmd = frame.CommandBuffer;
 
         _marched.Prepare(cmd);
-        _marchedDistance.Prepare(cmd);
-        _distance.Prepare(cmd);
+        _marchedSeen.Prepare(cmd);
+        _marchedNews.Prepare(cmd);
+        _seen.Prepare(cmd);
         _history[0].Prepare(cmd);
         _history[1].Prepare(cmd);
-        _reach[0].Prepare(cmd);
-        _reach[1].Prepare(cmd);
+        _past[0].Prepare(cmd);
+        _past[1].Prepare(cmd);
 
         if (_weather.Body is null) {
 
@@ -180,22 +195,22 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
 
         }
 
-        var phase = Phases[_phase++ % Phases.Length];
+        var phase = Visit(_phase++);
 
-        Barriers.ShadersToCompute(cmd);
-        _march.Dispatch(cmd, frame.FrameSet, _marchSet, new int4(phase.X, phase.Y, _quality.Steps, _quality.SunSteps), ComputeKernel.Groups(_marched.Width, GroupSize), ComputeKernel.Groups(_marched.Height, GroupSize), 1);
-        Barriers.ComputeToShaders(cmd);
+        var push = new CloudPush {
 
-        _written = 1 - _written;
-
-        var push = new CloudResolvePush {
-
-            March = new int4(phase.X, phase.Y, _historyValid ? 1 : 0, 0),
-            Exposure = new float4(_exposure > 0 ? _lighting.Exposure / _exposure : 1, 0, 0, 0),
+            Grid = new int4(phase.X, phase.Y, _block, _historyValid ? 1 : 0),
+            March = new float4(_exposure > 0 ? _lighting.Exposure / _exposure : 1, _quality.Steps, 0, 0),
 
         };
 
-        _resolve.Dispatch(cmd, frame.FrameSet, _resolveSets[_written], push, ComputeKernel.Groups(_distance.Width, GroupSize), ComputeKernel.Groups(_distance.Height, GroupSize), 1);
+        _written = 1 - _written;
+
+        Barriers.ShadersToCompute(cmd);
+        _march.Dispatch(cmd, frame.FrameSet, _marchSets[_written], push, ComputeKernel.Groups(_marched.Width, GroupSize), ComputeKernel.Groups(_marched.Height, GroupSize), 1);
+        Barriers.ComputeToShaders(cmd);
+
+        _resolve.Dispatch(cmd, frame.FrameSet, _resolveSets[_written], push, ComputeKernel.Groups(_seen.Width, GroupSize), ComputeKernel.Groups(_seen.Height, GroupSize), 1);
         Barriers.ComputeToShaders(cmd);
 
         _exposure = _lighting.Exposure;
@@ -204,40 +219,58 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
 
     }
 
-    // As fine as the rays allow, but never finer than the scene.
+    // Which texel of its block each ray goes through in a frame.
+    private int2 Visit(int frame) => _block switch {
+
+        2 => Quarters[frame % 4],
+        3 => Ninths[frame % 9],
+        _ => Quarters[frame % 4] * 2 + Quarters[frame / 4 % 4],
+
+    };
+
+    // As fine as the scene, with as many rays for it as may be cast; coarser only where even the widest blocks would take too many.
     private (int2 Rays, int2 Texels) Sizes(VkExtent2D extent) {
 
-        var texels = (double)_quality.Rays * Upscale * Upscale;
+        var pixels = (double)extent.Width * extent.Height;
+
+        _block = Math.Clamp((int)Math.Ceiling(Math.Sqrt(pixels / _quality.Rays)), LeastBlock, MostBlock);
 
         // Snapped to sixteenths, so a resize by a pixel does not nudge every texel's centre.
-        _scale = (float)Math.Max(1, Math.Round(Math.Sqrt((double)extent.Width * extent.Height / texels) * 16) / 16);
+        _scale = (float)Math.Max(1, Math.Round(Math.Sqrt(pixels / _quality.Rays) / _block * 16) / 16);
 
         var width = (int)Math.Max(1, Math.Ceiling(extent.Width / _scale));
         var height = (int)Math.Max(1, Math.Ceiling(extent.Height / _scale));
 
-        return (new int2((width + Upscale - 1) / Upscale, (height + Upscale - 1) / Upscale), new int2(width, height));
+        return (new int2((width + _block - 1) / _block, (height + _block - 1) / _block), new int2(width, height));
 
     }
 
     private void WriteDescriptors() {
 
-        Descriptors.WriteImage(_device, _marchSet, 0, _target.DepthView, _point, VkImageLayout.DepthStencilReadOnlyOptimal);
-        Descriptors.WriteStorageImage(_device, _marchSet, 1, _marched.View);
-        Descriptors.WriteStorageImage(_device, _marchSet, 2, _marchedDistance.View);
-
         for (var k = 0; k < 2; k++) {
 
-            Descriptors.WriteImage(_device, _resolveSets[k], 0, _marched.View, _point, VkImageLayout.General);
-            Descriptors.WriteImage(_device, _resolveSets[k], 1, _marchedDistance.View, _point, VkImageLayout.General);
-            Descriptors.WriteImage(_device, _resolveSets[k], 2, _history[1 - k].View, _linear, VkImageLayout.General);
-            Descriptors.WriteStorageImage(_device, _resolveSets[k], 3, _history[k].View);
-            Descriptors.WriteStorageImage(_device, _resolveSets[k], 4, _distance.View);
-            Descriptors.WriteImage(_device, _resolveSets[k], 5, _reach[1 - k].View, _point, VkImageLayout.General);
-            Descriptors.WriteStorageImage(_device, _resolveSets[k], 6, _reach[k].View);
+            var march = _marchSets[k];
+            var resolve = _resolveSets[k];
+
+            Descriptors.WriteImage(_device, march, 0, _target.DepthView, _point, VkImageLayout.DepthStencilReadOnlyOptimal);
+            Descriptors.WriteStorageImage(_device, march, 1, _marched.View);
+            Descriptors.WriteStorageImage(_device, march, 2, _marchedSeen.View);
+            Descriptors.WriteStorageImage(_device, march, 3, _marchedNews.View);
+            Descriptors.WriteImage(_device, march, 4, _history[1 - k].View, _linear, VkImageLayout.General);
+            Descriptors.WriteImage(_device, march, 5, _past[1 - k].View, _point, VkImageLayout.General);
+
+            Descriptors.WriteImage(_device, resolve, 0, _marched.View, _point, VkImageLayout.General);
+            Descriptors.WriteImage(_device, resolve, 1, _marchedSeen.View, _point, VkImageLayout.General);
+            Descriptors.WriteImage(_device, resolve, 2, _marchedNews.View, _point, VkImageLayout.General);
+            Descriptors.WriteStorageImage(_device, resolve, 3, _history[k].View);
+            Descriptors.WriteImage(_device, resolve, 4, _history[1 - k].View, _linear, VkImageLayout.General);
+            Descriptors.WriteImage(_device, resolve, 5, _past[1 - k].View, _point, VkImageLayout.General);
+            Descriptors.WriteStorageImage(_device, resolve, 6, _past[k].View);
+            Descriptors.WriteStorageImage(_device, resolve, 7, _seen.View);
 
         }
 
-        _frames.WriteImage(GlobalBindings.CloudDistance, _distance.View, _point, VkImageLayout.General);
+        _frames.WriteImage(GlobalBindings.CloudDistance, _seen.View, _point, VkImageLayout.General);
 
     }
 
@@ -259,12 +292,13 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
         _march.Dispose();
         _resolve.Dispose();
         _marched.Dispose();
-        _marchedDistance.Dispose();
-        _distance.Dispose();
+        _marchedSeen.Dispose();
+        _marchedNews.Dispose();
+        _seen.Dispose();
         _history[0].Dispose();
         _history[1].Dispose();
-        _reach[0].Dispose();
-        _reach[1].Dispose();
+        _past[0].Dispose();
+        _past[1].Dispose();
 
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_marchLayout, null);

@@ -136,6 +136,11 @@ public struct FrameUniforms {
     public float4 GroundMapEast;
     public float4 GroundMapNorth;
 
+    // The face of a cube the maps of cloud_maps.glsl lie along: see CloudGrid.
+    public float4 CloudGridEast;
+    public float4 CloudGridNorth;
+    public float4 CloudGridUp;
+
 }
 
 [InlineArray(ExhaustSystem.MaxColumnMotions * 4)]
@@ -221,19 +226,30 @@ public static class GlobalBindings {
     public const int SurfaceHaze = 28;
     public const int SurfaceHazeTransmittance = 29;
 
-    // What the clouds do to the light over the ground round the eye: Rendering/Weather/WeatherRenderer.cs, sky_cover.glsl.
+    // What the clouds do to the light over the ground round the eye: Rendering/Clouds/SkyCover.cs, sky_cover.glsl.
     public const int SkyCover = 30;
 
     // The sea bed round the camera: Rendering/Ocean/OceanBathymetry.cs, swash.glsl.
     public const int OceanBed = 31;
 
+    // Columns of cloud round the eye and over the rest of the globe: Rendering/Clouds/CloudColumns.cs, cloud_maps.glsl.
+    public const int CloudColumns = 32;
+    public const int CloudBounds = 33;
+    public const int CloudGlobe = 34;
+    public const int CloudGlobeShape = 35;
+
+    // Light within the clouds: Rendering/Clouds/CloudLight.cs, cloud_light.glsl.
+    public const int CloudExtinction = 36;
+    public const int CloudLight = 37;
+    public const int CloudFlow = 38;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 32;
+    public const int Count = 39;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 32;
+    public const int Weather = 39;
 
 }
 

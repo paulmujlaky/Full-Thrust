@@ -64,7 +64,7 @@ public sealed class WeatherSimulation : IDisposable {
     private readonly CubeTexture[] _lower = new CubeTexture[3];
     private readonly CubeTexture[] _upper = new CubeTexture[3];
     private readonly CubeTexture[] _mass = new CubeTexture[3];
-    private readonly CubeTexture[] _moisture = new CubeTexture[3];
+    private readonly CubeTexture[] _moisture = new CubeTexture[2];
 
     private readonly BufferEx _storms;
 
@@ -81,7 +81,6 @@ public sealed class WeatherSimulation : IDisposable {
     private readonly ComputeKernel _force;
     private readonly ComputeKernel _push;
     private readonly ComputeKernel _spread;
-    private readonly ComputeKernel _carry;
     private readonly ComputeKernel _rain;
     private readonly ComputeKernel _stormKernel;
 
@@ -119,6 +118,11 @@ public sealed class WeatherSimulation : IDisposable {
             _lower[i] = new CubeTexture(device, $"LowerWind{i}", VkFormat.R32G32B32A32SFloat, AirSize);
             _upper[i] = new CubeTexture(device, $"UpperWind{i}", VkFormat.R32G32B32A32SFloat, AirSize);
             _mass[i] = new CubeTexture(device, $"LayerMass{i}", VkFormat.R32G32SFloat, AirSize);
+
+        }
+
+        for (var i = 0; i < 2; i++) {
+
             _moisture[i] = new CubeTexture(device, $"Moisture{i}", VkFormat.R16G16B16A16SFloat, MoistureSize);
 
         }
@@ -132,17 +136,17 @@ public sealed class WeatherSimulation : IDisposable {
 
         });
 
-        Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[14];
+        Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[13];
 
         for (var i = 0; i < bindings.Length; i++) {
 
-            bindings[i] = Descriptors.Binding(i, i < 9 ? VkDescriptorType.CombinedImageSampler : i < 13 ? VkDescriptorType.StorageImage : VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit);
+            bindings[i] = Descriptors.Binding(i, i < 8 ? VkDescriptorType.CombinedImageSampler : i < 12 ? VkDescriptorType.StorageImage : VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit);
 
         }
 
         _setLayout = Descriptors.CreateLayout(device, bindings);
         _pool = Descriptors.CreatePool(device, 6, [
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 54 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 48 },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 24 },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 6 },
         ]);
@@ -160,7 +164,6 @@ public sealed class WeatherSimulation : IDisposable {
         _force = Kernel(shaders, "weather_force.comp");
         _push = Kernel(shaders, "weather_push.comp");
         _spread = Kernel(shaders, "weather_spread.comp");
-        _carry = Kernel(shaders, "weather_carry.comp");
         _rain = Kernel(shaders, "weather_rain.comp");
         _stormKernel = Kernel(shaders, "weather_storms.comp");
 
@@ -233,7 +236,6 @@ public sealed class WeatherSimulation : IDisposable {
     public void Step(CommandBuffer cmd) {
 
         Run(cmd, _advect, _guessSets[Current], AirSize);
-        Run(cmd, _carry, _guessSets[Current], MoistureSize);
         Barriers.ComputeToShaders(cmd);
 
         Run(cmd, _force, _correctSets[Current], AirSize);
@@ -291,7 +293,7 @@ public sealed class WeatherSimulation : IDisposable {
 
         var set = Descriptors.Allocate(_device, _pool, _setLayout);
 
-        ReadOnlySpan<CubeTexture> sampled = [_climate, _lower[source], _upper[source], _mass[source], _moisture[source], _lower[Guess], _upper[Guess], _mass[Guess], _moisture[Guess]];
+        ReadOnlySpan<CubeTexture> sampled = [_climate, _lower[source], _upper[source], _mass[source], _moisture[source], _lower[Guess], _upper[Guess], _mass[Guess]];
 
         for (var i = 0; i < sampled.Length; i++) {
 
@@ -299,11 +301,11 @@ public sealed class WeatherSimulation : IDisposable {
 
         }
 
-        Descriptors.WriteStorageImage(_device, set, 9, _lower[target].Layers);
-        Descriptors.WriteStorageImage(_device, set, 10, _upper[target].Layers);
-        Descriptors.WriteStorageImage(_device, set, 11, _mass[target].Layers);
-        Descriptors.WriteStorageImage(_device, set, 12, _moisture[target].Layers);
-        Descriptors.WriteStorageBuffer(_device, set, 13, _storms.VkBuffer, StormBytes);
+        Descriptors.WriteStorageImage(_device, set, 8, _lower[target].Layers);
+        Descriptors.WriteStorageImage(_device, set, 9, _upper[target].Layers);
+        Descriptors.WriteStorageImage(_device, set, 10, _mass[target].Layers);
+        Descriptors.WriteStorageImage(_device, set, 11, _moisture[target == Guess ? 1 - source : target].Layers);
+        Descriptors.WriteStorageBuffer(_device, set, 12, _storms.VkBuffer, StormBytes);
 
         return set;
 
@@ -359,7 +361,6 @@ public sealed class WeatherSimulation : IDisposable {
         _force.Dispose();
         _push.Dispose();
         _spread.Dispose();
-        _carry.Dispose();
         _rain.Dispose();
         _stormKernel.Dispose();
 
@@ -368,7 +369,12 @@ public sealed class WeatherSimulation : IDisposable {
             _lower[i].Dispose();
             _upper[i].Dispose();
             _mass[i].Dispose();
-            _moisture[i].Dispose();
+
+        }
+
+        foreach (var moisture in _moisture) {
+
+            moisture.Dispose();
 
         }
 

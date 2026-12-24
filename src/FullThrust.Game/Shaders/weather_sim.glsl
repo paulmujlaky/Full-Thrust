@@ -17,14 +17,13 @@ layout(set = 0, binding = 4) uniform samplerCube moisture;
 layout(set = 0, binding = 5) uniform samplerCube lowerGuess;
 layout(set = 0, binding = 6) uniform samplerCube upperGuess;
 layout(set = 0, binding = 7) uniform samplerCube massGuess;
-layout(set = 0, binding = 8) uniform samplerCube moistureGuess;
 
-layout(set = 0, binding = 9, rgba32f) uniform image2DArray lowerTarget;
-layout(set = 0, binding = 10, rgba32f) uniform image2DArray upperTarget;
-layout(set = 0, binding = 11, rg32f) uniform image2DArray massTarget;
-layout(set = 0, binding = 12, rgba16f) uniform image2DArray moistureTarget;
+layout(set = 0, binding = 8, rgba32f) uniform image2DArray lowerTarget;
+layout(set = 0, binding = 9, rgba32f) uniform image2DArray upperTarget;
+layout(set = 0, binding = 10, rg32f) uniform image2DArray massTarget;
+layout(set = 0, binding = 11, rgba16f) uniform image2DArray moistureTarget;
 
-layout(std430, set = 0, binding = 13) buffer Storms {
+layout(std430, set = 0, binding = 12) buffer Storms {
 
     TropicalStorm storms[];
 

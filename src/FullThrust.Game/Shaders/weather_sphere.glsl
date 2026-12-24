@@ -40,7 +40,34 @@ vec2 CubeUv(ivec2 texel, int size) {
 
 }
 
-// The four neighbours of a texel, and the vectors that turn differences between them into gradients along the ground.
+// The face a direction meets, and where on it.
+int CubeFace(vec3 p, out vec2 uv) {
+
+    vec3 a = abs(p);
+
+    if (a.x >= a.y && a.x >= a.z) {
+
+        uv = vec2(p.x > 0.0 ? -p.z : p.z, -p.y) / a.x;
+
+        return p.x > 0.0 ? 0 : 1;
+
+    }
+
+    if (a.y >= a.z) {
+
+        uv = vec2(p.x, p.y > 0.0 ? p.z : -p.z) / a.y;
+
+        return p.y > 0.0 ? 2 : 3;
+
+    }
+
+    uv = vec2(p.z > 0.0 ? p.x : -p.x, -p.y) / a.z;
+
+    return p.z > 0.0 ? 4 : 5;
+
+}
+
+// The four neighbours of a texel, some way off along the axes of its face, and the vectors that turn differences between them into gradients along the ground.
 struct Stencil {
 
     vec3 centre;
@@ -55,10 +82,10 @@ struct Stencil {
 
 };
 
-Stencil StencilAt(ivec3 texel, int size, float radius) {
+Stencil StencilAt(ivec3 texel, int size, float radius, float texels) {
 
     vec2 uv = CubeUv(texel.xy, size);
-    float step = 2.0 / float(size);
+    float step = 2.0 * texels / float(size);
 
     Stencil s;
 
@@ -76,6 +103,12 @@ Stencil StencilAt(ivec3 texel, int size, float radius) {
     s.along = cross(s.centre, a) / area;
 
     return s;
+
+}
+
+Stencil StencilAt(ivec3 texel, int size, float radius) {
+
+    return StencilAt(texel, size, radius, 1.0);
 
 }
 

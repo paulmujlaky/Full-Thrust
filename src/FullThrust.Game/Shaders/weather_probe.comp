@@ -4,6 +4,7 @@
 
 #include "common.glsl"
 #include "clouds.glsl"
+#include "cloud_weather.glsl"
 #include "weather_sphere.glsl"
 
 // Reads the weather round the eye for the CPU and the scene's shaders, and looks for storms across all that is in view.
