@@ -933,6 +933,13 @@ bool SurfaceHazeAt(vec2 fragCoord, float distance, out ScatteringResult result) 
         float match = marched > 0.0 ? 1.0 - smoothstep(0.03, 0.08, abs(distance - marched) / marched) : 0.0;
         float w = share.x * share.y * match;
 
+        // Blocks whose ray met nothing hold no transmittance: whatever lies there may not even be a number.
+        if (w <= 0.0) {
+
+            continue;
+
+        }
+
         light += haze.rgb * w;
         transmittance += texelFetch(surfaceHazeTransmittance, texel, 0).rgb * w;
         total += w;
