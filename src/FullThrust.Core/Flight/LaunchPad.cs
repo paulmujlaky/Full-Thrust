@@ -6,6 +6,8 @@ using FullThrust.Core.Terrain;
 
 namespace FullThrust.Core.Flight;
 
+public sealed record PadState(double[] Values, double[] Targets, double Runoff, double Wetness, double Scorch);
+
 // A site's launch mount at work: its moving parts, its water, and what launches have left on it.
 public sealed class LaunchPad {
 
@@ -60,13 +62,67 @@ public sealed class LaunchPad {
 
     public double3 Mount => Center + Frame * new double3(0, Data.Height, 0);
 
-    public int Channel(string name) => Data.Channels.FindIndex(c => c.Name == name);
+    // Asked for every step, so without a lambda to allocate.
+    public int Channel(string name) {
+
+        for (var i = 0; i < Data.Channels.Count; i++) {
+
+            if (Data.Channels[i].Name == name) {
+
+                return i;
+
+            }
+
+        }
+
+        return -1;
+
+    }
 
     public double Value(string name) => Channel(name) is >= 0 and var i ? _values[i] : 0;
 
     public double Value(int channel) => _values[channel];
 
     public double Target(int channel) => _targets[channel];
+
+    // Heavy machinery starts and stops gently.
+    public static double Ease(double share) => share * share * (3 - 2 * share);
+
+    // Metres over the site of the rails of the tower's arms.
+    public double RailHeight => Data.Catch is { } tower ? tower.Rail - tower.Travel * Ease(Value(tower.Lower)) : Data.Height;
+
+    public bool ArmsClosed => Data.Catch is { } tower && Ease(Value(tower.Close)) >= tower.Bearing;
+
+    public bool ArmsOpen => Data.Catch is { } tower && Value(tower.Close) <= 0;
+
+    // From the middle of the arms' rails to the part of a vessel that lands on them, in the pad's axes.
+    public double3 CatchOffset(Vessel vessel, CelestialSystem system, double time) {
+
+        var stage = vessel.Vehicle.Stages[Math.Max(vessel.LowestStage, 0)];
+        var point = vessel.Position + vessel.Rotation * new double3(0, stage.Base + (stage.Data.Catch?.Height ?? 0), 0);
+
+        return ToPad(system.WorldToBodyFixed(Body, point, time)) - new double3(0, RailHeight, 0);
+
+    }
+
+    // Whether a round hull of this radius overlaps a solid at a point of its axis.
+    public bool Strikes(double3 local, double radius) {
+
+        foreach (var (center, half, turn) in _boxes) {
+
+            var offset = doubleQuat.Conjugate(turn) * (local - center);
+
+            if (Math.Abs(offset.Y) < half.Y && Math.Abs(offset.X) < half.X + radius && Math.Abs(offset.Z) < half.Z + radius) {
+
+                return true;
+
+            }
+
+        }
+
+        return false;
+
+    }
 
     public void Set(int channel, double target) {
 
@@ -86,6 +142,18 @@ public sealed class LaunchPad {
             _values[i] = _targets[i] = Data.Channels[i].Start;
 
         }
+
+    }
+
+    public PadState Save() => new([.. _values], [.. _targets], Runoff, Wetness, Scorch);
+
+    public void Restore(PadState state) {
+
+        state.Values.CopyTo(_values, 0);
+        state.Targets.CopyTo(_targets, 0);
+        Runoff = state.Runoff;
+        Wetness = state.Wetness;
+        Scorch = state.Scorch;
 
     }
 

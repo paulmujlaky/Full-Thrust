@@ -1,0 +1,129 @@
+using FullThrust.Assets;
+
+namespace FullThrust.Game.Rendering.Ui;
+
+// Every character at every size the interface uses, filled at the screen's own pixels and at a few shifts between them.
+public sealed class GlyphAtlas {
+
+    public readonly record struct Glyph(int X, int Y, int Width, int Height, int Left, int Top);
+
+    // Sizes text is drawn at, in design units.
+    public static readonly int[] Sizes = [13, 14, 15, 16, 17, 18, 26, 30];
+
+    // Shifts within a pixel, so letters keep their spacing.
+    public const int Shifts = 3;
+
+    private const char First = ' ';
+    private const char Last = '~';
+    private const string Extras = "−×°";
+
+    private const int Characters = Last - First + 1 + 3;
+    private const int Gap = 1;
+
+    private readonly Glyph[] _glyphs = new Glyph[Sizes.Length * Characters * Shifts];
+    private readonly float[] _advances = new float[Sizes.Length * Characters];
+
+    public GlyphAtlas(TrueTypeFont font, double scale) {
+
+        Scale = scale;
+        Width = scale > 1.6 ? 2048 : 1024;
+
+        var images = new List<(Glyph Place, float[] Cover)>();
+        var x = Gap;
+        var y = Gap;
+        var row = 0;
+
+        for (var s = 0; s < Sizes.Length; s++) {
+
+            var size = Sizes[s] * scale / font.UnitsPerEm;
+
+            for (var c = 0; c < Characters; c++) {
+
+                var glyph = font.Glyph(c < Characters - Extras.Length ? First + c : Extras[c - (Characters - Extras.Length)]);
+
+                _advances[s * Characters + c] = (float)(font.Advance(glyph) * size);
+
+                for (var shift = 0; shift < Shifts; shift++) {
+
+                    var part = shift / (double)Shifts;
+                    var (left, top, width, height) = font.Bounds(glyph, size, part);
+
+                    if (width == 0) {
+
+                        continue;
+
+                    }
+
+                    if (x + width + Gap > Width) {
+
+                        x = Gap;
+                        y += row + Gap;
+                        row = 0;
+
+                    }
+
+                    var place = new Glyph(x, y, width, height, left, top);
+
+                    _glyphs[(s * Characters + c) * Shifts + shift] = place;
+                    images.Add((place, font.Fill(glyph, size, part)));
+                    x += width + Gap;
+                    row = Math.Max(row, height);
+
+                }
+
+            }
+
+        }
+
+        Height = y + row + Gap;
+        Pixels = new byte[Width * Height * 4];
+        Array.Fill(Pixels, (byte)255);
+
+        for (var i = 3; i < Pixels.Length; i += 4) {
+
+            Pixels[i] = 0;
+
+        }
+
+        foreach (var (place, cover) in images) {
+
+            for (var i = 0; i < cover.Length; i++) {
+
+                Pixels[((place.Y + i / place.Width) * Width + place.X + i % place.Width) * 4 + 3] = (byte)(cover[i] * 255 + 0.5f);
+
+            }
+
+        }
+
+    }
+
+    public double Scale { get; }
+
+    public int Width { get; }
+
+    public int Height { get; }
+
+    // White, with the coverage as alpha.
+    public byte[] Pixels { get; }
+
+    public static int SizeIndex(int size) => Array.IndexOf(Sizes, size) is >= 0 and var i ? i : throw new ArgumentOutOfRangeException(nameof(size), size, "Text size is not in the atlas.");
+
+    public float Advance(int size, char character) => _advances[size * Characters + Index(character)];
+
+    public ref readonly Glyph this[int size, char character, int shift] => ref _glyphs[(size * Characters + Index(character)) * Shifts + shift];
+
+    private static int Index(char character) {
+
+        if (character is >= First and <= Last) {
+
+            return character - First;
+
+        }
+
+        var extra = Extras.IndexOf(character);
+
+        return extra < 0 ? '?' - First : Characters - Extras.Length + extra;
+
+    }
+
+}

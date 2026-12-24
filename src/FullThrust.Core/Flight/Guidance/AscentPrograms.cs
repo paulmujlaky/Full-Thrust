@@ -1,0 +1,188 @@
+using Brutal.Numerics;
+
+namespace FullThrust.Core.Flight.Guidance;
+
+// Works through the phase's steps by the clock: the countdown.
+public sealed class HoldProgram : GuideProgram {
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        state.HasAttitude = false;
+        state.Throttle = 1;
+
+        return false;
+
+    }
+
+}
+
+// Straight up, then a gravity turn into the plane that brings the ship home, until only the landing propellant is left.
+public sealed class AscentProgram : GuideProgram {
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        if (state.PlaneNormal == double3.Zero) {
+
+            state.PlaneNormal = Plane(context);
+
+        }
+
+        // The staging step is running: hold still for it.
+        if (state.Step > 0) {
+
+            return false;
+
+        }
+
+        var phase = context.Phase;
+        var environment = context.Vessel.Environment;
+        var downrange = double3.Normalize(double3.Cross(state.PlaneNormal, context.Up));
+        var start = phase.Get("turnStart", 400);
+        var share = Math.Clamp((environment.GroundAltitude - start) / (phase.Get("turnEnd", 60_000) - start), 0, 1);
+        var pitch = (90 - (90 - phase.Get("endPitch", 30)) * Math.Pow(share, phase.Get("shape", 0.6))) * Math.PI / 180;
+        var nose = context.Up * Math.Sin(pitch) + downrange * Math.Cos(pitch);
+
+        // In thick air the nose stays close to the flow, whatever the programme says.
+        if (environment.DynamicPressure > phase.Get("windLimit", 3000)) {
+
+            nose = GuideMath.Toward(context.AirVelocity, nose, phase.Get("windAngle", 3) * Math.PI / 180);
+
+        }
+
+        // Kept in the plane the nose tips in, so the stack never rolls.
+        state.Attitude = GuideMath.Attitude(nose, downrange - context.Up * 1e-3);
+        state.HasAttitude = true;
+        state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 0;
+        state.Throttle = context.Limited(phase.Get("maxG", 3.5));
+
+        var flow = 0.0;
+
+        context.FullThrust(context.Pressure, out flow);
+        state.EventTime = flow > 0 ? context.Time + Math.Max(0, Spare(context)) / (flow * Math.Max(state.Throttle, 0.1)) : 0;
+
+        return false;
+
+    }
+
+    public override bool Ready(GuideContext context, in GuideState state) => Spare(context) <= 0;
+
+    private static double Spare(GuideContext context) => context.Vessel.Propellant(context.Stage) - context.Phase.Get("reserve", 0);
+
+    // The orbit through the site now and through where the turning planet has carried it when the ship is back.
+    private static double3 Plane(GuideContext context) {
+
+        var axis = double3.NormalizeOrZero(context.Body.AngularVelocity);
+        var turn = context.Body.AngularVelocity.Length() * context.Phase.Get("returnMinutes", 0) * 60;
+
+        if (turn > 0.01) {
+
+            return double3.Normalize(double3.Cross(context.Up, doubleQuat.CreateFromAxisAngle(axis, turn) * context.Up));
+
+        }
+
+        return double3.Normalize(axis - context.Up * double3.Dot(axis, context.Up));
+
+    }
+
+}
+
+// Steers to a circular orbit at the asked height, reaching height, climb rate and plane together as the speed comes up.
+public sealed class InsertionProgram : GuideProgram {
+
+    // Guidance stops chasing position this close to the end, where small errors would swing the nose about.
+    private const double Settle = 12;
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        var phase = context.Phase;
+        var vessel = context.Vessel;
+
+        if (state.PlaneNormal == double3.Zero) {
+
+            state.PlaneNormal = double3.Normalize(double3.Cross(context.Position, context.Velocity));
+
+        }
+
+        if (state.Step > 0) {
+
+            state.Throttle = 0;
+
+            return false;
+
+        }
+
+        var mu = context.Body.GravitationalParameter;
+        var radius = context.Position.Length();
+        var target = context.Body.Radius + phase.Get("altitude", 200_000);
+        var normal = state.PlaneNormal;
+        var downrange = double3.Normalize(double3.Cross(normal, context.Up));
+        var climb = double3.Dot(context.Velocity, context.Up);
+        var along = double3.Dot(context.Velocity, downrange);
+        var limit = phase.Get("maxG", 3.5) * Vehicles.EngineDefinition.StandardGravity;
+        var full = context.FullThrust(context.Pressure, out var flow);
+
+        state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 0;
+        state.HasAttitude = true;
+
+        if (full <= 0) {
+
+            state.Attitude = GuideMath.Attitude(downrange, -context.Up);
+
+            return false;
+
+        }
+
+        var push = Math.Min(full / context.Mass, limit);
+        var remaining = Math.Max(Math.Sqrt(mu / target) - along, 0);
+        var level = Math.Max(double3.Dot(context.Nose, downrange), 0.5);
+        var left = BurnTime(remaining / level, full, flow, context.Mass, limit);
+        var horizon = Math.Max(left, Settle);
+        var weight = mu / (radius * radius) - along * along / radius;
+
+        // The straight-line guidance law: the acceleration that brings both height and climb to their ends at once.
+        var rise = 6 * (target - radius) / (horizon * horizon) - 4 * climb / horizon + weight;
+        var across = -6 * double3.Dot(context.Position, normal) / (horizon * horizon) - 4 * double3.Dot(context.Velocity, normal) / horizon;
+        var vertical = Math.Clamp(rise / push, -0.45, 0.85);
+        var sideways = Math.Clamp(across / push, -0.2, 0.2);
+        var forward = Math.Sqrt(Math.Max(1 - vertical * vertical - sideways * sideways, 0.05));
+
+        state.Attitude = GuideMath.Attitude(context.Up * vertical + normal * sideways + downrange * forward, -context.Up);
+        state.Throttle = Math.Min(1, limit * context.Mass / full);
+        state.ToGo = remaining;
+        state.EventTime = context.Time + left;
+
+        return false;
+
+    }
+
+    // Cut a moment early for what the engines still push as they run down.
+    public override bool Ready(GuideContext context, in GuideState state) {
+
+        var vessel = context.Vessel;
+        var mu = context.Body.GravitationalParameter;
+        var speed = context.Velocity.Length();
+        var energy = speed * speed / 2 - mu / context.Position.Length();
+        var wanted = -mu / (2 * (context.Body.Radius + context.Phase.Get("altitude", 200_000)));
+        var tail = vessel.Thrust / context.Mass * vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.SpoolDown * 0.5;
+
+        return (wanted - energy) / speed <= tail;
+
+    }
+
+    private static double BurnTime(double speed, double thrust, double flow, double mass, double limit) {
+
+        var exhaust = thrust / flow;
+        var limited = thrust / limit;
+        var free = mass > limited ? exhaust * Math.Log(mass / limited) : 0;
+
+        if (speed <= free) {
+
+            return mass * (1 - Math.Exp(-speed / exhaust)) / flow;
+
+        }
+
+        return Math.Max(0, mass - limited) / flow + (speed - free) / limit;
+
+    }
+
+}

@@ -1,0 +1,424 @@
+using Brutal.Numerics;
+using FullThrust.Core.Orbits;
+using FullThrust.Core.Simulation;
+
+namespace FullThrust.Core.Flight.Guidance;
+
+// Coasts in orbit and works out when to leave it, so that the site lies under the end of the fall.
+public sealed class OrbitProgram : GuideProgram {
+
+    private const int Refinements = 8;
+    private const double Close = 2_000;
+
+    // Seconds before searching anew.
+    private const double Again = 60;
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        var phase = context.Phase;
+        var lead = phase.Get("lead", 90);
+
+        if (context.First) {
+
+            state.EventTime = 0;
+
+        }
+
+        // Planned once settled on the orbit, and again when a chance has gone by.
+        if (context.Pad is not null && context.Elapsed > 2 && context.Time > state.PartStart && (state.EventTime <= 0 || context.Time > state.EventTime)) {
+
+            state.EventTime = Plan(context, lead);
+            state.PartStart = context.Time + Again;
+
+        }
+
+        state.Attitude = GuideMath.Attitude(double3.Normalize(-context.Velocity), context.Up);
+        state.HasAttitude = true;
+        state.Throttle = 0;
+        state.Engines = 0;
+
+        return state.EventTime > 0 && context.Time >= state.EventTime - lead;
+
+    }
+
+    // First moment to brake from which the fall ends beside the site, or 0 if none comes up in the time searched.
+    private static double Plan(GuideContext context, double lead) {
+
+        var phase = context.Phase;
+        var body = context.Body;
+        var next = context.Vessel.Vehicle.PhaseIndex(phase.Next);
+        var mu = body.GravitationalParameter;
+        var start = new StateVector(context.Position, context.Velocity);
+        var elements = OrbitalElements.FromState(start, mu);
+        var period = elements.Period(mu);
+
+        if (next < 0 || !double.IsFinite(period)) {
+
+            return 0;
+
+        }
+
+        var burn = context.Vessel.Vehicle.Data.Phases[next];
+        var rate = 2 * Math.PI / period - body.AngularVelocity.Length() * Math.Cos(elements.Inclination);
+        var when = context.Time + lead + phase.Get("rest", 120);
+        var latest = when + phase.Get("searchDays", 2) * 86_400;
+        var reach = phase.Get("crossRange", 120_000);
+
+        while (when < latest) {
+
+            for (var i = 0; i < Refinements; i++) {
+
+                var miss = DeorbitProgram.Miss(context, context.System.Propagator.Propagate(start, mu, when - context.Time), when, burn);
+
+                if (i == 0 && miss.X > 0) {
+
+                    miss.X -= 2 * Math.PI * body.Radius;
+
+                }
+
+                when -= miss.X / (rate * body.Radius);
+
+                if (Math.Abs(miss.X) > Close) {
+
+                    continue;
+
+                }
+
+                if (Math.Abs(miss.Y) < reach) {
+
+                    return when;
+
+                }
+
+                break;
+
+            }
+
+            when += period * 0.5;
+
+        }
+
+        return 0;
+
+    }
+
+}
+
+// Brakes out of orbit until the fall, flown at its middling bank, ends at the site.
+public sealed class DeorbitProgram : GuideProgram {
+
+    // Metres per second the burn may end early or late by to land the fall on the site.
+    private const double Trim = 5;
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        var phase = context.Phase;
+        var backward = double3.Normalize(-context.Velocity);
+
+        state.Attitude = GuideMath.Attitude(backward, context.Up);
+        state.HasAttitude = true;
+        state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 1;
+
+        if (context.Time < state.EventTime || GuideMath.Angle(context.Nose, backward) > 0.1) {
+
+            state.Throttle = 0;
+            state.ToGo = Brake(context.Position, context.Velocity, context.Body, phase);
+
+            return false;
+
+        }
+
+        if (state.Part == 0) {
+
+            state.Part = 1;
+            state.PartStart = context.Time;
+            state.Bank = context.Velocity.Length();
+
+        }
+
+        state.Throttle = phase.Get("throttle", 0.4);
+
+        var done = state.Bank - context.Velocity.Length();
+
+        state.ToGo = Brake(context.Position, context.Velocity, context.Body, phase);
+
+        if (context.Pad is null) {
+
+            return state.ToGo <= 0.5;
+
+        }
+
+        var miss = Fall(context, context.Position, context.Velocity, context.Time, phase);
+
+        state.MissAlong = miss.X;
+        state.MissAcross = miss.Y;
+
+        // Every metre per second taken off pulls the end of the fall back towards the site.
+        return done > 5 && (miss.X <= 0 && state.ToGo < Trim || state.ToGo <= -Trim);
+
+    }
+
+    // Speed to take off for the orbit's low point to reach the asked height.
+    private static double Brake(double3 position, double3 velocity, Bodies.CelestialBody body, Vehicles.PhaseData phase) {
+
+        var mu = body.GravitationalParameter;
+        var radius = position.Length();
+        var low = body.Radius + phase.Get("perigee", 40_000);
+        var wanted = Math.Sqrt(2 * mu * low / (radius * (radius + low)));
+
+        return velocity.Length() - wanted;
+
+    }
+
+    public static double3 Miss(GuideContext context, in StateVector state, double time, Vehicles.PhaseData burn) {
+
+        var slowed = state.Velocity - double3.Normalize(state.Velocity) * Brake(state.Position, state.Velocity, context.Body, burn);
+
+        return Fall(context, state.Position, slowed, time, burn);
+
+    }
+
+    // Metres long of the site along the ground track, and to its right.
+    private static double3 Fall(GuideContext context, double3 position, double3 velocity, double time, Vehicles.PhaseData burn) {
+
+        var angle = burn.Get("angle", 65) * Math.PI / 180;
+        var shape = EntryProgram.Shape(context.Vessel, angle, burn.Get("glideSpeed", 300));
+
+        shape.Bank = burn.Get("bank", 50) * Math.PI / 180;
+
+        // Lift to both sides in turn leaves the track straight, so only its upward share counts here.
+        shape.LiftArea *= Math.Cos(shape.Bank);
+        shape.Bank = 0;
+
+        var fall = FallPredictor.Run(context.Body, position, velocity, time, burn.Get("endAltitude", 1_000), shape);
+        var turn = context.Body.RotationAt(fall.Time);
+        var site = double3.Normalize(turn * context.Pad!.Center);
+        var normal = double3.Normalize(double3.Cross(position, velocity));
+
+        return EntryProgram.Split(context.Body, double3.Normalize(turn * fall.Point), site, normal);
+
+    }
+
+}
+
+// Belly first through the atmosphere: banks to stretch or shorten the fall, then glides over the site.
+public sealed class EntryProgram : GuideProgram {
+
+    private const int Coast = 0;
+    private const int Bank = 1;
+    private const int Glide = 2;
+
+    private const double BankRate = 5;
+
+    // As a slope: the flaps can barely hold the nose above level.
+    private const double LeastDip = 0.09;
+
+    // The hull with its landing propellant only and its flaps out, as it will be when it matters.
+    public static FallShape Shape(Vessel vessel, double angle, double flatSpeed = 0) {
+
+        var shape = FallPredictor.At(vessel, angle);
+
+        shape.FlatSpeed = flatSpeed;
+        shape.FlatArea = flatSpeed > 0 ? FallPredictor.At(vessel, Math.PI / 2).DragArea : 0;
+
+        var stage = Math.Max(vessel.LowestStage, 0);
+
+        foreach (var t in vessel.Vehicle.Stages[stage].Tanks) {
+
+            if (!vessel.Vehicle.Tanks[t].Reserve) {
+
+                shape.Mass -= vessel.Tanks[t];
+
+            }
+
+        }
+
+        return shape;
+
+    }
+
+    // From one place on the ground to another, both as directions: metres along the track and to the right of it.
+    public static double3 Split(Bodies.CelestialBody body, double3 place, double3 site, double3 normal) {
+
+        var ahead = double3.Normalize(double3.Cross(normal, site));
+        var along = Math.Atan2(double3.Dot(place, ahead), double3.Dot(place, double3.Normalize(site - normal * double3.Dot(site, normal))));
+        var across = Math.Asin(Math.Clamp(double3.Dot(site, normal), -1, 1)) - Math.Asin(Math.Clamp(double3.Dot(place, normal), -1, 1));
+
+        return new double3(along * body.Radius, across * body.Radius, 0);
+
+    }
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        if (context.Pad is null) {
+
+            return false;
+
+        }
+
+        var phase = context.Phase;
+        var vessel = context.Vessel;
+        var environment = vessel.Environment;
+        var angle = phase.Get("angle", 65) * Math.PI / 180;
+
+        state.Throttle = 0;
+        state.Engines = 0;
+        state.HasAttitude = true;
+
+        if (context.First) {
+
+            state.Part = Coast;
+            state.Bank = phase.Get("bank", 50);
+            state.BankSign = 0;
+            state.EventTime = 0;
+
+        }
+
+        var along = context.AirVelocity / Math.Max(environment.AirSpeed, 1);
+
+        if (state.Part < Glide) {
+
+            var lift = double3.NormalizeOrZero(context.Up - along * double3.Dot(context.Up, along));
+            var side = double3.Cross(along, lift);
+
+            if (state.Part == Coast && environment.DynamicPressure > 20) {
+
+                state.Part = Bank;
+
+            }
+
+            if (state.ImpactAge <= 0) {
+
+                Steer(context, ref state, angle, along, side);
+                state.ImpactAge = state.Part == Coast ? 10 : 1;
+
+            }
+
+            state.ImpactAge -= context.DeltaTime;
+
+            var lean = state.Bank * Math.PI / 180 * state.BankSign;
+            var pull = lift * Math.Cos(lean) + side * Math.Sin(lean);
+
+            state.Attitude = GuideMath.Attitude(along * Math.Cos(angle) + pull * Math.Sin(angle), along * Math.Sin(angle) - pull * Math.Cos(angle));
+
+            if (state.Part == Bank && (environment.AirSpeed < phase.Get("glideSpeed", 300) || environment.Altitude < phase.Get("glideAltitude", 12_000))) {
+
+                state.Part = Glide;
+
+            }
+
+            return false;
+
+        }
+
+        return Fly(context, ref state);
+
+    }
+
+    // Finds the bank whose fall ends level with the site, and banks to whichever side the site lies once the track is off by enough.
+    private static void Steer(GuideContext context, ref GuideState state, double angle, double3 along, double3 side) {
+
+        const double Probe = 6;
+
+        var phase = context.Phase;
+        var shape = Shape(context.Vessel, angle, phase.Get("glideSpeed", 300));
+        var end = phase.Get("endAltitude", 1_000);
+        var normal = double3.Normalize(double3.Cross(context.Position, context.Velocity));
+
+        double Long(double bank, out FallResult fall) {
+
+            var flown = shape;
+
+            flown.LiftArea *= Math.Cos(bank * Math.PI / 180);
+            fall = FallPredictor.Run(context.Body, context.Position, context.Velocity, context.Time, end, flown);
+
+            var turn = context.Body.RotationAt(fall.Time);
+
+            return Split(context.Body, double3.Normalize(turn * fall.Point), double3.Normalize(turn * context.Pad!.Center), normal).X - phase.Get("aimLong", 0);
+
+        }
+
+        var now = Long(state.Bank, out var landing);
+        var other = Long(state.Bank + Probe, out _);
+        var slope = (other - now) / Probe;
+
+        state.Impact = landing.Point;
+        state.ImpactTime = landing.Time;
+        state.EventTime = landing.AirTime > context.Time ? landing.AirTime : 0;
+        state.HasImpact = true;
+        state.MissAlong = now;
+
+        if (Math.Abs(slope) > 1) {
+
+            var change = Math.Clamp(-now / slope, -BankRate, BankRate);
+
+            state.Bank = Math.Clamp(state.Bank + change, phase.Get("leastBank", 15), phase.Get("mostBank", 100));
+
+        }
+
+        var turnNow = context.Body.RotationAt(state.ImpactTime);
+        var site = turnNow * context.Pad!.Center - context.Position;
+        var level = GuideMath.Horizontal(along, context.Up);
+        var way = GuideMath.Horizontal(site, context.Up);
+        var off = Math.Atan2(double3.Dot(way, side), double3.Dot(way, level));
+
+        state.MissAcross = -off * way.Length();
+
+        if (state.BankSign == 0) {
+
+            state.BankSign = off >= 0 ? 1 : -1;
+
+        }
+
+        var band = phase.Get("band", 4) * Math.PI / 180;
+
+        if (off * state.BankSign < -band) {
+
+            state.BankSign = -state.BankSign;
+
+        }
+
+    }
+
+    // Falling flat, a round hull is only pushed along its own length, so the nose turns to where it has to go and dips.
+    private static bool Fly(GuideContext context, ref GuideState state) {
+
+        var phase = context.Phase;
+        var vessel = context.Vessel;
+        var environment = vessel.Environment;
+        var offset = ReturnTarget.Offset(context, state);
+        var velocity = context.GroundVelocity;
+        var heading = doubleQuat.CreateFromAxisAngle(double3.UnitY, (context.Catch?.YawDeg ?? 0) * Math.PI / 180) * double3.UnitX;
+
+        // The flip throws the ship the way its nose points, so it starts from behind.
+        var place = new double3(offset.X, 0, offset.Z) + heading * phase.Get("behind", 60);
+        var drift = new double3(velocity.X, 0, velocity.Z);
+        var speed = Math.Max(-velocity.Y, 20);
+        var height = offset.Y - phase.Get("flipHeight", 700);
+        var left = Math.Max(height / speed, 0);
+
+        // At its terminal speed the air stops a drift in this many seconds.
+        var decay = speed / context.Gravity;
+        var coast = decay * (1 - Math.Exp(-left / decay));
+        var miss = place + drift * coast;
+
+        state.EventTime = context.Time + left;
+        ReturnTarget.Report(context, ref state, miss);
+
+        var hold = Math.Max(environment.DynamicPressure * Shape(vessel, Math.PI / 2).DragArea / context.Mass, 3);
+        var most = Math.Tan(phase.Get("lean", 25) * Math.PI / 180);
+        var push = GuideMath.Clamp(miss * (-phase.Get("gain", 2) / (decay * Math.Max(left - coast, phase.Get("quickest", 5)) * hold)), most);
+
+        // With nothing left to correct, or no time to, it faces the way the flip needs.
+        var ahead = left > phase.Get("turnTime", 15) ? push + heading * 0.05 : heading;
+        var up = -context.AirVelocity / Math.Max(environment.AirSpeed, 1);
+        var nose = double3.Normalize(GuideMath.Horizontal(context.PadToWorld * ahead, up));
+        var dip = Math.Atan(Math.Clamp(double3.Dot(context.PadToWorld * push, nose), -LeastDip, most));
+
+        state.Attitude = GuideMath.Attitude(nose * Math.Cos(dip) - up * Math.Sin(dip), -up * Math.Cos(dip) - nose * Math.Sin(dip));
+
+        return height <= 0;
+
+    }
+
+}

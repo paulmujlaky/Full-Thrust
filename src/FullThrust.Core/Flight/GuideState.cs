@@ -1,0 +1,71 @@
+using Brutal.Numerics;
+
+namespace FullThrust.Core.Flight;
+
+// Whether a returning stage goes for the tower's arms or away from everything.
+public enum CatchChoice {
+
+    Open,
+    Catch,
+    Divert,
+
+}
+
+// What the player or the vehicle's own guidance has decided, and what guidance remembers between steps. A plain value, so checkpoints copy it whole.
+public struct GuideState {
+
+    // Index into the vehicle's flight plan; -1 for what follows none.
+    public int Phase;
+
+    public double PhaseStart;
+
+    // Steps of the phase already pressed, and when the last was.
+    public int Step;
+    public double StepTime;
+
+    // The next step is due.
+    public bool Ready;
+
+    // The assist flies; otherwise it only advises.
+    public bool Engaged;
+
+    // The pilot picked the engine count for this phase by hand.
+    public bool EngineOverride;
+
+    public CatchChoice Choice;
+
+    // Making for the water rather than the tower.
+    public bool Away;
+
+    // The advice: where to point, how hard to push and on how many engines.
+    public doubleQuat Attitude;
+    public bool HasAttitude;
+    public double Throttle;
+    public int Engines;
+
+    // Where an unpowered fall ends: fixed to the body, with metres long and right of the aim point.
+    public double3 Impact;
+    public double ImpactTime;
+    public double ImpactAge;
+    public bool HasImpact;
+    public double MissAlong;
+    public double MissAcross;
+
+    // Velocity still to gain, metres per second, and universal time of the next thing worth waiting for.
+    public double ToGo;
+    public double EventTime;
+
+    // Normal of the orbit plane that passes over the site now and again on return.
+    public double3 PlaneNormal;
+
+    // Program's own: which part it is in, when that began, how hard it brakes, how far it banks and which way.
+    public int Part;
+    public double PartStart;
+    public double Bank;
+    public double BankSign;
+
+    // Offset from the catch point in the pad's axes, and how the arms stand to it.
+    public double3 Offset;
+    public bool HasOffset;
+
+}

@@ -9,6 +9,7 @@ using FullThrust.Core.Bodies;
 using FullThrust.Core.Diagnostics;
 using FullThrust.Core.Ecs;
 using FullThrust.Core.Effects;
+using FullThrust.Core.Flight;
 using FullThrust.Core.Orbits;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
@@ -19,6 +20,7 @@ using FullThrust.Game.Debug;
 using FullThrust.Game.Flight;
 using FullThrust.Game.Flight.Effects;
 using FullThrust.Game.Flight.Exhaust;
+using FullThrust.Game.Hud;
 using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
@@ -27,6 +29,7 @@ using FullThrust.Game.Rendering.Effects;
 using FullThrust.Game.Rendering.Exhaust;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
+using FullThrust.Game.Rendering.Ui;
 using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Scene;
 using FullThrust.Game.Terrain;
@@ -41,7 +44,12 @@ public sealed class GameOptions {
 
     public bool VSync = true;
 
-    public bool Overlay = true;
+    // The developer's windows, F3 in play.
+    public bool Overlay;
+
+    // The flight display; scripted runs leave it out unless asked, so their captures show the scene alone.
+    public bool Hud = true;
+
     public bool Scatter = true;
 
     public string SystemFile = Path.Combine("data", "celestial", "earth-moon.json");
@@ -55,6 +63,41 @@ public sealed class GameOptions {
 
     // Scripted runs: seconds after the start at which each step of the vehicle's sequence fires, at full throttle.
     public double[] StageTimes = [];
+
+    // Flown without drawing before the first frame: seconds of universal time to reach, the stage to go along with, and whether it commits to the tower.
+    public double FlyTo;
+
+    public string? FlyWith;
+
+    public bool FlyCatch;
+
+    // Scripted runs: keys tapped at these seconds.
+    public (double Seconds, GlfwKey Key)[] Presses = [];
+
+    // Nobody flies from there on.
+    public bool HandsOff;
+
+    // The assist flies from the start.
+    public bool Assist;
+
+    // chase, onboard or ground, and a screen to open at the start.
+    public string? View;
+
+    public string? Screen;
+
+    public FailureRate? Failures;
+
+    public string HudDirectory = Path.Combine("data", "hud");
+
+    // Tried in order for the display's text.
+    public string[] Fonts = [
+
+        Path.Combine(AppContext.BaseDirectory, "data", "fonts", "ui.ttf"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "seguisb.ttf"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arialbd.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+
+    ];
 
     // Scripted runs: deploy groups switched over at the start, e.g. legs and fins, to capture them deployed.
     public string[] Deploy = [];
@@ -222,8 +265,18 @@ public sealed class GameApp : IDisposable {
     private readonly CameraController _camera;
     private readonly FlightController _flight;
 
+    private readonly GameSettings _settings;
+    private readonly ActionMap _actions;
+    private readonly FlightSession _session;
+
+    private UiPass? _ui;
+    private FlightHud? _hud;
+
     private int _vesselTarget;
     private int _scriptedStage;
+
+    private int _tapped;
+    private double _tapSeconds;
 
     private readonly DebugLines _lines;
     private readonly OrbitDebugDraw _orbitDraw;
@@ -276,6 +329,12 @@ public sealed class GameApp : IDisposable {
 
         _window = Glfw.CreateWindow(new GlfwWindow.CreateInfo { Title = "Full Thrust", Size = options.WindowSize });
         _input = new InputState(_window);
+        _actions = new ActionMap(_input);
+
+        // Scripted runs repeat exactly, whatever the player has set.
+        _settings = options.SmokeFrames > 0 ? new GameSettings { Scripted = true, Failures = FailureRate.Off } : GameSettings.Load();
+        _settings.Failures = options.Failures ?? _settings.Failures;
+        _settings.Apply(_actions);
 
         _vulkan = new VulkanContext(_window, options.Validation);
 
@@ -333,6 +392,16 @@ public sealed class GameApp : IDisposable {
 
         AddCameraTargets();
 
+        _session = new FlightSession(_flight, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
+
+        if (options.SmokeFrames == 0) {
+
+            _flight.Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
+
+        }
+
+        FlyAhead();
+
         _systems
             .Add(SystemPhase.Update, _flight.UpdateSystem)
             .Add(SystemPhase.FixedUpdate, _flight.FixedSystem)
@@ -375,7 +444,7 @@ public sealed class GameApp : IDisposable {
 
         PlaceFlyCamera();
 
-        _camera.Focus(_options.Focus >= 0 ? _options.Focus : _camera.TargetCount - 1);
+        _camera.Focus(_options.Focus >= 0 ? _options.Focus : _site is not null || _options.SmokeFrames > 0 ? _camera.TargetCount - 1 : _vesselTarget);
 
         if (_options.CameraDistance > 0) {
 
@@ -492,6 +561,7 @@ public sealed class GameApp : IDisposable {
         PlumePresets.Apply(PlumePresets.Parse(_options.PlumeQuality), _exhaust);
 
         _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
+        _session.Started += _puffs.Clear;
 
         var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
@@ -562,6 +632,7 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_bloom);
         _renderer.AddPass(local);
         _renderer.AddPass(new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom, local) { WhiteBalance = Daylight.WhiteBalance(_bodies), EdgeFilter = _options.NoTaa });
+        AddInterface(shaders);
         _renderer.AddPass(new ImGuiPass(_debugUi.Renderer));
 
         foreach (var pass in _renderer.Passes) {
@@ -570,6 +641,112 @@ public sealed class GameApp : IDisposable {
             if (_options.DisabledPasses.Contains(pass.Name.Replace(" ", ""), StringComparer.OrdinalIgnoreCase)) {
 
                 pass.Enabled = false;
+
+            }
+
+        }
+
+    }
+
+    private void AddInterface(ShaderLibrary shaders) {
+
+        if (!_options.Hud) {
+
+            return;
+
+        }
+
+        var file = Array.Find(_options.Fonts, File.Exists) ?? throw new FileNotFoundException("No font for the flight display: put a TrueType one at data/fonts/ui.ttf.");
+
+        _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(file)), InterfaceScale(_window.FramebufferSize));
+        _hud = new FlightHud(_ui.Canvas, _session, new HudArt(Path.Combine(AppContext.BaseDirectory, _options.HudDirectory)), _bodies, _origin, _camera.Camera, _input);
+        _renderer.AddPass(_ui);
+
+    }
+
+    // Screen pixels to a design unit, in steps: every new one means filling all letters again.
+    private double InterfaceScale(int2 pixels) => Math.Max(Math.Round(pixels.Y / UiCanvas.DesignHeight * _settings.HudScale * 24) / 24, 0.4);
+
+    private void DrawInterface(int2 pixels) {
+
+        if (_ui is null || _hud is null || pixels.X <= 0 || pixels.Y <= 0) {
+
+            return;
+
+        }
+
+        var window = _window.Size;
+
+        _ui.SetScale(InterfaceScale(pixels));
+        _ui.Canvas.Begin(pixels, _ui.Atlas);
+        _hud.CursorScale = window.X > 0 ? pixels.X / (double)window.X : 1;
+        _hud.Look();
+        _session.BeginDraw();
+        _hud.Draw(_clock.UniversalTime);
+
+    }
+
+    // Brings a scripted flight to the moment it is to be seen at.
+    private void FlyAhead() {
+
+        var simulation = _flight.Simulation;
+
+        if (simulation.Focus is not { } vessel) {
+
+            return;
+
+        }
+
+        if (_options.Assist || _options.FlyTo > 0) {
+
+            simulation.Engage(vessel, true);
+
+        }
+
+        while (_clock.UniversalTime < _options.FlyTo) {
+
+            var reached = simulation.FlyTo(Math.Min(_clock.UniversalTime + 1, _options.FlyTo), _clock.FixedDeltaTime);
+
+            if (reached <= _clock.UniversalTime) {
+
+                break;
+
+            }
+
+            _clock.Set(reached);
+
+            foreach (var other in simulation.Vessels) {
+
+                if (_options.FlyWith is { } stage && !other.IsDebris && other.LowestStage == other.HighestStage && other.Vehicle.Stages[other.LowestStage].Data.Id == stage) {
+
+                    simulation.Focus = other;
+
+                }
+
+            }
+
+            if (_options.FlyCatch && simulation.Focus is { } flown && simulation.CanChoose(flown) && simulation.Checks(flown).All) {
+
+                simulation.Choose(flown, CatchChoice.Catch);
+
+            }
+
+        }
+
+        simulation.Bursts.Clear();
+        _session.Settle();
+
+        if (_options.HandsOff && simulation.Focus is { } flying) {
+
+            simulation.Engage(flying, false);
+
+        }
+
+        if (Enum.TryParse<FlightView>(_options.View, true, out var view)) {
+
+            for (var i = 0; i < 3 && _session.Views.View != view; i++) {
+
+                _session.Views.Cycle();
 
             }
 
@@ -701,6 +878,12 @@ public sealed class GameApp : IDisposable {
 
         _profile.ResetAllocations();
 
+        if (Enum.TryParse<GameScreen>(_options.Screen, true, out var screen)) {
+
+            _session.Screen = screen;
+
+        }
+
         var rates = _warp.RailsRates;
 
         for (var i = 0; i < rates.Length; i++) {
@@ -721,23 +904,28 @@ public sealed class GameApp : IDisposable {
         _input.UiWantsKeyboard = _debugUi.Visible && _debugUi.WantsKeyboard;
         _input.BeginFrame();
 
+        TapKeys(realDeltaTime);
         HandleShortcuts();
-
-        if (_camera.TargetIndex == _vesselTarget) {
-
-            _flight.HandleInput(_input, realDeltaTime);
-
-        }
+        _session.HandleKeys(_input, realDeltaTime);
 
         RunFlightScript();
 
         var t0 = Stopwatch.GetTimestamp();
         var a0 = GC.GetAllocatedBytesForCurrentThread();
 
-        var steps = _clock.Advance(realDeltaTime);
+        _warp.Seek(_clock.UniversalTime);
+
+        var limit = _flight.Simulation.WarpLimit;
+        var steps = _clock.Advance(realDeltaTime, limit);
 
         _systems.Run(SystemPhase.Update, _world, _clock.FrameTime);
         _warp.Update();
+
+        if (_warp.Mode == TimeWarpMode.Rails && _clock.UniversalTime >= limit) {
+
+            _warp.Cancel();
+
+        }
 
         for (var i = 0; i < steps; i++) {
 
@@ -746,10 +934,13 @@ public sealed class GameApp : IDisposable {
         }
 
         _systems.Run(SystemPhase.LateUpdate, _world, _clock.FrameTime);
+        _session.Update(realDeltaTime);
 
         _camera.Update(_world, realDeltaTime, _clock.UniversalTime);
-        PlaceCamera();
-        _origin.Update(_site is null ? _camera.TargetPosition : _camera.Camera.Position);
+
+        var apart = PlaceCamera(realDeltaTime);
+
+        _origin.Update(apart ? _camera.Camera.Position : _camera.TargetPosition);
 
         _lines.Clear();
 
@@ -762,7 +953,9 @@ public sealed class GameApp : IDisposable {
         var t1 = Stopwatch.GetTimestamp();
         var a1 = GC.GetAllocatedBytesForCurrentThread();
 
+        DrawInterface(_window.FramebufferSize);
         _debugUi.BuildFrame();
+        _window.ShouldClose |= _session.Quit;
 
         var t2 = Stopwatch.GetTimestamp();
         var a2 = GC.GetAllocatedBytesForCurrentThread();
@@ -869,12 +1062,15 @@ public sealed class GameApp : IDisposable {
     }
 
     // The debug site pins the camera above a place on the ground; otherwise the orbit camera is kept out of the terrain.
-    private void PlaceCamera() {
+    // Returns whether it is somewhere of its own, away from what it looks at.
+    private bool PlaceCamera(double realSeconds) {
 
         var camera = _camera.Camera;
         var time = _clock.UniversalTime;
         var body = _bodies.DominantBodyAt(_camera.TargetPosition, time);
         var center = _bodies.StateAt(body.Index, time).Position;
+
+        camera.VerticalFov = FlightCameras.ChaseFov;
 
         if (_site is { } site) {
 
@@ -910,13 +1106,19 @@ public sealed class GameApp : IDisposable {
 
             camera.Rotation = OrbitCameraRig.LookRotation(forward, up);
 
-            return;
+            return true;
+
+        }
+
+        if (_camera.TargetIndex == _vesselTarget && _session.Views.Apply(_camera, _camera.TargetPosition, _flight.Lost is not null, realSeconds, time)) {
+
+            return true;
 
         }
 
         if (_camera.IsFree) {
 
-            return;
+            return false;
 
         }
 
@@ -932,6 +1134,8 @@ public sealed class GameApp : IDisposable {
             camera.Rotation = OrbitCameraRig.LookRotation(double3.Normalize(_camera.TargetPosition - camera.Position), radial);
 
         }
+
+        return false;
 
     }
 
@@ -955,13 +1159,26 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    private void HandleShortcuts() {
+    // Taps the keys given by --press, counting captured seconds from the start of the scripted run.
+    private void TapKeys(double realSeconds) {
 
-        if (_input.WasPressedRaw(GlfwKey.Escape)) {
+        if (double.IsNaN(_scriptSeconds)) {
 
-            _window.ShouldClose = true;
+            return;
 
         }
+
+        _tapSeconds += realSeconds;
+
+        while (_tapped < _options.Presses.Length && _tapSeconds >= _options.Presses[_tapped].Seconds) {
+
+            _input.Tap(_options.Presses[_tapped++].Key);
+
+        }
+
+    }
+
+    private void HandleShortcuts() {
 
         if (_input.WasPressedRaw(GlfwKey.F3)) {
 
@@ -972,30 +1189,6 @@ public sealed class GameApp : IDisposable {
         if (_input.WasPressedRaw(GlfwKey.F12)) {
 
             CaptureNow();
-
-        }
-
-        if (_input.WasPressed(GlfwKey.P)) {
-
-            _clock.Paused = !_clock.Paused;
-
-        }
-
-        if (_input.WasPressed(GlfwKey.Period)) {
-
-            _warp.Increase();
-
-        }
-
-        if (_input.WasPressed(GlfwKey.Comma)) {
-
-            _warp.Decrease();
-
-        }
-
-        if (_input.WasPressed(GlfwKey.Slash)) {
-
-            _warp.Stop();
 
         }
 

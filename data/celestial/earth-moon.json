@@ -64,14 +64,19 @@
           "mount": {
             // The booster's base ring is 0.838 m above its nozzles and sits on the mount's ring at 24.49 m.
             "height": 23.65,
+            // On a mast clear of the trees.
+            "camera": [110, 52, 390],
+            "outline": "pad-b.json",
             "channels": [
               { "name": "water", "label": "Water deluge", "seconds": 4 },
               { "name": "ship-arm", "label": "Ship arm away", "seconds": 12 },
               { "name": "clamps", "seconds": 1.25 },
               { "name": "booster-qd", "seconds": 2.1 },
-              { "name": "arms-close", "label": "Chopsticks closed", "seconds": 25 },
+              { "name": "arms-close", "label": "Chopsticks closed", "seconds": 14 },
               { "name": "arms-lower", "label": "Chopsticks lowered", "seconds": 90 }
             ],
+            // Rails measured on the arm models, 8.9 m over their hinge. Diverted stages come down at sea to the east.
+            "catch": { "rail": 148.1, "travel": 103, "close": "arms-close", "lower": "arms-lower", "divert": [5800, 0, 0] },
             "trench": { "halfWidth": 7.7, "halfLength": 48, "cover": 13.9, "floor": 2, "ridge": 12.5, "rim": 12.1, "deck": 28.5, "deckHalf": [7.9, 7.7] },
             "solids": [
               // The ring the booster rests on, then the deck round it.

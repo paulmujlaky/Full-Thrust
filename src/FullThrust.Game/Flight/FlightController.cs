@@ -1,4 +1,3 @@
-using Brutal.GlfwApi;
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Ecs;
@@ -8,15 +7,12 @@ using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
-using FullThrust.Game.Platform;
 using FullThrust.Physics.Jolt;
 
 namespace FullThrust.Game.Flight;
 
 // Puts vehicles on the pad, flies them from the keyboard and keeps one entity per stage, engine and part where the simulation has it.
-public sealed class FlightController : IDisposable {
-
-    private const double ThrottleRate = 0.6;
+public sealed partial class FlightController : IDisposable {
 
     // Seconds the camera takes to settle on another part of the same stack, and how far off that may be.
     private const double FocusEase = 0.8;
@@ -42,6 +38,13 @@ public sealed class FlightController : IDisposable {
     private Vessel? _focused;
     private double3 _focusPoint;
     private double3 _focusSlip;
+
+    private int _lostBody;
+    private double3 _lostPoint;
+
+    // The countdown runs by itself but gives the controls back at liftoff.
+    private bool _launching;
+
     private Entity[] _stages = [];
     private Entity[] _engines = [];
     private Entity[] _parts = [];
@@ -53,7 +56,7 @@ public sealed class FlightController : IDisposable {
         _system = system;
 
         Catalog = VehicleCatalog.LoadDirectory(vehiclesDirectory);
-        Simulation = new FlightSimulation(system, _bodies);
+        Simulation = new FlightSimulation(system, _bodies) { Autopilot = true };
 
         int Register(string? file) => string.IsNullOrEmpty(file) ? -1 : models.Register(file).Index;
 
@@ -97,7 +100,8 @@ public sealed class FlightController : IDisposable {
     // Metres along the vessel's axis from its centre of mass to where the camera looks.
     public double FocusLift { get; set; }
 
-    public bool HasVessel => Simulation.Focus is not null;
+    // The pilot's vehicle, once it is in pieces and until they move on.
+    public Vessel? Lost { get; private set; }
 
     // Catalog index for a stage's or part's visual mesh (-1 if none), used to extract accurate hull SDF profiles.
     public int StageModel(VehicleDefinition vehicle, int stage) => _models.TryGetValue(vehicle, out var models) && (uint)stage < (uint)models.Stages.Length ? models.Stages[stage] : -1;
@@ -128,13 +132,54 @@ public sealed class FlightController : IDisposable {
         _spawn = vessel.Spawn;
         Simulation.Focus = vessel;
 
-        _stages = [.. vehicle.Stages.Select((s, i) => Create($"{vehicle.Name} {s.Data.Name}", models.Stages[i]))];
-        _engines = [.. vehicle.Engines.Select((e, i) => Create($"{e.Engine.Data.Name} {i}", models.Engines[i]))];
-        _parts = [.. vehicle.Parts.Select((p, i) => Create(p.Name, models.Parts[i]))];
-
+        Dress(vehicle);
         Sync(0);
 
         return true;
+
+    }
+
+    // Goes back to a checkpoint; the caller sets the clock to its time.
+    public void Restore(Checkpoint checkpoint) {
+
+        Simulation.Restore(checkpoint);
+        Undress();
+        Dress(_vehicle!);
+
+        Lost = null;
+        _launching = false;
+        _focused = null;
+
+        Sync(0);
+
+    }
+
+    // One entity for each stage, engine and part some vessel still carries.
+    private void Dress(VehicleDefinition vehicle) {
+
+        var models = _models[vehicle];
+
+        Entity Carried(Func<Vessel, bool> carries, string name, int model) => Simulation.Vessels.Any(v => v.Spawn == _spawn && carries(v)) ? Create(name, model) : Entity.Null;
+
+        _stages = [.. vehicle.Stages.Select((s, i) => Carried(v => v.Stages[i], $"{vehicle.Name} {s.Data.Name}", models.Stages[i]))];
+        _engines = [.. vehicle.Engines.Select((e, i) => Carried(v => v.Stages[e.Stage], $"{e.Engine.Data.Name} {i}", models.Engines[i]))];
+        _parts = [.. vehicle.Parts.Select((p, i) => Carried(v => v.Parts[i], p.Name, models.Parts[i]))];
+
+    }
+
+    private void Undress() {
+
+        foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts]) {
+
+            foreach (var entity in list) {
+
+                _world.Destroy(entity);
+
+            }
+
+        }
+
+        _stages = _engines = _parts = [];
 
     }
 
@@ -165,18 +210,11 @@ public sealed class FlightController : IDisposable {
         }
 
         Simulation.Removed.Clear();
+        Simulation.Forget();
+        Undress();
 
-        foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts]) {
-
-            foreach (var entity in list) {
-
-                _world.Destroy(entity);
-
-            }
-
-        }
-
-        _stages = _engines = _parts = [];
+        Lost = null;
+        _launching = false;
         _spawn = -1;
         _vehicle = null;
 
@@ -190,6 +228,15 @@ public sealed class FlightController : IDisposable {
             if (lost.Spawn != _spawn) {
 
                 continue;
+
+            }
+
+            // The view stays where the pilot's vehicle was lost.
+            if (lost == _focused && lost.Fate == VesselFate.Lost) {
+
+                Lost = lost;
+                _lostBody = lost.Environment.Body;
+                _lostPoint = _system.WorldToBodyFixed(_lostBody, _focusPoint, Simulation.Time);
 
             }
 
@@ -274,7 +321,11 @@ public sealed class FlightController : IDisposable {
 
         }
 
-        if (Simulation.Focus is { } focus) {
+        if (Lost is not null) {
+
+            transforms.Get(FocusEntity).Position = _system.BodyFixedToWorld(_lostBody, _lostPoint, Simulation.Time).Position;
+
+        } else if (Simulation.Focus is { } focus) {
 
             var point = focus.CenterOfMass + focus.Rotation * new double3(0, FocusLift, 0);
 
@@ -308,131 +359,6 @@ public sealed class FlightController : IDisposable {
         if (!entity.IsNull) {
 
             transforms.Get(entity) = new Transform(vessel.Position + vessel.Rotation * position, doubleQuat.Normalize(vessel.Rotation * rotation));
-
-        }
-
-    }
-
-    // Keyboard flight: only while the camera follows the vessel, as the free camera uses the same keys.
-    public void HandleInput(InputState input, double realSeconds) {
-
-        if (Simulation.Focus is not { } vessel) {
-
-            return;
-
-        }
-
-        ref var controls = ref vessel.Controls;
-
-        controls.Throttle = Math.Clamp(controls.Throttle + ThrottleRate * realSeconds * input.Axis(GlfwKey.LeftControl, GlfwKey.LeftShift), 0, 1);
-
-        if (input.WasPressed(GlfwKey.Z)) {
-
-            controls.Throttle = 1;
-
-        }
-
-        if (input.WasPressed(GlfwKey.X)) {
-
-            controls.Throttle = 0;
-
-        }
-
-
-        // The belly faces +X, so W tips the nose towards it about Z and D turns the nose to the right about X.
-        controls.Input = new double3(input.Axis(GlfwKey.A, GlfwKey.D), input.Axis(GlfwKey.Q, GlfwKey.E), input.Axis(GlfwKey.W, GlfwKey.S));
-
-        if (input.WasPressed(GlfwKey.T)) {
-
-            controls.Sas = !controls.Sas;
-            vessel.SasTarget = vessel.Rotation;
-
-        }
-
-        if (input.WasPressed(GlfwKey.R)) {
-
-            controls.Rcs = !controls.Rcs;
-
-        }
-
-        if (input.WasPressed(GlfwKey.Space)) {
-
-            Simulation.Stage(vessel);
-
-        }
-
-        if (input.WasPressed(GlfwKey.I) && vessel.ActiveStage is >= 0 and var stage) {
-
-            Simulation.SetLit(vessel, stage, !vessel.StageLit[stage]);
-
-        }
-
-        if (input.WasPressed(GlfwKey.M)) {
-
-            Simulation.CycleMode(vessel);
-
-        }
-
-        if (input.WasPressed(GlfwKey.V)) {
-
-            Simulation.ToggleVent(vessel);
-
-        }
-
-        if (input.WasPressed(GlfwKey.G)) {
-
-            Simulation.ToggleGroup(vessel, "legs");
-
-        }
-
-        if (input.WasPressed(GlfwKey.F)) {
-
-            Simulation.ToggleGroup(vessel, "fins");
-            Simulation.ToggleGroup(vessel, "flaps");
-
-        }
-
-        if (input.WasPressed(GlfwKey.LeftBracket)) {
-
-            CycleFocus(-1);
-
-        }
-
-        if (input.WasPressed(GlfwKey.RightBracket)) {
-
-            CycleFocus(1);
-
-        }
-
-    }
-
-    // Steps through the vessels that are more than debris.
-    public void CycleFocus(int direction) {
-
-        var vessels = Simulation.Vessels;
-        var current = 0;
-
-        for (var i = 0; i < vessels.Count; i++) {
-
-            if (vessels[i] == Simulation.Focus) {
-
-                current = i;
-
-            }
-
-        }
-
-        for (var i = 1; i <= vessels.Count; i++) {
-
-            var candidate = vessels[((current + direction * i) % vessels.Count + vessels.Count) % vessels.Count];
-
-            if (!candidate.IsDebris) {
-
-                Simulation.Focus = candidate;
-
-                return;
-
-            }
 
         }
 

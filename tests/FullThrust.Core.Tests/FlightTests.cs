@@ -174,7 +174,7 @@ public class FlightTests {
         var vehicle = Load(file);
 
         Assert.NotEmpty(vehicle.Stages);
-        Assert.NotEmpty(vehicle.Data.Sequence);
+        Assert.NotEmpty(vehicle.Data.Phases);
 
         var first = vehicle.Stages[0];
         var thrust = first.Engines.Sum(e => vehicle.Engines[e].Engine.ThrustAt(EngineDefinition.SeaLevelPressure));

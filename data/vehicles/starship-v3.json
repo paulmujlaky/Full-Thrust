@@ -23,9 +23,9 @@
   "engines": [
     {
       // Sea-level thrust 250 tf and mass 1,525 kg PUB; vacuum thrust EST (250 tf x 350/330); Isp 350 s PUB (vacuum), sea level EST.
-      // Throttle 40%, gimbal 15 deg, 1.3 m exit REP; pivot-to-exit length EST.
+      // Throttle floor 30% EST (REP 40%, but three engines have to let a nearly empty booster sink), gimbal 15 deg, 1.3 m exit REP; pivot-to-exit length EST.
       "id": "raptor-3", "name": "Raptor 3", "thrustVacuum": 2600000, "thrustSeaLevel": 2452000, "ispVacuum": 350, "ispSeaLevel": 330,
-      "minThrottle": 0.4, "gimbalDeg": 15, "gimbalRateDeg": 20, "mass": 1525, "exitDiameter": 1.3, "length": 2.89,
+      "minThrottle": 0.3, "gimbalDeg": 15, "gimbalRateDeg": 20, "mass": 1525, "exitDiameter": 1.3, "length": 2.89,
       "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6, "spoolUp": 2.0, "spoolDown": 0.5,
       "chamberPressure": 35.0e6, "exhaust": "methalox-staged",
       "model": "vehicles/starship-v3/raptor-3.glb"
@@ -72,17 +72,22 @@
       "rcs": { "thrust": 40000, "y": 66, "isp": 70 },
       // At hot staging the ship's exhaust tips the nose towards the rudder fin, which turns the one side without a grid fin into the plume; blocked vents on the hot-stage ring set the side (REP), offset EST.
       "blastOffset": 0.28, "blastAzimuthDeg": 0,
+      // The side grid fins land on the arms; their undersides are 0.28 m below their stations (SEP). Limits EST.
+      "catch": { "height": 65.1, "setDown": true },
+      // Under a grid fin looking down the hull, and beside a forward flap looking back at the aft one.
+      "camera": { "position": [4.3, 61, -3.7], "target": [6.4, 0, -5.4], "up": [0.76, 0, -0.65], "fovDeg": 75 },
+      "limits": { "sideLoad": 60000, "stackSideLoad": 15000, "bareHeat": 250000 },
       "parts": [
         // Three electric grid fins in a T, lowered onto the methane tank (PUB/REP). Stations and size SEP; deflection EST.
         {
           "id": "gridfin-rudder", "model": "vehicles/starship-v3/gridfin.glb", "count": 1, "ringRadius": 4.465, "phaseDeg": 0, "y": 65.366,
           "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20 } ],
-          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "slope": 4 }
+          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "slope": 4, "drag": 0.5 }
         },
         {
           "id": "gridfin-side", "model": "vehicles/starship-v3/gridfin.glb", "count": 2, "ringRadius": 4.465, "phaseDeg": 90, "y": 65.366,
           "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20 } ],
-          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "slope": 4 }
+          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "slope": 4, "drag": 0.5 }
         }
       ]
     },
@@ -109,6 +114,10 @@
         { "name": "3 vacuum", "groups": ["vac"] }
       ],
       "rcs": { "thrust": 25000, "y": 34, "isp": 70 },
+      // Hardpoints under the forward flaps (REP); height EST from the flap stations.
+      "catch": { "height": 41.5 },
+      "camera": { "position": [-3.7, 38, -4.0], "target": [-1.8, 3, -7], "up": [-0.7, 0, -0.71], "fovDeg": 75 },
+      "limits": { "sideLoad": 60000, "bareHeat": 120000, "shieldAzimuthDeg": 0 },
       "parts": [
         // Forward flaps shifted leeward on the nose, aft flaps on the sides (REP); stations, outlines and hinge lines SEP, travel EST.
         // Each model is the moving surface about its hull station; the hinge fairings are part of the ship body.
@@ -136,28 +145,78 @@
       ]
     }
   ],
-  "sequence": [
-    // The water runs before ignition while the ship's arm swings clear, and stops once the vehicle is away.
-    { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water" }, { "do": "pad", "group": "ship-arm" } ] },
-    { "name": "Engine start", "actions": [ { "do": "ignite", "stage": "booster" } ] },
+  // The flight plan. Each phase names its guidance program; the numbers after it tune that program and are EST, set by flying them.
+  "phases": [
     {
-      "name": "Liftoff",
-      "actions": [
-        { "do": "pad", "group": "clamps" },
-        { "do": "pad", "group": "booster-qd" },
-        { "do": "release", "delay": 0.5 },
-        { "do": "pad", "group": "water", "to": 0, "delay": 25 }
+      "id": "pad", "name": "Launch", "program": "hold", "next": "ascent", "checkpoint": true,
+      "steps": [
+        // The water runs before ignition while the ship's arm swings clear, and stops once the vehicle is away.
+        { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water" }, { "do": "pad", "group": "ship-arm" } ] },
+        { "name": "Engine start", "after": 10, "actions": [ { "do": "ignite", "stage": "booster" } ] },
+        {
+          "name": "Liftoff", "after": 3,
+          "actions": [
+            { "do": "pad", "group": "clamps" },
+            { "do": "pad", "group": "booster-qd" },
+            { "do": "release", "delay": 0.5 },
+            { "do": "pad", "group": "water", "to": 0, "delay": 25 }
+          ]
+        }
       ]
     },
-    // Hot staging: the ship lights while five booster engines still burn, then pushes the booster away and keeps climbing; the pilot stays with the booster.
     {
-      "name": "Hot staging",
-      "actions": [
-        { "do": "mode", "stage": "booster", "group": "5 engines" },
-        { "do": "ignite", "stage": "ship", "delay": 0.4 },
-        { "do": "separate", "stage": "booster", "delay": 1.6, "focusLower": true }
+      // Stages on the propellant kept to fly the booster home. The orbit passes over the site again when the ship is back, returnMinutes later.
+      "id": "ascent", "name": "Ascent", "program": "ascent", "next": "insertion", "lower": "boostback", "engines": [33],
+      "turnStart": 400, "turnEnd": 65000, "endPitch": 25, "shape": 0.55, "maxG": 3.5, "windAngle": 3, "windLimit": 3000, "reserve": 420000, "returnMinutes": 100,
+      "steps": [
+        // Hot staging: the ship lights while five booster engines still burn, then pushes the booster away and keeps climbing; the pilot stays with the booster.
+        {
+          "name": "Separate",
+          "actions": [
+            { "do": "mode", "stage": "booster", "group": "5 engines" },
+            { "do": "ignite", "stage": "ship", "delay": 0.4 },
+            { "do": "separate", "stage": "booster", "delay": 1.6, "focusLower": true }
+          ]
+        }
       ]
     },
-    { "name": "SECO", "actions": [ { "do": "shutdown", "stage": "ship" } ] }
+    {
+      // All engines, then 13, then 3 to close it out; handover is the speed left to gain at each change.
+      "id": "boostback", "name": "Boostback", "program": "boostback", "next": "descent", "checkpoint": true, "engines": [33, 13, 3],
+      "clear": 3, "turnEngines": 5, "turnRate": 14, "lightWithin": 25, "pitch": -8, "handover": [900, 130], "maxG": 4, "standoff": -200, "offshore": 1, "decideAbove": 1000
+    },
+    {
+      "id": "descent", "name": "Descent", "program": "descent", "next": "landing",
+      "turnRate": 6, "standoff": -200, "lean": 10, "gain": 3.5, "quickest": 9, "lightLead": 1.4, "warpMargin": 75, "lightBelow": 2400
+    },
+    {
+      // 13 engines, then 5, then 3. Speeds and brakes run from the bottom up.
+      "id": "landing", "name": "Landing", "program": "landing", "checkpoint": true, "engines": [13, 5, 3],
+      "turnRate": 12, "grip": 1.1, "crawl": 2.3, "crawlHeight": 12, "speeds": [45, 110], "brake": [7, 18, 48], "lean": 18, "closeLean": 4, "quickest": 2.5, "propellant": 35000, "reach": 3000
+    },
+    {
+      "id": "insertion", "name": "Orbit insertion", "program": "insertion", "next": "orbit", "engines": [6],
+      "turnRate": 3, "altitude": 212000, "maxG": 3.5,
+      "steps": [ { "name": "SECO", "actions": [ { "do": "shutdown", "stage": "ship" } ] } ]
+    },
+    {
+      "id": "orbit", "name": "Deorbit", "program": "orbit", "next": "deorbit", "checkpoint": true,
+      "turnRate": 3, "lead": 90, "rest": 120, "searchDays": 2, "crossRange": 120000
+    },
+    {
+      // Bank and angle are those of the entry it aims for.
+      "id": "deorbit", "name": "Deorbit", "program": "deorbit", "next": "entry", "engines": [1],
+      "turnRate": 3, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
+    },
+    {
+      "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 1,
+      "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000,
+      "flipHeight": 520, "behind": 220, "lean": 25, "gain": 2, "turnTime": 30, "quickest": 5, "aimLong": -2500, "decideAbove": 25000
+    },
+    {
+      // 3 engines for the flip, then 2, then 1.
+      "id": "flip", "name": "Landing", "program": "landing", "checkpoint": true, "engines": [3, 2, 1],
+      "turnRate": 28, "grip": 1.3, "crawl": 2.3, "crawlHeight": 12, "speeds": [8, 25], "brake": [3, 8, 13], "lean": 18, "closeLean": 4, "quickest": 2.5, "propellant": 18000, "reach": 3000
+    }
   ]
 }

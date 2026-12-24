@@ -25,7 +25,9 @@ Requires the .NET 10 SDK and a Vulkan 1.3 GPU on Windows. Install the LunarG Vul
 ```sh
 sh tools/build.sh
 dotnet test
+sh tools/run.sh
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-Fly with W/A/S/D, Q/E down and up, the right mouse button to look, the wheel to change speed, Shift to go faster and Ctrl to go slower. Tab cycles the camera through the bodies and the free camera.
+To launch, press SPACE. F hands over to the assist, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera. 
+The rest of the keys are under Esc, Settings, Keys.

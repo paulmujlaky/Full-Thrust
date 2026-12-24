@@ -1,0 +1,156 @@
+using Brutal.Numerics;
+using FullThrust.Core.Bodies;
+using FullThrust.Core.Flight;
+using FullThrust.Core.Space;
+using FullThrust.Core.Vehicles;
+
+namespace FullThrust.Game.Controls;
+
+public enum FlightView {
+
+    Chase,
+    Onboard,
+    Ground,
+
+}
+
+// Ways of looking at the vessel in flight: from round it, from a camera bolted to it, and from the ground by its pad.
+public sealed class FlightCameras {
+
+    public const float ChaseFov = MathF.PI / 3;
+
+    // Heights of the vessel that fit in the ground camera's picture, and the limits of its lens in radians.
+    private const double Framing = 2.6;
+    private const double NarrowestFov = 0.004;
+    private const double WidestFov = 1.1;
+
+    // Metres past which it has lost sight of the vessel, and how far under the horizon that may be.
+    private const double GroundSight = 400_000;
+    private const double LowestSine = -0.01;
+
+    private const double EyeHeight = 2;
+
+    // Heights of the vessel the chase camera starts out from it.
+    private const double Closeness = 1.15;
+
+    // Seconds the chase camera takes to fit a vessel of another size.
+    private const double FitTime = 0.7;
+
+    private readonly FlightSimulation _simulation;
+    private readonly CelestialSystem _system;
+
+    private double _size;
+
+    public FlightCameras(FlightSimulation simulation, CelestialSystem system) {
+
+        _simulation = simulation;
+        _system = system;
+
+    }
+
+    public FlightView View { get; private set; }
+
+    public double FitDistance => Math.Max(_size, 10) * Closeness;
+
+    // Moves on to the next view the vessel has.
+    public void Cycle() {
+
+        do {
+
+            View = (FlightView)(((int)View + 1) % 3);
+
+        } while (View == FlightView.Onboard && Mounted() is null || View == FlightView.Ground && Station() is null);
+
+    }
+
+    // Overrides the chase camera's placing if another view is on; `target` is the middle of the vessel.
+    public bool Apply(CameraController controller, double3 target, bool lost, double seconds, double time) {
+
+        var camera = controller.Camera;
+
+        if (_simulation.Focus is not { } vessel) {
+
+            return false;
+
+        }
+
+        Fit(controller.Rig, vessel, seconds);
+
+        if (View == FlightView.Onboard && !lost && Mounted() is { } mount) {
+
+            var stage = vessel.Vehicle.Stages[vessel.LowestStage];
+            var foot = new double3(0, stage.Base, 0);
+            var from = VehicleDefinition.Vector(mount.Position, "camera position") + foot;
+            var to = VehicleDefinition.Vector(mount.Target, "camera target") + foot;
+
+            camera.Position = vessel.Position + vessel.Rotation * from;
+            camera.Rotation = OrbitCameraRig.LookRotation(double3.Normalize(vessel.Rotation * (to - from)), vessel.Rotation * VehicleDefinition.Vector(mount.Up, "camera up"));
+            camera.VerticalFov = (float)(mount.FovDeg * Math.PI / 180);
+
+            return true;
+
+        }
+
+        if (View == FlightView.Ground && Station() is { } station) {
+
+            var eye = _system.BodyFixedToWorld(station.Body, station.Point, time).Position;
+            var up = double3.Normalize(eye - _system.StateAt(station.Body, time).Position);
+            var sight = target - eye;
+            var distance = sight.Length();
+
+            if (distance > GroundSight || double3.Dot(sight, up) < distance * LowestSine) {
+
+                return false;
+
+            }
+
+            var zoom = controller.Rig.Distance / Math.Max(_size * Closeness, 1);
+
+            camera.Position = eye;
+            camera.Rotation = OrbitCameraRig.LookRotation(sight / distance, up);
+            camera.VerticalFov = (float)Math.Clamp(2 * Math.Atan(_size * Framing * zoom * 0.5 / distance), NarrowestFov, WidestFov);
+
+            return true;
+
+        }
+
+        return false;
+
+    }
+
+    private void Fit(OrbitCameraRig rig, Vessel vessel, double seconds) {
+
+        var size = vessel.IsDebris ? _size : vessel.Vehicle.Stages[vessel.HighestStage].Top - vessel.Vehicle.Stages[vessel.LowestStage].Base;
+
+        if (_size <= 0) {
+
+            _size = size;
+
+        }
+
+        var next = _size + (size - _size) * (1 - Math.Exp(-seconds / FitTime));
+
+        rig.Distance *= next / _size;
+        _size = next;
+
+    }
+
+    private OnboardCameraData? Mounted() => _simulation.Focus is { IsDebris: false } vessel ? vessel.Vehicle.Stages[vessel.LowestStage].Data.Camera : null;
+
+    private (int Body, double3 Point)? Station() {
+
+        if (_simulation.Focus is not { } vessel || _simulation.HomePad(vessel) is not { Data.Camera: { } place } pad) {
+
+            return null;
+
+        }
+
+        var point = pad.FromPad(VehicleDefinition.Vector(place, "pad camera"));
+        var body = _system[pad.Body];
+        var lowest = body.Radius + body.GroundHeight(point) + EyeHeight;
+
+        return (pad.Body, point * (Math.Max(point.Length(), lowest) / point.Length()));
+
+    }
+
+}

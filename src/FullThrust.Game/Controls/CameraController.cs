@@ -90,12 +90,6 @@ public sealed class CameraController {
 
     public void Update(World world, double realSeconds, double universalTime) {
 
-        if (_input.WasPressed(GlfwKey.Tab)) {
-
-            Focus(_current + 1);
-
-        }
-
         if (IsFree) {
 
             Fly.Update(_input, Camera, realSeconds, universalTime);

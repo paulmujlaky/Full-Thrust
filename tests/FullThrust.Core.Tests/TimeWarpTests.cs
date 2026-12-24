@@ -88,6 +88,45 @@ public class TimeWarpTests {
     }
 
     [Fact]
+    public void WarpingToATimeStopsThere() {
+
+        var warp = new TimeWarpController();
+        var clock = new SimulationClock(warp);
+        var frames = 0;
+
+        warp.WarpTo(5000);
+
+        while (!double.IsPositiveInfinity(warp.Target) && frames++ < 2000) {
+
+            warp.Seek(clock.UniversalTime);
+
+            for (var steps = clock.Advance(0.02, warp.Target); steps > 0; steps--) {
+
+                clock.NextFixedStep();
+
+            }
+
+        }
+
+        Assert.Equal(5000, clock.UniversalTime, 0.1);
+        Assert.Equal(1, warp.Rate);
+
+    }
+
+    [Fact]
+    public void SteppingUpFallsBackToPhysicsWhereRailsAreClosed() {
+
+        var warp = new TimeWarpController();
+
+        warp.AddConstraint(new Gate { Open = false });
+        warp.Step(1);
+
+        Assert.Equal(TimeWarpMode.Physics, warp.RequestedMode);
+        Assert.Equal(2, warp.Rate);
+
+    }
+
+    [Fact]
     public void RejectsTablesThatDoNotStartAtRealTime() {
 
         Assert.Throws<ArgumentException>(() => new TimeWarpController([2, 4]));

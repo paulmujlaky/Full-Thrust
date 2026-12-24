@@ -35,8 +35,8 @@ public sealed class VehicleData {
     // Bottom of the stack first.
     public List<StageData> Stages { get; set; } = [];
 
-    // What each press of the stage key does, in order.
-    public List<SequenceStepData> Sequence { get; set; } = [];
+    // The flight plan; the first phase starts on the pad.
+    public List<PhaseData> Phases { get; set; } = [];
 
 }
 
@@ -223,6 +223,9 @@ public sealed class SurfaceData {
     // Lift-curve slope per radian; a grid fin's lattice makes more than a plate of its outline.
     public double Slope { get; set; } = 3;
 
+    // Drag coefficient on its area whichever way it is turned; a grid fin's lattice always blocks some of the flow.
+    public double Drag { get; set; }
+
     // Only acts once this group has deployed.
     public string? Requires { get; set; }
 
@@ -331,6 +334,26 @@ public sealed class StageData {
 
     public double BlastAzimuthDeg { get; set; }
 
+    public CatchData? Catch { get; set; }
+
+    public LimitData Limits { get; set; } = new();
+
+    public OnboardCameraData? Camera { get; set; }
+
+}
+
+// A camera bolted to a stage, in the vehicle frame from the stage's base.
+public sealed class OnboardCameraData {
+
+    public double[] Position { get; set; } = [];
+
+    // The point it looks at, and which way is up in its picture.
+    public double[] Target { get; set; } = [];
+
+    public double[] Up { get; set; } = [0, 1, 0];
+
+    public double FovDeg { get; set; } = 80;
+
 }
 
 public sealed class SequenceActionData {
@@ -357,6 +380,9 @@ public sealed class SequenceActionData {
 public sealed class SequenceStepData {
 
     public string Name { get; set; } = "";
+
+    // Seconds the assist waits before pressing it, from the start of the phase or the step before.
+    public double After { get; set; }
 
     public List<SequenceActionData> Actions { get; set; } = [];
 

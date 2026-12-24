@@ -9,7 +9,11 @@ var options = new GameOptions {
 
     Validation = !args.Contains("--no-validation"),
     VSync = !args.Contains("--no-vsync"),
-    Overlay = !args.Contains("--no-overlay"),
+    Overlay = args.Contains("--overlay"),
+    Hud = args.Contains("--hud") || !args.Contains("--no-hud") && !args.Contains("--frames"),
+    FlyCatch = args.Contains("--fly-catch"),
+    HandsOff = args.Contains("--hands-off"),
+    Assist = args.Contains("--assist"),
     Scatter = !args.Contains("--no-scatter"),
 
 };
@@ -59,6 +63,12 @@ options.TimeScale = Number("--time-scale", 1);
 options.StartTime = Number("--ut", 0);
 options.DebugView = Value("--debug-view");
 options.Vehicle = Value("--vehicle") ?? options.Vehicle;
+options.FlyTo = Number("--fly-to", 0);
+options.FlyWith = Value("--fly-with");
+options.Presses = Value("--press")?.Split(',').Select(p => p.Split(':')).Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), Enum.Parse<Brutal.GlfwApi.GlfwKey>(p[1], true))).ToArray() ?? [];
+options.View = Value("--view");
+options.Screen = Value("--screen");
+options.Failures = Enum.TryParse<FullThrust.Core.Flight.FailureRate>(Value("--failures"), true, out var failures) ? failures : null;
 options.CameraLift = Number("--camera-lift", 0);
 options.Deploy = Value("--deploy")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
 options.StageTimes = Value("--stage-at")?.Split(',').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray() ?? [];

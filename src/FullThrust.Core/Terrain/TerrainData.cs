@@ -142,6 +142,43 @@ public sealed class LaunchMountData {
     // Where cold vapour leaves the tower and its lines while a vehicle stands loaded.
     public List<PadVentData> Vents { get; set; } = [];
 
+    public TowerCatchData? Catch { get; set; }
+
+    // Where a camera on the ground follows flights from, in the pad's axes.
+    public double[]? Camera { get; set; }
+
+    // Drawing of the tower and mount for the flight display, in data/hud.
+    public string? Outline { get; set; }
+
+}
+
+// Arms that close round a returning stage and lower it.
+public sealed class TowerCatchData {
+
+    // Metres over the site of the rails a stage comes to rest on with the arms raised, and how far they lower.
+    public double Rail { get; set; }
+
+    public double Travel { get; set; }
+
+    // The channels that close and lower them.
+    public string Close { get; set; } = "";
+
+    public string Lower { get; set; } = "";
+
+    // Share they close to while they wait, and from which they can bear a stage.
+    public double Waiting { get; set; } = 0.6;
+
+    public double Bearing { get; set; } = 0.95;
+
+    // How far out an unclosed arm can be struck.
+    public double Reach { get; set; } = 14;
+
+    // A stage above its catch height by less than this sees the arms close.
+    public double CloseBelow { get; set; } = 40;
+
+    // Where a stage that is not to be caught comes down instead.
+    public double[] Divert { get; set; } = [0, 0, 0];
+
 }
 
 public sealed class PadVentData {

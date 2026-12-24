@@ -19,6 +19,14 @@ public struct EngineState {
 
     public bool Starved;
 
+    public bool Failed;
+
+    // Seconds of burning left before it gives out; 0 while it is not going to.
+    public double Fuse;
+
+    // Whether this burn has had its chance to go wrong.
+    public bool Rolled;
+
 }
 
 public struct Pose {
@@ -89,13 +97,25 @@ public struct VesselEnvironment {
 
 public enum VesselSituation {
 
-    // Clamped to the pad.
+    // Clamped to the pad, hanging in the tower's arms, or down for good.
     Held,
 
     Flying,
 
     // Coasting on a conic or resting on the ground while time is warped.
     Rails,
+
+}
+
+// How a flight ended, for a vessel whose flight has.
+public enum VesselFate {
+
+    Flying,
+
+    Caught,
+    Splashed,
+    Landed,
+    Lost,
 
 }
 
@@ -118,7 +138,10 @@ public sealed class Vessel {
         Tanks = new double[vehicle.Tanks.Length];
         Engines = new EngineState[vehicle.Engines.Length];
         StageLit = new bool[vehicle.Stages.Length];
-        StageMode = new int[vehicle.Stages.Length];
+        EngineCount = [.. vehicle.Stages.Select(s => s.Engines.Length)];
+        EngineOn = new bool[vehicle.Engines.Length];
+        Array.Fill(EngineOn, true);
+        Guide.Phase = -1;
         ReserveOpen = new bool[vehicle.Stages.Length];
         Wash = new EndState[vehicle.Stages.Length];
         Frost = new FrostState[vehicle.Tanks.Length];
@@ -155,41 +178,44 @@ public sealed class Vessel {
 
     public string Name { get; set; }
 
-    public bool[] Stages { get; }
+    public bool[] Stages { get; private set; }
 
-    public bool[] Parts { get; }
+    public bool[] Parts { get; private set; }
 
     // Propellant mass left, by the vehicle's tank index.
-    public double[] Tanks { get; }
+    public double[] Tanks { get; private set; }
 
-    public EngineState[] Engines { get; }
+    public EngineState[] Engines { get; private set; }
 
-    public bool[] StageLit { get; }
+    public bool[] StageLit { get; private set; }
 
-    public int[] StageMode { get; }
+    // How many of each stage's engines should run, and which those are.
+    public int[] EngineCount { get; private set; }
+
+    public bool[] EngineOn { get; private set; }
 
     // Whether the engines may draw on the stage's reserve tanks.
-    public bool[] ReserveOpen { get; }
+    public bool[] ReserveOpen { get; private set; }
 
-    public EndState[] Wash { get; }
+    public EndState[] Wash { get; private set; }
 
     // By the vehicle's tank index.
-    public FrostState[] Frost { get; }
+    public FrostState[] Frost { get; private set; }
 
     // Per deploy group: where it is heading and how far it has got, 0 stowed to 1 deployed.
-    public double[] GroupTarget { get; }
+    public double[] GroupTarget { get; private set; }
 
-    public double[] GroupFraction { get; }
+    public double[] GroupFraction { get; private set; }
 
     // Per part: steering deflection in radians, and the torque a radian of it makes in the present airflow.
-    public double[] Steer { get; }
+    public double[] Steer { get; private set; }
 
-    public double3[] SteerEffect { get; }
+    public double3[] SteerEffect { get; private set; }
 
     // In the vehicle frame.
-    public Pose[] PartPoses { get; }
+    public Pose[] PartPoses { get; private set; }
 
-    public Pose[] EnginePoses { get; }
+    public Pose[] EnginePoses { get; private set; }
 
     public VesselSituation Situation = VesselSituation.Held;
 
@@ -222,13 +248,40 @@ public sealed class Vessel {
     // Torque from the cold-gas thrusters this step, in the vehicle frame.
     public double3 RcsTorque;
 
-    // Next step of the vehicle's sequence; only the vessel carrying the top of the stack advances it.
-    public int NextStep;
+    public GuideState Guide;
 
-    public bool HasSequence;
+    // Index of the pad it left from, or -1.
+    public int HomePad = -1;
 
-    // Sequence actions waiting for their moment.
-    public List<(double Time, SequenceActionData Action)> Pending { get; } = [];
+    // Has been well clear of the ground, so that touching it again means something.
+    public bool Flown;
+
+    // When the clamps let go, or NaN before.
+    public double LiftoffTime = double.NaN;
+
+    // How fast attitude hold may turn it, in radians per second, and how stiffly it holds; 0 leaves both at their defaults.
+    public double TurnLimit;
+    public double Stiffness;
+
+    public VesselFate Fate;
+    public double FateTime;
+
+    // Index of the pad whose arms hold it, or -1, and where it hangs in that pad's axes from the arms' rails.
+    public int Catcher = -1;
+    public double3 HangOffset;
+
+    // Set down on the mount and let go of by the arms.
+    public bool SetDown;
+
+    // Seconds of heating beyond what the structure takes.
+    public double Heat;
+
+    // Heat flux of the air on it now, in W/m^2, and the acceleration its crew would feel, in m/s^2.
+    public double HeatFlux;
+    public double Load;
+
+    // Step actions waiting for their moment.
+    public List<(double Time, SequenceActionData Action)> Pending { get; private set; } = [];
 
     // Where it is clamped, in the body's rotating frame.
     public int AnchorBody;
@@ -241,7 +294,11 @@ public sealed class Vessel {
     public StateVector RailsState;
     public double RailsTime;
 
-    // Handle in the rigid-body world; -1 while held.
+    // On its centre of mass this step, along the world's axes.
+    public double3 Force;
+    public double3 Torque;
+
+    // Handle in the rigid-body world; -1 while held or far from the focus.
     public int Body = -1;
 
     public bool ShapeDirty = true;
@@ -316,11 +373,76 @@ public sealed class Vessel {
 
     }
 
-    public bool InMode(EngineSlot engine) {
+    public double PropellantCapacity(int stage) {
 
-        var modes = Vehicle.Stages[engine.Stage].Data.EngineModes;
+        var total = 0.0;
 
-        return modes.Count == 0 || modes[StageMode[engine.Stage]].Groups.Contains(engine.Group);
+        foreach (var tank in Vehicle.Stages[stage].Tanks) {
+
+            total += Vehicle.Tanks[tank].Capacity;
+
+        }
+
+        return total;
+
+    }
+
+    public PhaseData? Phase => Guide.Phase >= 0 ? Vehicle.Data.Phases[Guide.Phase] : null;
+
+    // Asks for a number of engines; 0 or fewer leaves the choice as it is.
+    public void AskEngines(int stage, int count) {
+
+        if (stage < 0 || count <= 0 || EngineCount[stage] == count) {
+
+            return;
+
+        }
+
+        EngineCount[stage] = Math.Min(count, Vehicle.Stages[stage].Engines.Length);
+        EngineSelector.Select(this, stage);
+
+    }
+
+    public int EnginesRunning(int stage) {
+
+        var count = 0;
+
+        foreach (var e in Vehicle.Stages[stage].Engines) {
+
+            count += Engines[e].Thrust > 0 ? 1 : 0;
+
+        }
+
+        return count;
+
+    }
+
+    // A copy that shares only the vehicle, with no body in the physics world yet.
+    public Vessel Copy() {
+
+        var copy = (Vessel)MemberwiseClone();
+
+        copy.Stages = [.. Stages];
+        copy.Parts = [.. Parts];
+        copy.Tanks = [.. Tanks];
+        copy.Engines = [.. Engines];
+        copy.StageLit = [.. StageLit];
+        copy.EngineCount = [.. EngineCount];
+        copy.EngineOn = [.. EngineOn];
+        copy.ReserveOpen = [.. ReserveOpen];
+        copy.Wash = [.. Wash];
+        copy.Frost = [.. Frost];
+        copy.GroupTarget = [.. GroupTarget];
+        copy.GroupFraction = [.. GroupFraction];
+        copy.Steer = [.. Steer];
+        copy.SteerEffect = [.. SteerEffect];
+        copy.PartPoses = [.. PartPoses];
+        copy.EnginePoses = [.. EnginePoses];
+        copy.Pending = [.. Pending];
+        copy.Body = -1;
+        copy.ShapeDirty = true;
+
+        return copy;
 
     }
 

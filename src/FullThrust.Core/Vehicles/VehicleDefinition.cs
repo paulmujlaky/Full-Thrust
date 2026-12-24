@@ -233,6 +233,8 @@ public sealed class VehicleDefinition {
 
     public int GroupIndex(string? name) => string.IsNullOrEmpty(name) ? -1 : Array.IndexOf(Groups, name);
 
+    public int PhaseIndex(string? id) => string.IsNullOrEmpty(id) ? -1 : Data.Phases.FindIndex(p => p.Id == id);
+
     public double Height => Stages.Max(s => s.Top);
 
     public int StageIndex(string id) => Array.FindIndex(Stages, s => s.Data.Id == id);
@@ -427,13 +429,23 @@ public sealed class VehicleDefinition {
 
         }
 
-        foreach (var step in data.Sequence) {
+        foreach (var phase in data.Phases) {
 
-            foreach (var action in step.Actions) {
+            foreach (var id in new[] { phase.Next, phase.Lower }) {
+
+                if (id is not null && !data.Phases.Any(p => p.Id == id)) {
+
+                    throw new InvalidDataException($"{data.Id}: phase '{phase.Id}' leads to an unknown phase '{id}'.");
+
+                }
+
+            }
+
+            foreach (var action in phase.Steps.SelectMany(s => s.Actions)) {
 
                 if (action.Stage is { } id && !data.Stages.Any(s => s.Id == id)) {
 
-                    throw new InvalidDataException($"{data.Id}: sequence step '{step.Name}' names an unknown stage '{id}'.");
+                    throw new InvalidDataException($"{data.Id}: phase '{phase.Id}' names an unknown stage '{id}'.");
 
                 }
 

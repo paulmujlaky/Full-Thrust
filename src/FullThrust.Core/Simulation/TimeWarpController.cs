@@ -11,8 +11,10 @@ public sealed class TimeWarpController : ITimeWarp {
 
     public static readonly double[] DefaultRailsRates = [1, 5, 10, 50, 100, 1_000, 10_000, 100_000, 1_000_000];
 
-    // Physics warp slots in here later; index 0 must stay 1x.
-    public static readonly double[] DefaultPhysicsRates = [1];
+    public static readonly double[] DefaultPhysicsRates = [1, 2, 4];
+
+    // Real seconds the last rate before an event should still last.
+    private const double Approach = 0.7;
 
     private readonly double[] _railsRates;
     private readonly double[] _physicsRates;
@@ -121,6 +123,75 @@ public sealed class TimeWarpController : ITimeWarp {
 
             BlockedReason = reason;
             Stop();
+
+        }
+
+    }
+
+    // Universal time being warped to, or infinity.
+    public double Target { get; private set; } = double.PositiveInfinity;
+
+    // One rate up or down by hand, on rails wherever nothing needs simulating.
+    public void Step(int direction) {
+
+        Target = double.PositiveInfinity;
+
+        if (direction > 0 && (Level == 0 || RequestedMode == TimeWarpMode.Physics)) {
+
+            Take(CanEnter(TimeWarpMode.Rails, _railsRates[Math.Min(1, _railsRates.Length - 1)], out _) ? TimeWarpMode.Rails : TimeWarpMode.Physics);
+
+        }
+
+        SetLevel(Level + direction);
+
+    }
+
+    public void WarpTo(double time) => Target = time;
+
+    public void Cancel() {
+
+        Target = double.PositiveInfinity;
+        Stop();
+
+    }
+
+    // As fast as allowed towards the target, slowing so as not to run past it.
+    public void Seek(double now) {
+
+        if (double.IsPositiveInfinity(Target)) {
+
+            return;
+
+        }
+
+        if (now >= Target) {
+
+            Cancel();
+
+            return;
+
+        }
+
+        Take(CanEnter(TimeWarpMode.Rails, _railsRates[Math.Min(1, _railsRates.Length - 1)], out _) ? TimeWarpMode.Rails : TimeWarpMode.Physics);
+
+        var rates = RequestedMode == TimeWarpMode.Rails ? _railsRates : _physicsRates;
+        var level = 0;
+
+        while (level + 1 < rates.Length && rates[level + 1] * Approach < Target - now) {
+
+            level++;
+
+        }
+
+        SetLevel(level);
+
+    }
+
+    private void Take(TimeWarpMode mode) {
+
+        if (mode != RequestedMode) {
+
+            SelectMode(mode);
 
         }
 

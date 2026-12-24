@@ -158,6 +158,16 @@ public sealed partial class PuffSystem {
 
     public int FrontCount { get; private set; }
 
+    // Clears the air for a flight that starts over.
+    public void Clear() {
+
+        _count = 0;
+        _dustCount = 0;
+        _motions.Clear();
+        _simulation.Bursts.Clear();
+
+    }
+
     public void Update(double deltaTime, double time, double3 camera) {
 
         if (deltaTime > LongestStep) {
@@ -170,6 +180,7 @@ public sealed partial class PuffSystem {
             TrackVessels(deltaTime);
             Move(deltaTime, time);
             KickUpGround(deltaTime, time);
+            Burst(time);
             WorkPads(deltaTime, time, camera);
 
             foreach (var vessel in _simulation.Vessels) {

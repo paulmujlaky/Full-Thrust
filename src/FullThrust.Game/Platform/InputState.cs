@@ -37,6 +37,12 @@ public sealed class InputState : IDisposable {
 
     public bool UiWantsMouse { get; set; }
 
+    // In window coordinates.
+    public double2 Cursor => _lastCursor;
+
+    // The key that went down this frame, for binding an action to it.
+    public GlfwKey? Struck { get; private set; }
+
     public double2 MouseDelta { get; private set; }
 
     public double Scroll { get; private set; }
@@ -56,6 +62,7 @@ public sealed class InputState : IDisposable {
 
         Array.Clear(_keysPressed);
         Array.Clear(_buttonsPressed);
+        Struck = null;
 
     }
 
@@ -71,6 +78,14 @@ public sealed class InputState : IDisposable {
     public bool WasPressed(GlfwMouseButton button) => !UiWantsMouse && _buttonsPressed[(int)button];
 
     public float Axis(GlfwKey negative, GlfwKey positive) => (IsDown(positive) ? 1f : 0f) - (IsDown(negative) ? 1f : 0f);
+
+    // A tap from a script rather than the keyboard.
+    public void Tap(GlfwKey key) {
+
+        _keysPressed[(int)key] = true;
+        Struck = key;
+
+    }
 
     public void SetMouseCaptured(bool captured) {
 
@@ -108,6 +123,7 @@ public sealed class InputState : IDisposable {
 
             _keys[(int)key] = true;
             _keysPressed[(int)key] = true;
+            Struck = key;
 
         } else if (action == GlfwKeyAction.Release) {
 

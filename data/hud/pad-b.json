@@ -1,0 +1,14 @@
+{
+  // The launch tower for the flight display, drawn from its measurements: metres in the pad's axes, x from the tower to the mount.
+  // Side view, looking north; y down.
+  "tower": "M-42 0L-42 -162L-24 -162L-24 0",
+  "bracing": "M-42 0L-24 -18L-42 -36L-24 -54L-42 -72L-24 -90L-42 -108L-24 -126L-42 -144L-24 -162",
+  "arms": "M-24 -150L3 -150L3 -143L-7 -139L-24 -131Z",
+  "mount": "M-10 0L-10 -28L-7 -28L-7 -33L7 -33L7 -28L10 -28L10 -12L18 -12L18 0Z",
+
+  // From above, one arm about its hinge as it stands open, and the hinge's place; the other mirrors it. y towards the south.
+  "arm": "M-0.4 -0.2L0.4 1.7L2 5.4L1 11L9.7 23.6L9 24.5L6.7 21.3L4.6 23L-3.2 11.5L-2.7 5.5L-1.6 1.6Z",
+  "hinge": [-20.88, 0.02],
+  "closeDeg": 56,
+  "back": -25.5
+}

@@ -1,0 +1,442 @@
+using Brutal.Numerics;
+using FullThrust.Core.Terrain;
+
+namespace FullThrust.Core.Flight;
+
+// How one vessel's flight ended: `Miss` is metres off the middle of the arms and `Speed` how fast it came down.
+public readonly record struct FlightRecord(int Vessel, int Stage, string Name, VesselFate Fate, double Time, string Reason, double Miss, double Speed);
+
+// Something that burst, for whoever draws it: fixed to its body, with the energy left in its tanks as a radius.
+public readonly record struct Burst(int Body, double3 Position, double3 Velocity, double Radius, double Time);
+
+// How flights end: in the tower's arms, on the water, or in pieces.
+public sealed partial class FlightSimulation {
+
+    // The window a stage must be in as it settles on the arms.
+    public const double CatchRadius = 3;
+    public const double CatchDrift = 1.5;
+    public const double CatchDescent = 3;
+    public const double CatchTilt = 5 * Math.PI / 180;
+
+    // Height over whatever is beneath that counts as having taken off, and below which contact is looked for.
+    private const double FlownHeight = 15;
+    private const double ContactHeight = 500;
+
+    private const double UprightTilt = 15 * Math.PI / 180;
+
+    // Metres per second lost in one step that engines and air never take off.
+    private const double KnockSpeed = 5;
+
+    // Seconds a caught stage hangs before it is set down, and to come to rest in the arms.
+    private const double HangSeconds = 6;
+    private const double SettleSeconds = 1.5;
+
+    // A stage left standing in the water topples from this lean at this rate, and is gone after a while.
+    private const double ToppleLean = 0.035;
+    private const double ToppleRate = 0.45;
+    private const double AfloatSeconds = 30;
+
+    private readonly List<FlightRecord> _records = [];
+    private readonly List<Burst> _bursts = [];
+
+    public IReadOnlyList<FlightRecord> Records => _records;
+
+    public List<Burst> Bursts => _bursts;
+
+    private void Recover(double time, double deltaTime) {
+
+        for (var i = _vessels.Count - 1; i >= 0; i--) {
+
+            var vessel = _vessels[i];
+
+            if (vessel.Situation == VesselSituation.Flying && !vessel.IsDebris) {
+
+                Meet(vessel, time);
+
+            } else if (vessel.Fate == VesselFate.Splashed) {
+
+                Float(vessel, time);
+
+            }
+
+        }
+
+        for (var p = 0; p < _pads.Count; p++) {
+
+            WorkArms(p, time, deltaTime);
+
+        }
+
+    }
+
+    // What the vessel met in the step just taken: the arms, the tower, the ground or the sea.
+    private void Meet(Vessel vessel, double time) {
+
+        if (vessel.Flown && FlightDynamics.UpdateStress(vessel, time - Time) is { } broken) {
+
+            Lose(vessel, broken, time);
+
+            return;
+
+        }
+
+        var environment = vessel.Environment;
+
+        vessel.Guide.HasOffset = false;
+
+        if (environment.GroundAltitude > ContactHeight) {
+
+            vessel.Flown = true;
+
+            return;
+
+        }
+
+        var body = _system[environment.Body];
+        var up = double3.Normalize(vessel.CenterOfMass - _system.StateAt(body.Index, time).Position);
+        var axis = vessel.Rotation * double3.UnitY;
+        var tilt = Math.Acos(Math.Clamp(double3.Dot(axis, up), -1, 1));
+        var stage = vessel.Vehicle.Stages[vessel.LowestStage];
+        var pad = PadAt(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time));
+
+        if (vessel.Flown && pad is not null && Grab(vessel, pad, tilt, time)) {
+
+            return;
+
+        }
+
+        var bottom = stage.Base;
+        var top = vessel.Vehicle.Stages[vessel.HighestStage].Top;
+        var lowest = double.MaxValue;
+        var wet = false;
+
+        foreach (var end in (ReadOnlySpan<double>)[bottom, top]) {
+
+            var point = _system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * new double3(0, end, 0), time);
+            var ground = body.GroundHeight(point);
+            var surface = pad?.SurfaceBelow(pad.ToPad(point)) is { } deck ? Math.Max(deck + pad.Center.Length() - body.Radius, ground) : ground;
+            var height = point.Length() - body.Radius - surface - stage.Radius * Math.Sin(tilt);
+
+            if (height < lowest) {
+
+                lowest = height;
+                wet = surface <= ground && ground - body.SurfaceHeight(point) > 0.5;
+
+            }
+
+        }
+
+        if (lowest > FlownHeight) {
+
+            vessel.Flown = true;
+
+        }
+
+        if (!vessel.Flown) {
+
+            return;
+
+        }
+
+        // Whatever took this much speed off in one step was solid.
+        var frame = _system.StateAt(body.Index, time);
+        var after = vessel.Velocity - frame.Velocity - double3.Cross(body.AngularVelocity, vessel.CenterOfMass - frame.Position);
+
+        if ((environment.AirVelocity - after).Length() > KnockSpeed) {
+
+            Lose(vessel, wet ? "hit the water" : lowest > FlownHeight ? "hit the tower" : "crashed", time);
+
+            return;
+
+        }
+
+        if (pad is not null) {
+
+            var clear = stage.Radius * 2;
+
+            // Down the hull, short of the end that is allowed to touch.
+            for (var y = bottom + clear; y < top; y += clear) {
+
+                if (pad.Strikes(pad.ToPad(_system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * new double3(0, y, 0), time)), stage.Radius)) {
+
+                    Lose(vessel, "hit the tower", time);
+
+                    return;
+
+                }
+
+            }
+
+        }
+
+        if (lowest > 0.1) {
+
+            return;
+
+        }
+
+        var limits = stage.Data.Limits;
+
+        // The speed it came down at, before the contact took any off.
+        if (environment.AirSpeed > (wet ? limits.Splashdown : limits.Touchdown) || tilt > UprightTilt) {
+
+            Lose(vessel, wet ? "hit the water" : "crashed", time);
+
+            return;
+
+        }
+
+        Anchor(vessel, time);
+        End(vessel, wet ? VesselFate.Splashed : VesselFate.Landed, wet ? "splashed down" : "landed", time);
+
+    }
+
+    // Whether the vessel has come to rest in the arms, or been broken by them.
+    private bool Grab(Vessel vessel, LaunchPad pad, double tilt, double time) {
+
+        var stage = vessel.Vehicle.Stages[vessel.LowestStage];
+
+        if (stage.Data.Catch is null || vessel.LowestStage != vessel.HighestStage || pad.Data.Catch is not { } tower) {
+
+            return false;
+
+        }
+
+        ref var state = ref vessel.Guide;
+        var before = state.Offset.Y;
+        var offset = pad.CatchOffset(vessel, _system, time);
+        var body = _system[pad.Body];
+        var velocity = doubleQuat.Conjugate(doubleQuat.Normalize(body.RotationAt(time) * pad.Frame)) * vessel.Environment.AirVelocity;
+        var off = Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z);
+        var drift = Math.Sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z);
+
+        state.Offset = offset;
+        state.HasOffset = true;
+
+        if (before <= 0 || offset.Y > 0 || before - offset.Y > 50 || !pad.ArmsClosed || off > tower.Reach) {
+
+            return false;
+
+        }
+
+        if (off > CatchRadius || drift > CatchDrift || -velocity.Y > CatchDescent || tilt > CatchTilt) {
+
+            Lose(vessel, "struck the arms", time);
+
+            return true;
+
+        }
+
+        vessel.Catcher = _pads.IndexOf(pad);
+        vessel.HangOffset = offset;
+        Anchor(vessel, time);
+        End(vessel, VesselFate.Caught, "caught", time);
+
+        return true;
+
+    }
+
+    // Holds the vessel where it is over the ground from here on.
+    private void Anchor(Vessel vessel, double time) {
+
+        var body = _system[vessel.Environment.Body];
+
+        vessel.Situation = VesselSituation.Held;
+        vessel.AnchorBody = body.Index;
+        vessel.AnchorPosition = _system.WorldToBodyFixed(body.Index, vessel.Position, time);
+        vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.Conjugate(body.RotationAt(time)) * vessel.Rotation);
+
+        if (vessel.Body >= 0) {
+
+            _bodies.Destroy(vessel.Body);
+            vessel.Body = -1;
+
+        }
+
+    }
+
+    private void End(Vessel vessel, VesselFate fate, string reason, double time) {
+
+        vessel.Fate = fate;
+        vessel.FateTime = time;
+        vessel.Controls.Throttle = 0;
+        vessel.Controls.Input = double3.Zero;
+        vessel.Pending.Clear();
+        vessel.Venting = false;
+        Array.Fill(vessel.StageLit, false);
+        Record(vessel, fate, reason, time);
+
+    }
+
+    private void Lose(Vessel vessel, string reason, double time) {
+
+        var body = _system[vessel.Environment.Body];
+        var fuel = 0.0;
+
+        foreach (var mass in vessel.Tanks) {
+
+            fuel += mass;
+
+        }
+
+        // A fireball's width grows with the cube root of what burns.
+        _bursts.Add(new Burst(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time), vessel.Environment.AirVelocity, 12 + 2.2 * Math.Cbrt(fuel), time));
+        vessel.Fate = VesselFate.Lost;
+        Record(vessel, VesselFate.Lost, reason, time);
+        Remove(vessel);
+
+    }
+
+    private void Record(Vessel vessel, VesselFate fate, string reason, double time) {
+
+        var offset = vessel.Guide.Offset;
+        var miss = vessel.Guide.HasOffset ? Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z) : 0;
+
+        for (var s = 0; s < vessel.Stages.Length; s++) {
+
+            if (vessel.Stages[s]) {
+
+                _records.Add(new FlightRecord(vessel.Id, s, vessel.Vehicle.Stages[s].Data.Name, fate, time, reason, miss, vessel.Environment.AirSpeed));
+
+            }
+
+        }
+
+        Note($"{vessel.Name} {reason}.");
+
+    }
+
+    // Falls over, floats for a while, and is gone.
+    private void Float(Vessel vessel, double time) {
+
+        var since = time - vessel.FateTime;
+        var lean = Math.Min(ToppleLean * Math.Cosh(ToppleRate * since), Math.PI / 2);
+        var before = Math.Min(ToppleLean * Math.Cosh(ToppleRate * Math.Max(since - (time - Time), 0)), Math.PI / 2);
+        var up = double3.Normalize(vessel.AnchorPosition);
+        var axis = double3.Normalize(double3.Cross(up, vessel.AnchorRotation * double3.UnitZ));
+
+        vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.CreateFromAxisAngle(axis, lean - before) * vessel.AnchorRotation);
+
+        if (since > AfloatSeconds) {
+
+            Remove(vessel);
+
+        }
+
+    }
+
+    // Opens and closes the tower's arms round whatever comes, and works a caught stage down onto the mount.
+    private void WorkArms(int index, double time, double deltaTime) {
+
+        var pad = _pads[index];
+
+        if (pad.Data.Catch is not { } tower) {
+
+            return;
+
+        }
+
+        var close = pad.Channel(tower.Close);
+        var lower = pad.Channel(tower.Lower);
+        Vessel? hanging = null;
+        Vessel? coming = null;
+
+        foreach (var vessel in _vessels) {
+
+            hanging = vessel.Catcher == index ? vessel : hanging;
+            coming = vessel.HomePad == index && vessel.Fate == VesselFate.Flying && vessel.Guide.Choice == CatchChoice.Catch && vessel.Phase?.Program is "landing" or "entry" ? vessel : coming;
+
+        }
+
+        if (hanging is not null) {
+
+            Hang(hanging, pad, tower, time, deltaTime);
+
+            return;
+
+        }
+
+        if (coming is not null) {
+
+            Clear(coming, pad);
+
+            var off = Math.Sqrt(coming.Guide.Offset.X * coming.Guide.Offset.X + coming.Guide.Offset.Z * coming.Guide.Offset.Z);
+            var near = coming.Guide.HasOffset && coming.Guide.Offset.Y < tower.CloseBelow && off < CatchRadius * 2;
+
+            pad.Set(lower, 0);
+            pad.Set(close, near ? 1 : coming.Phase!.Program == "landing" ? tower.Waiting : 0);
+
+        } else if (_armsWorked && (pad.Target(close) > 0 || pad.Value(lower) > 0)) {
+
+            // The arms let go before they rise, or they would lift the stage off the mount again.
+            pad.Set(close, 0);
+
+            if (pad.ArmsOpen) {
+
+                pad.Set(lower, 0);
+
+            }
+
+        }
+
+        _armsWorked |= coming is not null;
+
+    }
+
+    private void Hang(Vessel vessel, LaunchPad pad, TowerCatchData tower, double time, double deltaTime) {
+
+        var data = vessel.Vehicle.Stages[vessel.LowestStage].Data;
+        var catcher = data.Catch!;
+        var lower = pad.Channel(tower.Lower);
+        var turn = doubleQuat.Normalize(pad.Frame * doubleQuat.CreateFromAxisAngle(double3.UnitY, catcher.YawDeg * Math.PI / 180));
+        var settle = 1 - Math.Exp(-deltaTime / SettleSeconds);
+        var foot = catcher.Height + vessel.Vehicle.Stages[vessel.LowestStage].Base;
+
+        vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.Slerp(vessel.AnchorRotation, turn, settle));
+        vessel.HangOffset = new double3(vessel.HangOffset.X, vessel.HangOffset.Y * (1 - settle), vessel.HangOffset.Z);
+
+        if (catcher.SetDown && time - vessel.FateTime > HangSeconds) {
+
+            var share = Unease((tower.Rail - pad.Data.Height - foot) / tower.Travel);
+
+            pad.Set(lower, share);
+
+            // Eased over the mount's middle on the way down.
+            vessel.HangOffset *= Math.Exp(-deltaTime / 10);
+
+            if (Math.Abs(pad.Value(lower) - share) < 1e-9) {
+
+                vessel.Catcher = -1;
+                vessel.SetDown = true;
+                vessel.AnchorPosition = pad.Mount;
+                vessel.AnchorRotation = turn;
+
+                return;
+
+            }
+
+        }
+
+        vessel.AnchorPosition = pad.FromPad(new double3(vessel.HangOffset.X, pad.RailHeight - foot + vessel.HangOffset.Y, vessel.HangOffset.Z));
+
+    }
+
+    // A stage left on the mount is taken away before the next one arrives.
+    private void Clear(Vessel coming, LaunchPad pad) {
+
+        for (var i = _vessels.Count - 1; i >= 0; i--) {
+
+            if (_vessels[i] != coming && _vessels[i].SetDown && _pads[_vessels[i].HomePad] == pad) {
+
+                Remove(_vessels[i]);
+
+            }
+
+        }
+
+    }
+
+    // The channel value whose eased travel is `share`.
+    private static double Unease(double share) => 0.5 - Math.Sin(Math.Asin(1 - 2 * Math.Clamp(share, 0, 1)) / 3);
+
+}

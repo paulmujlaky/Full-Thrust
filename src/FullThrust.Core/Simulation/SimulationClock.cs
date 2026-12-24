@@ -38,12 +38,24 @@ public sealed class SimulationClock {
 
     public SimTime FrameTime => new(_frameSimDelta, UniversalTime, _frameRealDelta, Tick, Warp.Mode == TimeWarpMode.Rails);
 
-    public int Advance(double realDeltaTime) {
+    // Puts time back, or on, for a flight restored from a checkpoint.
+    public void Set(double universalTime) {
+
+        UniversalTime = universalTime;
+        _accumulator = 0;
+        _pendingSteps = 0;
+
+    }
+
+    // Time on rails never runs past `railsLimit`.
+    public int Advance(double realDeltaTime, double railsLimit = double.PositiveInfinity) {
 
         _frameRealDelta = Math.Max(0, realDeltaTime);
         _frameSimDelta = Paused ? 0 : _frameRealDelta * TimeScale * Warp.Rate;
 
         if (Warp.Mode == TimeWarpMode.Rails) {
+
+            _frameSimDelta = Math.Clamp(railsLimit - UniversalTime, 0, _frameSimDelta);
 
             UniversalTime += _frameSimDelta;
             _accumulator = 0;

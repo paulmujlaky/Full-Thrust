@@ -3,13 +3,14 @@ using FullThrust.Core.Bodies;
 using FullThrust.Core.Orbits;
 using FullThrust.Core.Physics;
 using FullThrust.Core.Simulation;
+using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Flight;
 
 // Every vessel in flight. Rigid bodies live in a single-precision world that coasts with the focused vessel; this class keeps the
 // double-precision truth, feeds the bodies their forces each fixed step, and takes over with conics while time is warped.
-public sealed class FlightSimulation : IWarpConstraint {
+public sealed partial class FlightSimulation : IWarpConstraint {
 
     // Height-field patch laid under the focused vessel while it is low.
     private const int GroundSamples = 33;
@@ -22,6 +23,9 @@ public sealed class FlightSimulation : IWarpConstraint {
 
     // A vessel this far under the ground has crashed where no patch was laid.
     private const double LostDepth = -30;
+
+    // Past this from the focus the rigid-body world's single precision tells, so a vessel is moved in doubles instead.
+    private const double BodyRange = 2500;
 
     private const double RestingAltitude = 100;
     private const double RestingSpeed = 2;
@@ -107,7 +111,7 @@ public sealed class FlightSimulation : IWarpConstraint {
             AnchorBody = body,
             AnchorPosition = anchorPosition,
             AnchorRotation = anchorRotation,
-            HasSequence = true,
+            HomePad = PadAt(body, anchorPosition) is { } home ? _pads.IndexOf(home) : -1,
 
         };
 
@@ -132,6 +136,7 @@ public sealed class FlightSimulation : IWarpConstraint {
         _vessels.Add(vessel);
         Focus ??= vessel;
         Time = time;
+        EnterPhase(vessel, vehicle.Data.Phases.FirstOrDefault()?.Id, time);
 
         return vessel;
 
@@ -203,9 +208,14 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         }
 
-        foreach (var vessel in _vessels) {
+        // A separation adds a vessel to the list, so it is walked by index.
+        for (var i = 0; i < _vessels.Count; i++) {
 
+            var vessel = _vessels[i];
             var push = false;
+
+            vessel.Force = double3.Zero;
+            vessel.Torque = double3.Zero;
 
             if (vessel.Situation == VesselSituation.Rails) {
 
@@ -225,6 +235,14 @@ public sealed class FlightSimulation : IWarpConstraint {
             vessel.UpdateMass();
             FlightDynamics.UpdateEnvironment(vessel, _system, start);
             FlightDynamics.UpdateGlide(vessel);
+            Follow(vessel, start, deltaTime);
+
+            if (Failures.Update(vessel, deltaTime) is > 0 and var failed) {
+
+                Note($"{vessel.Name} lost {(failed == 1 ? "an engine" : $"{failed} engines")}.");
+
+            }
+
             FlightDynamics.UpdateEngines(vessel, deltaTime);
             FlightDynamics.UpdateControl(vessel, deltaTime);
 
@@ -234,9 +252,18 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             }
 
-            SyncBody(vessel, push);
-            FlightDynamics.Accumulate(vessel, out var force, out var torque);
-            _bodies.AddForceAndTorque(vessel.Body, force, torque);
+            if (vessel == focus || (vessel.CenterOfMass - focus.CenterOfMass).Length() < BodyRange) {
+
+                SyncBody(vessel, push);
+
+            } else if (vessel.Body >= 0) {
+
+                _bodies.Destroy(vessel.Body);
+                vessel.Body = -1;
+
+            }
+
+            FlightDynamics.Accumulate(vessel, out vessel.Force, out vessel.Torque);
 
         }
 
@@ -245,6 +272,12 @@ public sealed class FlightSimulation : IWarpConstraint {
         foreach (var vessel in _vessels) {
 
             FlightDynamics.UpdateSkin(vessel, deltaTime);
+
+            if (vessel.Situation == VesselSituation.Flying && vessel.Body >= 0) {
+
+                _bodies.AddForceAndTorque(vessel.Body, vessel.Force, vessel.Torque);
+
+            }
 
         }
 
@@ -266,23 +299,48 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             }
 
-            var state = _bodies.GetState(vessel.Body);
+            if (vessel.Body < 0) {
 
-            vessel.Position = Frame.ToWorldPosition(state.Position);
-            vessel.Rotation = state.Rotation;
-            vessel.Velocity = Frame.ToWorldVelocity(state.LinearVelocity);
-            vessel.AngularVelocity = state.AngularVelocity;
+                Integrate(vessel, deltaTime);
+
+            } else {
+
+                var state = _bodies.GetState(vessel.Body);
+
+                vessel.Position = Frame.ToWorldPosition(state.Position);
+                vessel.Rotation = state.Rotation;
+                vessel.Velocity = Frame.ToWorldVelocity(state.LinearVelocity);
+                vessel.AngularVelocity = state.AngularVelocity;
+
+            }
 
             if (vessel.Environment.GroundAltitude < LostDepth) {
 
-                Note($"{vessel.Name} was lost.");
-                Remove(vessel);
+                Lose(vessel, "crashed", time);
 
             }
 
         }
 
+        Recover(time, deltaTime);
         Time = time;
+        KeepDue();
+
+    }
+
+    // Moves a vessel out of the rigid-body world's reach by its forces alone.
+    private static void Integrate(Vessel vessel, double deltaTime) {
+
+        var center = vessel.CenterOfMass;
+        var toLocal = doubleQuat.Conjugate(vessel.Rotation);
+        var inertia = vessel.Mass.Inertia.Diagonal;
+        var spin = toLocal * vessel.AngularVelocity;
+        var torque = toLocal * vessel.Torque - double3.Cross(spin, spin * inertia);
+
+        vessel.Velocity += vessel.Force * (deltaTime / vessel.Mass.Mass);
+        vessel.AngularVelocity = vessel.Rotation * (spin + torque / inertia * deltaTime);
+        vessel.Rotation = SpaceMath.Integrate(vessel.Rotation, vessel.AngularVelocity, deltaTime);
+        vessel.Position = center + vessel.Velocity * deltaTime - vessel.Rotation * vessel.Mass.CenterOfMass;
 
     }
 
@@ -346,7 +404,8 @@ public sealed class FlightSimulation : IWarpConstraint {
 
                 if (!own && target.Situation == VesselSituation.Flying) {
 
-                    _bodies.AddForceAndTorque(target.Body, force, torque);
+                    target.Force += force;
+                    target.Torque += torque;
 
                 }
 
@@ -498,7 +557,21 @@ public sealed class FlightSimulation : IWarpConstraint {
     }
 
     // The pad a point fixed to the body lies on.
-    public LaunchPad? PadAt(int body, double3 bodyFixed) => _pads.Find(p => p.Body == body && (p.Center - bodyFixed).Length() < PadRange);
+    public LaunchPad? PadAt(int body, double3 bodyFixed) {
+
+        foreach (var pad in _pads) {
+
+            if (pad.Body == body && (pad.Center - bodyFixed).Length() < PadRange) {
+
+                return pad;
+
+            }
+
+        }
+
+        return null;
+
+    }
 
     private void UpdatePads(Vessel focus, double time, double deltaTime) {
 
@@ -707,7 +780,31 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         }
 
+        Recover(time, time - Time);
         Time = time;
+
+    }
+
+    // Universal time warp must stop at for a vessel whose guidance is about to act, or infinity.
+    public double WarpLimit {
+
+        get {
+
+            var limit = double.PositiveInfinity;
+
+            foreach (var vessel in _vessels) {
+
+                if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Phase is { } phase && vessel.Guide.EventTime > Time) {
+
+                    limit = Math.Min(limit, vessel.Guide.EventTime - phase.Get("lead", 0));
+
+                }
+
+            }
+
+            return limit;
+
+        }
 
     }
 
@@ -754,60 +851,6 @@ public sealed class FlightSimulation : IWarpConstraint {
         var frame = _system.StateAt(body.Index, Time);
 
         return OrbitalElements.FromState(new StateVector(vessel.CenterOfMass - frame.Position, vessel.Velocity - frame.Velocity), body.GravitationalParameter);
-
-    }
-
-    public string? NextStepName(Vessel vessel) {
-
-        var sequence = vessel.Vehicle.Data.Sequence;
-
-        return vessel.HasSequence && vessel.NextStep < sequence.Count ? sequence[vessel.NextStep].Name : null;
-
-    }
-
-    // Runs the next step of the vehicle's sequence.
-    public bool Stage(Vessel vessel) {
-
-        var sequence = vessel.Vehicle.Data.Sequence;
-
-        if (!vessel.HasSequence || vessel.NextStep >= sequence.Count || vessel.Pending.Count > 0) {
-
-            return false;
-
-        }
-
-        var step = sequence[vessel.NextStep];
-
-        foreach (var action in step.Actions) {
-
-            if (action.Do is "separate" or "jettison" && vessel.Situation == VesselSituation.Held) {
-
-                Note($"{step.Name}: not while clamped to the pad.");
-
-                return false;
-
-            }
-
-        }
-
-        vessel.NextStep++;
-        Note(step.Name);
-
-        foreach (var action in step.Actions) {
-
-            if (action.Delay > 0) {
-
-                vessel.Pending.Add((Time + action.Delay, action));
-
-            } else {
-
-                Run(vessel, action);
-
-            }
-
-        }
-
-        return true;
 
     }
 
@@ -877,11 +920,12 @@ public sealed class FlightSimulation : IWarpConstraint {
                 break;
 
             case "mode":
-                var mode = stage < 0 ? -1 : vessel.Vehicle.Stages[stage].Data.EngineModes.FindIndex(m => m.Name == action.Group);
+                if (stage >= 0 && vessel.Vehicle.Stages[stage].Data.EngineModes.Find(m => m.Name == action.Group) is { } mode) {
 
-                if (mode >= 0) {
+                    vessel.AskEngines(stage, EngineSelector.Count(vessel.Vehicle, stage, mode));
 
-                    vessel.StageMode[stage] = mode;
+                    // Holds until the next phase, whatever the guidance would run.
+                    vessel.Guide.EngineOverride = true;
 
                 }
 
@@ -938,6 +982,7 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             vessel.Situation = VesselSituation.Flying;
             vessel.SasTarget = vessel.Rotation;
+            vessel.LiftoffTime = Time;
 
         }
 
@@ -950,18 +995,6 @@ public sealed class FlightSimulation : IWarpConstraint {
         if (index >= 0) {
 
             vessel.GroupTarget[index] = vessel.GroupTarget[index] > 0.5 ? 0 : 1;
-
-        }
-
-    }
-
-    public void CycleMode(Vessel vessel) {
-
-        var stage = vessel.ActiveStage;
-
-        if (stage >= 0 && vessel.Vehicle.Stages[stage].Data.EngineModes.Count > 0) {
-
-            vessel.StageMode[stage] = (vessel.StageMode[stage] + 1) % vessel.Vehicle.Stages[stage].Data.EngineModes.Count;
 
         }
 
@@ -990,7 +1023,7 @@ public sealed class FlightSimulation : IWarpConstraint {
 
             lower.Stages[s] = vessel.Stages[s];
             lower.StageLit[s] = vessel.StageLit[s];
-            lower.StageMode[s] = vessel.StageMode[s];
+            lower.EngineCount[s] = vessel.EngineCount[s];
             lower.ReserveOpen[s] = vessel.ReserveOpen[s];
             lower.Wash[s] = vessel.Wash[s];
             vessel.Stages[s] = false;
@@ -1027,6 +1060,7 @@ public sealed class FlightSimulation : IWarpConstraint {
             if (vehicle.Engines[e].Stage <= stage) {
 
                 lower.Engines[e] = vessel.Engines[e];
+                lower.EngineOn[e] = vessel.EngineOn[e];
                 vessel.Engines[e] = default;
 
             }
@@ -1040,6 +1074,17 @@ public sealed class FlightSimulation : IWarpConstraint {
 
         vessel.Name = vessel.HighestStage == vessel.LowestStage ? vehicle.Stages[vessel.LowestStage].Data.Name : vessel.Name;
         _vessels.Add(lower);
+        lower.HomePad = vessel.HomePad;
+        lower.Flown = vessel.Flown;
+        lower.LiftoffTime = vessel.LiftoffTime;
+        lower.Guide.PlaneNormal = vessel.Guide.PlaneNormal;
+        lower.Guide.Engaged = vessel.Guide.Engaged;
+
+        if (vessel.Phase?.Lower is { } next) {
+
+            EnterPhase(lower, next, Time);
+
+        }
 
         return lower;
 
