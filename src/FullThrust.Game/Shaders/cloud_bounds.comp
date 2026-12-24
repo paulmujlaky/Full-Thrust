@@ -1,0 +1,42 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 1) in;
+
+// Written by cloud_columns.comp, a texel for each group of columns.
+layout(set = 1, binding = 0, rgba16f) uniform readonly image2DArray extents;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image2DArray target;
+
+layout(push_constant) uniform Push {
+
+    // x which map, y the first row refreshed this frame.
+    ivec4 strip;
+
+} pc;
+
+// How high and how low cloud reaches among a group of columns and those on every side of it, so that a ray may leap over what holds none.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
+    int map = pc.strip.x;
+    int size = imageSize(target).x;
+
+    if (any(greaterThanEqual(texel, ivec2(size)))) {
+
+        return;
+
+    }
+
+    vec3 reach = imageLoad(extents, ivec3(texel, map)).xyz;
+
+    for (int i = 0; i < 9; i++) {
+
+        // The maps repeat, so past one side the other goes on.
+        vec3 beside = imageLoad(extents, ivec3((texel + ivec2(i % 3, i / 3) - 1) & (size - 1), map)).xyz;
+
+        reach = vec3(max(reach.x, beside.x), min(reach.y, beside.y), max(reach.z, beside.z));
+
+    }
+
+    imageStore(target, ivec3(texel, map), vec4(reach, 0.0));
+
+}

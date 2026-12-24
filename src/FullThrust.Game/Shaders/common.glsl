@@ -108,7 +108,7 @@ layout(set = 0, binding = 0) uniform Frame {
     // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered; w: frames rendered, wrapped.
     vec4 outputSize;
 
-    // x: 1 when clouds were drawn last frame, so cloudDistance holds what was seen; y: frames old it may be; z: time warp, simulated seconds per real second.
+    // x: 1 when clouds were drawn last frame, so pastCloudDistance holds what was seen; y: frames old it may be; z: time warp, simulated seconds per real second.
     vec4 cloudCover;
 
     // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
@@ -120,6 +120,14 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 groundMapEast;
     vec4 groundMapNorth;
 
+    // The face of a cube the maps of cloud_maps.glsl lie along, the one the eye is over in the noise clouds are cut from: its axes in render-local space, with the metres along the first two to the eye in w.
+    vec4 cloudGridEast;
+    vec4 cloudGridNorth;
+    vec4 cloudGridUp;
+
+    // The patterns of cloud_patterns.glsl: x share of the second of the two states they are kept in, yz how much of each of a pair shows, w the age of the first as a share of its life.
+    vec4 cloudPatterns;
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;
@@ -130,7 +138,7 @@ layout(set = 0, binding = 5) uniform sampler2D skyViewLut;
 layout(set = 0, binding = 6) uniform sampler2D irradianceLut;
 layout(set = 0, binding = 7) uniform sampler3D aerialPerspective;
 layout(set = 0, binding = 8) uniform sampler3D cloudNoise;
-// Smooth weather on the turning body: r share of sky under low cloud, g how cumuliform it is, b share under layered deck, a cirrus.
+// Smooth weather on the turning body: r share of sky under low cloud, g how cumuliform it is, and past 1 how far it has opened into rings, b share under layered deck, a cirrus.
 layout(set = 0, binding = 11) uniform samplerCube weatherMap;
 layout(set = 0, binding = 9) uniform sampler2D skyShafts;
 layout(set = 0, binding = 10) uniform sampler2DArray cloudShadowMap;
@@ -192,6 +200,13 @@ vec3 PreviousCloudPosition(int body, vec3 world) {
 
 float VolumeScale();
 
+// What the clouds show at one of their texels: metres to the middle of what is seen, the light it lets through, and metres to its front. The image holds kilometres.
+vec3 CloudSeen(ivec2 texel) {
+
+    return texelFetch(cloudDistance, clamp(texel, ivec2(0), textureSize(cloudDistance, 0) - 1), 0).rgb * vec3(1000.0, 1.0, 1000.0);
+
+}
+
 // Transmission through cloud below which what stands behind it no longer shows: the composite blots it out to this share, under the dither.
 const float CloudHiddenTransmission = 0.015;
 
@@ -213,10 +228,10 @@ bool CloudHidden(int body, vec3 world) {
     }
 
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-    ivec2 size = textureSize(cloudDistance, 0);
+    ivec2 size = textureSize(pastCloudDistance, 0);
     ivec2 centre = ivec2(floor(uv * frame.viewport.xy / VolumeScale()));
 
-    if (any(lessThan(centre, ivec2(1))) || any(greaterThanEqual(centre, size - 1))) {
+    if (any(lessThan(centre, ivec2(2))) || any(greaterThanEqual(centre, size - 2))) {
 
         return false;
 
@@ -236,7 +251,7 @@ bool CloudHidden(int body, vec3 world) {
 
         for (int x = -1; x <= 1; x++) {
 
-            vec2 seen = texelFetch(cloudDistance, centre + ivec2(x, y), 0).rg;
+            vec2 seen = texelFetch(pastCloudDistance, centre + ivec2(x, y) * 2, 0).rg;
 
             // Volumes riding a craft move with it, not the ground.
             if (seen.x <= 0.0 || seen.y > CloudHiddenTransmission) {
@@ -1260,6 +1275,35 @@ float CloudShadow(vec3 worldPosition, float blur) {
     }
 
     return mix(far, shade, fine);
+
+}
+
+// Optical depth of the clouds between a point and the sun, past which the maps know nothing.
+float CloudDepthTowardsSun(vec3 worldPosition) {
+
+    vec2 plane = CloudShadowPlane(worldPosition);
+    vec2 outward = abs(plane - CloudShadowPlane(frame.cameraPosition.xyz)) * 2.0;
+    float outside = max(outward.x, outward.y);
+    int layer = outside < 0.85 * CloudShadowExtent(0) ? 0 : 1;
+
+    if (outside > 0.9 * CloudShadowExtent(1)) {
+
+        return 0.0;
+
+    }
+
+    vec4 texels = textureLod(cloudShadowMap, vec3(plane / CloudShadowExtent(layer), float(layer)), 0.0);
+    float opacity = 1.0 - texels.r;
+
+    if (opacity <= 1e-3) {
+
+        return 0.0;
+
+    }
+
+    float along = dot(worldPosition - frame.cloudAnchor.xyz, frame.sunDirection.xyz);
+
+    return texels.a / opacity * clamp((texels.g / opacity - along) / max((texels.g - texels.b) / opacity, 1.0), 0.0, 1.0);
 
 }
 

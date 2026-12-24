@@ -1,0 +1,62 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+// Mirrors WeatherSimulation.PatternSteps: how many steps a pattern lasts from one renewal to the next.
+const float PatternSteps = 144.0;
+
+// Share of the high winds in those the lower clouds ride on.
+const float Aloft = 0.3;
+
+// The way back from a point to where the air over it lay when the pattern in its clouds was last renewed, in km: two patterns that take turns for the lower clouds, then two for the ice above them.
+layout(set = 0, binding = 10) uniform samplerCube patterns[4];
+layout(set = 0, binding = 11, rgba16f) uniform writeonly image2DArray patternTargets[4];
+
+vec3 Blown(vec3 p, float aloft) {
+
+    return mix(textureLod(lowerWind, p, 0.0).xyz, textureLod(upperWind, p, 0.0).xyz, aloft);
+
+}
+
+// Where air now at a point set off a step ago.
+vec3 Origin(vec3 up, float aloft) {
+
+    float turn = pc.planet.z / pc.planet.x;
+    vec3 middle = normalize(up - Blown(up, aloft) * (0.5 * turn));
+
+    return normalize(up - Transport(Blown(middle, aloft), middle, up) * turn);
+
+}
+
+vec4 Further(samplerCube pattern, vec3 up, vec3 from, bool renewed) {
+
+    return vec4((from - up) * (pc.planet.x * 1e-3) + (renewed ? vec3(0.0) : Carried(pattern, from).xyz), 0.0);
+
+}
+
+// Carries along with the winds the memory of where the air was. Noise read there rather than here is drawn out into all the streaks and curls that the winds have made since.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(patternTargets[0]).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    vec3 up = CubeDirection(texel.z, CubeUv(texel.xy, size));
+    vec3 low = Origin(up, Aloft);
+    vec3 high = Origin(up, 1.0);
+
+    // The second pattern of each pair is half a life behind the first.
+    bool first = mod(pc.clock.z, PatternSteps) < 0.5;
+    bool second = mod(pc.clock.z + 0.5 * PatternSteps, PatternSteps) < 0.5;
+
+    imageStore(patternTargets[0], texel, Further(patterns[0], up, low, first));
+    imageStore(patternTargets[1], texel, Further(patterns[1], up, low, second));
+    imageStore(patternTargets[2], texel, Further(patterns[2], up, high, first));
+    imageStore(patternTargets[3], texel, Further(patterns[3], up, high, second));
+
+}

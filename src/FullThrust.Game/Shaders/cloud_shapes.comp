@@ -1,0 +1,56 @@
+#version 450
+
+#include "tiling_noise.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 0, binding = 1, rgba8) uniform writeonly image3D target;
+
+// Standard deviations the range of a channel spans. Mirrors clouds.glsl.
+const float ShapesRange = 8.0;
+
+float Octaves(vec3 uvw, int frequency, int count) {
+
+    float sum = 0.0;
+    float amplitude = 0.5;
+
+    for (int i = 0; i < count; i++) {
+
+        sum += (PeriodicPerlin(uvw * frequency, frequency) - 0.5) * amplitude;
+        frequency *= 2;
+        amplitude *= 0.5;
+
+    }
+
+    return sum;
+
+}
+
+// Round lobes of two sizes, with folds between them.
+float Lobes(vec3 uvw, int frequency) {
+
+    return (0.65 * PeriodicWorley(uvw * frequency, frequency) + 0.35 * PeriodicWorley(uvw * frequency * 2, frequency * 2) - 0.48) / 0.1275;
+
+}
+
+// All that shapes a single cloud, ready for one reading, and read again smaller for the finer shapes upon it: r smooth waves, g rounded heaps of two sizes, for of one alone a sky full of cumulus looks from orbit like gravel, b the lumps upon the tallest of them. Each is in standard deviations.
+void main() {
+
+    ivec3 size = imageSize(target);
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+
+    if (any(greaterThanEqual(texel, size))) {
+
+        return;
+
+    }
+
+    vec3 uvw = (vec3(texel) + 0.5) / vec3(size);
+
+    float waves = 0.785 * Octaves(uvw, 8, 3) / 0.0557 + 0.589 * Octaves(uvw + 0.37, 5, 4) / 0.0553;
+    float heaps = 0.645 * waves + 0.484 * Lobes(uvw, 10) + 0.59 * Lobes(uvw + 0.61, 5);
+    float lumps = Lobes(uvw + 0.37, 16);
+
+    imageStore(target, texel, vec4(vec3(waves, heaps, lumps) / ShapesRange + 0.5, 1.0));
+
+}

@@ -2,6 +2,9 @@
 
 #include "weather_sim.glsl"
 
+// How far ahead of time, in wave steps, piled-up air pushes back. This wears away waves a few texels long, which the grid cannot carry and the corners of the cube stir up, and leaves the weather itself alone.
+const float Recoil = 0.6;
+
 float Orography(vec3 p) {
 
     // The ground pushes a sixth as hard as it stands, since the light gravity here makes every slope steeper to the air.
@@ -12,7 +15,8 @@ float Orography(vec3 p) {
 // Heights that press on each layer: x lower, y upper.
 vec2 Heads(vec3 p) {
 
-    vec2 mass = textureLod(layerMass, p, 0.0).rg;
+    vec4 layers = textureLod(layerMass, p, 0.0);
+    vec2 mass = layers.rg + Recoil * layers.ba;
 
     return LayerGravity * vec2(mass.x + LayerDensity * mass.y, mass.x + mass.y) + LayerGravity * Orography(p);
 

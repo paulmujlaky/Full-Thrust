@@ -2,6 +2,7 @@
 
 #include "common.glsl"
 #include "clouds.glsl"
+#include "cloud_maps.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -16,7 +17,7 @@ layout(push_constant) uniform Push {
 
 const int Steps = 26;
 
-// Each texel follows its line of sunlight down through the clouds, and keeps the light left and the stretch of the line that holds cloud, as metres towards the sun from the ground's anchor.
+// Each texel follows its line of sunlight down through the clouds, and keeps the light left, the stretch of the line that holds cloud, as metres towards the sun from the ground's anchor, and how deep that cloud is.
 void main() {
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
@@ -62,15 +63,11 @@ void main() {
     float footprint = extent / float(size.x);
     vec3 noiseLine = QuaternionRotate(frame.cloudDomain, line);
     vec3 noiseSun = QuaternionRotate(frame.cloudDomain, sun);
-    vec3 bodyLine = QuaternionRotate(frame.cloudRotation, line);
-    vec3 bodySun = QuaternionRotate(frame.cloudRotation, sun);
 
     float depth = 0.0;
     float top = 0.0;
     float bottom = 0.0;
     bool found = false;
-    CloudColumn c = NoColumn();
-    float columnAt = 1e12;
 
     // From the sun's side down. Steps crowd towards the ground, where most cloud lies.
     for (int i = Steps - 1; i >= 0; i--) {
@@ -80,17 +77,21 @@ void main() {
         float low = mix(start, end, a * a);
         float high = mix(start, end, b * b);
         float t = 0.5 * (low + high);
-        float height = length(line + sun * t) - frame.cloudWeather.z;
+        vec3 p = line + sun * t;
+        float height = length(p) - frame.cloudWeather.z;
+        ColumnSpot spot = SpotAt(p, footprint);
+        CloudBounds bounds = BoundsAt(spot);
 
-        if (abs(columnAt - t) > 1500.0) {
+        if (height > bounds.top || height < bounds.bottom) {
 
-            c = ColumnAt(normalize(bodyLine + bodySun * t), normalize(noiseLine + noiseSun * t), footprint);
-            columnAt = t;
+            continue;
 
         }
 
-        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, max(1.5 * footprint, 0.3 * (high - low)), false);
-        float step = s.rain > 0.0 ? 0.0 : s.extinction * (high - low);
+        CloudColumn c = ReadColumn(spot, bounds.stormy);
+        float blur = max(1.5 * footprint, 0.3 * (high - low));
+        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, 0.5 * blur, 0.0, blur, false);
+        float step = s.extinction * (high - low);
 
         if (step > 0.002) {
 
@@ -122,6 +123,6 @@ void main() {
     float opacity = 1.0 - left;
 
     // Weighted by opacity, so filtering between a cloud's texels and clear ones keeps the cloud's own heights.
-    imageStore(target, ivec3(texel, layer), vec4(left, opacity * top, opacity * bottom, 0.0));
+    imageStore(target, ivec3(texel, layer), vec4(left, opacity * vec3(top, bottom, depth)));
 
 }

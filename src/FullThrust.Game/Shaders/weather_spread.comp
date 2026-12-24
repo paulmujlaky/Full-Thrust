@@ -24,8 +24,8 @@ void main() {
 
     vec2 mass = imageLoad(massTarget, texel).rg;
 
-    mass -= mass * vec2(lower, upper) * pc.planet.w;
+    vec2 change = -mass * vec2(lower, upper) * pc.planet.w;
 
-    imageStore(massTarget, texel, vec4(max(mass, vec2(0.12 * LayerDepth)), 0.0, 0.0));
+    imageStore(massTarget, texel, vec4(max(mass + change, vec2(0.12 * LayerDepth)), change));
 
 }

@@ -59,7 +59,7 @@ void main() {
 
         vec3 direction = ViewDirection(gl_FragCoord.xy * frame.viewport.zw * 2.0 - 1.0);
         float scene = frame.projection[3][2] / depth / max(-(frame.view * vec4(direction, 0.0)).z, 1e-4);
-        vec4 seen = texelFetch(cloudDistance, clamp(ivec2(position), ivec2(0), size - 1), 0);
+        vec3 seen = CloudSeen(ivec2(position));
 
         // What stands within the cloud is veiled only by the share in front of it, taken as even from the cloud's front through its middle.
         float thickness = -log(max(cloud.a, 0.005));

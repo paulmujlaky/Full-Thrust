@@ -1,0 +1,161 @@
+#version 450
+
+#include "common.glsl"
+#include "clouds.glsl"
+#include "cloud_maps.glsl"
+#include "cloud_history.glsl"
+#include "cloud_scout.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// What the scouts before these found, each ahead of a square twice as wide.
+layout(set = 1, binding = 7, rgba32ui) uniform readonly uimage2D before;
+
+// Most looks a scout takes. What lies past the last one is marked unseen.
+const int Looks = 160;
+
+// Metres a scout may go on from a point before any ray within a width of it can meet cloud, none where one may have met it already.
+float ClearAhead(CloudColumn c, vec3 q, float height, float climb, float footprint, float width) {
+
+    // The rays look for rain themselves.
+    if (c.rain > 0.01 && height - width < c.base) {
+
+        return 0.0;
+
+    }
+
+    CloudNoise n = NoiseAt(q, footprint);
+    CloudShape s = ShapeAt(c, n, height, BlurOf(footprint, climb));
+
+    return max(RoomFor(s, BillowsShown(footprint), climb, width), RoomBelow(c, height + width + s.blur, climb));
+
+}
+
+// Marks where along their way the rays of a square may meet cloud. A scout looks along the middle of them all, with room to either side for the furthest out, and only where the one before it could not rule cloud out.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(texel, imageSize(scouted)))) {
+
+        return;
+
+    }
+
+    int span = int(pc.march.z);
+    bool led = pc.march.w > 0.0;
+    ivec2 corner = texel * span;
+    vec3 origin = frame.cameraPosition.xyz - frame.cloudShell.xyz;
+    vec3 direction = normalize(RayDirection(RayPixel(corner)) + RayDirection(RayPixel(corner + span - 1)));
+
+    // How far apart the rays draw with every metre, and between which distances any of them has to look.
+    float spread = 0.0;
+    float from = 1e9;
+    float to = 0.0;
+
+    for (int i = 0; i < span * span; i++) {
+
+        vec2 pixel = RayPixel(corner + ivec2(i % span, i / span));
+        vec3 ray = RayDirection(pixel);
+        float near;
+        float far;
+
+        if (RayReach(origin, ray, pixel, near, far) && far > near) {
+
+            from = min(from, near);
+            to = max(to, far);
+
+        }
+
+        spread = max(spread, 1.05 * length(ray - direction));
+
+    }
+
+    uvec4 found = uvec4(0u);
+    Way leader;
+
+    if (led) {
+
+        leader = WayOf(imageLoad(before, texel / 2));
+
+        vec2 reach = MarkedReach(leader);
+
+        from = max(from, reach.x);
+        to = min(to, reach.y);
+
+    }
+
+    if (frame.cloudShell.w <= 0.0 || to <= from) {
+
+        imageStore(scouted, texel, found);
+
+        return;
+
+    }
+
+    found.a = PackReach(from, to);
+
+    Way way = WayOf(found);
+    vec3 noiseOrigin = QuaternionRotate(frame.cloudDomain, origin);
+    vec3 noiseDirection = QuaternionRotate(frame.cloudDomain, direction);
+
+    CloudBounds bounds;
+    float t = way.from;
+    float held = t;
+
+    for (int i = 0; i < Looks && t < to; i++) {
+
+        t = led ? Onward(leader, t) : t;
+
+        vec3 p = origin + direction * t;
+        float radius = length(p);
+        float height = radius - frame.cloudWeather.z;
+        float climb = dot(p, direction) / radius;
+        float footprint = t * RaySpread();
+        float width = t * spread;
+        ColumnSpot spot = SpotAt(p, footprint);
+
+        if (t >= held) {
+
+            bounds = BoundsAt(spot);
+            held = t + max(bounds.reach - width, 0.25 * bounds.reach) / max(sqrt(max(1.0 - climb * climb, 0.0)), 0.02);
+
+        }
+
+        float leap = height - width > bounds.top ? FallTo(height - width - bounds.top, climb - spread) : height + width < bounds.bottom ? RiseTo(bounds.bottom - height - width, climb + spread) : 0.0;
+
+        if (leap > 0.0) {
+
+            t = min(t + leap + 1.0, held);
+
+            continue;
+
+        }
+
+        CloudColumn c = ReadColumn(spot, bounds.stormy);
+        float clear = ClearAhead(c, noiseOrigin + noiseDirection * t, height, climb, footprint, width);
+
+        if (clear > 0.0) {
+
+            t += clamp(clear, 1.0, 1.5 * ColumnSpacing * exp2(float(spot.map)));
+
+            continue;
+
+        }
+
+        int stretch = StretchAt(way, t);
+
+        found[stretch >> 5] |= 1u << uint(stretch & 31);
+        t = max(StretchStart(way, stretch + 1), t + 1.0);
+
+    }
+
+    for (int i = StretchAt(way, min(t, to)); t < to && i < Stretches; i++) {
+
+        found[i >> 5] |= 1u << uint(i & 31);
+
+    }
+
+    imageStore(scouted, texel, found);
+
+}

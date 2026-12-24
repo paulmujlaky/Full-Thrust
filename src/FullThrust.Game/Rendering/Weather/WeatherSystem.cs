@@ -25,6 +25,10 @@ public sealed class WeatherSystem {
     private const double GroundShare = 0.27;
 
     private const double StrongestCyclone = 78;
+
+    // Seconds in which the bands of a hurricane go round it once, as in Shaders/weather_storms.comp.
+    private const double BandTurn = 11 * 3600;
+
     private const double Evolution = 60000;
 
     private readonly CelestialSystem _system;
@@ -67,6 +71,7 @@ public sealed class WeatherSystem {
     public WeatherProbe Probe { get; set; }
     public TropicalStorm[] Storms { get; } = new TropicalStorm[WeatherSimulation.StormCount];
     public double StormTime { get; set; }
+    public bool StormsKnown { get; set; }
 
     // The air where the eye is. Wind is in render-local axes in m/s; rain and snow run from 0 to 1.
     public float3 Wind { get; private set; }
@@ -126,6 +131,7 @@ public sealed class WeatherSystem {
 
             Body = body;
             Probe = default;
+            StormsKnown = false;
             Array.Clear(Storms);
             Wake.Clear();
             _flashes.Clear();
@@ -162,22 +168,25 @@ public sealed class WeatherSystem {
 
     }
 
-    // A hurricane's place on the body at the present, from where the simulation last had it.
-    public (double3 Centre, double Intensity) StormAt(int index) {
+    // A hurricane at the present, from where the simulation last had it. Were its bands not turned on between two steps, they would jump by tens of kilometres at each.
+    public (double3 Centre, double Intensity, float4 Shape) StormAt(int index) {
 
         var storm = Storms[index];
         var centre = new double3(storm.Centre.X, storm.Centre.Y, storm.Centre.Z);
 
         if (storm.Centre.W <= 0 || Body is null) {
 
-            return (double3.UnitY, 0);
+            return (double3.UnitY, 0, default);
 
         }
 
         var motion = new double3(storm.Motion.X, storm.Motion.Y, storm.Motion.Z);
         var ahead = Math.Clamp(Time - StormTime, -WeatherSimulation.StepSeconds * 2, WeatherSimulation.StepSeconds * 2);
+        var shape = storm.Shape;
 
-        return (double3.Normalize(centre + motion * (ahead / Body.Radius)), storm.Centre.W);
+        shape.W += (float)(Math.Tau * ahead / BandTurn * (centre.Y >= 0 ? 1 : -1));
+
+        return (double3.Normalize(centre + motion * (ahead / Body.Radius)), storm.Centre.W, shape);
 
     }
 
@@ -324,17 +333,17 @@ public sealed class WeatherSystem {
 
         for (var i = 0; i < Storms.Length; i++) {
 
-            var (centre, intensity) = StormAt(i);
+            var (centre, intensity, shape) = StormAt(i);
             var offset = _up - centre;
             var distance = offset.Length() * body.Radius;
 
-            if (intensity <= 0 || distance > 2 * Storms[i].Shape.Z) {
+            if (intensity <= 0 || distance > 2 * shape.Z) {
 
                 continue;
 
             }
 
-            var speed = AirPhysics.CycloneWind(distance, Storms[i].Shape.X, StrongestCyclone * intensity) * AirPhysics.SurfaceWindShare(land);
+            var speed = AirPhysics.CycloneWind(distance, shape.X, StrongestCyclone * intensity) * AirPhysics.SurfaceWindShare(land);
             var round = double3.Cross(centre, offset);
 
             wind += round.LengthSquared() > 1e-20 ? double3.Normalize(round) * (Math.Sign(centre.Y) * speed) : default;

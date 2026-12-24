@@ -2,64 +2,115 @@
 
 #include "common.glsl"
 #include "clouds.glsl"
+#include "cloud_maps.glsl"
+#include "cloud_light.glsl"
+#include "cloud_history.glsl"
+#include "cloud_scout.glsl"
+#include "weather_sphere.glsl"
+#include "cloud_patterns.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
-
-layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 
 // rgb pre-exposed light, a transmittance.
 layout(set = 1, binding = 1, rgba16f) uniform writeonly image2D colorTarget;
 
-// r metres to the middle of what the ray saw, g metres to where cloud begins.
-layout(set = 1, binding = 2, rg32f) uniform writeonly image2D distanceTarget;
+// r metres to the middle of what the ray saw, g metres to where cloud begins, b how far the past can be trusted there.
+layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D seenTarget;
 
-// Mirrors MarchPush in Rendering/Clouds/CloudRenderer.cs.
-layout(push_constant) uniform Push {
+// By how much that differs from what the past held there, squeezed.
+layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D newsTarget;
 
-    // xy which of the four resolved texels under each ray it goes through this frame, z most steps, w taps towards the sun.
-    ivec4 march;
+const float Opaque = 0.04;
 
-} pc;
+// Metres over which the outline of billows rises or falls by a standard deviation, across the way to the sun.
+const float SlopeLength = 150.0;
 
-// Craft and pad structures nearer than this never cut a ray short: the resolve would smear their outline over the sky behind, and the composite sorts out what stands before what.
-const float NearScene = 3000.0;
+// Places along a ray at which the light of the clouds is worked out, at most, and the depth of cloud from one to the next.
+const int MostPlaces = 8;
+const float PlaceDepth = 0.2;
 
-const float Opaque = 0.05;
+// What a ray looks at a point for: to find a cloud, to find where along the last step it begins, or to get through it.
+const int Searching = 0;
+const int Closing = 1;
+const int Crossing = 2;
 
 struct Ray {
 
-    // From the body's centre: in render-local axes, on the turning body and in the noise's frame.
+    // From the body's centre: in render-local axes and in the noise's frame.
     vec3 origin;
     vec3 direction;
 
-    vec3 bodyOrigin;
-    vec3 bodyDirection;
-
     vec3 noiseOrigin;
     vec3 noiseDirection;
+
+    // Towards the sun or moon, in both.
+    vec3 key;
+    vec3 noiseKey;
+    bool moonlit;
 
     // Metres a resolved texel spans at one metre.
     float spread;
 
 };
 
+// Light of the air round a point: of the sun or moon square on, of the sky from above and of the ground from below.
+struct Air {
+
+    vec3 sun;
+    vec3 sky;
+    vec3 ground;
+
+    float at;
+    float height;
+
+};
+
+// The cirrus where a ray crosses it: how far off, what share of light gets through it, and the light it sends along the ray.
+struct Sheet {
+
+    float distance;
+    float clear;
+    vec3 light;
+
+};
+
+const Sheet NoSheet = Sheet(1e12, 1.0, vec3(0.0));
+
+// What a ray has gathered.
+struct Seen {
+
+    float transmittance;
+
+    // Share of the light by distance, for how far off it all seems, and where the first of it comes from.
+    float weight;
+    float middle;
+    float front;
+
+    // How far off the cirrus sheet lies, until the ray has passed it; what gets through it, and what share of its light then shows.
+    float sheet;
+    float sheetClear;
+    float veil;
+
+    // Share of the light that comes from rain, and by distance.
+    float rain;
+    float rainMiddle;
+
+    // Depth of cloud since the last place that is lit, the share of the light from there on, and that by depth.
+    float depth;
+    float share;
+    float deeper;
+
+};
+
+// The places in clouds whose light the ray gathers, worked out once it knows what it sees of them: how far off each is, its share of the light, how far within its cloud it lies and how far billows stand out there; and the noise.
+vec4 places[MostPlaces];
+vec3 placeNoise[MostPlaces];
+int placeCount = 0;
+
 // The tunnels the ray may pass through: both ends, with their radii.
 vec4 wakeFrom[WakeNodes];
 vec4 wakeTo[WakeNodes];
 int wakeCount = 0;
-
-float Height(Ray ray, float t) {
-
-    return length(ray.origin + ray.direction * t) - frame.cloudWeather.z;
-
-}
-
-CloudColumn RayColumn(Ray ray, float t, float span) {
-
-    // Read no finer than the next reading is far, or what falls between two would differ from ray to ray.
-    return ColumnAt(normalize(ray.bodyOrigin + ray.bodyDirection * t), normalize(ray.noiseOrigin + ray.noiseDirection * t), max(t * ray.spread, 0.7 * span));
-
-}
 
 // Only tunnels the ray passes near need testing at each step.
 void GatherWake(vec3 camera, vec3 direction) {
@@ -122,63 +173,6 @@ float LobePhase(float mu, float ice) {
 
 }
 
-// Optical depth from a point to the key light, in steps that lengthen as they go: billows near by, or else whole storms further off.
-float LightDepth(Ray ray, CloudColumn here, float t, vec3 key, vec3 noiseKey, vec3 bodyKey, float footprint, bool far) {
-
-    vec3 p = ray.origin + ray.direction * t;
-    vec3 q = ray.noiseOrigin + ray.noiseDirection * t;
-    vec3 b = ray.bodyOrigin + ray.bodyDirection * t;
-
-    float depth = 0.0;
-    float reached = 0.0;
-    float stride = max(80.0, 1.5 * footprint);
-
-    for (int i = 0; i < pc.march.w; i++) {
-
-        float at = reached + stride * 0.5;
-        bool beyond = at > 1800.0;
-        float height = length(p + key * at) - frame.cloudWeather.z;
-
-        if (height > 18000.0) {
-
-            break;
-
-        }
-
-        if (beyond != far) {
-
-            reached += stride;
-            stride *= 4.0;
-
-            continue;
-
-        }
-
-        CloudColumn c = here;
-
-        // Past a kilometre or two the light may come through another cloud altogether.
-        if (beyond) {
-
-            c = ColumnAt(normalize(b + bodyKey * at), normalize(q + noiseKey * at), max(footprint, 0.25 * stride));
-
-        }
-
-        depth += CloudAt(c, q + noiseKey * at, height, max(footprint, 0.2 * stride), i == 0 && footprint < 20.0).extinction * stride;
-        reached += stride;
-        stride *= 4.0;
-
-        if (depth > 60.0) {
-
-            break;
-
-        }
-
-    }
-
-    return depth;
-
-}
-
 vec3 PointLight(vec3 p, float extinction) {
 
     vec3 light = vec3(0.0);
@@ -211,100 +205,372 @@ vec3 PointLight(vec3 p, float extinction) {
 
 }
 
-CloudSample CloudOn(Ray ray, CloudColumn c, float t, float height, float climb) {
+// Share of the cloud at a distance along the ray that no craft has cleared.
+float ClearedAt(Ray ray, float t) {
 
+    return wakeCount > 0 ? WakeAt(frame.cameraPosition.xyz + ray.direction * t) : 1.0;
+
+}
+
+// Height above the sea at a distance along a ray, and how steeply the ray climbs there.
+vec2 HeightAt(Ray ray, float t) {
+
+    vec3 p = ray.origin + ray.direction * t;
+    float radius = length(p);
+
+    return vec2(radius - frame.cloudWeather.z, dot(p, ray.direction) / radius);
+
+}
+
+// Which clouds may lie round a point of the ray, and how far on that holds.
+void Survey(inout CloudBounds bounds, inout float held, Ray ray, float t, float climb) {
+
+    if (t < held) {
+
+        return;
+
+    }
+
+    bounds = BoundsAt(SpotAt(ray.origin + ray.direction * t, t * ray.spread));
+    held = t + bounds.reach / max(sqrt(max(1.0 - climb * climb, 0.0)), 0.02);
+
+}
+
+// Metres a step has to take for those left to reach the end, growing with distance: a ray cut short would leave clouds out beyond a circle round the eye.
+float PaceAt(float t, float end, float marked, float left) {
+
+    return 0.8 * marked * t * log(max(end, t + 1.0) / max(t, 1.0)) / max(left, 6.0);
+
+}
+
+// The shortest step worth taking: a couple of texels, but for heights, which are always read closely, however wide a texel is.
+float LeastStep(Ray ray, float t, float climb) {
+
+    return min(max(2.2 * t * ray.spread, 8.0 + 0.003 * t), 200.0 / max(abs(climb), 0.02));
+
+}
+
+// The light of the air changes too little to be read at every step.
+void Refresh(inout Air air, Ray ray, vec3 p, float t, float height) {
+
+    if (abs(t - air.at) <= 0.04 * t && abs(height - air.height) <= 200.0) {
+
+        return;
+
+    }
+
+    vec3 world = p + frame.cloudShell.xyz;
+    float radius = length(p);
+    vec3 overhead = p / radius;
+    vec3 key = ray.moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb;
+    Overcast cover = OvercastOver(world);
+
+    air.sun = ray.moonlit ? key * Transmittance(radius, dot(overhead, ray.key)) * SunVisibility(radius, dot(overhead, ray.key)) : SunIlluminanceAt(world);
+    air.sky = AtmosphereClearSkyIrradiance(world, ray.key, key) + NightIrradiance(world, overhead);
+
+    // Ground under an overcast sends little light back up.
+    air.ground = AtmosphereIrradianceFrom(world, -overhead, ray.key, key) * (1.0 - 0.8 * cover.amount * (1.0 - cover.diffuse));
+    air.at = t;
+    air.height = height;
+
+}
+
+// Light a place in a cloud sends along the ray.
+vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak) {
+
+    float t = place.x;
     float footprint = t * ray.spread;
-    CloudSample s = CloudAt(c, ray.noiseOrigin + ray.noiseDirection * t, height, footprint, true);
+    vec3 p = ray.origin + ray.direction * t;
+    vec3 overhead = p / length(p);
+    float height = length(p) - frame.cloudWeather.z;
+    float sunUp = dot(overhead, ray.key);
+    ColumnSpot spot = SpotAt(p, footprint);
+    CloudBounds bounds = BoundsAt(spot);
+    CloudColumn c = ReadColumn(spot, bounds.stormy);
+    CloudNoise noise = CloudNoise(found.x, found.y, found.z, LostAt(footprint));
+    CloudShape shape = ShapeAt(c, noise, height, 0.0);
 
-    if (wakeCount > 0 && s.extinction > 0.0) {
+    Refresh(air, ray, p, t, height);
 
-        s.extinction *= WakeAt(frame.cameraPosition.xyz + ray.direction * t);
+    // Round the eye the volume knows how clouds stand to each other; from further off each column is lit by itself.
+    float alone = smoothstep(0.4, 1.0, t / LightReach);
+    vec2 around = alone > 0.0 ? CloudAround(c, noise, height) : vec2(0.0);
+    Glow glow = LevelGlow(around.x + 0.3, around.y + 0.3, overhead, sunUp);
+
+    if (alone < 1.0) {
+
+        glow = MixGlow(GlowAt(spot, height, footprint), glow, alone);
 
     }
 
-    // Seen down on from afar, the thin rim of a cloud lets the sea show through; from the side there is always enough of it to hide what is behind.
-    s.extinction *= s.rain > 0.0 ? 1.0 : mix(1.0, smoothstep(0.0, 14.0, s.thickness), smoothstep(60.0, 300.0, footprint) * smoothstep(0.15, 0.5, abs(climb)));
+    // Close by, the cloud itself is looked through towards the sun, for a stretch the volume is too coarse to know its shape in; what the volume holds there is counted along with it.
+    float reach = mix(4.0 * glow.spacing, 10000.0, alone);
+    float width = max(0.07 * reach, 1.5 * footprint);
+    float growth = 0.5 * (sqrt(max(4.0 * reach / width - 3.0, 9.0)) - 1.0);
+    float from = 0.0;
+    float towards = 0.0;
+    float straight = 0.0;
+    float known = 0.0;
+    float facing = sunUp;
+    float turned = 0.0;
+    int box = min(int(LightLevel(spot.place, footprint)), LightBoxes - 1);
+    vec3 q = ray.noiseOrigin + ray.noiseDirection * t;
 
-    return s;
+    for (int i = 0; i < 3; i++) {
+
+        float at = from + 0.5 * width;
+        vec3 there = p + ray.key * at;
+        float high = length(there) - frame.cloudWeather.z;
+        float blur = max(footprint, 0.35 * width);
+        float dense = DenseExtinction(high, c.stormTop) * width;
+        // The column is the same a short way off.
+        CloudColumn over = at < 0.25 * ColumnSpacing ? c : ReadColumn(SpotAt(there, blur), bounds.stormy);
+        CloudSample beside = CloudAt(over, q + ray.noiseKey * at, high, 0.5 * blur, 0.0, blur, i == 0);
+
+        // What is too fine to be seen is met by the side the eye looks at.
+        float seen = beside.filled * smoothstep(0.2, 1.0, at / max(footprint, 1.0));
+
+        towards += SpreadDepth(seen, dense);
+        straight += beside.extinction * width;
+
+        if (alone < 1.0) {
+
+            known += SpreadDepth(CloudinessAt(there, box).g, dense) * (1.0 - alone);
+
+        }
+
+        // Further off, what would be met if the cloud here went on just as it is.
+        if (alone > 0.0) {
+
+            known += SpreadDepth(FillingOf(c, ShapeAt(c, noise, high, 0.0), 0.0, high).share * smoothstep(0.2, 1.0, at / footprint), dense) * alone;
+
+        }
+
+        // Billows are turned to the sun where the way there soon leads out of the cloud, and away from it where it leads deeper in.
+        if (i == 0) {
+
+            float leaves = (place.z - beside.inside) * SlopeLength / at;
+
+            turned = leaves / sqrt(1.0 + leaves * leaves) * (1.0 - alone);
+
+        }
+
+        // From further off the whole side of the cloud is, by how its outline runs up and towards the sun.
+        if (i == 0 && alone > 0.0) {
+
+            float level = sqrt(max(1.0 - sunUp * sunUp, 1e-4));
+            float rise = min(SteepestOf(shape), -2e-4);
+            vec3 change = beside.shape.potential - shape.potential;
+            float across = ((shape.potential.z >= max(shape.potential.x, shape.potential.y) ? change.z : shape.potential.y > shape.potential.x ? change.y : change.x) / at - sunUp * rise) / level;
+
+            float square = clamp(-(across * level + rise * sunUp) / length(vec2(across, rise)), -1.0, 1.0);
+
+            // The side turned away still glows with light that comes through the cloud and off those round it.
+            facing = mix(sunUp, square > sunUp ? square : max(sunUp, 0.0) * mix(0.25, 1.0, (square + 1.0) / (sunUp + 1.0)), alone);
+
+        }
+
+        from += width;
+        width *= growth;
+
+    }
+
+    vec3 past = p + ray.key * from;
+    float beyond = 0.0;
+
+    if (alone < 1.0) {
+
+        beyond = ShadeAt(past, min(int(LightLevel(GridPlace(GridAxes(past)), footprint)), LightBoxes - 1));
+
+    }
+
+    if (alone > 0.0) {
+
+        beyond = mix(beyond, ray.moonlit ? 0.0 : CloudDepthTowardsSun(past + frame.cloudShell.xyz), alone);
+
+    }
+
+    known += beyond;
+    towards += beyond;
+    straight += beyond;
+
+    // Lit places stand out and hollows sink from the even light of the volume, by how much more or less cloud lies between them and the sun than it took there to be.
+    float nearer = (0.5 + Diffusion * known) / (0.5 + Diffusion * towards) * exp2(1.3 * turned);
+    float lit = clamp(glow.sun * facing / max(sunUp, 0.02), 0.0, 0.98);
+
+    lit = nearer * lit / (1.0 + (nearer - 1.0) * lit);
+
+    // Of light that flows on through a cloud, more goes the way it flows than back.
+    lit *= 1.0 - dot(glow.flow, ray.direction);
+
+    float fall = glow.fall * dot(overhead, ray.direction);
+
+    // Billows stand out into the light from all round, and the folds between them lie in each other's shade.
+    float exposed = clamp(1.0 + place.w, 0.55, 1.4);
+
+    vec3 light = air.sun * (exposed * lit / PI + 0.5 * peak * exp(-straight) + 0.3 * LobePhase(mu, shape.ice) * exp(-0.4 * straight));
+
+    light += (air.sky * (glow.sky + fall) + air.ground * (1.0 - glow.sky - fall)) * (exposed / PI);
+
+    vec3 world = p + frame.cloudShell.xyz;
+
+    return light + LightningGlowAt(world) + PointLight(world, mix(0.7 * WaterExtinction, IceExtinction, shape.ice));
 
 }
 
-// Where a ray next meets one of the heights set powers of two apart, about a stride on. Strides counted from the eye would carry whatever they miss along with it.
-float NextRung(float t, float height, float climb, float stride) {
+// Light rain sends along the ray, from the middle of what is seen of it.
+vec3 ShadeRain(Ray ray, inout Air air, float t, float mu) {
 
-    float rung = exp2(floor(log2(max(stride * abs(climb), 1e-3)) + 0.5));
+    vec3 p = ray.origin + ray.direction * t;
+    vec3 overhead = normalize(p);
+    float height = length(p) - frame.cloudWeather.z;
+    float footprint = t * ray.spread;
 
-    if (rung < 2.0) {
+    Refresh(air, ray, p, t, height);
 
-        return t + stride;
+    Glow glow = t < LightReach ? GlowAt(SpotAt(p, footprint), height, footprint) : LevelGlow(20.0, 1.0, overhead, dot(overhead, ray.key));
 
-    }
-
-    float side = climb > 0.0 ? 1.0 : -1.0;
-    float level = side * rung * (floor(side * height / rung) + 1.0);
-
-    level += abs(level - height) < 0.25 * rung ? side * rung : 0.0;
-
-    float radius = frame.cloudWeather.z + height;
-    float rise = (level - height) * (2.0 * frame.cloudWeather.z + height + level);
-    float along = radius * climb;
-    float squared = along * along + rise;
-
-    return squared > 0.0 ? t + rise / (along + side * sqrt(squared)) : t + stride;
+    return air.sun * (0.3 * glow.sun / PI + 0.5 * LobePhase(mu, 0.0) * exp(-glow.depth)) + (air.sky * glow.sky + air.ground * (1.0 - glow.sky)) / PI;
 
 }
 
-void AddLayer(float height, float bottom, float top, float share, inout vec2 room) {
+Sheet SheetAlong(Ray ray, float radius, float end, float mu, float peak, bool above) {
 
-    float outside = max(max(height - top, bottom - height), 0.0);
+    float near;
+    float far;
 
-    room = min(room, vec2(outside, outside + share * (top - bottom)));
+    if (!RaySphere(ray.origin, ray.direction, radius, near, far)) {
+
+        return NoSheet;
+
+    }
+
+    float at = near > 0.0 ? near : far;
+
+    if (at <= 0.0 || at >= end) {
+
+        return NoSheet;
+
+    }
+
+    vec3 p = ray.origin + ray.direction * at;
+    vec3 up = p / radius;
+    float width = at * ray.spread;
+    float steep = abs(dot(ray.direction, up));
+    float slant = max(steep, 0.12);
+
+    // A ray that only grazes the sheet takes in many kilometres of it. Fibres finer than that would turn into dots.
+    float footprint = width / max(steep, 0.03);
+
+    // Where the sheet curves away behind the limb, it has to thin out over more than a ray is wide, or it ends in a row of steps.
+    float sunk = radius - length(cross(ray.origin, ray.direction));
+    float whole = smoothstep(0.0, 1500.0 + 1.5 * width, sunk);
+
+    // Most light an ice crystal turns goes on almost straight ahead, as good as untouched.
+    float thickness = 0.4 * whole * CirrusDepth(QuaternionRotate(frame.cloudRotation, up), ReadCirrus(SpotAt(p, footprint)), footprint) / slant;
+
+    if (thickness <= 0.002) {
+
+        return NoSheet;
+
+    }
+
+    vec3 world = p + frame.cloudShell.xyz;
+    vec3 key = ray.moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb;
+    vec3 sun = ray.moonlit ? key * Transmittance(radius, dot(up, ray.key)) : SunIlluminanceAt(world);
+    float clear = exp(-thickness);
+    float diffused = 0.27 * thickness / (3.5 + thickness);
+
+    if (above) {
+
+        // Seen from above, what lies below still shines through by all the light that ice only turns aside, and as much sunlight as is kept from it comes back up. So a veil over white cloud is as white, where it would otherwise lie on it as a grey stain.
+        float through = 1.0 / (1.0 + 0.47 * thickness);
+
+        diffused = max(dot(up, ray.key), 0.0) / PI * (1.0 - through) / (1.0 - clear);
+
+        return Sheet(at, through, (sun * (0.4 * peak + 0.6 * LobePhase(mu, 1.0) + diffused) + AtmosphereClearSkyIrradiance(world, ray.key, key) * (0.6 / PI)) * (1.0 - clear) / (1.0 - through));
+
+    }
+
+    return Sheet(at, clear, sun * (0.4 * peak + 0.6 * LobePhase(mu, 1.0) + diffused) + AtmosphereClearSkyIrradiance(world, ray.key, key) * (0.6 / PI));
 
 }
 
-// Metres up or down from a height between two columns: x to the nearest air that may hold anything, y that a stride may cover without passing over a layer.
-vec2 RoomAt(CloudColumn a, CloudColumn b, float height) {
+// Takes in the cirrus sheet once a ray has got past it.
+void PassSheet(inout Seen seen, float t) {
 
-    vec2 room = vec2(1e6);
-    float base = min(a.base, b.base);
+    if (t <= seen.sheet) {
 
-    if (max(a.low, b.low) > -2.6) {
-
-        AddLayer(height, base, max(LowTop(a), LowTop(b)), 0.3, room);
+        return;
 
     }
 
-    if (max(a.deck, b.deck) > -2.3) {
-
-        AddLayer(height, min(a.deckBase, b.deckBase), max(a.deckTop, b.deckTop), 0.06, room);
-
-    }
-
-    float storm = max(a.storm, b.storm);
-
-    if (storm > -2.5) {
-
-        float top = max(a.stormTop, b.stormTop);
-
-        // Where storms are weak only the anvils that spread from others can be met.
-        AddLayer(height, storm > -2.1 ? base : mix(base, top, 0.6), 1.12 * top, storm > -2.1 ? 0.06 : 0.1, room);
-
-    }
-
-    if (max(a.rain, b.rain) > 0.02) {
-
-        AddLayer(height, -500.0, max(a.base, b.base), 0.5, room);
-
-    }
-
-    return room;
+    seen.veil = seen.transmittance * (1.0 - seen.sheetClear);
+    seen.transmittance *= seen.sheetClear;
+    seen.sheet = 1e12;
 
 }
 
-void Store(ivec2 texel, vec4 color, float middle, float front) {
+// Takes in a stretch of the ray whose extinction changes evenly from one end to the other, of which a share gets through clear, and returns the share of the light that comes from it.
+float Gather(inout Seen seen, float from, float to, float depth, float clear) {
+
+    PassSheet(seen, to);
+
+    if (depth <= 1e-5) {
+
+        return 0.0;
+
+    }
+
+    float share = seen.transmittance * (1.0 - clear);
+
+    // How much the far end counts for against the near one, behind what lies before it.
+    float later = depth > 0.02 ? 1.0 / depth - 1.0 / (exp(depth) - 1.0) : 0.5;
+
+    seen.middle += share * mix(from, to, later);
+    seen.weight += share;
+    seen.front = min(seen.front, from);
+    seen.transmittance *= clear;
+    seen.share += share;
+    seen.deeper += share * (seen.depth + depth * later);
+    seen.depth += depth;
+
+    return share;
+
+}
+
+// Settles what light came from cloud since the last place that is lit, a share of it on the next one as light changes evenly with the depth between them.
+void Settle(inout Seen seen, float later) {
+
+    if (placeCount > 0) {
+
+        places[placeCount - 1].y += seen.share - later;
+
+    }
+
+    seen.depth = 0.0;
+    seen.share = 0.0;
+    seen.deeper = 0.0;
+
+}
+
+void Store(ivec2 texel, vec3 direction, vec4 color, float middle, float front) {
+
+    vec4 news = vec4(0.0);
+    float trust = 0.0;
+
+    if (pc.grid.w > 0) {
+
+        Past past = PastOf(direction, middle);
+
+        trust = KinTo(past);
+        news = trust > 0.0 ? Squeeze(color) - SampleHistory(past.uv) : news;
+
+    }
 
     imageStore(colorTarget, texel, color);
-    imageStore(distanceTarget, texel, vec4(middle, front, 0.0, 0.0));
+    imageStore(seenTarget, texel, vec4(middle, front, trust, 0.0));
+    imageStore(newsTarget, texel, news);
 
 }
 
@@ -318,13 +584,13 @@ void main() {
 
     }
 
-    vec2 pixel = min((vec2(texel * 2 + pc.march.xy) + 0.5) * VolumeScale(), frame.viewport.xy - 0.5);
-    vec3 direction = ViewDirection(pixel * frame.viewport.zw * 2.0 - 1.0 + frame.jitter.xy);
+    vec2 pixel = RayPixel(texel);
+    vec3 direction = RayDirection(pixel);
     vec3 camera = frame.cameraPosition.xyz;
 
     if (frame.cloudShell.w <= 0.0) {
 
-        Store(texel, vec4(0.0, 0.0, 0.0, 1.0), 1e6, 1e9);
+        Store(texel, direction, vec4(0.0, 0.0, 0.0, 1.0), 1e6, 1e9);
 
         return;
 
@@ -334,94 +600,89 @@ void main() {
 
     ray.origin = camera - frame.cloudShell.xyz;
     ray.direction = direction;
-    ray.bodyOrigin = QuaternionRotate(frame.cloudRotation, ray.origin);
-    ray.bodyDirection = QuaternionRotate(frame.cloudRotation, direction);
     ray.noiseOrigin = QuaternionRotate(frame.cloudDomain, ray.origin);
     ray.noiseDirection = QuaternionRotate(frame.cloudDomain, direction);
-    ray.spread = 2.4 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
+    ray.spread = RaySpread();
 
     float sea = frame.cloudWeather.z;
-    float near;
-    float far;
+    float t;
+    float end;
 
-    if (!RaySphere(ray.origin, direction, frame.cloudWeather.x, near, far) || far <= 0.0) {
+    if (!RayReach(ray.origin, direction, pixel, t, end)) {
 
-        Store(texel, vec4(0.0, 0.0, 0.0, 1.0), max(length(ray.origin) - sea, 1.0), 1e9);
+        Store(texel, direction, vec4(0.0, 0.0, 0.0, 1.0), max(length(ray.origin) - sea, 1.0), 1e9);
 
         return;
 
     }
 
-    float depth = texelFetch(sceneDepth, ivec2(pixel), 0).r;
-    float scene = depth > 0.0 ? frame.projection[3][2] / depth / max(-(frame.view * vec4(direction, 0.0)).z, 1e-4) : 1e12;
-    float t = max(near, 0.0);
-    float end = min(far, scene < NearScene ? 1e12 : CloudReach(scene));
-
-    float groundNear;
-    float groundFar;
-
-    if (RaySphere(ray.origin, direction, sea - 60.0, groundNear, groundFar) && groundNear > 0.0) {
-
-        end = min(end, groundNear);
-
-    }
-
     GatherWake(camera, direction);
 
-    vec3 up = normalize(ray.origin + direction * t);
+    ray.moonlit = Moonlit(normalize(ray.origin + direction * t));
+    ray.key = ray.moonlit ? weather.moonDirection.xyz : frame.sunDirection.xyz;
+    ray.noiseKey = QuaternionRotate(frame.cloudDomain, ray.key);
 
-    // By night the moon lights the clouds.
-    bool moonlit = dot(up, frame.sunDirection.xyz) < -0.12 && dot(up, weather.moonDirection.xyz) > -0.05;
-    vec3 key = moonlit ? weather.moonDirection.xyz : frame.sunDirection.xyz;
-    vec3 noiseKey = QuaternionRotate(frame.cloudDomain, key);
-    vec3 bodyKey = QuaternionRotate(frame.cloudRotation, key);
-    float mu = dot(direction, key);
+    float mu = dot(direction, ray.key);
     float peak = PeakPhase(mu);
 
-    vec3 light = vec3(0.0);
-    float transmittance = 1.0;
-    float weights = 0.0;
-    float veil = 0.0;
-    float middle = 0.0;
-    float front = 1e9;
+    // The cirrus sheet, a surface near the top of the troposphere: before all else for an eye above it, and behind nearly all for one below.
+    float sheetRadius = sea + 0.82 * TropopauseHeight(SineLatitude(normalize(ray.origin + direction * min(end, max(t, 30000.0)))));
+    bool above = length(ray.origin) > sheetRadius;
+    Sheet sheet = NoSheet;
 
-    vec3 sky = vec3(0.0);
-    vec3 ground = vec3(0.0);
-    bool lit = false;
+    if (above) {
 
-    // The cirrus sheet, a surface near the top of the troposphere.
-    float sheetDistance = 1e12;
-    float sheetClear = 1.0;
-    vec3 sheetLight = vec3(0.0);
+        sheet = SheetAlong(ray, sheetRadius, end, mu, peak, above);
 
-    {
+    }
 
-        float cirrusRadius = sea + 0.82 * TropopauseHeight(normalize(ray.bodyOrigin + ray.bodyDirection * min(end, max(t, 30000.0))));
+    Seen seen = Seen(1.0, 0.0, 0.0, 1e9, sheet.distance, sheet.clear, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
-        if (RaySphere(ray.origin, direction, cirrusRadius, near, far)) {
+    bool grounded = dot(ray.origin, direction) < 0.0 && length(cross(ray.origin, direction)) < sea;
 
-            float at = near > 0.0 ? near : far;
+    Way way = WayOf(imageLoad(scouted, texel / ScoutSpan));
+    float marked = ShareMarked(way);
 
-            if (at > 0.0 && at < end) {
+    CloudBounds bounds;
+    float held = t;
 
-                vec3 p = ray.origin + direction * at;
-                vec3 body = normalize(ray.bodyOrigin + ray.bodyDirection * at);
-                vec3 domain = normalize(ray.noiseOrigin + ray.noiseDirection * at);
-                CloudColumn c = ColumnAt(body, domain, at * ray.spread);
-                float slant = max(abs(dot(direction, p / cirrusRadius)), 0.12);
-                // Most light an ice crystal turns goes on almost straight ahead, as good as untouched.
-                float thickness = 0.4 * CirrusDepth(body, domain, c.cirrus, at * ray.spread) / slant;
+    int task = Searching;
+    int tries = 0;
 
-                if (thickness > 0.002) {
+    // The last point found in clear air and the first found in cloud, each with how far within the outline it lies; and the rain at the former.
+    vec2 outer = vec2(t, -0.01);
+    vec2 inner = vec2(0.0);
+    float rain = 0.0;
 
-                    vec3 world = p + frame.cloudShell.xyz;
-                    vec3 sun = moonlit ? weather.moonIlluminance.rgb * Transmittance(cirrusRadius, dot(p / cirrusRadius, key)) : SunIlluminanceAt(world);
+    // Where the last stretch of cloud ended, how dense it was there, and how long the next one is to be.
+    float before = 0.0;
+    float extinction = 0.0;
+    float stride = 0.0;
+    bool fresh = true;
 
-                    sheetDistance = at;
-                    sheetClear = exp(-thickness);
+    // How much of that cloud there has been so far, how far it went on above and below the ray, and what gets through it.
+    float crossed = 0.0;
+    vec2 reach = vec2(-1.0);
+    float through = 1.0;
 
-                    float diffused = 0.27 * thickness / (3.5 + thickness);
-                    sheetLight = (sun * (0.4 * peak + 0.6 * LobePhase(mu, 1.0) + diffused) + AtmosphereClearSkyIrradiance(world, key, moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb) * (0.6 / PI)) * (1.0 - sheetClear);
+    int most = int(pc.march.y);
+
+    // Whatever a ray does next takes one look at one point, so that those side by side keep in step. What light the clouds send is worked out afterwards, for the same reason.
+    for (int taken = 0; taken < most && t < end && seen.transmittance > Opaque; taken++) {
+
+        if (task == Searching) {
+
+            float onward = Onward(way, t);
+
+            if (onward > t) {
+
+                t = onward;
+                outer = vec2(t, -0.01);
+                rain = 0.0;
+
+                if (t >= end) {
+
+                    break;
 
                 }
 
@@ -429,370 +690,163 @@ void main() {
 
         }
 
-    }
+        vec2 height = HeightAt(ray, t);
+        float footprint = t * ray.spread;
+        vec3 q = ray.noiseOrigin + ray.noiseDirection * t;
 
-    bool sheetPending = sheetDistance < 1e11;
+        Survey(bounds, held, ray, t, height.y);
 
-    CloudColumn from = RayColumn(ray, t, 1300.0);
-    CloudColumn to = from;
-    float segment = t;
-    float next = t;
+        ColumnSpot spot = SpotAt(ray.origin + direction * t, footprint);
+        CloudColumn c = ReadColumn(spot, bounds.stormy);
 
-    // Everything up to here along the ray is known to be clear.
-    float clearTo = t;
+        // A ray that ends in the ground never sees what would lie below.
+        float blur = min(BlurOf(footprint, height.y), grounded ? max(c.base, 0.0) : 1e9);
+        CloudSample s = CloudAt(c, q, height.x, blur, height.y, footprint, true);
+        float pace = PaceAt(t, end, marked, 0.8 * float(most) - float(taken));
+        float least = max(LeastStep(ray, t, height.y), 0.5 * pace);
 
-    // Cloud may lie unseen before this, so strides stay short until then.
-    float heed = 0.0;
+        if (task == Crossing) {
 
-    // In cloud, steps are counted from the skin the ray went in by, the same in every frame.
-    bool inside = false;
-    float grow = 0.0;
-    int empty = 0;
+            s.extinction *= s.extinction > 0.0 ? ClearedAt(ray, t) : 1.0;
 
-    float towards = 0.0;
-    float beyond = 0.0;
-    float aired = -1e9;
-    float airedHeight = 0.0;
-    vec3 sun = vec3(0.0);
-    float shaded = -1.0;
-    float facing = 0.85;
-    int taken = 0;
+            float depth = 0.5 * (extinction + s.extinction) * (t - before);
 
-    for (int i = 0; i < 3 * pc.march.z && taken < pc.march.z && t < end && transmittance > Opaque; i++) {
+            crossed += depth;
+            reach = max(reach, s.reach);
 
-        float height = Height(ray, t);
-        float climb = dot(direction, normalize(ray.origin + direction * t));
+            // Where the ray only grazes a cloud, a part of it meets all there is, and the rest passes over it or below.
+            float met = clamp(0.5 * (min(reach.x, 1.0) + min(reach.y, 1.0)), 0.02, 1.0);
+            float left = 1.0 - met * (1.0 - exp(-crossed / met));
 
-        if (t >= next) {
+            Gather(seen, before, t, depth / met, min(left / through, 1.0));
+            through = left;
 
-            from = to;
-            segment = t;
+            // The share of the light that would fall to a place here from the cloud since the last. Whatever comes from further on falls to it as well.
+            float later = fresh ? seen.share : seen.deeper / max(seen.depth, 1e-5);
 
-            float level = sqrt(max(1.0 - climb * climb, 0.0));
+            if (s.extinction > 0.0 && placeCount < MostPlaces && (fresh || seen.depth > PlaceDepth && later + seen.transmittance > 0.12)) {
 
-            // Steep rays are soon through the clouds, and can afford closer readings.
-            float span = min(clamp(0.09 * t, 900.0, 16000.0), max(2000.0 * level / max(abs(climb), 0.01), 900.0));
-
-            // Columns blend in straight lines, which would smear the eye of a hurricane.
-            span = min(span, max(0.5 * from.eye, max(3000.0, 0.012 * t)));
-
-            next = min(NextRung(t, height, climb, span / max(level, 0.25)), end + 1.0);
-            to = RayColumn(ray, next, span);
-
-        }
-
-        float top = max(from.top, to.top);
-        float bottom = min(from.bottom, to.bottom);
-        float ahead = Height(ray, next);
-
-        if (min(height, ahead) > top || max(height, ahead) < bottom) {
-
-            t = next;
-            clearTo = t;
-
-            continue;
-
-        }
-
-        // Down to the cloud tops, or up to the bases.
-        float outside = climb < 0.0 ? (height - top) * 0.98 : (bottom - height) * 0.9;
-
-        if (!inside && outside > 0.0) {
-
-            t = min(t + max(outside / max(abs(climb), 1e-4), 5.0), next);
-            clearTo = t;
-            height = Height(ray, t);
-
-            if (t >= next || height > top + 20.0 || height < bottom - 20.0) {
-
-                continue;
+                Settle(seen, later);
+                places[placeCount] = vec4(t, later, s.inside, s.relief);
+                placeNoise[placeCount] = vec3(s.noise.waves, s.noise.heaps, s.noise.lumps);
+                placeCount++;
+                fresh = false;
 
             }
 
-        }
+            before = t;
+            extinction = s.extinction;
 
-        float lean = max(abs(climb), 0.06);
-        vec2 space = RoomAt(from, to, height) / lean;
-        float room = space.y;
-        float layer = max(top - max(bottom, 0.0), 200.0) / lean;
+            if (s.inside > 0.0) {
 
-        // Strides grow with distance so that the steps left always reach the end: a ray cut short would leave clouds out beyond a circle round the eye.
-        float pace = 0.8 * t * log(max(end, t + 1.0) / max(t, 1.0)) / max(0.8 * float(pc.march.z) - float(taken), 6.0);
-
-        // Far strides stay near what a texel sees, so that no cloud it could show falls between them.
-        float wide = smoothstep(150.0, 600.0, t * ray.spread);
-        float coarse = mix(0.6, 1.0, wide) * min(clamp(0.013 * t, 130.0, 2400.0), min(0.22 * layer, room));
-        coarse = max(min(coarse, max(1.8 * t * ray.spread, 700.0)), pace);
-
-        // Between layers there is nothing to look for.
-        if (!inside && 0.95 * space.x > coarse) {
-
-            t = min(t + 0.95 * space.x, next);
-            clearTo = t;
-
-            continue;
-
-        }
-
-        taken++;
-
-        float fine = min(clamp(0.0042 * t, min(24.0, 7.0 + 0.1 * t), max(700.0, t * ray.spread)), min(0.16 * layer, room));
-        fine = max(fine, 0.4 * pace * smoothstep(0.6, 0.95, float(taken) / float(pc.march.z)));
-
-        float stride;
-        float here;
-
-        if (inside) {
-
-            // From orbit a texel spans a good part of a cloud, and longer steps show no less of it.
-            stride = min(fine * (1.0 + wide), grow);
-            grow *= 1.5;
-            here = t + 0.5 * stride;
-
-        } else {
-
-            float base = min(from.base, to.base);
-
-            stride = t < heed ? max(2.0 * fine, 0.125 * coarse) : coarse;
-
-            // Rain fills the air below, and a long stride through it must not pass the base.
-            if (climb > 0.0 && height < base - 20.0) {
-
-                stride = min(stride, max((base - height) / climb, fine));
-
-            }
-
-            here = min(NextRung(t, height, climb, stride), max(next, t + 1.0));
-            stride = here - t;
-
-        }
-
-        CloudColumn c = MixColumn(from, to, clamp((here - segment) / max(next - segment, 1.0), 0.0, 1.0));
-        height = Height(ray, here);
-
-        CloudSample s = CloudOn(ray, c, here, height, climb);
-        float footprint = here * ray.spread;
-
-        if (s.extinction <= 1e-6) {
-
-            if (inside) {
-
-                empty++;
+                // Through the skin in short steps, then as fast as light is lost.
+                stride = min(1.6 * stride, max(max(1.1 / max(s.extinction, 1e-4), 0.4 * footprint), 0.5 * pace));
+                stride = min(stride, 400.0 / max(abs(height.y), 0.02));
                 t += stride;
-                clearTo = t;
-
-                if (empty > 2) {
-
-                    inside = false;
-                    heed = t + 6.0 * fine;
-
-                }
 
                 continue;
 
             }
 
-            bool under = height < c.base;
+            Settle(seen, 0.0);
+            task = Searching;
+            outer.x = t;
+            rain = 0.0;
 
-            // Potential falls away from a cloud no faster than this: as found by sending rays through the noise, nearly none meets cloud sooner.
-            float steep = 2.0 / c.depth;
+        } else if (s.inside > 0.0 || task == Closing) {
 
-            // The deck sets in far more sharply than heaps do.
-            if (c.deck > -2.3 && height > c.deckBase && height < c.deckTop) {
+            // Where the cloud begins is found by where its outline passes through nothing, the same place from wherever the steps fell, so that nothing shows of them.
+            tries = task == Closing ? tries + 1 : 0;
+            outer = s.inside > 0.0 ? outer : vec2(t, min(s.inside, -0.001));
+            inner = s.inside > 0.0 ? vec2(t, s.inside) : inner;
 
-                steep += (22.4 + 8.8 * max(c.deck, 0.0)) / (c.deckTop - c.deckBase);
+            float share = outer.y / (outer.y - inner.y);
+
+            if (tries < 3 && inner.x - outer.x > 0.3 * footprint) {
+
+                task = Closing;
+                t = mix(outer.x, inner.x, clamp(share, 0.1, 0.9));
+
+            } else {
+
+                task = Crossing;
+                before = mix(outer.x, inner.x, share);
+                extinction = 0.0;
+                fresh = true;
+                crossed = 0.0;
+                reach = vec2(-1.0);
+                through = 1.0;
+                stride = min(max(6.0, 0.4 * footprint), 60.0 / max(abs(height.y), 0.02));
+                t = before + stride;
 
             }
-
-            // Billows reach out of a cloud, and so does cloud blurred by distance.
-            float reach = 0.2 + 0.5 * SpreadKept(CloudLod(footprint, BillowTile)) + 1.55 * sqrt(1.0 - SpreadKept(CloudLod(footprint, CloudTile)));
-            float gap = under ? 0.0 : max(-1.6 * s.depth - reach, 0.0);
-
-            // Near a cloud its lumps close in quickly, further off only its whole shape does.
-            float sure = min(gap, 0.8) / (1.0 / 550.0 + steep * abs(climb)) + max(gap - 0.8, 0.0) / (1.0 / 200.0 + steep * abs(climb));
-
-            // A stretch that may have held a cloud unseen is taken again in shorter strides.
-            if (!under && t >= heed && here - clearTo > (2.5 + 3.0 * wide) * fine && here - sure > clearTo) {
-
-                heed = here;
-                t = clearTo;
-
-                continue;
-
-            }
-
-            clearTo = here + (here < heed ? 0.0 : min(sure, room));
-            t = clearTo;
 
             continue;
 
         }
 
-        if (!inside && s.rain <= 0.0) {
+        // On through clear air, and whatever rain falls there.
+        float falling = RainAt(c, q, height.x, footprint);
 
-            // Cloud found by a long stride: take the stretch again in short ones.
-            if (here - clearTo > (4.0 + 3.0 * wide) * fine && t >= heed) {
+        if (falling + rain > 0.0) {
 
-                heed = here;
-                t = clearTo;
+            float middle = 0.5 * (outer.x + t);
+            float depth = 0.5 * (falling + rain) * (t - outer.x);
+            float share = Gather(seen, outer.x, t, depth, exp(-depth));
 
-                continue;
-
-            }
-
-            float cloudSide = here;
-
-            for (int k = 0; k < (footprint > 60.0 ? 2 : 4); k++) {
-
-                float between = 0.5 * (clearTo + cloudSide);
-                CloudSample there = CloudOn(ray, c, between, Height(ray, between), climb);
-
-                if (there.rain <= 0.0 && there.extinction > 1e-6) {
-
-                    cloudSide = between;
-
-                } else {
-
-                    clearTo = between;
-
-                }
-
-            }
-
-            t = cloudSide;
-            clearTo = t;
-            inside = true;
-            empty = 0;
-            grow = 0.3 * fine;
-            shaded = -1.0;
-
-            continue;
+            seen.rain += share;
+            seen.rainMiddle += share * middle;
+            Settle(seen, seen.share);
 
         }
 
-        if (inside) {
+        outer = vec2(t, min(s.inside, -0.01));
+        rain = falling;
 
-            empty = 0;
+        // No further than columns stay alike.
+        float furthest = 1.5 * SpacingAt(spot);
 
-        }
-
-        // Where one step swallows all the light, only its near end is seen.
-        if (inside && transmittance > 0.5 && s.extinction * stride > 1.5) {
-
-            float dense = s.extinction;
-
-            here = t + min(0.5 * stride, 0.7 / dense);
-            height = Height(ray, here);
-            footprint = here * ray.spread;
-            c = MixColumn(from, to, clamp((here - segment) / max(next - segment, 1.0), 0.0, 1.0));
-            s = CloudOn(ray, c, here, height, climb);
-            s.extinction = max(s.extinction, 0.3 * dense);
-
-        }
-
-        if (sheetPending && here > sheetDistance) {
-
-            veil = transmittance * (1.0 - sheetClear);
-            transmittance *= sheetClear;
-            sheetPending = false;
-
-        }
-
-        vec3 p = ray.origin + direction * here;
-        vec3 world = p + frame.cloudShell.xyz;
-        vec3 overhead = normalize(p);
-
-        if (!lit) {
-
-            front = here;
-            lit = true;
-
-        }
-
-        // Steps share their shade when they are short, or once little of them is seen.
-        if (shaded < 0.0 || here - shaded > mix(6.0, 4.0, smoothstep(0.4, 0.95, transmittance)) * stride) {
-
-            // The light of the air, and the shade of clouds far off, change too little to be read at every step.
-            if (here - aired > 0.04 * here || abs(height - airedHeight) > 150.0) {
-
-                beyond = LightDepth(ray, c, here, key, noiseKey, bodyKey, footprint, true);
-                sky = AtmosphereClearSkyIrradiance(world, key, moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb) + NightIrradiance(world, overhead);
-                ground = AtmosphereIrradianceFrom(world, -overhead, key, moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb);
-                sun = moonlit ? weather.moonIlluminance.rgb * Transmittance(length(p), dot(overhead, key)) * SunVisibility(length(p), dot(overhead, key)) : SunIlluminanceAt(world);
-                aired = here;
-                airedHeight = height;
-
-            }
-
-            towards = beyond + LightDepth(ray, c, here, key, noiseKey, bodyKey, footprint, false);
-            shaded = here;
-
-            // Thick cloud is lit as a matt surface is, by how squarely it faces the sun: near by, by how its cover thins that way (fitted to path-traced clouds), and from afar by the heave of its tops.
-            facing = 0.85;
-
-            if (s.rain <= 0.0) {
-
-                float remote = smoothstep(60.0, 300.0, footprint);
-                float apart = mix(600.0, max(2.0 * footprint, 2500.0), remote);
-                vec3 q = ray.noiseOrigin + ray.noiseDirection * here;
-                vec3 offset = (noiseKey - normalize(q) * dot(overhead, key) * remote) * apart;
-                CloudSample there = CloudAt(c, q + offset, length(q + offset) - sea, mix(footprint, 0.8 * apart, remote), false);
-
-                float slope = there.thickness > 0.0 ? mix(1.1, 0.2, s.ice) * (s.thickness - there.thickness) / (0.7 * mix(WaterExtinction, IceExtinction, s.ice) * apart * max(dot(overhead, key), 0.15)) : 0.0;
-
-                facing = mix(clamp(0.25 + 1.5 * (s.depth - there.depth), 0.42, 1.0), 0.85 + 0.21 * slope / (0.4 + abs(slope)), remote);
-
-            }
-
-        }
-
-        float sunUp = clamp(dot(overhead, key), 0.0, 1.0);
-        float sunSide = sqrt(1.0 - sunUp * sunUp);
-
-        float decked = smoothstep(-0.6, 0.6, c.deck);
-        float stormy = smoothstep(-1.2, 0.3, c.storm);
-
-        float roof = mix(c.base + c.depth * mix(0.8, clamp((c.low + 1.0) / 1.7, 0.3, 1.6), c.cumuliform), c.deckTop, decked);
-        roof = mix(roof, c.stormTop, stormy);
-        float bed = mix(c.base, c.deckBase, decked * (1.0 - smoothstep(-0.6, 0.6, c.low)) * (1.0 - stormy));
-
-        // The bulk of the cloud shades a point, not the density right at it, or every faint edge would glow.
-        float bulk = mix(0.7 * WaterExtinction, IceExtinction, s.ice);
-        float above = max(roof - height, 0.0) + 1.0;
-        float below = max(height - bed, 0.0) + 1.0;
-        float far = s.rain > 0.0 ? 0.0 : smoothstep(60.0, 300.0, footprint);
-
-        // Droplets absorb next to nothing, so what light the sky does not bring to a point the ground does, each by how little cloud is in its way (Eddington). Heaps are open at their sides and hold less back; the constants fit path-traced clouds.
-        float open = mix(c.cumuliform * (1.0 - decked), 1.0, stormy);
-        float held = mix(0.25, 0.02, open) * mix(bulk * (above + below), 1.1 * s.thickness, far) / (above + below);
-        float fromSky = (1.0 + held * below) / (2.0 + held * (above + below));
-        fromSky = clamp(0.5 + (fromSky - 0.5) * mix(1.0, 1.5, open), 0.03, 0.97);
-
-        // A low sun's light goes less deep than the sky's, and comes in by the sides of heaps.
-        float depthShare = (2.0 + 3.0 * sunUp) / 4.0;
-        float fromSun = mix(fromSky * depthShare, 1.0 - (1.0 - fromSky) * depthShare, 1.0 / (1.0 + held * above));
-        // Other clouds in the way cast their shade.
-        float diffused = (sunUp * fromSun + open * sunSide * (0.08 * fromSky + 0.12 / (1.0 + 0.1125 * towards))) / PI * facing / (1.0 + 0.1125 * beyond);
-
-        // At the thin skin there is little scattered light, though from afar the skin is too thin to see.
-        float interior = s.rain > 0.0 ? 0.25 : mix(0.3, 1.0, max(smoothstep(0.0, 0.55, s.depth), smoothstep(30.0, 250.0, footprint)));
-        float direct = 0.5 * peak * exp(-towards) + 0.05 * interior * LobePhase(mu, s.ice) * exp(-0.5 * towards);
-
-        vec3 source = sun * (direct + diffused) + sky / PI * fromSky + ground / PI * (1.0 - fromSky);
-        source += LightningGlowAt(world) + PointLight(world, s.rain > 0.0 ? s.extinction : bulk);
-
-        float clear = exp(-s.extinction * stride);
-        float share = transmittance * (1.0 - clear);
-
-        light += share * source;
-        middle += share * here;
-        weights += share;
-        transmittance *= clear;
-
-        t += stride;
-        clearTo = t;
+        furthest = falling > 0.0 ? min(furthest, max(0.1 * t, 300.0)) : furthest;
+        t += clamp(s.room, least, max(furthest, least));
 
     }
+
+    Settle(seen, 0.0);
+
+    if (seen.transmittance > Opaque) {
+
+        if (!above) {
+
+            sheet = SheetAlong(ray, sheetRadius, end, mu, peak, above);
+            seen.sheet = sheet.distance;
+            seen.sheetClear = sheet.clear;
+
+        }
+
+        PassSheet(seen, 1e11);
+
+    }
+
+    vec3 light = vec3(0.0);
+    Air air = Air(vec3(0.0), vec3(0.0), vec3(0.0), -1e9, 0.0);
+
+    for (int i = 0; i < placeCount; i++) {
+
+        light += places[i].y * Shade(ray, air, places[i], placeNoise[i], mu, peak);
+
+    }
+
+    if (seen.rain > 1e-4) {
+
+        light += seen.rain * ShadeRain(ray, air, seen.rainMiddle / seen.rain, mu);
+
+    }
+
+    float transmittance = seen.transmittance;
+    float weights = seen.weight;
+    float middle = seen.middle;
+    float front = seen.front;
+    float veil = seen.veil;
 
     if (transmittance <= Opaque) {
 
@@ -802,19 +856,16 @@ void main() {
         weights /= 1.0 - transmittance;
         transmittance = 0.0;
 
-    } else if (sheetPending) {
-
-        veil = transmittance * (1.0 - sheetClear);
-        transmittance *= sheetClear;
-
     }
 
     if (weights + veil < 1e-4) {
 
         // Clear air still moves as the clouds beside it do, or their edges would trail.
+        float near;
+        float far;
         float shell = RaySphere(ray.origin, direction, sea + 2500.0, near, far) && far > 0.0 ? (near > 0.0 ? near : far) : max(-dot(ray.origin, direction), 1000.0);
 
-        Store(texel, vec4(0.0, 0.0, 0.0, 1.0), min(shell, max(end, 1000.0)), 1e9);
+        Store(texel, direction, vec4(0.0, 0.0, 0.0, 1.0), min(shell, max(end, 1000.0)), 1e9);
 
         return;
 
@@ -823,14 +874,14 @@ void main() {
     // Hazed at the distance of whichever shows most: a plain mean would lay the haze of a sheet hundreds of kilometres off over cloud close by.
     float sheetShare = veil * veil / (veil * veil + weights * weights);
 
-    middle = weights > 0.0 ? middle / weights : sheetDistance;
-    middle = veil > 0.0 ? exp(mix(log(max(middle, 1.0)), log(sheetDistance), sheetShare)) : middle;
+    middle = weights > 0.0 ? middle / weights : sheet.distance;
+    middle = veil > 0.0 ? exp(mix(log(max(middle, 1.0)), log(sheet.distance), sheetShare)) : middle;
 
-    light += veil > 0.0 ? sheetLight * veil / max(1.0 - sheetClear, 1e-4) : vec3(0.0);
+    light += sheet.light * veil;
     light = ApplyAerialPerspective(light, camera + direction * middle, pixel, min(weights + veil, 1.0), false);
-    front = veil > 0.0 ? min(front, sheetDistance) : front;
+    front = veil > 0.0 ? min(front, sheet.distance) : front;
 
     // A flash close by would overflow the target, and the resolve would make a hole of it.
-    Store(texel, vec4(min(Expose(light), vec3(1000.0)), transmittance), middle, front);
+    Store(texel, direction, vec4(min(Expose(light), vec3(1000.0)), transmittance), middle, front);
 
 }

@@ -50,6 +50,11 @@ public sealed class WeatherSimulation : IDisposable {
 
     private const int StepsPerSubmit = 48;
 
+    // Patterns in the clouds: two for the lower ones and two for the ice above, each pair taking turns. A pattern lasts so many steps from one renewal to the next.
+    public const int PatternCount = 4;
+
+    private const int PatternSteps = 144;
+
     private const double Day = 86400;
 
     private readonly DeviceEx _device;
@@ -61,31 +66,28 @@ public sealed class WeatherSimulation : IDisposable {
     private readonly double _offset;
 
     private readonly CubeTexture _climate;
-    private readonly CubeTexture[] _lower = new CubeTexture[3];
-    private readonly CubeTexture[] _upper = new CubeTexture[3];
-    private readonly CubeTexture[] _mass = new CubeTexture[3];
-    private readonly CubeTexture[] _moisture = new CubeTexture[3];
+    private readonly CubeTexture[] _lower = new CubeTexture[2];
+    private readonly CubeTexture[] _upper = new CubeTexture[2];
+    private readonly CubeTexture[] _mass = new CubeTexture[2];
+    private readonly CubeTexture[] _moisture = new CubeTexture[2];
+    private readonly CubeTexture[] _patterns = new CubeTexture[2 * PatternCount];
 
     private readonly BufferEx _storms;
 
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkDescriptorPool _pool;
 
-    // From state k: into the guess, from there into the other state, and within state k itself.
-    private readonly VkDescriptorSet[] _guessSets = new VkDescriptorSet[2];
-    private readonly VkDescriptorSet[] _correctSets = new VkDescriptorSet[2];
+    // From state k into the other, and within state k itself.
+    private readonly VkDescriptorSet[] _stepSets = new VkDescriptorSet[2];
     private readonly VkDescriptorSet[] _waveSets = new VkDescriptorSet[2];
 
     private readonly ComputeKernel _seedKernel;
-    private readonly ComputeKernel _advect;
     private readonly ComputeKernel _force;
     private readonly ComputeKernel _push;
     private readonly ComputeKernel _spread;
-    private readonly ComputeKernel _carry;
     private readonly ComputeKernel _rain;
+    private readonly ComputeKernel _drift;
     private readonly ComputeKernel _stormKernel;
-
-    private const int Guess = 2;
 
     private double _epoch;
     private long _steps;
@@ -114,12 +116,18 @@ public sealed class WeatherSimulation : IDisposable {
 
         _climate = new CubeTexture(device, "SurfaceClimate", VkFormat.R16G16B16A16SFloat, ClimateSize);
 
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < 2; i++) {
 
             _lower[i] = new CubeTexture(device, $"LowerWind{i}", VkFormat.R32G32B32A32SFloat, AirSize);
             _upper[i] = new CubeTexture(device, $"UpperWind{i}", VkFormat.R32G32B32A32SFloat, AirSize);
-            _mass[i] = new CubeTexture(device, $"LayerMass{i}", VkFormat.R32G32SFloat, AirSize);
+            _mass[i] = new CubeTexture(device, $"LayerMass{i}", VkFormat.R32G32B32A32SFloat, AirSize);
             _moisture[i] = new CubeTexture(device, $"Moisture{i}", VkFormat.R16G16B16A16SFloat, MoistureSize);
+
+        }
+
+        for (var i = 0; i < _patterns.Length; i++) {
+
+            _patterns[i] = new CubeTexture(device, $"CloudPattern{i}", VkFormat.R16G16B16A16SFloat, AirSize);
 
         }
 
@@ -132,36 +140,37 @@ public sealed class WeatherSimulation : IDisposable {
 
         });
 
-        Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[14];
+        Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[12];
 
-        for (var i = 0; i < bindings.Length; i++) {
+        for (var i = 0; i < 10; i++) {
 
-            bindings[i] = Descriptors.Binding(i, i < 9 ? VkDescriptorType.CombinedImageSampler : i < 13 ? VkDescriptorType.StorageImage : VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit);
+            bindings[i] = Descriptors.Binding(i, i < 5 ? VkDescriptorType.CombinedImageSampler : i < 9 ? VkDescriptorType.StorageImage : VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit);
 
         }
 
+        bindings[10] = Descriptors.Binding(10, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit, PatternCount);
+        bindings[11] = Descriptors.Binding(11, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit, PatternCount);
+
         _setLayout = Descriptors.CreateLayout(device, bindings);
-        _pool = Descriptors.CreatePool(device, 6, [
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 54 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 24 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 6 },
+        _pool = Descriptors.CreatePool(device, 4, [
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 * (5 + PatternCount) },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 4 * (4 + PatternCount) },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 4 },
         ]);
 
         for (var k = 0; k < 2; k++) {
 
-            _guessSets[k] = CreateSet(k, Guess);
-            _correctSets[k] = CreateSet(k, 1 - k);
+            _stepSets[k] = CreateSet(k, 1 - k);
             _waveSets[k] = CreateSet(k, k);
 
         }
 
         _seedKernel = Kernel(shaders, "weather_seed.comp");
-        _advect = Kernel(shaders, "weather_advect.comp");
         _force = Kernel(shaders, "weather_force.comp");
         _push = Kernel(shaders, "weather_push.comp");
         _spread = Kernel(shaders, "weather_spread.comp");
-        _carry = Kernel(shaders, "weather_carry.comp");
         _rain = Kernel(shaders, "weather_rain.comp");
+        _drift = Kernel(shaders, "weather_drift.comp");
         _stormKernel = Kernel(shaders, "weather_storms.comp");
 
         UploadClimate(uploader);
@@ -185,6 +194,7 @@ public sealed class WeatherSimulation : IDisposable {
     public CubeTexture Upper(int state) => _upper[state];
     public CubeTexture Mass(int state) => _mass[state];
     public CubeTexture Moisture(int state) => _moisture[state];
+    public CubeTexture Pattern(int state, int index) => _patterns[state * PatternCount + index];
 
     public VkBuffer Storms => _storms.VkBuffer;
 
@@ -199,7 +209,7 @@ public sealed class WeatherSimulation : IDisposable {
 
         var cmd = uploader.Commands;
 
-        foreach (var texture in (ReadOnlySpan<CubeTexture>)[.. _lower, .. _upper, .. _mass, .. _moisture]) {
+        foreach (var texture in (ReadOnlySpan<CubeTexture>)[.. _lower, .. _upper, .. _mass, .. _moisture, .. _patterns]) {
 
             texture.Prepare(cmd);
 
@@ -218,7 +228,8 @@ public sealed class WeatherSimulation : IDisposable {
 
             for (var i = 0; i < StepsPerSubmit && Time < time; i++) {
 
-                Step(uploader.Commands);
+                // Patterns remember nothing from before they were last renewed.
+                Step(uploader.Commands, Time > time - (PatternSteps + 2) * StepSeconds);
 
             }
 
@@ -230,14 +241,36 @@ public sealed class WeatherSimulation : IDisposable {
 
     }
 
-    public void Step(CommandBuffer cmd) {
+    // How many steps bring it past a time, and which state is then the newest.
+    public int StepsTo(double time, int most) => (int)Math.Clamp(Math.Ceiling((time - Time) / StepSeconds), 0, most);
 
-        Run(cmd, _advect, _guessSets[Current], AirSize);
-        Run(cmd, _carry, _guessSets[Current], MoistureSize);
-        Barriers.ComputeToShaders(cmd);
+    // How the patterns stand after some more steps at a time before the last of them: x the share of the second state in what lies between the two, yz how much of each of a pair shows, so that together they vary as much as one alone, w the age of the first as a share of its life.
+    public float4 Patterns(double time, int steps) {
 
-        Run(cmd, _force, _correctSets[Current], AirSize);
-        Run(cmd, _rain, _correctSets[Current], MoistureSize);
+        var share = Math.Clamp((time - Time) / StepSeconds - steps + 1, 0, 1);
+        var age = (_steps + steps - 1 + share) % PatternSteps / PatternSteps;
+        var first = Shown(age);
+        var second = Shown((age + 0.5) % 1);
+        var both = Math.Sqrt(first * first + second * second);
+
+        return new float4((float)((Current + steps) % 2 == 1 ? share : 1 - share), (float)(first / both), (float)(second / both), (float)age);
+
+        // None of it for the step in which it is renewed.
+        static double Shown(double age) => Math.Max(1 - Math.Abs(2 * age - 1) - 2.0 / PatternSteps, 0);
+
+    }
+
+    public void Step(CommandBuffer cmd, bool drawn = true) {
+
+        Run(cmd, _force, _stepSets[Current], AirSize);
+        Run(cmd, _rain, _stepSets[Current], MoistureSize);
+
+        if (drawn) {
+
+            Run(cmd, _drift, _stepSets[Current], AirSize);
+
+        }
+
         Barriers.ComputeToShaders(cmd);
 
         Current = 1 - Current;
@@ -291,7 +324,7 @@ public sealed class WeatherSimulation : IDisposable {
 
         var set = Descriptors.Allocate(_device, _pool, _setLayout);
 
-        ReadOnlySpan<CubeTexture> sampled = [_climate, _lower[source], _upper[source], _mass[source], _moisture[source], _lower[Guess], _upper[Guess], _mass[Guess], _moisture[Guess]];
+        ReadOnlySpan<CubeTexture> sampled = [_climate, _lower[source], _upper[source], _mass[source], _moisture[source]];
 
         for (var i = 0; i < sampled.Length; i++) {
 
@@ -299,11 +332,18 @@ public sealed class WeatherSimulation : IDisposable {
 
         }
 
-        Descriptors.WriteStorageImage(_device, set, 9, _lower[target].Layers);
-        Descriptors.WriteStorageImage(_device, set, 10, _upper[target].Layers);
-        Descriptors.WriteStorageImage(_device, set, 11, _mass[target].Layers);
-        Descriptors.WriteStorageImage(_device, set, 12, _moisture[target].Layers);
-        Descriptors.WriteStorageBuffer(_device, set, 13, _storms.VkBuffer, StormBytes);
+        Descriptors.WriteStorageImage(_device, set, 5, _lower[target].Layers);
+        Descriptors.WriteStorageImage(_device, set, 6, _upper[target].Layers);
+        Descriptors.WriteStorageImage(_device, set, 7, _mass[target].Layers);
+        Descriptors.WriteStorageImage(_device, set, 8, _moisture[target].Layers);
+        Descriptors.WriteStorageBuffer(_device, set, 9, _storms.VkBuffer, StormBytes);
+
+        for (var i = 0; i < PatternCount; i++) {
+
+            Descriptors.WriteImage(_device, set, 10, Pattern(source, i).View, Sampler, VkImageLayout.General, i);
+            Descriptors.WriteStorageImage(_device, set, 11, Pattern(target, i).Layers, i);
+
+        }
 
         return set;
 
@@ -355,20 +395,16 @@ public sealed class WeatherSimulation : IDisposable {
     public void Dispose() {
 
         _seedKernel.Dispose();
-        _advect.Dispose();
         _force.Dispose();
         _push.Dispose();
         _spread.Dispose();
-        _carry.Dispose();
         _rain.Dispose();
+        _drift.Dispose();
         _stormKernel.Dispose();
 
-        for (var i = 0; i < 3; i++) {
+        foreach (var texture in (ReadOnlySpan<CubeTexture>)[.. _lower, .. _upper, .. _mass, .. _moisture, .. _patterns]) {
 
-            _lower[i].Dispose();
-            _upper[i].Dispose();
-            _mass[i].Dispose();
-            _moisture[i].Dispose();
+            texture.Dispose();
 
         }
 

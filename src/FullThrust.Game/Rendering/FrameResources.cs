@@ -136,6 +136,14 @@ public struct FrameUniforms {
     public float4 GroundMapEast;
     public float4 GroundMapNorth;
 
+    // The face of a cube the maps of cloud_maps.glsl lie along: see CloudGrid.
+    public float4 CloudGridEast;
+    public float4 CloudGridNorth;
+    public float4 CloudGridUp;
+
+    // How the patterns winds draw in the clouds are read: see WeatherSimulation.Patterns.
+    public float4 CloudPatterns;
+
 }
 
 [InlineArray(ExhaustSystem.MaxColumnMotions * 4)]
@@ -221,19 +229,46 @@ public static class GlobalBindings {
     public const int SurfaceHaze = 28;
     public const int SurfaceHazeTransmittance = 29;
 
-    // What the clouds do to the light over the ground round the eye: Rendering/Weather/WeatherRenderer.cs, sky_cover.glsl.
+    // What the clouds do to the light over the ground round the eye: Rendering/Clouds/SkyCover.cs, sky_cover.glsl.
     public const int SkyCover = 30;
 
     // The sea bed round the camera: Rendering/Ocean/OceanBathymetry.cs, swash.glsl.
     public const int OceanBed = 31;
 
+    // Columns of cloud round the eye and over the rest of the globe: Rendering/Clouds/CloudColumns.cs, cloud_maps.glsl.
+    public const int CloudColumns = 32;
+    public const int CloudBounds = 33;
+    public const int CloudGlobe = 34;
+    public const int CloudGlobeShape = 35;
+
+    // Light within the clouds: Rendering/Clouds/CloudLight.cs, cloud_light.glsl.
+    public const int CloudExtinction = 36;
+    public const int CloudLight = 37;
+    public const int CloudFlow = 38;
+
+    // How winds have drawn the clouds out, for the lower ones and for the ice aloft: Rendering/Weather/WeatherSimulation.cs, cloud_patterns.glsl.
+    public const int CloudPatterns = 39;
+    public const int CloudPatternsAloft = 40;
+
+    // The noise that shapes single clouds: Rendering/Clouds/CloudNoise.cs, cloud_shapes.comp, clouds.glsl.
+    public const int CloudShapes = 41;
+
+    // What shapes the columns of cloud: beside CloudColumns.
+    public const int CloudForms = 42;
+
+    // CloudDistance as the frame before left it, for what is drawn ahead of the clouds: common.glsl.
+    public const int PastCloudDistance = 43;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 32;
+    public const int Count = 44;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
+    // Images under one binding, which only compute shaders read where there is more than one.
+    public static int Elements(int binding) => binding is CloudPatterns or CloudPatternsAloft ? 4 : 1;
+
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 32;
+    public const int Weather = 44;
 
 }
 
@@ -260,13 +295,16 @@ public sealed class FrameResources : IDisposable {
         Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[GlobalBindings.Count + 1];
 
         var blocks = 0;
+        var images = 0;
 
         for (var i = 0; i < GlobalBindings.Count; i++) {
 
             var block = GlobalBindings.IsUniformBlock(i);
+            var elements = GlobalBindings.Elements(i);
 
-            bindings[i] = Descriptors.Binding(i, block ? VkDescriptorType.UniformBuffer : VkDescriptorType.CombinedImageSampler, AllStages);
+            bindings[i] = Descriptors.Binding(i, block ? VkDescriptorType.UniformBuffer : VkDescriptorType.CombinedImageSampler, elements > 1 ? VkShaderStageFlags.ComputeBit : AllStages, elements);
             blocks += block ? 1 : 0;
+            images += block ? 0 : elements;
 
         }
 
@@ -277,7 +315,7 @@ public sealed class FrameResources : IDisposable {
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = Renderer.FramesInFlight * blocks },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * (GlobalBindings.Count - blocks) },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * images },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
@@ -335,15 +373,18 @@ public sealed class FrameResources : IDisposable {
     }
 
     // Not per frame: call at load or on resize, while no frame that uses the sets is in flight.
-    public void WriteImage(int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal) {
+    public void WriteImage(int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal, int element = 0) {
 
         foreach (var set in _sets) {
 
-            Descriptors.WriteImage(_device, set, binding, view, sampler, layout);
+            Descriptors.WriteImage(_device, set, binding, view, sampler, layout, element);
 
         }
 
     }
+
+    // One image per frame in flight, written at load like WriteImage.
+    public void WriteImage(int frameIndex, int binding, VkImageView view, VkSampler sampler, VkImageLayout layout) => Descriptors.WriteImage(_device, _sets[frameIndex], binding, view, sampler, layout);
 
     // One buffer per frame in flight, written at load like WriteImage.
     public void WriteStorageBuffer(int frameIndex, int binding, VkBuffer buffer, ByteSize size) => Descriptors.WriteStorageBuffer(_device, _sets[frameIndex], binding, buffer, size);

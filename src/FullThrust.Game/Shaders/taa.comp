@@ -209,7 +209,7 @@ void main() {
 
         for (int x = -1; x <= 1; x++) {
 
-            vec2 seen = texelFetch(cloudDistance, clamp(march + ivec2(x, y), ivec2(0), marchSize - 1), 0).rg;
+            vec2 seen = CloudSeen(march + ivec2(x, y)).xy;
             float tent = (2.0 - abs(float(x))) * (2.0 - abs(float(y)));
             float share = tent * (1.0 - seen.y);
 

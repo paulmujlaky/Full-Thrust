@@ -1,0 +1,42 @@
+#version 450
+
+#include "common.glsl"
+#include "clouds.glsl"
+#include "cloud_maps.glsl"
+#include "cloud_light.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 5) in;
+
+layout(set = 1, binding = 0, rg16f) uniform writeonly image3D extinctionTarget;
+
+layout(push_constant) uniform Push {
+
+    // x which box, y the first row refreshed this frame.
+    ivec4 strip;
+
+} pc;
+
+// How thick the cloud is in each voxel of a strip of one box.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID) + ivec3(0, pc.strip.y, 0);
+    int box = pc.strip.x;
+
+    if (any(greaterThanEqual(texel, ivec3(LightVoxels, LightVoxels, LightSlices)))) {
+
+        return;
+
+    }
+
+    float spacing = LightWidth(box) / LightVoxels;
+    float height = SliceHeight((float(texel.z) + 0.5) / LightSlices);
+    vec3 p = GridDirection(GridTexelPlace(texel.xy, LightVoxels, spacing)) * (frame.cloudWeather.z + height);
+
+    // Smooth enough that no voxel shows between its neighbours.
+    CloudColumn c = ReadColumn(SpotAt(p, 2.0 * spacing), true);
+
+    CloudSample s = CloudAt(c, QuaternionRotate(frame.cloudDomain, p), height, spacing, 0.0, 2.0 * spacing, false);
+
+    imageStore(extinctionTarget, texel + ivec3(0, 0, box * int(LightSlices)), vec4(s.extinction, s.filled, 0.0, 0.0));
+
+}

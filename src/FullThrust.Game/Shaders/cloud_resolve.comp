@@ -1,76 +1,24 @@
 #version 450
 
 #include "common.glsl"
+#include "cloud_history.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 1, binding = 0) uniform sampler2D marched;
-layout(set = 1, binding = 1) uniform sampler2D marchedDistance;
-layout(set = 1, binding = 2) uniform sampler2D history;
+
+// r metres to the middle of what each ray saw, g to its front, b how far the past could be trusted there.
+layout(set = 1, binding = 1) uniform sampler2D marchedSeen;
+
+// By how much each ray differed from the past, squeezed.
+layout(set = 1, binding = 2) uniform sampler2D marchedNews;
 
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D resolved;
 
-// r metres to the middle of the cloud, g transmittance, b metres to its front.
-layout(set = 1, binding = 4, rgba32f) uniform writeonly image2D resolvedDistance;
+// As pastSeen, for the next frame here and for everything else.
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D resolvedSeen;
 
-// r how far off the clouds of each texel were, g how many rays its colour has gathered, last frame and this one.
-layout(set = 1, binding = 5) uniform sampler2D pastReach;
-layout(set = 1, binding = 6, rg32f) uniform writeonly image2D reach;
-
-// Mirrors ResolvePush in Rendering/Clouds/CloudRenderer.cs.
-layout(push_constant) uniform Push {
-
-    // xy which of the four texels under each ray it went through, z 1 when there is a history.
-    ivec4 march;
-
-    // x this frame's exposure over the last one's.
-    vec4 exposure;
-
-} pc;
-
-// Bright rims are averaged in a squeezed scale, so that one ray through a gap does not outshine its neighbours for frames.
-vec4 Squeeze(vec4 c) {
-
-    return vec4(c.rgb / (1.0 + max(c.r, max(c.g, c.b))), c.a);
-
-}
-
-vec4 Unsqueeze(vec4 c) {
-
-    return vec4(c.rgb / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3), c.a);
-
-}
-
-// Catmull-Rom through nine bilinear taps, without which cloud would blur a little more with every frame it moves.
-vec4 SampleHistory(vec2 uv) {
-
-    vec2 size = vec2(textureSize(history, 0));
-    vec2 position = uv * size;
-    vec2 centre = floor(position - 0.5) + 0.5;
-    vec2 f = position - centre;
-
-    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3 = f * f * (-0.5 + 0.5 * f);
-    vec2 w12 = w1 + w2;
-
-    vec2 at0 = (centre - 1.0) / size;
-    vec2 at12 = (centre + w2 / w12) / size;
-    vec2 at3 = (centre + 2.0) / size;
-
-    vec4 sum = textureLod(history, at12, 0.0) * (w12.x * w12.y);
-
-    sum += textureLod(history, vec2(at0.x, at12.y), 0.0) * (w0.x * w12.y);
-    sum += textureLod(history, vec2(at3.x, at12.y), 0.0) * (w3.x * w12.y);
-    sum += textureLod(history, vec2(at12.x, at0.y), 0.0) * (w12.x * w0.y);
-    sum += textureLod(history, vec2(at12.x, at3.y), 0.0) * (w12.x * w3.y);
-
-    return max(sum / ((w12.x + w0.x + w3.x) * w12.y + w12.x * (w0.y + w3.y)), vec4(0.0));
-
-}
-
-// Each frame a quarter of the texels get a ray of their own. The rest are read from round about them, and every texel from where its cloud stood last frame.
+// Rays go through one texel in each block of them a frame. That texel takes what its ray saw; the others keep what they held where it stood last frame, put right by as much as the rays round them found it changed. So a still sky settles to one ray for each texel and then stands still, with nothing blurred.
 void main() {
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
@@ -82,56 +30,52 @@ void main() {
 
     }
 
+    int across = pc.grid.z;
     ivec2 rays = textureSize(marched, 0);
-    ivec2 centre = texel / 2;
+    ivec2 corner = ivec2(floor(vec2(texel - pc.grid.xy) / float(across)));
 
-    vec4 sum = vec4(0.0);
-    vec4 mean = vec4(0.0);
-    vec4 squares = vec4(0.0);
-    float spread = 0.0;
+    vec4 now = vec4(0.0);
+    vec4 news = vec4(0.0);
     float total = 0.0;
+    float heard = 0.0;
 
-    float middle = 0.0;
-    float weights = 0.0;
-    float front = 1e9;
-    float clearDistance = 0.0;
-    float nearest = 1e9;
+    // The ray that passed closest.
+    float closest = 1e9;
+    vec4 ownColour = vec4(0.0);
+    vec4 ownNews = vec4(0.0);
+    vec4 ownSeen = vec4(0.0);
 
-    // A texel with a ray of its own needs little from its neighbours.
-    float falloff = texel == centre * 2 + pc.march.xy ? -1.0 : -0.75;
+    float nearDistance = 1e9;
+    float farDistance = 0.0;
 
-    for (int y = -1; y <= 1; y++) {
+    for (int y = 0; y <= 1; y++) {
 
-        for (int x = -1; x <= 1; x++) {
+        for (int x = 0; x <= 1; x++) {
 
-            ivec2 tap = clamp(centre + ivec2(x, y), ivec2(0), rays - 1);
+            ivec2 tap = clamp(corner + ivec2(x, y), ivec2(0), rays - 1);
+            vec2 offset = vec2(tap * across + pc.grid.xy - texel);
+            vec2 tent = max(1.0 - abs(offset) / float(across), 1e-2);
+            float w = tent.x * tent.y;
+
             vec4 colour = Squeeze(texelFetch(marched, tap, 0));
-            vec2 seen = texelFetch(marchedDistance, tap, 0).rg;
-            vec2 offset = vec2(tap * 2 + pc.march.xy - texel);
+            vec4 seen = texelFetch(marchedSeen, tap, 0);
+            vec4 told = texelFetch(marchedNews, tap, 0);
             float squared = dot(offset, offset);
-            float w = exp(falloff * squared);
 
-            sum += colour * w;
+            now += colour * w;
             total += w;
+            news += told * (w * seen.b);
+            heard += w * seen.b;
 
-            // Weighed by distance from this very texel, or the bounds would jump from one ray to the next and draw their squares along every edge.
-            float near = exp(-0.3 * squared);
+            nearDistance = colour.a < 0.97 ? min(nearDistance, seen.r) : nearDistance;
+            farDistance = max(farDistance, seen.r);
 
-            mean += colour * near;
-            squares += colour * colour * near;
-            spread += near;
+            if (squared < closest) {
 
-            // An edge moves as the nearer cloud does.
-            float opacity = (1.0 - colour.a) * (0.05 + near) * 1e8 / max(seen.x * seen.x, 1e4);
-
-            middle += seen.x * opacity;
-            weights += opacity;
-            front = min(front, squared < 5.0 ? seen.y : 1e9);
-
-            if (squared < nearest) {
-
-                nearest = squared;
-                clearDistance = seen.x;
+                closest = squared;
+                ownColour = colour;
+                ownNews = told;
+                ownSeen = seen;
 
             }
 
@@ -139,73 +83,106 @@ void main() {
 
     }
 
-    vec4 now = sum / total;
+    now /= total;
+    nearDistance = min(nearDistance, farDistance);
 
-    mean /= spread;
-    squares /= spread;
-
-    float distance = weights > 0.0 && mean.a < 0.999 ? middle / weights : clearDistance;
+    vec4 result = now;
+    vec2 seen = ownSeen.rg;
+    float gathered = 0.0;
 
     vec2 uv = (vec2(texel) + 0.5) * VolumeScale() * frame.viewport.zw;
-    vec4 result = now;
-    float gathered = 1.0;
+    vec3 direction = ViewDirection(uv * 2.0 - 1.0 + frame.jitter.xy);
+    Past clear = PastOf(direction, ownSeen.r);
 
-    if (pc.march.z > 0) {
+    // Where neither the rays nor the past hold any cloud, there is nothing more to work out.
+    if (pc.grid.w > 0 && now.a > 0.9999 && clear.shown && all(greaterThan(textureGather(pastSeen, clear.uv, 1), vec4(0.9999)))) {
 
-        vec3 world = frame.cameraPosition.xyz + ViewDirection(uv * 2.0 - 1.0 + frame.jitter.xy) * distance;
-        int body = int(frame.volumeBody.x);
-        vec4 clip = frame.previousViewProjection * vec4(body >= 0 ? PreviousCloudPosition(body, world) : world, 1.0);
-        vec2 before = clip.xy / clip.w * 0.5 + 0.5;
+        gathered = textureLod(pastSeen, clear.uv, 0.0).a;
 
-        if (clip.w > 0.0 && all(greaterThan(before, vec2(0.0))) && all(lessThan(before, vec2(1.0)))) {
+    } else if (pc.grid.w > 0) {
 
-            vec4 past = SampleHistory(before * frame.viewport.xy / (VolumeScale() * vec2(size)));
+        // This texel may show the nearest cloud the rays round it saw, something between them that only the past knows of, or the furthest; whichever stood where it would have.
+        float distance = closest < 0.5 ? ownSeen.r : nearDistance;
+        Past past = PastOf(direction, distance);
+        Past first = past;
+        float kin = KinTo(past);
 
-            past = Squeeze(vec4(past.rgb * pc.exposure.x, past.a));
+        if (kin < 0.5 && past.shown) {
 
-            float speed = length((before - uv) * vec2(size));
+            float other = textureLod(pastSeen, past.uv, 0.0).r * 1000.0 * distance / max(past.distance, 1.0);
+            Past second = PastOf(direction, other);
+            float trust = KinTo(second);
 
-            // Held within what this frame's rays round it saw, give or take their scatter.
-            vec4 scatter = sqrt(max(squares - mean * mean, vec4(0.0))) * mix(3.0, 1.25, smoothstep(0.1, 1.5, speed)) + 0.0015;
-            vec4 held = clamp(past, max(mean - scatter, vec4(0.0)), mean + scatter);
-            vec4 strayed = abs(past - held) / scatter;
+            if (trust > kin) {
 
-            past = held;
+                past = second;
+                distance = other;
+                kin = trust;
 
-            float moving = smoothstep(0.3, 4.0, speed);
+            }
 
-            // A ray counts most in the texel it went through, but evenly on the move, or the texels it visits would stand out as dots.
-            float counts = mix(nearest < 0.5 ? 1.0 : 0.3, 0.6, moving);
+        }
 
-            // Cloud that was much nearer or further off than what is here now has moved away and bared it.
-            vec2 from = before * frame.viewport.xy / (VolumeScale() * vec2(size));
-            vec4 depths = textureGather(pastReach, from);
-            vec4 apart = abs(log2(max(depths, 1.0) / max(distance, 1.0)));
-            float closest = max(min(min(depths.x, depths.y), min(depths.z, depths.w)), 1.0);
-            float bared = smoothstep(0.3, 0.8, min(min(apart.x, apart.y), min(apart.z, apart.w))) * smoothstep(0.3, 1.5, speed * max(distance / closest, 1.0));
+        if (kin < 0.5 && farDistance > 1.1 * nearDistance) {
 
-            // A past that had to be pulled back is of something else, and what is newly seen settles as fast as rays come in.
-            float doubt = smoothstep(1.0, 3.0, max(max(strayed.r, strayed.g), max(strayed.b, strayed.a)));
+            Past third = PastOf(direction, farDistance);
+            float trust = KinTo(third);
 
-            gathered = min(textureLod(pastReach, from, 0.0).g, mix(12.0, 4.0, moving));
-            gathered = mix(gathered, min(gathered, 2.0), doubt) * (1.0 - bared);
+            if (trust > kin) {
 
-            float fresh = counts / (gathered + counts);
+                past = third;
+                distance = farDistance;
+                kin = trust;
 
-            gathered += counts;
+            }
+
+        }
+
+        float speed = length(past.uv * vec2(size) - vec2(texel) - 0.5);
+
+        // Seen from an eye that stands still, nothing parts from what lies behind it.
+        kin = first.shown ? max(kin, 1.0 - smoothstep(0.05, 0.3, length(first.uv * vec2(size) - vec2(texel) - 0.5))) : kin;
+
+        if (kin > 0.0 && past.shown) {
+
+            vec4 held = SampleHistory(past.uv);
+            vec4 before = textureLod(pastSeen, past.uv, 0.0);
+
+            gathered = before.a * kin;
+
+            float moving = smoothstep(0.3, 3.0, speed);
+            float young = 1.0 - smoothstep(0.3, 2.0, gathered);
 
             // The faster the weather runs, the less the past can say.
-            fresh = mix(fresh, max(fresh, 0.5), clamp(frame.cloudShell.w > 0.0 ? weather.clock.w / 40.0 : 0.0, 0.0, 1.0));
+            float hurry = frame.cloudShell.w > 0.0 ? clamp(weather.clock.w / 40.0, 0.0, 1.0) : 0.0;
 
-            // While little is gathered, each frame is read more softly.
-            result = mix(past, mix(now, mean, max(moving, smoothstep(0.1, 0.5, fresh))), fresh);
+            // What the rays about agree has changed has changed here too, more so while little is known. On the move a texel does not take its own ray outright, or it would stand out as a dot.
+            float spread = mix(mix(0.12, 0.25, moving), 0.5, max(young, hurry));
+            float own = exp(-closest * mix(2.0, 0.7, young)) * mix(1.0, 0.5, moving * (1.0 - young));
+
+            vec4 told = heard > 0.0 ? news / heard * smoothstep(0.0, 0.5, heard / total) : vec4(0.0);
+            vec4 right = closest < 0.5 || ownSeen.b < 0.5 ? ownColour : held + ownNews;
+
+            held = mix(held + told * spread, right, own);
+
+            float trusted = kin * smoothstep(0.0, 0.3, gathered) * (1.0 - 0.5 * hurry);
+
+            result = clamp(mix(now, held, trusted), vec4(0.0), vec4(0.999, 0.999, 0.999, 1.0));
+
+            // Distances go along with what they belong to.
+            if (closest >= 0.5 && kin > 0.5) {
+
+                seen = before.rb * 1000.0 * distance / max(past.distance, 1.0);
+
+            }
 
         }
 
     }
 
+    gathered = min(gathered + exp(-0.7 * closest), 16.0);
+
     imageStore(resolved, texel, Unsqueeze(result));
-    imageStore(resolvedDistance, texel, vec4(distance, result.a, front, 0.0));
-    imageStore(reach, texel, vec4(distance, gathered, 0.0, 0.0));
+    imageStore(resolvedSeen, texel, vec4(min(seen.r * 1e-3, 60000.0), result.a, min(seen.g * 1e-3, 60000.0), gathered));
 
 }

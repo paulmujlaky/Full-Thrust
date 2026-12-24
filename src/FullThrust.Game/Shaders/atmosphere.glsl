@@ -73,7 +73,7 @@ float Humidity(vec3 worldPosition) {
 
     vec3 body = QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz);
     vec4 above = textureLod(weatherMap, body, 0.0);
-    float cover = max(above.r * (1.0 - 0.6 * above.g), above.b);
+    float cover = max(above.r * (1.0 - 0.6 * min(above.g, 1.0)), above.b);
     float moisture = textureLod(surfaceClimate, body, 0.0).a;
     float ground = mix(0.24, 0.62, moisture);
     float climate = clamp(ground + 0.34 * sqrt(cover), 0.16, 0.88);
@@ -932,6 +932,13 @@ bool SurfaceHazeAt(vec2 fragCoord, float distance, out ScatteringResult result) 
         vec2 share = mix(1.0 - f, f, vec2(offset));
         float match = marched > 0.0 ? 1.0 - smoothstep(0.03, 0.08, abs(distance - marched) / marched) : 0.0;
         float w = share.x * share.y * match;
+
+        // Blocks whose ray met nothing hold no transmittance: whatever lies there may not even be a number.
+        if (w <= 0.0) {
+
+            continue;
+
+        }
 
         light += haze.rgb * w;
         transmittance += texelFetch(surfaceHazeTransmittance, texel, 0).rgb * w;

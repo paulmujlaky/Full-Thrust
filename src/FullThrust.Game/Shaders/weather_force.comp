@@ -5,86 +5,36 @@
 // Share of a texel-wide ripple each step rubs out; ten texels across, one lasts a day and a half.
 const float Smoothing = 0.03;
 
-const float CornerSmoothing = 0.05;
-
 const float RadiativeDays = 10.0;
 
 // Upper-layer depth a day's rain of one saturated tropical column builds, in layer depths.
 const float LatentLift = 0.55;
 
-// The guess carried back again shows what interpolation lost; half of it is put back, held within what lay round the departure point.
-vec3 CorrectedWind(samplerCube wind, samplerCube guess, vec3 up, float reach) {
+// What a field carries to a point from where the air there was a step ago, less its ripples a few texels wide: its fourth difference along both axes of the face. That is taken from where the air was, too. Taken from where it now is, it fed every ripple that a jet carries half its length in a step, as jets do at the corners of the cube.
+vec4 Smoothed(samplerCube field, vec3 from, vec3 up, bool vector) {
 
-    vec3 here = textureLod(wind, up, 0.0).xyz;
-    vec3 from = Departure(wind, up, here, pc.planet.z);
-    vec3 ahead = Departure(wind, up, here, -pc.planet.z);
-
-    vec3 guessed = textureLod(guess, up, 0.0).xyz;
-    vec3 returned = Transport(textureLod(guess, ahead, 0.0).xyz, ahead, up);
-
-    vec3 a = EastAt(from) * reach;
-    vec3 b = cross(from, a);
-
-    vec3 low = vec3(1e9);
-    vec3 high = vec3(-1e9);
-
-    for (int i = 0; i < 4; i++) {
-
-        vec3 near = normalize(from + (i < 2 ? a : -a) + ((i & 1) == 0 ? b : -b));
-        vec3 value = Transport(textureLod(wind, near, 0.0).xyz, near, up);
-
-        low = min(low, value);
-        high = max(high, value);
-
-    }
-
-    return clamp(guessed + 0.5 * (here - returned), low, high);
-
-}
-
-float CorrectedMass(samplerCube wind, vec3 up, float reach, int layer) {
-
-    vec3 v = textureLod(wind, up, 0.0).xyz;
-    vec3 from = Departure(wind, up, v, pc.planet.z);
-    vec3 ahead = Departure(wind, up, v, -pc.planet.z);
-
-    vec3 a = EastAt(from) * reach;
-    vec3 b = cross(from, a);
-
-    vec4 near = vec4(
-        textureLod(layerMass, normalize(from + a + b), 0.0)[layer], textureLod(layerMass, normalize(from + a - b), 0.0)[layer],
-        textureLod(layerMass, normalize(from - a + b), 0.0)[layer], textureLod(layerMass, normalize(from - a - b), 0.0)[layer]);
-
-    float corrected = textureLod(massGuess, up, 0.0)[layer] + 0.5 * (textureLod(layerMass, up, 0.0)[layer] - textureLod(massGuess, ahead, 0.0)[layer]);
-
-    return clamp(corrected, min(min(near.x, near.y), min(near.z, near.w)), max(max(near.x, near.y), max(near.z, near.w)));
-
-}
-
-// What to take off a field to rub out ripples a few texels wide: its fourth difference along both axes of the face, and near a corner, where three faces meet at a slant, a little of the second.
-vec4 Ripple(samplerCube field, ivec3 texel, int size, vec3 up, bool vector) {
-
-    vec2 uv = CubeUv(texel.xy, size);
-    float step = 2.0 / float(size);
-    vec4 sum = 12.0 * textureLod(field, up, 0.0);
-    vec4 bend = sum / 3.0;
+    vec2 uv;
+    int face = CubeFace(from, uv);
+    float step = 2.0 / float(textureSize(field, 0).x);
+    vec4 sum = 12.0 * textureLod(field, from, 0.0);
 
     for (int i = 0; i < 8; i++) {
 
         float side = (i & 1) == 0 ? 1.0 : -1.0;
         float far = (i & 2) == 0 ? 1.0 : 2.0;
-        vec3 near = CubeDirection(texel.z, uv + (i < 4 ? vec2(side * far * step, 0.0) : vec2(0.0, side * far * step)));
+        vec3 near = CubeDirection(face, uv + (i < 4 ? vec2(side * far * step, 0.0) : vec2(0.0, side * far * step)));
         vec4 value = textureLod(field, near, 0.0);
 
-        value.xyz = vector ? Transport(value.xyz, near, up) : value.xyz;
+        value.xyz = vector ? Transport(value.xyz, near, from) : value.xyz;
         sum += value * (far > 1.5 ? 1.0 : -4.0);
-        bend -= far > 1.5 ? vec4(0.0) : value;
 
     }
 
-    float corner = smoothstep(0.75, 0.95, min(abs(uv.x), abs(uv.y)));
+    vec4 carried = Carried(field, from) - Smoothing * sum;
 
-    return Smoothing * sum + CornerSmoothing * corner * bend;
+    carried.xyz = vector ? Transport(carried.xyz, from, up) : carried.xyz;
+
+    return carried;
 
 }
 
@@ -100,12 +50,15 @@ void main() {
     }
 
     vec3 up = CubeDirection(texel.z, CubeUv(texel.xy, size));
-    float reach = 1.0 / float(size);
     float dt = pc.planet.z;
 
-    vec3 lower = CorrectedWind(lowerWind, lowerGuess, up, reach) - Ripple(lowerWind, texel, size, up, true).xyz;
-    vec3 upper = CorrectedWind(upperWind, upperGuess, up, reach) - Ripple(upperWind, texel, size, up, true).xyz;
-    vec2 mass = vec2(CorrectedMass(lowerWind, up, reach, 0), CorrectedMass(upperWind, up, reach, 1)) - Ripple(layerMass, texel, size, up, false).xy;
+    // The air carries its momentum and its mass along with it.
+    vec3 low = Departure(lowerWind, up, textureLod(lowerWind, up, 0.0).xyz, dt);
+    vec3 high = Departure(upperWind, up, textureLod(upperWind, up, 0.0).xyz, dt);
+
+    vec3 lower = Smoothed(lowerWind, low, up, true).xyz;
+    vec3 upper = Smoothed(upperWind, high, up, true).xyz;
+    vec2 mass = vec2(Smoothed(layerMass, low, up, false).x, Smoothed(layerMass, high, up, false).y);
 
     vec4 ground = textureLod(surfaceClimate, up, 0.0);
 

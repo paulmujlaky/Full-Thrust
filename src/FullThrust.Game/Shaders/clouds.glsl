@@ -1,15 +1,22 @@
-// One description of every cloud, the same from the pad and from orbit: a column of air read from the weather maps, and the density at a height in it. Needs common.glsl.
+// One description of every cloud, the same from the pad and from orbit: a column of air, and what fills it at each height. The columns come out of the maps in cloud_maps.glsl. Needs common.glsl.
 // Every shape is a potential in standard deviations of the noise that makes it: cloud fills the air where it is above zero, so a column under a cover c is set -probit(c) below, and the share of sky filled comes out as c however coarse the noise is read.
 
-// Metres over which each use of the noise repeats: single clouds, their billows, patches and clusters of clouds, and thunderstorms.
-const float CloudTile = 13000.0;
-const float BillowTile = 1900.0;
-const float CrispTile = 430.0;
+// Metres over which each use of the noise repeats: single clouds, their billows, the lumps on those and the grain of the lumps, clusters and patches of clouds, thunderstorms, and whole fields of either.
+const float CloudTile = 26000.0;
+const float BillowTile = 3800.0;
+const float CrispTile = 860.0;
+const float GrainTile = 200.0;
 const float ClusterTile = 150000.0;
 const float MesoTile = 61000.0;
 const float StormTile = 430000.0;
+const float FieldTile = 1100000.0;
 
 const float CloudNoiseSize = 128.0;
+
+// Smooth waves, rounded heaps and lumps, from cloud_shapes.comp. Standard deviations the range of each spans.
+layout(set = 0, binding = 41) uniform sampler3D cloudShapes;
+
+const float ShapesRange = 8.0;
 
 // Mean and spread of the noise's channels.
 const float ShapeMean = 0.670;
@@ -17,18 +24,47 @@ const float ShapeSpread = 0.0466;
 const float CellMean = 0.478;
 const float CellSpread = 0.119;
 
-// Extinction per metre of dense cloud: 0.3 g of water a cubic metre in 8 micron droplets gives 0.056, and of ice crystals a tenth of a millimetre long.
-const float WaterExtinction = 0.05;
+// Extinction per metre of dense cloud: half a gram of water a cubic metre in 9 micron droplets gives 0.083, and of ice crystals a tenth of a millimetre long.
+const float WaterExtinction = 0.085;
 const float IceExtinction = 0.012;
 
 const float NoCloud = -8.0;
 
+// What a ray takes for its width, in halves of a texel of the resolved image.
+const float RayWidth = 1.3;
+
+// Potentials below which a layer is not worth looking for.
+const float LeastLow = -2.6;
+const float LeastDeck = -1.8;
+const float LeastStorm = -2.5;
+
+// The steepest the base of the clouds slopes across the ground.
+const float BaseSlope = 0.05;
+
+// By how much more the sides of thunderstorms fall away than their potential does on the maps.
+const float TowerSteepness = 4.0;
+
+// How much of a storm's strength still counts where the stratosphere stops it, and the highest that lets any rise, as a share of the height of the tropopause.
+const float CapStrength = 1.6;
+const float HighestStorm = 1.18;
+
+// How much the noise of single clouds counts for in the layered deck. More of it, and from orbit the edges of a deck break up into beads.
+const float DeckGrain = 0.3;
+
+// Share of the depth of low clouds up to which their bases run together.
+const float MergedUpTo = 0.6;
+
+// The steepest a potential climbs along a ray, in standard deviations a metre, where it matters: found by sending rays through the noise, nearly none meets cloud sooner, with what the maps rise by across the ground. The lumps of the noise, which small clouds are made of, climb faster.
+const float NoiseRise = 1.0 / 350.0;
+const float LumpRise = 1.0 / 230.0;
+
 struct CloudColumn {
 
-    // Potentials: low clouds, the layered deck, thunderstorms; and how cumuliform the low clouds are.
+    // Potentials: low clouds, the layered deck, thunderstorms and the anvils they spread; and how cumuliform the low clouds are.
     float low;
     float deck;
     float storm;
+    float anvil;
     float cumuliform;
 
     // Metres above sea level.
@@ -44,28 +80,83 @@ struct CloudColumn {
     float rain;
     float cirrus;
 
-    // Shifts where the noise of single clouds is read, unevenly, so that it never lines up with its own repeats.
-    vec2 shift;
-
-    // The highest and lowest cloud can be.
+    // The highest and lowest any cloud can be.
     float top;
     float bottom;
 
 };
 
+// The noise at a point that shapes the clouds there, in standard deviations.
+struct CloudNoise {
+
+    // Smooth waves, rounded heaps and the lumps upon them.
+    float waves;
+    float heaps;
+    float lumps;
+
+    // What of it is too fine to be seen, which still fills its share of the air.
+    float lost;
+
+};
+
+// How far within the outline of each layer a point lies, in standard deviations: x the low clouds, y the deck, z the storms.
+struct CloudShape {
+
+    vec3 potential;
+
+    // The most it comes to at any height here.
+    vec3 crest;
+
+    // How the potential changes with every metre of height, and how steeply the noise in it may climb along a ray.
+    vec3 steep;
+    vec3 rise;
+
+    // By how much outlines are smeared where the noise is too fine to be seen, and how much further within them the best of the heights that a ray stands for lies.
+    vec3 width;
+    vec3 smear;
+
+    // Share of the water of dense cloud that each layer holds: sheets thin out towards their edges.
+    vec3 body;
+
+    float ice;
+
+    // Metres above sea level of the level base of whichever layer is here, and how far up and down one ray stands for.
+    float bed;
+    float blur;
+
+};
+
+// What clouds make of the air at a point.
+struct Filling {
+
+    // Share of it that they fill as densely as cloud can, on the whole of what a ray stands for.
+    float share;
+
+    // How far they go on above and below, in half widths of the ray: from 1 on all of it meets them there, at -1 none.
+    vec2 reach;
+
+};
+
 struct CloudSample {
 
+    // Standard deviations within the outline of the cloud, negative in the air outside.
+    float inside;
+
+    // Metres a ray may go on from here before it can meet cloud.
+    float room;
+
+    // What a straight ray meets a metre, on the whole, and the share of the air the cloud fills where it is too fine to be seen.
     float extinction;
+    float filled;
 
-    // Share of ice, and how deep in the cloud the point lies: 0 at its skin, 1 well inside, down to -3 in the air outside.
-    float ice;
-    float depth;
+    // How far the cloud goes on above and below, as in Filling.
+    vec2 reach;
 
-    // Rain, not cloud.
-    float rain;
+    // How far billows stand out of the cloud here, or are sunk between others.
+    float relief;
 
-    // Optical depth of the whole layer of cloud here, from its top to its base.
-    float thickness;
+    CloudNoise noise;
+    CloudShape shape;
 
 };
 
@@ -77,18 +168,43 @@ float Probit(float share) {
 
 }
 
-// How much of the noise's spread is left in a mip, squared.
-float SpreadKept(float lod) {
+// How much of the noise's spread is left in a mip, squared, where its shapes are so many texels wide.
+float SpreadKept(float lod, float texels) {
 
-    float width = exp2(lod) / 18.0;
+    float width = exp2(lod) / texels;
 
     return 1.0 / (1.0 + width * width);
 
 }
 
+// The mip of the noise that shows no more than a footprint does. It rests on whole mips and passes quickly from each to the next, for a reading between two costs as much as one of both.
 float CloudLod(float footprint, float tile) {
 
-    return max(log2(footprint * CloudNoiseSize / tile), 0.0);
+    float lod = max(log2(footprint * CloudNoiseSize / tile), 0.0);
+    float whole = floor(lod);
+
+    return whole + smoothstep(0.35, 0.65, lod - whole);
+
+}
+
+// The mip of the noise of single clouds. Shapes as small as a footprint would only sparkle.
+float ShapesLod(float footprint) {
+
+    return CloudLod(1.4 * footprint, CloudTile);
+
+}
+
+// Smooth waves, rounded heaps and lumps at a point given in tiles, in standard deviations.
+vec3 ShapesOf(vec3 p, float lod) {
+
+    return (textureLod(cloudShapes, p, lod).rgb - 0.5) * ShapesRange;
+
+}
+
+// Standard deviations of that noise a footprint averages away, which still fill their share of the air.
+float LostAt(float footprint) {
+
+    return 1.55 * sqrt(1.0 - SpreadKept(ShapesLod(footprint), 9.0));
 
 }
 
@@ -113,88 +229,38 @@ vec2 WideNoise(vec3 domain, float slide, float tile, float footprint) {
 
 }
 
-CloudColumn NoColumn() {
+// Smooth waves of every length from a fifth of a tile down, in standard deviations, at a point given in tiles.
+float CrossedWaves(vec3 p, float tile, float footprint) {
 
-    return CloudColumn(NoCloud, NoCloud, NoCloud, 1.0, 1000.0, 500.0, 2000.0, 3000.0, 12000.0, 1e6, 0.0, 0.0, vec2(0.0), 0.0, 0.0);
+    return 0.8 * Waves(textureLod(cloudNoise, p, CloudLod(footprint, tile)).rg) + 0.6 * Waves(textureLod(cloudNoise, Askew * p * Second + 0.37, CloudLod(footprint, tile / Second)).rg);
 
 }
 
-CloudColumn MixColumn(CloudColumn a, CloudColumn b, float t) {
+float WideWaves(vec3 domain, float slide, float tile, float footprint) {
 
-    return CloudColumn(
-        mix(a.low, b.low, t), mix(a.deck, b.deck, t), mix(a.storm, b.storm, t), mix(a.cumuliform, b.cumuliform, t),
-        mix(a.base, b.base, t), mix(a.depth, b.depth, t), mix(a.deckBase, b.deckBase, t), mix(a.deckTop, b.deckTop, t), mix(a.stormTop, b.stormTop, t),
-        mix(a.eye, b.eye, t), mix(a.rain, b.rain, t), mix(a.cirrus, b.cirrus, t), mix(a.shift, b.shift, t), max(a.top, b.top), min(a.bottom, b.bottom));
+    return CrossedWaves(domain * ((frame.cloudWeather.z + slide) / tile), tile, footprint);
+
+}
+
+CloudColumn NoColumn() {
+
+    return CloudColumn(NoCloud, NoCloud, NoCloud, NoCloud, 1.0, 1000.0, 500.0, 2000.0, 3000.0, 12000.0, 1e6, 0.0, 0.0, 0.0, 1e6);
+
+}
+
+// Sine of the latitude on the turning body of a direction in render-local axes.
+float SineLatitude(vec3 up) {
+
+    vec4 q = frame.cloudRotation;
+
+    return dot(up, vec3(2.0 * (q.x * q.y + q.w * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z - q.w * q.x)));
 
 }
 
 // Height of the tropopause, which caps every storm: near 16 km at the equator, 9 at the poles.
-float TropopauseHeight(vec3 body) {
+float TropopauseHeight(float sineLatitude) {
 
-    return mix(15800.0, 8800.0, smoothstep(0.2, 0.92, abs(body.y)));
-
-}
-
-// A hurricane's own cloud over whatever the maps hold: a clear eye, the ring of storms round it, a dense canopy and rainbands spiralling in at some twelve degrees.
-void ApplyCyclones(vec3 body, float cluster, float cell, inout CloudColumn c) {
-
-    for (int i = 0; i < 6; i++) {
-
-        vec4 centre = frame.cyclones[i * 2];
-        vec4 shape = frame.cyclones[i * 2 + 1];
-        vec3 offset = body - centre.xyz;
-        float r = length(offset) * frame.cloudWeather.z;
-
-        if (centre.w < 0.12 || r > 1.35 * shape.z) {
-
-            continue;
-
-        }
-
-        vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), centre.xyz));
-        vec3 north = cross(centre.xyz, east);
-        float side = centre.y >= 0.0 ? 1.0 : -1.0;
-        float angle = atan(dot(offset, north), dot(offset, east)) * side;
-        float strength = centre.w;
-
-        // No eyewall is a true circle.
-        float eyewall = shape.x * (1.0 + 0.07 * cos(2.0 * angle + shape.y - shape.w * side) + 0.04 * cos(3.0 * angle - 2.0 * shape.y));
-
-        // Weak storms have no eye yet.
-        float open = smoothstep(0.42, 0.7, strength);
-        float wind = 4.7 * log(max(r / eyewall, 0.2)) + 0.35 * cluster;
-        float arms = cos(angle + wind - shape.w * side) + 0.55 * cos(2.0 * angle + 2.0 * wind + shape.y);
-        float canopy = max(mix(0.24, 0.36, strength) * shape.z * (1.0 + 0.16 * cos(angle - shape.y) + 0.15 * arms + 0.06 * cluster), 2.5 * eyewall);
-        float fine = cos(5.0 * angle + 3.4 * wind + 1.4 * cell);
-
-        float dense = clamp((canopy - r) / (0.14 * canopy), -3.0, 2.6);
-        float bands = 1.15 * arms + 0.5 * fine + 0.6 * cell - mix(0.4, 3.6, smoothstep(0.25, 1.15, r / shape.z));
-        float share = smoothstep(0.12, 0.35, strength) * (1.0 - smoothstep(1.05, 1.35, r / shape.z));
-
-        float swirl = max(dense, bands) + 0.25 * fine;
-
-        // The canopy slopes away from the eyewall, rippled by the bands beneath it.
-        float roof = mix(1.03, 0.84, smoothstep(0.0, 1.1, r / canopy)) + 0.028 * fine + 0.03 * arms + 0.02 * cell;
-
-        c.storm = mix(c.storm, max(swirl, NoCloud), share);
-        c.deck = mix(c.deck, max(swirl - 0.6, NoCloud), share);
-        c.low = mix(c.low, max(c.low, swirl + 0.4), share);
-        c.rain = mix(c.rain, clamp(0.45 * swirl, 0.0, 1.0), share);
-        c.cirrus = max(c.cirrus, share * strength * 0.75 * smoothstep(0.8, 1.05, r / canopy) * (1.0 - smoothstep(1.5, 2.6, r / canopy)));
-        c.stormTop = mix(c.stormTop, c.stormTop * mix(0.8, 1.02, strength) * roof, share);
-        c.eye = min(c.eye, open > 0.0 ? r - 0.72 * open * eyewall + 1100.0 * cell + 700.0 * fine : 1e6);
-
-        // Low cloud trapped beneath sinking air curls through the calm of the eye.
-        float calm = open * (1.0 - smoothstep(0.6, 0.95, r / eyewall));
-        float curl = cos(angle - 5.0 * r / eyewall - shape.w * side) + 0.4 * cos(3.0 * angle - 9.0 * r / eyewall + shape.y);
-
-        c.low = mix(c.low, 0.55 + 0.75 * curl + 0.5 * cell, calm);
-        c.depth = mix(c.depth, 900.0, calm);
-        c.cumuliform = mix(c.cumuliform, 0.3, calm);
-        c.rain *= 1.0 - calm;
-        c.cirrus *= smoothstep(9000.0, 16000.0, c.eye);
-
-    }
+    return mix(15800.0, 8800.0, smoothstep(0.2, 0.92, abs(sineLatitude)));
 
 }
 
@@ -205,202 +271,370 @@ float LowTop(CloudColumn c) {
 
 }
 
-// The air over a point of the ground; body and domain are its unit directions on the turning body and in the noise, which drifts with the wind.
-CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
+float DeckBase(float base, float rain) {
 
-    // No finer than readings are apart, or what falls between two would change as the eye moves.
-    footprint = max(footprint, 2400.0);
+    return base + mix(1500.0, 150.0, rain);
 
-    vec4 weatherHere = textureLod(weatherMap, body, 0.0);
-    vec4 stormHere = textureLod(stormMap, body, 0.0);
+}
 
-    vec2 clusters = WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint);
-    float cluster = clusters.r;
-    float cell = clusters.g;
+float DeckTop(float deck, float deckBase, float tropopause) {
 
-    CloudColumn c;
+    return deckBase + (tropopause * 0.62 - deckBase) * smoothstep(-0.5, 3.0, deck) * 0.9 + 500.0;
 
-    c.cumuliform = weatherHere.g;
-    vec3 wander = domain * (frame.cloudWeather.z * 2.0 * PI);
+}
 
-    // Winds draw patches of cloud out into streaks and curl them round each other.
-    vec2 meso = textureLod(cloudNoise, domain * ((frame.cloudWeather.z + frame.cloudDrift.z) / MesoTile) + 0.19, max(CloudLod(footprint, MesoTile), 2.5)).rg;
-    float patches = Waves(meso);
+// Between which heights a column holds anything at all.
+void FindExtent(inout CloudColumn c) {
 
-    c.shift = vec2(0.35 * sin(dot(wander, vec3(0.8, 0.5, -0.33) / 140000.0) + 1.7 * sin(dot(wander, vec3(-0.4, 0.7, 0.59) / 230000.0))), 0.0);
-    // Bent gently: a sharper bend would press the noise into curtains, as it is the same at every height.
-    c.shift += 0.1 * vec2(
-        sin(dot(wander, vec3(0.6, -0.5, 0.62) / 31000.0) + 1.5 * sin(dot(wander, vec3(0.5, 0.77, -0.4) / 47000.0))),
-        sin(dot(wander, vec3(-0.7, 0.3, 0.65) / 37000.0) + 1.5 * sin(dot(wander, vec3(0.64, -0.6, 0.48) / 53000.0))));
-    c.base = stormHere.b * 1000.0;
-    c.depth = max(stormHere.a * 1000.0, 120.0);
-
-    // Cumulus gathers in clusters; a sheet breaks into closed cells tens of kilometres wide, bright in the middle and thin at the seams (Wood and Hartmann 2006).
-    float clump = mix(0.75 * cell + 0.35 * cluster, 0.6 * cluster + 0.25 * cell, c.cumuliform);
-
-    c.low = weatherHere.r > 0.01 ? Probit(weatherHere.r) * 1.25 + clump + 0.6 * patches : NoCloud;
-
-    c.deck = weatherHere.b > 0.02 ? Probit(weatherHere.b) * 1.4 + 0.65 * cluster + 0.3 * cell + 0.5 * patches : NoCloud;
-    c.rain = stormHere.g * smoothstep(-0.8, 0.9, c.deck);
-    c.deckBase = c.base + mix(1500.0, 150.0, c.rain);
-    c.stormTop = TropopauseHeight(body);
-    c.deckTop = c.deckBase + (c.stormTop * 0.62 - c.deckBase) * smoothstep(-0.5, 3.0, c.deck) * 0.9 + 500.0;
-
-    c.storm = NoCloud;
-
-    float storms = stormHere.r;
-
-    if (storms > 0.02) {
-
-        c.storm = WideNoise(domain, frame.cloudDrift.w, StormTile, footprint).g + 0.3 * cluster + 0.2 * cell - mix(4.4, 1.55, sqrt(storms));
-
-        // Rain falls from the towers, not from the anvils they spread.
-        c.rain = max(c.rain, clamp(0.55 + 0.6 * c.storm, 0.0, 1.0));
-
-    }
-
-    c.eye = 1e6;
-    c.cirrus = weatherHere.a * clamp(0.75 + 0.3 * cluster, 0.0, 1.5);
-
-    ApplyCyclones(body, cluster, cell, c);
-
-    c.top = 0.0;
-    c.top = c.low > -2.6 ? LowTop(c) : c.top;
-    c.top = c.deck > -2.3 ? max(c.top, c.deckTop) : c.top;
-    c.top = c.storm > -2.5 ? max(c.top, c.stormTop * 1.12) : c.top;
+    c.top = c.low > LeastLow ? LowTop(c) : 0.0;
+    c.top = c.deck > LeastDeck ? max(c.top, c.deckTop) : c.top;
+    c.top = max(c.storm, c.anvil) > LeastStorm ? max(c.top, HighestStorm * c.stormTop) : c.top;
 
     // Rain reaches the ground; clear columns have no bottom to look for.
-    c.bottom = c.top <= 0.0 ? 1e6 : c.rain > 0.02 ? -500.0 : min(c.base, c.deckBase) - 60.0;
-
-    return c;
+    c.bottom = c.top <= 0.0 ? 1e5 : c.rain > 0.02 ? -500.0 : min(c.base, c.deckBase) - 60.0;
 
 }
 
 // The eyewall leans outward, ever further with height, like the seats of a stadium.
 float EyeWall(CloudColumn c, float height, float z) {
 
-    return (c.eye - height * (0.35 + 0.6 * height / c.stormTop)) / 3200.0 + 0.6 * z;
+    return (c.eye - height * (0.35 + 0.6 * height / c.stormTop)) / 3200.0 + 0.25 * z;
 
 }
 
-// Cloud at a height above sea level in a column; q is the point from the body's centre in the noise's frame, in metres. billows of zero leaves the finest shapes out.
-CloudSample CloudAt(CloudColumn c, vec3 q, float height, float footprint, bool billows) {
+// Metres along a ray until it stands some way higher, over ground that curves away beneath it.
+float RiseTo(float gap, float climb) {
 
-    CloudSample s = CloudSample(0.0, 0.0, -1.0, 0.0, 0.0);
+    float root = sqrt(climb * climb + 2.0 * gap / frame.cloudWeather.z);
 
-    if (height > c.top) {
+    return climb > 0.0 ? 2.0 * gap / (climb + root) : (root - climb) * frame.cloudWeather.z;
 
-        return s;
+}
 
-    }
+// Metres along a ray until it stands some way lower, or a very long way when the ground curves away first.
+float FallTo(float gap, float climb) {
 
-    if (height < c.base) {
+    float squared = climb * climb - 2.0 * gap / frame.cloudWeather.z;
 
-        if (c.rain <= 0.02 || height < -200.0) {
+    return climb < 0.0 && squared > 0.0 ? 2.0 * gap / (sqrt(squared) - climb) : 1e7;
 
-            return s;
+}
 
-        }
+// Metres along a ray before a potential that lies a gap below the outline of a cloud can come up to it, where it changes by steep with every metre of height. Where the layer thins away from its middle the nearer slope is the gentler, so a step this long never passes through the outline.
+float RoomTo(float gap, float rise, float steep, float climb) {
 
-        // Shafts sway and break as they fall.
-        vec3 fall = q * (1.0 / 9000.0) * (1.0 - 0.8 * (height + 600.0) / frame.cloudWeather.z);
-        float streaks = (textureLod(cloudNoise, fall, CloudLod(footprint, 9000.0)).g - CellMean) / CellSpread;
+    return max(gap, 0.0) / max(rise + steep * climb, 0.2 * rise);
 
-        s.rain = c.rain * c.rain * clamp(0.65 + 0.4 * streaks, 0.0, 1.6) * smoothstep(-1200.0, 400.0, height);
-        s.extinction = 0.0011 * s.rain;
+}
 
-        return s;
+// How much of the way low clouds have come from scattered puffs to great heaps.
+float GrownLarge(CloudColumn c) {
 
-    }
+    return smoothstep(-0.9, 0.5, c.low);
 
-    float lod = CloudLod(footprint, CloudTile);
-    float kept = SpreadKept(lod);
-    vec3 p = q * ((1.0 + frame.cloudDrift.x / frame.cloudWeather.z) / CloudTile) + c.shift.x * vec3(1.0, 0.6, -0.8) + c.shift.y * vec3(-0.5, 0.9, 0.3);
-    vec4 shape = textureLod(cloudNoise, p, lod);
-    vec4 second = textureLod(cloudNoise, Askew * p * Second + 0.37, max(lod - 0.79, 0.0));
-    float z = (0.8 * (shape.r - ShapeMean) + 0.6 * (second.r - ShapeMean)) / ShapeSpread;
-    float waves = 0.8 * Waves(shape.rg) + 0.6 * Waves(second.rg);
-    float lumps = (shape.b - CellMean) / CellSpread;
+}
 
-    // Low clouds: heaps that narrow as they rise from a level base, or a sheet with a level top.
+// How far the bases of heaps run together, in standard deviations at their foot: where they stand thick what rises between them clouds over as well, and only their tops part. Without this a field of cumulus looks from orbit like foam, full of holes.
+float MergedAt(CloudColumn c) {
+
+    return 0.9 * smoothstep(0.0, 1.2, c.low);
+
+}
+
+// Metres up and down that one ray stands for: half a texel where it runs level, for far off a layer of cloud seen edge on is thinner than that and would break up into dots. Steep rays pass through any layer whole.
+float BlurOf(float footprint, float climb) {
+
+    return footprint / RayWidth * smoothstep(0.3, 0.05, abs(climb));
+
+}
+
+// Metres along a ray that stays below the base of the low clouds, whether this column has any or only the next one, where it may lie lower.
+float RoomBelow(CloudColumn c, float height, float climb) {
+
+    float gap = c.base - 25.0 - height;
+
+    return gap > 0.0 ? RiseTo(gap, climb + BaseSlope) : 0.0;
+
+}
+
+// Share of the water of dense cloud in a sheet, by how far within its outline the whole of it lies.
+float SheetBody(float least, float full, float potential) {
+
+    return mix(least, 1.0, smoothstep(0.0, full, potential));
+
+}
+
+// Extinction per metre in the thick of a cloud at a height, which turns to ice towards the tropopause.
+float DenseExtinction(float height, float tropopause) {
+
+    return mix(0.8 * WaterExtinction, IceExtinction, 0.75 * smoothstep(0.35, 0.65, height / tropopause));
+
+}
+
+// Metres by which the noise of single clouds is read aside and higher up or lower down, in long gentle swells. Where the ground runs level with the faces of the tile, copies of it would otherwise lie side by side, and from orbit clouds stand in rows.
+vec3 SwellAt(vec3 q) {
+
+    float lift = dot(sin(q * vec3(3.3e-5, 2.9e-5, 2.5e-5)), vec3(8000.0));
+
+    return q * (lift / frame.cloudWeather.z) + 2600.0 * sin(q.yzx * 6.7e-5);
+
+}
+
+// q is the point from the body's centre in the noise's frame, in metres.
+CloudNoise NoiseAt(vec3 q, float footprint) {
+
+    CloudNoise n;
+
+    vec3 p = (q * (1.0 + frame.cloudDrift.x / frame.cloudWeather.z) + SwellAt(q)) / CloudTile;
+    vec3 shapes = ShapesOf(p, ShapesLod(footprint));
+
+    n.waves = shapes.r;
+    n.heaps = shapes.g;
+    n.lumps = shapes.b;
+    n.lost = LostAt(footprint);
+
+    return n;
+
+}
+
+// How much a deck loses from its middle to its top or its base.
+float DeckHold(CloudColumn c) {
+
+    return 2.8 + 1.1 * max(c.deck, 0.0);
+
+}
+
+// The height at which the stratosphere stops a storm, in shares of the way from its base to the tropopause: the strongest updraughts burst through that.
+float StormCap(CloudColumn c) {
+
+    return 0.97 + 0.1 * clamp(c.storm - 0.6, 0.0, 1.0);
+
+}
+
+// Clouds of a column at a height above sea level, blurred over some way up and down.
+CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
+
+    CloudShape s;
+
+    // Low clouds: heaps that narrow as they rise, or a sheet with a level top, both off a level base. Where little rises, what does is small.
     float y = (height - c.base) / c.depth;
-    float risen = smoothstep(0.05, 0.4, y);
-    float heap = c.low + mix(waves, z + 0.25 * lumps, risen) - 1.7 * y;
-    float sheet = c.low + 0.65 * waves - 56.0 * pow(max(y - 0.62, 0.0), 2.0);
-    float low = mix(sheet, heap, c.cumuliform);
+    float over = max(y - 0.62, 0.0);
+    float large = GrownLarge(c);
+
+    // So high up that only the rarest lumps would reach there, cloud gives out sooner, or bits of it would hang in the air above the rest.
+    float stray = max(1.7 * y - c.low - 1.9, 0.0) * smoothstep(0.0, 0.3, y);
+    float merged = MergedAt(c);
+    float heap = c.low + merged * max(1.0 - y / MergedUpTo, 0.0) + mix(n.lumps, mix(n.waves, n.heaps, smoothstep(0.05, 0.4, y)), large) - 1.7 * y - 1.5 * stray;
+    float sheet = c.low + 0.65 * n.waves - 56.0 * over * over;
+
+    float tapering = (stray > 0.0 ? 4.25 : 1.7) + (y < MergedUpTo ? merged / MergedUpTo : 0.0);
+
+    s.potential.x = mix(sheet, heap, c.cumuliform);
+    s.crest.x = c.low + mix(0.65 * n.waves, merged + mix(n.lumps, max(n.waves, n.heaps), large), c.cumuliform);
+    s.steep.x = -mix(112.0 * over, tapering, c.cumuliform) / c.depth;
+
+    // A ray on its way down meets bases that run together sooner than the slope of the tops would have it.
+    s.rise = vec3(mix(NoiseRise, mix(LumpRise, NoiseRise, large) + merged / (MergedUpTo * c.depth), c.cumuliform), NoiseRise, NoiseRise);
+    s.body.x = mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform);
+
+    float lower = max(over - blur / c.depth, 0.0);
+
+    s.smear.x = mix(56.0 * (over * over - lower * lower), tapering * clamp(y, 0.0, blur / c.depth), c.cumuliform);
 
     // The layered deck thins towards its top and its base.
-    float across = (height - c.deckBase) / max(c.deckTop - c.deckBase, 1.0);
-    float middle = 2.0 * across - 1.0;
-    float deck = across > 0.0 && across < 1.0 ? c.deck + 0.6 * waves - (2.8 + 1.1 * max(c.deck, 0.0)) * middle * middle * middle * middle : NoCloud;
+    float thick = max(c.deckTop - c.deckBase, 1.0);
+    float middle = 2.0 * (height - c.deckBase) / thick - 1.0;
+    float hold = DeckHold(c);
+
+    float inner = max(abs(middle) - 2.0 * blur / thick, 0.0);
+    float edge = hold * middle * middle * middle * middle;
+
+    s.crest.y = c.deck + DeckGrain * n.waves;
+    s.potential.y = s.crest.y - edge;
+    s.smear.y = edge - hold * inner * inner * inner * inner;
+    s.steep.y = -8.0 * hold * middle * middle * middle / thick;
+    s.body.y = SheetBody(0.05, 3.2, s.crest.y);
 
     // Thunderstorms: towers off a level base that flare into an anvil where the stratosphere stops them, and burst through it above the strongest updraughts.
-    float storm = NoCloud;
-    float rise = (height - c.base) / max(c.stormTop - c.base, 1.0);
+    float full = max(c.stormTop - c.base, 1.0);
+    float rise = (height - c.base) / full;
+    float spreading = smoothstep(0.66, 0.9, rise);
 
-    if (c.storm > -2.5) {
+    s.potential.z = NoCloud;
+    s.crest.z = NoCloud;
+    s.steep.z = 0.0;
+    s.smear.z = 0.0;
+    s.body.z = 1.0;
 
-        float anvil = smoothstep(0.66, 0.9, rise);
-        float burst = 1.0 + 0.1 * clamp(c.storm - 0.6, 0.0, 1.0);
+    if (max(c.storm, c.anvil) > LeastStorm) {
 
-        // Anvils spread from towers; where there are none, noise alone must not make one.
-        float spread = (0.38 * waves + 0.08 * lumps) * smoothstep(-2.3, -0.8, c.storm);
+        float cap = StormCap(c);
+        float capped = max(rise - cap, 0.0);
 
-        storm = c.storm - 0.45 * rise * (1.0 - anvil) + 1.55 * anvil + mix(mix(0.6 * waves, 0.55 * z + 0.3 * lumps, smoothstep(0.02, 0.15, rise)), spread, anvil) - 26.0 * max(rise - burst + 0.03, 0.0);
+        // Towers stand on what lies below them, so the noise only shapes their sides: were it to count for more, bits of cloud would hang about them.
+        float tower = TowerSteepness * (c.storm - 0.45 * rise) + mix(0.6 * n.waves, 0.4 * n.heaps + 0.15 * n.lumps, smoothstep(0.02, 0.15, rise));
 
-        storm = min(storm, EyeWall(c, height, z));
+        // Anvils spread from towers; where there are none, noise alone must not make one. Their edges are torn, but the thick of them lies smooth.
+        float anvil = c.anvil + 1.55 + (0.38 * n.waves + 0.08 * n.lumps) * smoothstep(-2.3, -0.8, c.anvil) * mix(1.0, 0.25, smoothstep(0.6, 2.4, c.anvil + 1.55));
+
+        // Even the strongest ends in the air that is searched for it, or its top would be cut off flat and lie in the shade of what is missing.
+        s.potential.z = min(min(mix(tower, anvil, spreading) - 26.0 * capped, CapStrength + 26.0 * (cap - rise)), EyeWall(c, height, n.heaps));
+        s.crest.z = max(TowerSteepness * c.storm + max(0.6 * n.waves, 0.4 * n.heaps + 0.15 * n.lumps), anvil);
+        s.steep.z = (6.0 * spreading * (1.0 - spreading) - (capped > 0.0 ? 26.0 : 0.0)) / full;
+        s.smear.z = 6.0 * spreading * (1.0 - spreading) * blur / full + 26.0 * min(capped, blur / full);
+        s.body.z = mix(1.0, SheetBody(0.12, 1.6, anvil), spreading);
 
     }
 
-    deck = min(deck, EyeWall(c, height, z));
+    s.potential.y = c.eye < 1e5 ? min(s.potential.y, EyeWall(c, height, n.heaps)) : s.potential.y;
 
+    bool towers = s.potential.z >= max(s.potential.x, s.potential.y);
+
+    s.ice = towers ? smoothstep(0.5, 0.78, rise) : 0.75 * smoothstep(0.35, 0.65, height / c.stormTop);
+
+    // Rising air clouds over at one height, so whatever lies above, the base is level.
+    s.bed = !towers && s.potential.y > s.potential.x ? c.deckBase : c.base;
+
+    // Each layer loses as much to the mips as the noise counts for in it.
+    s.width = mix(0.13, 0.6, s.ice) + n.lost * vec3(mix(0.65, mix(1.7, 1.0, large), c.cumuliform), DeckGrain, mix(0.6, 0.35, spreading));
+    s.blur = blur;
+
+    return s;
+
+}
+
+// What a shape fills; grown is how far billows push its outline out. Where a ray only grazes a layer, no more of it is filled than lies between the layer's top and its base.
+Filling FillingOf(CloudColumn c, CloudShape s, float grown, float height) {
+
+    vec3 share = s.body * smoothstep(vec3(0.0), 2.0 * s.width, min(s.potential + s.smear, s.crest) + grown + s.width);
+
+    Filling filling;
+
+    filling.reach = vec2(1.0);
+
+    if (s.blur > 0.0) {
+
+        // Where each layer ends goes by how it falls away with height, and so does how many metres a standard deviation more would raise that by.
+        float brim = max(sqrt(max(s.crest.x + s.width.x, 0.0) / 56.0), 0.03);
+        float sheet = c.depth * (0.62 + brim) + c.base - height;
+        float heap = 1.0 / max(-s.steep.x, 0.5 / c.depth);
+
+        float held = max(s.crest.y + s.width.y, 0.05);
+        float extent = 0.5 * (c.deckTop - c.deckBase) * sqrt(sqrt(held / DeckHold(c)));
+        float middle = height - 0.5 * (c.deckBase + c.deckTop);
+
+        float full = max(c.stormTop - c.base, 1.0);
+        float cap = max(StormCap(c) * full + c.base - height, 0.0);
+
+        vec3 lift = vec3(mix(c.depth / (112.0 * brim), heap, c.cumuliform), 0.25 * extent / held, full / 26.0);
+        vec3 above = vec3(mix(sheet, (s.potential.x + s.width.x) * heap, c.cumuliform), extent - middle, cap + (min(s.potential.z, CapStrength) + s.width.z) * lift.z) + grown * lift;
+        vec3 beneath = vec3(height - c.base, extent + middle, height - c.base);
+
+        above /= s.blur;
+        beneath /= s.blur;
+        share *= clamp(0.5 * (clamp(above, -1.0, 1.0) + clamp(beneath, -1.0, 1.0)), 0.0, 1.0);
+        filling.reach = share.z >= max(share.x, share.y) ? vec2(above.z, beneath.z) : share.y > share.x ? vec2(above.y, beneath.y) : vec2(above.x, beneath.x);
+
+    }
+
+    filling.share = max(share.x, max(share.y, share.z)) * smoothstep(-25.0, 60.0, height + s.blur - s.bed);
+
+    return filling;
+
+}
+
+// How much of finer shapes still shows in a mip.
+float FinerShown(float lod) {
+
+    return SpreadKept(lod, 9.0) * smoothstep(4.0, 2.0, lod);
+
+}
+
+float BillowsShown(float footprint) {
+
+    return FinerShown(CloudLod(footprint, BillowTile));
+
+}
+
+// Metres along a ray before anything within a width of it can meet the cloud of a shape; shown is how much of the billows shows.
+float RoomFor(CloudShape s, float shown, float climb, float width) {
+
+    // How far beyond the outline finer shapes may reach.
+    vec3 fringe = s.width + 0.17 + 0.5 * shown;
+    vec3 gap = -s.potential - s.smear - fringe - width * (s.rise + abs(s.steep));
+
+    // Where a layer is nowhere thick enough, it has to thicken first.
+    vec3 lack = max(-s.crest - fringe - width * s.rise, 0.0) / s.rise;
+    float room = min(max(RoomTo(gap.x, s.rise.x, s.steep.x, climb), lack.x), max(RoomTo(gap.y, s.rise.y, s.steep.y, climb), lack.y));
+
+    return s.potential.z > NoCloud ? min(room, max(RoomTo(gap.z, s.rise.z, s.steep.z, climb), lack.z)) : room;
+
+}
+
+// How the outline of a shape falls away with height.
+float SteepestOf(CloudShape s) {
+
+    return s.potential.z >= max(s.potential.x, s.potential.y) ? s.steep.z : s.potential.y > s.potential.x ? s.steep.y : s.steep.x;
+
+}
+
+// Cloud at a height above sea level in a column, over blur metres up and down; climb is how steeply the ray through it rises. billows of false leaves the finest shapes out.
+CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb, float footprint, bool billows) {
+
+    CloudSample s;
+
+    s.noise = NoiseAt(q, footprint);
+    s.shape = ShapeAt(c, s.noise, height, blur);
+    s.relief = 0.0;
+
+    float low = s.shape.potential.x;
+    float deck = s.shape.potential.y;
+    float storm = s.shape.potential.z;
+    float ice = s.shape.ice;
     float potential = max(low, max(deck, storm));
-    float ice = storm >= max(low, deck) ? smoothstep(0.5, 0.78, rise) : 0.75 * smoothstep(0.35, 0.65, height / c.stormTop);
 
-    s.ice = ice;
-    s.depth = clamp(potential / 1.6, -3.0, 1.0);
+    float shown = billows ? BillowsShown(footprint) : 0.0;
+    float room = RoomFor(s.shape, shown, climb, 0.0);
 
-    // What the mips have averaged away still fills its share of the air.
-    float lost = sqrt(1.0 - kept);
+    // Finer shapes matter only near the outline. They come from the volume of the whole ones: the noise shared with the ground has so few cells to a tile that some of its layers are denser than others, and would lie in stripes along every circle of latitude.
+    float near = smoothstep(-1.1, -0.6, potential) * (1.0 - smoothstep(1.4, 1.9, potential));
 
-    if (potential < -1.4 - 1.55 * lost) {
+    if (shown > 0.02 && near > 0.0) {
 
-        return s;
+        vec3 finer = q * (1.0 + frame.cloudDrift.y / frame.cloudWeather.z);
+        vec3 fine = ShapesOf(finer / BillowTile, CloudLod(footprint, BillowTile));
 
-    }
+        // Rising tops billow outward; bases, sheets and ice fray into wisps. So does cloud too thin to rise, where billows would show from below as a net of bright cracks.
+        float grown = height - c.base;
+        float heaped = smoothstep(60.0, 300.0, grown) * smoothstep(0.25, 0.95, c.low + mix(s.noise.lumps, s.noise.heaps, GrownLarge(c))) * c.cumuliform;
+        float towering = smoothstep(300.0, 1200.0, grown) * smoothstep(0.25, 0.95, c.storm + 0.6 * s.noise.waves) * (1.0 - ice);
+        float puffed = storm > max(low, deck) ? towering : low >= deck ? heaped : 0.0;
 
-    float soft = mix(0.13, 0.6, ice);
-
-    if (billows && potential < 1.7 && potential > -0.75) {
-
-        float billowLod = CloudLod(footprint, BillowTile);
         // Ice falls out in smooth sheets, not billows.
-        float shown = SpreadKept(billowLod) * smoothstep(5.0, 3.0, billowLod) * (1.0 - 0.7 * ice);
+        float amount = shown * near * (1.0 - 0.7 * ice);
 
-        if (shown > 0.02) {
+        s.relief = amount * mix(0.34 * fine.r, 0.25 * (fine.g + fine.b), puffed);
 
-            vec4 fine = textureLod(cloudNoise, q * ((1.0 + frame.cloudDrift.y / frame.cloudWeather.z) / BillowTile), billowLod);
-            float billow = dot(fine.gba - CellMean, vec3(0.5, 0.32, 0.18)) / 0.075;
-            float wisp = Waves(fine.rg);
+        float crispLod = CloudLod(footprint, CrispTile);
+        float crisp = FinerShown(crispLod);
 
-            // Rising tops billow outward; bases, sheets and ice fray into wisps. So does cloud too thin to rise, where billows would show from below as a net of bright cracks.
-            float grown = height - c.base;
-            float heaped = smoothstep(60.0, 300.0, grown) * smoothstep(0.25, 0.95, c.low + waves) * c.cumuliform;
-            float towering = smoothstep(300.0, 1200.0, grown) * smoothstep(0.25, 0.95, c.storm + 0.6 * waves) * (1.0 - ice);
-            float puffed = storm > max(low, deck) ? towering : low >= deck ? heaped : 0.0;
+        // Lumps upon the billows, which only matter where the outline is near.
+        if (crisp > 0.02 && potential + s.relief + max(s.shape.width.x, max(s.shape.width.y, s.shape.width.z)) > -0.6) {
 
-            potential += shown * mix(0.34 * wisp, 0.3 * billow, puffed);
+            vec3 curls = ShapesOf(finer / CrispTile + 0.21, crispLod);
 
-            float crispLod = CloudLod(footprint, CrispTile);
-            float crisp = SpreadKept(crispLod) * smoothstep(5.0, 3.0, crispLod);
+            s.relief += crisp * near * mix(0.24 * curls.r, 0.06 * curls.g + 0.15 * curls.b, puffed);
+            s.shape.width *= mix(1.0, 0.55, crisp * (1.0 - ice));
 
-            if (crisp > 0.02 && abs(potential) < 0.7) {
+            float grainLod = CloudLod(footprint, GrainTile);
+            float grain = FinerShown(grainLod);
 
-                vec4 curls = textureLod(cloudNoise, q * ((1.0 + frame.cloudDrift.y / frame.cloudWeather.z) / CrispTile) + 0.21, crispLod);
-                float curl = dot(curls.gba - CellMean, vec3(0.5, 0.32, 0.18)) / 0.075;
+            // Without a grain clouds close by would look like wax.
+            if (grain > 0.02) {
 
-                potential += crisp * mix(0.24 * Waves(curls.rg), 0.13 * curl, puffed);
-                soft *= mix(1.0, 0.55, crisp * (1.0 - ice));
+                vec3 grains = ShapesOf(finer / GrainTile + 0.43, grainLod);
+
+                s.relief += grain * near * mix(0.07 * grains.r, 0.03 * grains.g + 0.05 * grains.b, puffed);
 
             }
 
@@ -408,59 +642,84 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float footprint, bool b
 
     }
 
-    float width = soft + 1.55 * lost;
-    float filled = clamp((potential + width) / (2.0 * width), 0.0, 1.0);
+    vec3 within = min(s.shape.potential + s.shape.smear, s.shape.crest) + s.relief + s.shape.width;
 
-    if (filled <= 0.0) {
+    s.inside = min(max(within.x, max(within.y, within.z)), (height - s.shape.bed + 25.0 + s.shape.blur) / 60.0);
+
+    s.room = max(room, RoomBelow(c, height + s.shape.blur, climb));
+    s.extinction = 0.0;
+    s.filled = 0.0;
+    s.reach = vec2(-1.0);
+
+    if (s.inside <= 0.0) {
 
         return s;
 
     }
 
+    Filling filling = FillingOf(c, s.shape, s.relief, height);
+
+    s.filled = filling.share;
+    s.reach = filling.reach;
+
     // Rising air condenses more water the higher it gets above its base.
-    float extinction = mix(WaterExtinction * mix(0.45, 1.15, clamp(y * 1.3, 0.0, 1.0)), IceExtinction, ice);
-    float thickness = storm >= max(low, deck) ? 3500.0 : max(deck > low ? 0.5 * (c.deckTop - c.deckBase) : 0.6 * c.depth, 200.0);
-    float patchy = -log(1.0 - filled * (1.0 - exp(-min(extinction * thickness, 30.0)))) / thickness;
+    float extinction = mix(WaterExtinction * mix(0.45, 1.15, clamp((height - c.base) / c.depth * 1.3, 0.0, 1.0)), IceExtinction, ice);
 
-    s.extinction = mix(extinction * filled, min(patchy, extinction), smoothstep(0.0, 0.5, lost)) * smoothstep(-20.0, 70.0, height - c.base);
-    // How far the noise stands above the edge of the cloud sets how thick it grows: thin at the rims and seams, deep in the middle.
-    float lowThick = 0.7 * WaterExtinction * c.depth * 1.3 * (1.0 - exp(-max((c.low + mix(0.65 * waves, z + 0.25 * lumps, c.cumuliform)), 0.05) / 1.7));
-    float deckThick = 0.7 * WaterExtinction * max(c.deckTop - c.deckBase, 0.0) * 1.1 * (1.0 - exp(-max((c.deck + 0.6 * waves), 0.05) / 1.5));
-    float stormThick = 0.3 * IceExtinction * c.stormTop * (1.0 - exp(-max((c.storm + 1.55 + 0.45 * waves + 0.3 * lumps), 0.05) / 1.3));
+    // Cloud in patches too small to tell apart lets more light by than the same water spread evenly.
+    float across = storm >= max(low, deck) ? 3500.0 : max(deck > low ? 0.5 * (c.deckTop - c.deckBase) : 0.6 * c.depth, 200.0);
+    float patchy = -log(1.0 - s.filled * (1.0 - exp(-min(extinction * across, 30.0)))) / across;
 
-    s.thickness = max(lowThick, max(deckThick, c.storm > -2.5 ? stormThick : 0.0));
-    // Clouds too small to be told apart are each as deep as any other.
-    s.depth = mix(s.depth, 0.6, smoothstep(0.0, 0.6, lost));
+    s.extinction = mix(extinction * s.filled, min(patchy, extinction), smoothstep(0.0, 0.8, s.noise.lost));
 
     return s;
 
 }
 
-// Fibres of ice drawn out by the high winds: optical depth of the cirrus where a ray crosses it.
-float CirrusDepth(vec3 body, vec3 domain, float amount, float footprint) {
+// Optical depth of the cloud above a point and below it, taking the noise found there to hold all the way up and down. What is too fine to be seen is met from above by its tops, so it counts only for what lies below.
+vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
 
-    if (amount <= 0.01) {
+    vec2 finer = vec2(0.0, n.lost);
+    vec2 heap = c.low + mix(n.lumps, n.heaps, GrownLarge(c)) + finer;
+    float merged = MergedAt(c);
+
+    heap = max(max(heap / 1.7, min((heap + merged) / (1.7 + merged / MergedUpTo), MergedUpTo)), 0.0);
+
+    vec2 sheet = max(c.low + 0.65 * (n.waves + finer), 0.0);
+    vec2 roof = c.base + c.depth * mix(0.62 * smoothstep(0.0, 0.4, sheet) + sqrt(sheet / 56.0), heap, c.cumuliform);
+
+    vec2 around = 0.8 * WaterExtinction * mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform) * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
+
+    float middle = 0.5 * (c.deckBase + c.deckTop);
+    vec2 reach = 0.5 * (c.deckTop - c.deckBase) * pow(clamp((c.deck + DeckGrain * (n.waves + finer)) / DeckHold(c), 0.0, 1.0), vec2(0.25));
+
+    around += DenseExtinction(middle, c.stormTop) * SheetBody(0.05, 3.2, c.deck + DeckGrain * n.waves) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
+
+    if (max(c.storm, c.anvil) > LeastStorm) {
+
+        float tower = smoothstep(-0.2, 0.4, TowerSteepness * (c.storm - 0.15) + 0.4 * (n.heaps + n.lost));
+        float anvil = smoothstep(-0.2, 0.4, c.anvil + 1.55 + 0.38 * n.waves);
+        float bed = mix(mix(c.base, c.stormTop, 0.78), c.base, tower);
+
+        around += anvil * mix(SheetBody(0.12, 1.6, c.anvil + 1.55 + 0.38 * n.waves), 1.0, tower) * DenseExtinction(height, c.stormTop) * max(vec2(c.stormTop - max(height, bed), min(height, c.stormTop) - bed), 0.0);
+
+    }
+
+    return around;
+
+}
+
+// Extinction of the rain below a column's cloud, whose shafts sway and break as they fall.
+float RainAt(CloudColumn c, vec3 q, float height, float footprint) {
+
+    if (c.rain <= 0.02 || height > c.base || height < -200.0) {
 
         return 0.0;
 
     }
 
-    // High winds blow mostly along the parallels, so the noise is stretched east and west; it wraps in whole tiles.
-    float latitude = asin(clamp(body.y, -1.0, 1.0));
-    float longitude = atan(-body.z, body.x) / (2.0 * PI);
-    float north = latitude * frame.cloudWeather.z;
+    vec3 fall = q * (1.0 / 9000.0) * (1.0 - 0.8 * (height + 600.0) / frame.cloudWeather.z);
+    float streaks = (textureLod(cloudNoise, fall, CloudLod(footprint, 9000.0)).g - CellMean) / CellSpread;
 
-    vec4 broad = textureLod(cloudNoise, domain * (frame.cloudWeather.z / 95000.0), CloudLod(footprint, 95000.0));
-    float bend = Waves(broad.rg);
-
-    vec3 fibres = vec3(longitude * 180.0, north / 34000.0 + 0.09 * bend, 0.37 + 0.05 * bend);
-    vec3 threads = vec3(longitude * 640.0, north / 7000.0 + 0.3 * bend, 0.71 + 0.1 * bend);
-
-    float fibre = Waves(textureLod(cloudNoise, fibres, CloudLod(footprint, 34000.0)).rg);
-    float thread = Waves(textureLod(cloudNoise, threads, CloudLod(footprint, 7000.0)).rg);
-
-    float veil = 0.55 * bend + 0.6 * fibre + 0.4 * thread + Probit(clamp(amount * 0.85, 0.0, 0.95)) * 1.1;
-
-    return amount * 1.6 * smoothstep(-0.9, 2.2, veil) * smoothstep(1.0, 0.97, abs(body.y));
+    return 0.0011 * c.rain * c.rain * clamp(0.65 + 0.4 * streaks, 0.0, 1.6) * smoothstep(-1200.0, 400.0, height);
 
 }

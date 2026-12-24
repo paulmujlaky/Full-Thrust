@@ -5,7 +5,7 @@ using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering.Clouds;
 
-// Tileable 3D noise that clouds, smoke and exhaust sample, made once on the GPU with a full mip chain, so a lookup spanning many texels reads their mean.
+// Tileable 3D noise, made once on the GPU with a full mip chain, so a lookup spanning many texels reads their mean: the noise that clouds, smoke and exhaust sample, and the shapes of whole clouds made of it.
 public sealed class CloudNoise : IDisposable {
 
     private const int Size = 128;
@@ -25,10 +25,10 @@ public sealed class CloudNoise : IDisposable {
 
     private bool _generated;
 
-    public CloudNoise(DeviceEx device, ShaderLibrary shaders) {
+    public CloudNoise(DeviceEx device, ShaderLibrary shaders, string name, string shader) {
 
         _device = device;
-        _texture = new MipTexture(device, "CloudNoise", VkFormat.R8G8B8A8UNorm, Size, Size, depth: Size);
+        _texture = new MipTexture(device, name, VkFormat.R8G8B8A8UNorm, Size, Size, depth: Size);
 
         _setLayout = Descriptors.CreateLayout(device, [
             Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
@@ -47,7 +47,7 @@ public sealed class CloudNoise : IDisposable {
 
         }
 
-        _kernel = new ComputeKernel(device, shaders, "cloud_noise.comp", _setLayout, ByteSize.Zero);
+        _kernel = new ComputeKernel(device, shaders, shader, _setLayout, ByteSize.Zero);
         _downsample = new ComputeKernel(device, shaders, "noise_downsample.comp", _setLayout, ByteSize.Zero);
 
         Sampler = device.CreateSampler(new VkSamplerCreateInfo {

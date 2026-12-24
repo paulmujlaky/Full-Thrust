@@ -60,6 +60,7 @@ layout(set = 0, binding = 22) uniform sampler2DArray shadowDepth;
 layout(set = 0, binding = 23) uniform sampler2D screenVelocity;
 
 layout(set = 0, binding = 24) uniform sampler2D cloudDistance;
+layout(set = 0, binding = 43) uniform sampler2D pastCloudDistance;
 
 // Passes that draw into the velocity image read their reflections' motion from a copy taken before, named here.
 #ifndef REFLECTION_VELOCITY
