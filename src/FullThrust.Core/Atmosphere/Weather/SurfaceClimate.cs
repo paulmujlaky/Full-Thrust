@@ -8,15 +8,10 @@ public static class SurfaceClimate {
 
     public const int Channels = 4;
 
-    private const double UpwellingReach = 2600e3;
-    private const double UpwellingCooling = 7.5;
-    private const double CurrentWarming = 2.5;
-
-    private const int ShoreSteps = 13;
-
     public static float[] Bake(PlanetTerrain terrain, double radius, int faceSize) {
 
         var texels = new float[6 * faceSize * faceSize * Channels];
+        var currents = new SeaCurrents(direction => terrain.Landmass.Sample(LandmassChannel.Height, direction) > 0, radius);
 
         Parallel.For(0, 6 * faceSize, row => {
 
@@ -38,7 +33,7 @@ public static class SurfaceClimate {
                 }
 
                 var direction = Direction(face, Coordinate(x, faceSize), Coordinate(row % faceSize, faceSize));
-                var temperature = Climate.Temperature(direction, height) + (1 - land) * CurrentAnomaly(terrain, direction, radius);
+                var temperature = Climate.Temperature(direction, height) + (1 - land) * currents.Anomaly(direction);
                 var texel = (row * faceSize + x) * Channels;
 
                 texels[texel] = (float)height;
@@ -73,43 +68,5 @@ public static class SurfaceClimate {
     }
 
     private static double Coordinate(double texel, int faceSize) => (texel + 0.5) * 2 / faceSize - 1;
-
-    // Trade winds draw cold water up along the coast to their east, and gyres carry warm water poleward along the one to their west.
-    private static double CurrentAnomaly(PlanetTerrain terrain, double3 direction, double radius) {
-
-        var latitude = Math.Abs(Math.Asin(Math.Clamp(direction.Y, -1, 1))) * 180 / Math.PI;
-        var gyre = Noise.SmoothStep(4, 14, latitude) * (1 - Noise.SmoothStep(32, 44, latitude));
-
-        if (gyre <= 0) {
-
-            return 0;
-
-        }
-
-        return gyre * (CurrentWarming * ShoreNearness(terrain, direction, radius, -1) - UpwellingCooling * ShoreNearness(terrain, direction, radius, 1));
-
-    }
-
-    private static double ShoreNearness(PlanetTerrain terrain, double3 direction, double radius, double eastward) {
-
-        var east = double3.Normalize(double3.Cross(double3.UnitY, direction));
-        var step = UpwellingReach / ShoreSteps / radius;
-
-        for (var i = 1; i <= ShoreSteps; i++) {
-
-            var ahead = double3.Normalize(direction + east * (eastward * step * i));
-
-            // Two hits in a row, so an island is no coast.
-            if (terrain.Landmass.Sample(LandmassChannel.Height, ahead) > 0 && terrain.Landmass.Sample(LandmassChannel.Height, double3.Normalize(direction + east * (eastward * step * (i + 1.5)))) > 0) {
-
-                return 1 - Noise.SmoothStep(0, ShoreSteps, i - 1);
-
-            }
-
-        }
-
-        return 0;
-
-    }
 
 }

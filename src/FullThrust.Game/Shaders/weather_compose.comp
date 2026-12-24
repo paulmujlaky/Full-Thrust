@@ -29,6 +29,9 @@ layout(push_constant) uniform Push {
 
 } pc;
 
+const float SpreadReach = 190e3;
+const int SpreadPoints = 10;
+
 vec4 Blend(samplerCube fields[2], vec3 p) {
 
     return mix(textureLod(fields[0], p, 0.0), textureLod(fields[1], p, 0.0), pc.state.z < 0.5 ? pc.state.y : 1.0 - pc.state.y);
@@ -43,6 +46,26 @@ vec4 SmoothMoisture(vec3 up) {
     vec3 b = cross(up, a);
 
     return 0.25 * (Blend(moisture, normalize(up + a + b)) + Blend(moisture, normalize(up + a - b)) + Blend(moisture, normalize(up - a + b)) + Blend(moisture, normalize(up - a - b)));
+
+}
+
+// How fast the low air spreads out over a few hundred kilometres round a point, from what crosses a ring about it (the divergence theorem). Over less, winds mostly carry the waves that every mountain and shower sends out, and clouds would stand in rows as those do.
+float SpreadAt(vec3 up) {
+
+    vec3 east = EastAt(up);
+    vec3 north = cross(up, east);
+    float sum = 0.0;
+
+    for (int i = 0; i < SpreadPoints; i++) {
+
+        float turn = 6.2831853 * float(i) / float(SpreadPoints);
+        vec3 outward = east * cos(turn) + north * sin(turn);
+
+        sum += dot(outward, Blend(lowerWind, normalize(up + outward * (SpreadReach / pc.state.x))).xyz);
+
+    }
+
+    return 2.0 * sum / (float(SpreadPoints) * SpreadReach);
 
 }
 
@@ -72,13 +95,11 @@ void main() {
 
     Stencil s = StencilAt(texel, size, radius);
 
-    // Twice as wide as the map's texels, about the spacing of the winds.
+    // Twice as wide as the map's texels, about those of the climate's.
     vec3 e = normalize(s.centre + 2.0 * (s.east - s.centre));
     vec3 w = normalize(s.centre + 2.0 * (s.west - s.centre));
     vec3 n = normalize(s.centre + 2.0 * (s.north - s.centre));
     vec3 d = normalize(s.centre + 2.0 * (s.south - s.centre));
-
-    float spread = 0.5 * (dot(s.across, Blend(lowerWind, e).xyz - Blend(lowerWind, w).xyz) + dot(s.along, Blend(lowerWind, n).xyz - Blend(lowerWind, d).xyz));
 
     float land = ground.g;
     float relative = clamp(wet.r / SaturationHumidity(min(air, ground.b + 2.5)), 0.0, 1.1);
@@ -96,14 +117,14 @@ void main() {
 
     // Where cold water wells up under sinking air, a lid of warm air traps stratocumulus; the mean sea of a latitude is some 28 cos^1.7 C.
     float chill = 27.9 * pow(max(1.0 - up.y * up.y, 1e-4), 0.85) - ground.b;
-    float sinking = smoothstep(-0.4e-5, 1.0e-5, spread);
+    float sinking = smoothstep(-0.4e-5, 1.0e-5, SpreadAt(up));
     float lid = max(smoothstep(0.5, 4.0, chill) * (0.4 + 0.6 * sinking), 0.7 * smoothstep(1.0, 7.0, -warming)) * smoothstep(0.35, 0.6, relative);
 
     // Cool seas lie grey under broken low cloud most of the year, wherever the air is not quite dry.
     float grey = 0.78 * smoothstep(20.0, 9.0, ground.b) * smoothstep(0.25, 0.75, relative);
 
     float sheet = max(0.93 * lid, grey);
-    float trade = 0.05 + 0.4 * smoothstep(0.35, 0.95, relative);
+    float trade = 0.04 + 0.46 * smoothstep(0.4, 0.95, relative);
     float cold = outbreak * mix(0.35, 0.72, smoothstep(0.5, 0.9, relative));
     float fair = smoothstep(0.32, 0.9, relative) * (0.05 + 0.45 * heat);
     float dull = smoothstep(0.84, 1.0, relative) * (1.0 - 0.6 * heat) * 0.8;
