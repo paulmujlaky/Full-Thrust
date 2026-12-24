@@ -7,9 +7,14 @@
 #include "cloud_weather.glsl"
 #include "cloud_maps.glsl"
 
+// As many texels as cloud_bounds.comp takes at a time, which is BoundsSpan.
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray target;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray columns;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image2DArray forms;
+
+// How high and how low cloud reaches among the columns of a group, and the strongest storm there.
+layout(set = 1, binding = 2, rgba16f) uniform writeonly image2DArray extents;
 
 layout(push_constant) uniform Push {
 
@@ -18,26 +23,49 @@ layout(push_constant) uniform Push {
 
 } pc;
 
+shared vec4 low[64];
+shared vec4 high[64];
+shared vec3 extent[64];
+
 // Works out the columns of a strip of one map, each in the repeat of its texel that lies nearest the eye.
 void main() {
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
     int map = pc.strip.x;
-
-    if (any(greaterThanEqual(texel, imageSize(target).xy))) {
-
-        return;
-
-    }
+    uint index = gl_LocalInvocationIndex;
 
     float spacing = ColumnSpacing * exp2(float(map));
     vec3 up = GridDirection(GridTexelPlace(texel, ColumnTexels, spacing));
     CloudColumn c = ColumnAt(QuaternionRotate(frame.cloudRotation, up), QuaternionRotate(frame.cloudDomain, up), spacing);
-    int sheet = map * ColumnSheets;
 
-    imageStore(target, ivec3(texel, sheet), vec4(c.low, c.base * 1e-3, c.depth * 1e-3, c.cumuliform));
-    imageStore(target, ivec3(texel, sheet + 1), vec4(c.deck, c.deckBase * 1e-3, c.deckTop * 1e-3, c.rain));
-    imageStore(target, ivec3(texel, sheet + 2), vec4(c.storm, c.anvil, c.stormTop * 1e-3, c.eye * 1e-3));
-    imageStore(target, ivec3(texel, sheet + 3), vec4(c.cirrus, c.top * 1e-3, c.bottom * 1e-3, c.lowTop * 1e-3));
+    imageStore(columns, ivec3(texel, map), vec4(c.low, c.deck, c.storm, c.anvil));
+
+    low[index] = vec4(c.base * 1e-3, c.depth * 1e-3, c.cumuliform, c.rain);
+    high[index] = vec4(c.stormTop * 1e-3, c.eye * 1e-3, c.cirrus, 0.0);
+    extent[index] = vec3(c.top * 1e-3, c.bottom * 1e-3, max(c.storm, c.anvil));
+
+    barrier();
+
+    // Four columns to a texel.
+    if (((gl_LocalInvocationID.x | gl_LocalInvocationID.y) & 1u) == 0u) {
+
+        imageStore(forms, ivec3(texel / 2, 2 * map), 0.25 * (low[index] + low[index + 1u] + low[index + 8u] + low[index + 9u]));
+        imageStore(forms, ivec3(texel / 2, 2 * map + 1), 0.25 * (high[index] + high[index + 1u] + high[index + 8u] + high[index + 9u]));
+
+    }
+
+    if (index == 0u) {
+
+        vec3 reach = extent[0];
+
+        for (int i = 1; i < 64; i++) {
+
+            reach = vec3(max(reach.x, extent[i].x), min(reach.y, extent[i].y), max(reach.z, extent[i].z));
+
+        }
+
+        imageStore(extents, ivec3(texel / BoundsSpan, map), vec4(reach, 0.0));
+
+    }
 
 }

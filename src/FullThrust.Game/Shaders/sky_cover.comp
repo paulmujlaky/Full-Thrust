@@ -24,7 +24,7 @@ void main() {
 
     // The sky over a point is lit from kilometres round it, so what single clouds do is averaged out.
     ColumnSpot spot = SpotAt(up * frame.cloudWeather.z, max(width, 6000.0));
-    CloudColumn c = ReadColumn(spot, AllLayers);
+    CloudColumn c = ReadColumn(spot, true);
 
     float low = smoothstep(-1.5, 1.5, c.low) * mix(1.0, 0.8, c.cumuliform);
     float deck = smoothstep(-1.2, 1.0, c.deck);

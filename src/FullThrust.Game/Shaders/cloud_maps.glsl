@@ -1,9 +1,8 @@
 // Columns of cloud worked out once and read many times over: maps round the eye, each twice as wide as the one before, and a coarser globe for all that lies further off. The maps lie along a face of a cube fixed in the noise clouds are cut from, so their texels float along with the clouds, and nothing crawls as the eye moves or the wind blows. Needs clouds.glsl.
 
-// Mirrors Rendering/Clouds/CloudColumns.cs: maps, the sheets each is made of, and texels across one.
-const int ColumnMaps = 5;
-const int ColumnSheets = 4;
-const float ColumnTexels = 512.0;
+// Mirrors Rendering/Clouds/CloudColumns.cs: maps, and texels across one.
+const int ColumnMaps = 4;
+const float ColumnTexels = 1024.0;
 
 // Metres between texels of the finest map.
 const float ColumnSpacing = 1000.0;
@@ -14,20 +13,18 @@ const float MapReach = 0.42;
 // Each of these spans so many texels of a column map, and holds for as many again on every side.
 const int BoundsSpan = 8;
 
-// Sheets of each map: low clouds (potential, base, depth, how cumuliform), the deck (potential, base, top, rain), storms (potentials of towers and anvils, top, eye), and cirrus with the extent of all. Heights and lengths in km.
+// Potentials of the columns of each map: low clouds, the deck, thunderstorms and their anvils.
 layout(set = 0, binding = 32) uniform sampler2DArray cloudColumns;
 
-// The highest and lowest any cloud round here can be, the highest low cloud and the strongest storm.
+// All else about them, which changes so gently across the ground that half as many texels do. Two sheets for each map: base and depth of the low clouds, how cumuliform they are, and rain; then the top of storms, the eye, and cirrus. Heights and lengths in km.
+layout(set = 0, binding = 42) uniform sampler2DArray cloudForms;
+
+// The highest and lowest any cloud round here can be, and the strongest storm.
 layout(set = 0, binding = 33) uniform sampler2DArray cloudBounds;
 
 // Potentials of low clouds, deck and storms, with cirrus; then base and depth of the low clouds, how cumuliform they are, and rain.
 layout(set = 0, binding = 34) uniform samplerCube cloudGlobe;
 layout(set = 0, binding = 35) uniform samplerCube cloudGlobeShape;
-
-const int LowLayer = 1;
-const int DeckLayer = 2;
-const int StormLayer = 4;
-const int AllLayers = 7;
 
 // Where to read a column.
 struct ColumnSpot {
@@ -112,46 +109,31 @@ float SpacingAt(ColumnSpot spot) {
 
 }
 
-CloudColumn MapColumn(ColumnSpot spot, int map, int layers) {
+CloudColumn MapColumn(ColumnSpot spot, int map, bool stormy) {
 
     CloudColumn c = NoColumn();
     vec2 uv = spot.place / (ColumnTexels * ColumnSpacing * exp2(float(map)));
-    float sheet = float(map * ColumnSheets);
+    vec4 potentials = textureLod(cloudColumns, vec3(uv, float(map)), 0.0);
+    vec4 form = textureLod(cloudForms, vec3(uv, float(2 * map)), 0.0);
 
-    if ((layers & LowLayer) != 0) {
+    c.low = potentials.x;
+    c.deck = potentials.y;
+    c.base = form.x * 1000.0;
+    c.depth = form.y * 1000.0;
+    c.cumuliform = form.z;
+    c.rain = form.w;
+    c.stormTop = TropopauseHeight(SineLatitude(spot.up));
+    c.deckBase = DeckBase(c.base, c.rain);
+    c.deckTop = DeckTop(c.deck, c.deckBase, c.stormTop);
 
-        vec4 low = textureLod(cloudColumns, vec3(uv, sheet), 0.0);
+    if (stormy) {
 
-        c.low = low.x;
-        c.base = low.y * 1000.0;
-        c.depth = low.z * 1000.0;
-        c.cumuliform = low.w;
+        vec4 storm = textureLod(cloudForms, vec3(uv, float(2 * map + 1)), 0.0);
 
-    }
-
-    if ((layers & DeckLayer) != 0) {
-
-        vec4 deck = textureLod(cloudColumns, vec3(uv, sheet + 1.0), 0.0);
-
-        c.deck = deck.x;
-        c.deckBase = deck.y * 1000.0;
-        c.deckTop = deck.z * 1000.0;
-        c.rain = deck.w;
-
-    }
-
-    if ((layers & StormLayer) != 0) {
-
-        vec4 storm = textureLod(cloudColumns, vec3(uv, sheet + 2.0), 0.0);
-
-        c.storm = storm.x;
-        c.anvil = storm.y;
-        c.stormTop = storm.z * 1000.0;
-        c.eye = storm.w * 1000.0;
-
-    } else {
-
-        c.stormTop = TropopauseHeight(SineLatitude(spot.up));
+        c.storm = potentials.z;
+        c.anvil = potentials.w;
+        c.stormTop = storm.x * 1000.0;
+        c.eye = storm.y * 1000.0;
 
     }
 
@@ -203,14 +185,13 @@ CloudColumn MixColumn(CloudColumn a, CloudColumn b, float t) {
     c.cirrus = mix(a.cirrus, b.cirrus, t);
     c.top = max(a.top, b.top);
     c.bottom = min(a.bottom, b.bottom);
-    c.lowTop = max(a.lowTop, b.lowTop);
 
     return c;
 
 }
 
-// The column over a spot, without the layers not asked for.
-CloudColumn ReadColumn(ColumnSpot spot, int layers) {
+// The column over a spot, with its storms only where asked for.
+CloudColumn ReadColumn(ColumnSpot spot, bool stormy) {
 
     if (spot.map >= ColumnMaps) {
 
@@ -218,7 +199,7 @@ CloudColumn ReadColumn(ColumnSpot spot, int layers) {
 
     }
 
-    CloudColumn c = MapColumn(spot, spot.map, layers);
+    CloudColumn c = MapColumn(spot, spot.map, stormy);
 
     if (spot.coarser <= 0.0) {
 
@@ -226,7 +207,7 @@ CloudColumn ReadColumn(ColumnSpot spot, int layers) {
 
     }
 
-    return MixColumn(c, spot.map + 1 < ColumnMaps ? MapColumn(spot, spot.map + 1, layers) : GlobeColumn(spot.up), spot.coarser);
+    return MixColumn(c, spot.map + 1 < ColumnMaps ? MapColumn(spot, spot.map + 1, stormy) : GlobeColumn(spot.up), spot.coarser);
 
 }
 
@@ -238,7 +219,7 @@ float MapCirrus(ColumnSpot spot, int map) {
 
     }
 
-    return textureLod(cloudColumns, vec3(spot.place / (ColumnTexels * ColumnSpacing * exp2(float(map))), float(map * ColumnSheets + 3)), 0.0).x;
+    return textureLod(cloudForms, vec3(spot.place / (ColumnTexels * ColumnSpacing * exp2(float(map))), float(2 * map + 1)), 0.0).z;
 
 }
 
@@ -255,7 +236,6 @@ struct CloudBounds {
 
     float top;
     float bottom;
-    float lowTop;
 
     // Whether storms stand here.
     bool stormy;
@@ -273,7 +253,6 @@ CloudBounds BoundsAt(ColumnSpot spot) {
 
         bounds.top = 1.12 * TropopauseHeight(SineLatitude(spot.up));
         bounds.bottom = -500.0;
-        bounds.lowTop = bounds.top;
         bounds.stormy = true;
         bounds.reach = 150000.0;
 
@@ -289,23 +268,15 @@ CloudBounds BoundsAt(ColumnSpot spot) {
 
         vec4 beyond = texelFetch(cloudBounds, ivec3(ivec2(floor(0.5 * spot.place / span)) & (texels - 1), spot.map + 1), 0);
 
-        here = vec4(max(here.x, beyond.x), min(here.y, beyond.y), max(here.zw, beyond.zw));
+        here = vec4(max(here.x, beyond.x), min(here.y, beyond.y), max(here.z, beyond.z), 0.0);
 
     }
 
     bounds.top = here.x * 1000.0;
     bounds.bottom = here.y * 1000.0;
-    bounds.lowTop = here.z * 1000.0;
-    bounds.stormy = here.w > LeastStorm;
+    bounds.stormy = here.z > LeastStorm;
     bounds.reach = span / spot.stretch;
 
     return bounds;
-
-}
-
-// The layers a ray may meet at a height.
-int LayersAt(CloudBounds bounds, float height) {
-
-    return bounds.stormy ? AllLayers : height < bounds.lowTop ? LowLayer | DeckLayer : DeckLayer;
 
 }

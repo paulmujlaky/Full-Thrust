@@ -11,20 +11,21 @@ namespace FullThrust.Game.Rendering.Clouds;
 public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
 
     // Mirrors cloud_maps.glsl.
-    private const int Maps = 5;
-    private const int Sheets = 4;
-    private const int Texels = 512;
-    private const int BoundsTexels = Texels / 8;
+    private const int Maps = 4;
+    private const int Texels = 1024;
+    private const int FormTexels = Texels / 2;
+    private const int FormSheets = 2;
+    private const int BoundsTexels = Texels / GroupSize;
     private const double Spacing = 1000;
 
-    private const int CoverSize = 768;
+    private const int CoverSize = 1024;
     private const int ShapeSize = 256;
 
     private const int GroupSize = 8;
 
     // Strips of a map, and of a face of the globe.
-    private const int Strips = 16;
-    private const int FaceStrips = 24;
+    private const int Strips = 64;
+    private const int FaceStrips = 32;
     private const int GlobeStrips = FaceStrips * CubeTexture.Faces;
 
     // Weather seconds in which clouds move or change by a good part of a texel, on the maps and on the globe.
@@ -37,6 +38,8 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private readonly WeatherSystem _weather;
 
     private readonly RenderTexture _columns;
+    private readonly RenderTexture _forms;
+    private readonly RenderTexture _extents;
     private readonly RenderTexture _bounds;
     private readonly CubeTexture _cover;
     private readonly CubeTexture _shape;
@@ -44,8 +47,8 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private readonly DeviceEx _device;
     private readonly VkSampler _repeat;
     private readonly VkSampler _clamp;
-    private readonly VkDescriptorSetLayout _layout;
-    private readonly VkDescriptorSetLayout _globeLayout;
+    private readonly VkDescriptorSetLayout _columnLayout;
+    private readonly VkDescriptorSetLayout _pairLayout;
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet _columnSet;
     private readonly VkDescriptorSet _boundsSet;
@@ -59,7 +62,8 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private readonly StripTurns _turns = new([.. Enumerable.Repeat(Strips, Maps), GlobeStrips]);
 
     private CelestialBody? _body;
-    private bool _stormsKnown;
+    private bool _stormsWritten;
+    private bool _stormsDrawn;
     private int _moves;
     private double2 _eye;
 
@@ -70,7 +74,9 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
 
         Grid = new CloudGrid(weather);
 
-        _columns = new RenderTexture(device, "CloudColumns", VkFormat.R16G16B16A16SFloat, Texels, Texels, layers: Maps * Sheets);
+        _columns = new RenderTexture(device, "CloudColumns", VkFormat.R16G16B16A16SFloat, Texels, Texels, layers: Maps);
+        _forms = new RenderTexture(device, "CloudForms", VkFormat.R16G16B16A16SFloat, FormTexels, FormTexels, layers: Maps * FormSheets);
+        _extents = new RenderTexture(device, "CloudExtents", VkFormat.R16G16B16A16SFloat, BoundsTexels, BoundsTexels, layers: Maps);
         _bounds = new RenderTexture(device, "CloudBounds", VkFormat.R16G16B16A16SFloat, BoundsTexels, BoundsTexels, layers: Maps);
         _cover = new CubeTexture(device, "CloudGlobe", VkFormat.R16G16B16A16SFloat, CoverSize);
         _shape = new CubeTexture(device, "CloudGlobeShape", VkFormat.R16G16B16A16SFloat, ShapeSize);
@@ -78,31 +84,33 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         _repeat = CreateSampler(VkSamplerAddressMode.Repeat);
         _clamp = CreateSampler(VkSamplerAddressMode.ClampToEdge);
 
-        _layout = Descriptors.CreateLayout(device, [Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit)]);
+        _columnLayout = Descriptors.CreateLayout(device, [Image(0), Image(1), Image(2)]);
+        _pairLayout = Descriptors.CreateLayout(device, [Image(0), Image(1)]);
 
-        _globeLayout = Descriptors.CreateLayout(device, [
-            Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
-            Descriptors.Binding(1, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
-        ]);
-
-        _pool = Descriptors.CreatePool(device, 3, [new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 4 }]);
-        _columnSet = Descriptors.Allocate(device, _pool, _layout);
-        _boundsSet = Descriptors.Allocate(device, _pool, _layout);
-        _globeSet = Descriptors.Allocate(device, _pool, _globeLayout);
+        _pool = Descriptors.CreatePool(device, 3, [new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 7 }]);
+        _columnSet = Descriptors.Allocate(device, _pool, _columnLayout);
+        _boundsSet = Descriptors.Allocate(device, _pool, _pairLayout);
+        _globeSet = Descriptors.Allocate(device, _pool, _pairLayout);
 
         Descriptors.WriteStorageImage(device, _columnSet, 0, _columns.View);
-        Descriptors.WriteStorageImage(device, _boundsSet, 0, _bounds.View);
+        Descriptors.WriteStorageImage(device, _columnSet, 1, _forms.View);
+        Descriptors.WriteStorageImage(device, _columnSet, 2, _extents.View);
+        Descriptors.WriteStorageImage(device, _boundsSet, 0, _extents.View);
+        Descriptors.WriteStorageImage(device, _boundsSet, 1, _bounds.View);
         Descriptors.WriteStorageImage(device, _globeSet, 0, _cover.Layers);
         Descriptors.WriteStorageImage(device, _globeSet, 1, _shape.Layers);
 
         frames.WriteImage(GlobalBindings.CloudColumns, _columns.View, _repeat, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.CloudForms, _forms.View, _repeat, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.CloudBounds, _bounds.View, _repeat, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.CloudGlobe, _cover.View, _clamp, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.CloudGlobeShape, _shape.View, _clamp, VkImageLayout.General);
 
-        _column = new ComputeKernel(device, shaders, "cloud_columns.comp", frames.SetLayout, _layout, ByteSize.Of<int4>());
-        _bound = new ComputeKernel(device, shaders, "cloud_bounds.comp", frames.SetLayout, _layout, ByteSize.Of<int4>());
-        _globe = new ComputeKernel(device, shaders, "cloud_globe.comp", frames.SetLayout, _globeLayout, ByteSize.Of<int4>());
+        _column = new ComputeKernel(device, shaders, "cloud_columns.comp", frames.SetLayout, _columnLayout, ByteSize.Of<int4>());
+        _bound = new ComputeKernel(device, shaders, "cloud_bounds.comp", frames.SetLayout, _pairLayout, ByteSize.Of<int4>());
+        _globe = new ComputeKernel(device, shaders, "cloud_globe.comp", frames.SetLayout, _pairLayout, ByteSize.Of<int4>());
+
+        static VkDescriptorSetLayoutBinding Image(int binding) => Descriptors.Binding(binding, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit);
 
     }
 
@@ -115,13 +123,22 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     // Where the maps lie, which other maps of the clouds follow.
     public CloudGrid Grid { get; }
 
-    public void Fill(ref FrameUniforms uniforms, bool enabled) => Grid.Fill(ref uniforms);
+    public void Fill(ref FrameUniforms uniforms, bool enabled) {
+
+        // Storms read back later in this frame are only in the uniforms of the next.
+        _stormsWritten = _weather.StormsKnown;
+
+        Grid.Fill(ref uniforms);
+
+    }
 
     public void Record(in FrameContext frame) {
 
         var cmd = frame.CommandBuffer;
 
         _columns.Prepare(cmd);
+        _forms.Prepare(cmd);
+        _extents.Prepare(cmd);
         _bounds.Prepare(cmd);
         _cover.Prepare(cmd);
         _shape.Prepare(cmd);
@@ -135,7 +152,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         }
 
         // Hurricanes are heard of a few frames after the rest of the weather, and would come up strip by strip.
-        var fresh = body != _body || _weather.StormsKnown != _stormsKnown;
+        var fresh = body != _body || _stormsWritten != _stormsDrawn;
         var whole = fresh || Grid.Moves != _moves;
         var moved = whole ? 0 : Math.Max(Math.Abs(Grid.Eye.X - _eye.X), Math.Abs(Grid.Eye.Y - _eye.Y));
         var elapsed = Math.Abs(_weather.Elapsed);
@@ -166,7 +183,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         Barriers.ComputeToShaders(cmd);
 
         _body = body;
-        _stormsKnown = _weather.StormsKnown;
+        _stormsDrawn = _stormsWritten;
         _moves = Grid.Moves;
         _eye = Grid.Eye;
 
@@ -227,6 +244,8 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         _bound.Dispose();
         _globe.Dispose();
         _columns.Dispose();
+        _forms.Dispose();
+        _extents.Dispose();
         _bounds.Dispose();
         _cover.Dispose();
         _shape.Dispose();
@@ -234,8 +253,8 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         _device.DestroySampler(_repeat, null);
         _device.DestroySampler(_clamp, null);
         _device.DestroyDescriptorPool(_pool, null);
-        _device.DestroyDescriptorSetLayout(_layout, null);
-        _device.DestroyDescriptorSetLayout(_globeLayout, null);
+        _device.DestroyDescriptorSetLayout(_columnLayout, null);
+        _device.DestroyDescriptorSetLayout(_pairLayout, null);
 
     }
 

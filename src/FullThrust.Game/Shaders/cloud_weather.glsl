@@ -7,6 +7,9 @@ const float CellWidth = 34000.0;
 const float AnvilHours = 2.5;
 const int AnvilSteps = 5;
 
+// Metres they mostly get in that time.
+const float AnvilDrift = 100000.0;
+
 // How far a point stands from the walls between cells scattered evenly through space, as a share of their width: 0 on a wall, 0.4 in the middle of most.
 float WithinCell(vec3 p) {
 
@@ -47,6 +50,25 @@ float StormAt(vec3 body, vec3 domain, float footprint) {
 
 }
 
+// Whether storms may stand at a point, or near enough for what they send up to drift over it: anvils spread out to sea from storms that only the land can feed.
+bool StormsNear(vec3 body, float here) {
+
+    vec3 east = EastAt(body);
+    vec3 north = cross(body, east);
+    float storms = here;
+
+    for (int i = 0; i < 6; i++) {
+
+        float turn = 1.0471976 * float(i);
+
+        storms = max(storms, textureLod(stormMap, body + (east * cos(turn) + north * sin(turn)) * (AnvilDrift / frame.cloudWeather.z), 0.0).r);
+
+    }
+
+    return storms > 0.02;
+
+}
+
 // Potential of the anvils storms spread: what the high winds have carried off from towers that stand upwind, ever thinner and more frayed.
 float AnvilAt(vec3 body, vec3 domain, vec3 shear, float storm, float fibres, float footprint) {
 
@@ -55,11 +77,14 @@ float AnvilAt(vec3 body, vec3 domain, vec3 shear, float storm, float fibres, flo
     vec3 step = QuaternionRotate(frame.cloudDomain, QuaternionRotate(toLocal, back));
     float anvil = storm;
 
+    // Whatever is smaller than a step would show once for each, in a row like teeth.
+    float smeared = max(footprint, length(back) * frame.cloudWeather.z);
+
     for (int i = 1; i <= AnvilSteps; i++) {
 
         float age = float(i) / float(AnvilSteps);
 
-        anvil = max(anvil, StormAt(normalize(body + back * float(i)), normalize(domain + step * float(i)), footprint) - 1.2 * age * age + 0.5 * age * fibres);
+        anvil = max(anvil, StormAt(normalize(body + back * float(i)), normalize(domain + step * float(i)), smeared) - 1.2 * age * age + 0.5 * age * fibres);
 
     }
 
@@ -200,13 +225,10 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     c.deck = weatherHere.b > 0.02 ? Probit(min(weatherHere.b, 0.965)) * 1.02 + 0.8 * streaks + 0.15 * clusters.r : NoCloud;
     c.rain = stormHere.g * smoothstep(-0.8, 0.9, c.deck);
     c.stormTop = TropopauseHeight(body.y);
-    c.deckBase = DeckBase(c.base, c.rain);
-    c.deckTop = DeckTop(c.deck, c.deckBase, c.stormTop);
-
     c.storm = StormAt(body, domain, footprint);
     c.anvil = c.storm;
 
-    if (stormHere.r > 0.02) {
+    if (StormsNear(body, stormHere.r)) {
 
         Origins aloft = OriginsAloft(body);
         float fibres = 0.7 * Drawn(aloft, 260000.0, footprint) + 0.7 * Drawn(aloft, 60000.0, footprint);
@@ -221,6 +243,11 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     c.cirrus = weatherHere.a;
 
     ApplyCyclones(body, domain, footprint, c);
+
+    // As the maps leave it to be worked out: cloud_maps.glsl.
+    c.deckBase = DeckBase(c.base, c.rain);
+    c.deckTop = DeckTop(c.deck, c.deckBase, TropopauseHeight(body.y));
+
     FindExtent(c);
 
     return c;

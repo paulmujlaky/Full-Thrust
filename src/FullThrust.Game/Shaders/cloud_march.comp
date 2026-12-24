@@ -286,9 +286,9 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
     float sunUp = dot(overhead, ray.key);
     ColumnSpot spot = SpotAt(p, footprint);
     CloudBounds bounds = BoundsAt(spot);
-    CloudColumn c = ReadColumn(spot, bounds.stormy ? AllLayers : LowLayer | DeckLayer);
+    CloudColumn c = ReadColumn(spot, bounds.stormy);
     CloudNoise noise = CloudNoise(found.x, found.y, found.z, LostAt(footprint));
-    CloudShape shape = ShapeAt(c, noise, height);
+    CloudShape shape = ShapeAt(c, noise, height, 0.0);
 
     Refresh(air, ray, p, t, height);
 
@@ -324,7 +324,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
         float blur = max(footprint, 0.35 * width);
         float dense = DenseExtinction(high, c.stormTop) * width;
         // The column is the same a short way off.
-        CloudColumn over = at < 0.25 * ColumnSpacing ? c : ReadColumn(SpotAt(there, blur), LayersAt(bounds, high));
+        CloudColumn over = at < 0.25 * ColumnSpacing ? c : ReadColumn(SpotAt(there, blur), bounds.stormy);
         CloudSample beside = CloudAt(over, q + ray.noiseKey * at, high, 0.0, blur, i == 0);
 
         // What is too fine to be seen is met by the side the eye looks at.
@@ -342,7 +342,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
         // Further off, what would be met if the cloud here went on just as it is.
         if (alone > 0.0) {
 
-            known += SpreadDepth(FilledBy(ShapeAt(c, noise, high), 0.0, high) * smoothstep(0.2, 1.0, at / footprint), dense) * alone;
+            known += SpreadDepth(FilledBy(ShapeAt(c, noise, high, 0.0), 0.0, high) * smoothstep(0.2, 1.0, at / footprint), dense) * alone;
 
         }
 
@@ -434,7 +434,7 @@ vec3 ShadeRain(Ray ray, inout Air air, float t, float mu) {
 
 }
 
-Sheet SheetAlong(Ray ray, float radius, float end, float mu, float peak) {
+Sheet SheetAlong(Ray ray, float radius, float end, float mu, float peak, bool above) {
 
     float near;
     float far;
@@ -470,9 +470,21 @@ Sheet SheetAlong(Ray ray, float radius, float end, float mu, float peak) {
     vec3 world = p + frame.cloudShell.xyz;
     vec3 key = ray.moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb;
     vec3 sun = ray.moonlit ? key * Transmittance(radius, dot(up, ray.key)) : SunIlluminanceAt(world);
+    float clear = exp(-thickness);
     float diffused = 0.27 * thickness / (3.5 + thickness);
 
-    return Sheet(at, exp(-thickness), sun * (0.4 * peak + 0.6 * LobePhase(mu, 1.0) + diffused) + AtmosphereClearSkyIrradiance(world, ray.key, key) * (0.6 / PI));
+    if (above) {
+
+        // Seen from above, what lies below still shines through by all the light that ice only turns aside, and as much sunlight as is kept from it comes back up. So a veil over white cloud is as white, where it would otherwise lie on it as a grey stain.
+        float through = 1.0 / (1.0 + 0.47 * thickness);
+
+        diffused = max(dot(up, ray.key), 0.0) / PI * (1.0 - through) / (1.0 - clear);
+
+        return Sheet(at, through, (sun * (0.4 * peak + 0.6 * LobePhase(mu, 1.0) + diffused) + AtmosphereClearSkyIrradiance(world, ray.key, key) * (0.6 / PI)) * (1.0 - clear) / (1.0 - through));
+
+    }
+
+    return Sheet(at, clear, sun * (0.4 * peak + 0.6 * LobePhase(mu, 1.0) + diffused) + AtmosphereClearSkyIrradiance(world, ray.key, key) * (0.6 / PI));
 
 }
 
@@ -613,7 +625,7 @@ void main() {
 
     if (above) {
 
-        sheet = SheetAlong(ray, sheetRadius, end, mu, peak);
+        sheet = SheetAlong(ray, sheetRadius, end, mu, peak, above);
 
     }
 
@@ -671,7 +683,7 @@ void main() {
         Survey(bounds, held, ray, t, height.y);
 
         ColumnSpot spot = SpotAt(ray.origin + direction * t, footprint);
-        CloudColumn c = ReadColumn(spot, bounds.stormy ? AllLayers : LowLayer | DeckLayer);
+        CloudColumn c = ReadColumn(spot, bounds.stormy);
         CloudSample s = CloudAt(c, q, height.x, height.y, footprint, true);
         float pace = PaceAt(t, end, marked, 0.8 * float(most) - float(taken));
         float least = max(LeastStep(ray, t, height.y), 0.5 * pace);
@@ -773,7 +785,7 @@ void main() {
 
         if (!above) {
 
-            sheet = SheetAlong(ray, sheetRadius, end, mu, peak);
+            sheet = SheetAlong(ray, sheetRadius, end, mu, peak, above);
             seen.sheet = sheet.distance;
             seen.sheetClear = sheet.clear;
 

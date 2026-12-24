@@ -6,9 +6,9 @@ const int WakeNodes = 48;
 
 // Mirrors WeatherState in Rendering/Weather/WeatherState.cs. What weather_probe.comp writes comes first.
 #ifdef WEATHER_WRITE
-layout(std430, set = 0, binding = 42) buffer WeatherBlock {
+layout(std430, set = 0, binding = 43) buffer WeatherBlock {
 #else
-layout(std430, set = 0, binding = 42) readonly buffer WeatherBlock {
+layout(std430, set = 0, binding = 43) readonly buffer WeatherBlock {
 #endif
 
     // Over the eye: x share of sky under cloud, y rain 0..1, z height of the cloud base in metres, w of the highest cloud.

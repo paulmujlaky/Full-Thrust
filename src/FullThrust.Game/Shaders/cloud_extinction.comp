@@ -33,7 +33,7 @@ void main() {
     vec3 p = GridDirection(GridTexelPlace(texel.xy, LightVoxels, spacing)) * (frame.cloudWeather.z + height);
 
     // Smooth enough that no voxel shows between its neighbours.
-    CloudColumn c = ReadColumn(SpotAt(p, 2.0 * spacing), AllLayers);
+    CloudColumn c = ReadColumn(SpotAt(p, 2.0 * spacing), true);
 
     CloudSample s = CloudAt(c, QuaternionRotate(frame.cloudDomain, p), height, 0.0, 2.0 * spacing, false);
 

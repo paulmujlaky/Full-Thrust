@@ -14,9 +14,6 @@ layout(set = 1, binding = 7, rgba32ui) uniform readonly uimage2D before;
 // Most looks a scout takes. What lies past the last one is marked unseen.
 const int Looks = 160;
 
-// The steepest that potentials rise across the ground from one column to the next, in standard deviations a metre.
-const float ColumnRise = 1.0 / 1500.0;
-
 // Metres a scout may go on from a point before any ray within a width of it can meet cloud, none where one may have met it already.
 float ClearAhead(CloudColumn c, vec3 q, float height, float climb, float footprint, float width) {
 
@@ -28,16 +25,13 @@ float ClearAhead(CloudColumn c, vec3 q, float height, float climb, float footpri
     }
 
     CloudNoise n = NoiseAt(q, footprint);
-    CloudShape s = ShapeAt(c, n, height);
-    vec3 gap = -s.potential - FringeAt(n, BillowsShown(footprint)) - width * (s.rise + ColumnRise + abs(s.steep));
+    CloudShape s = ShapeAt(c, n, height, BlurOf(footprint, climb));
+    vec3 gap = -s.potential - FringeOf(s, BillowsShown(footprint)) - width * (s.rise + abs(s.steep));
     float room = min(RoomTo(gap.x, s.rise.x, s.steep.x, climb), RoomTo(gap.y, s.rise.y, s.steep.y, climb));
 
-    room = s.potential.z > NoCloud ? min(room, RoomTo(gap.z - 0.2, s.rise.z, s.steep.z, climb)) : room;
+    room = s.potential.z > NoCloud ? min(room, RoomTo(gap.z, s.rise.z, s.steep.z, climb)) : room;
 
-    // From below the way is clear as far as the base of the low clouds, whether this column has any or only the next one.
-    float lowest = c.base - 25.0 - width;
-
-    return height < lowest ? max(room, RiseTo(lowest - height, climb)) : room;
+    return max(room, RoomBelow(c, height + width + s.blur, climb));
 
 }
 
@@ -142,7 +136,7 @@ void main() {
 
         }
 
-        CloudColumn c = ReadColumn(spot, bounds.stormy ? AllLayers : LowLayer | DeckLayer);
+        CloudColumn c = ReadColumn(spot, bounds.stormy);
         float clear = ClearAhead(c, noiseOrigin + noiseDirection * t, height, climb, footprint, width);
 
         if (clear > 0.0) {

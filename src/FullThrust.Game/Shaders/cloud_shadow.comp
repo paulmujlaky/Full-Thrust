@@ -79,7 +79,16 @@ void main() {
         float t = 0.5 * (low + high);
         vec3 p = line + sun * t;
         float height = length(p) - frame.cloudWeather.z;
-        CloudColumn c = ReadColumn(SpotAt(p, footprint), AllLayers);
+        ColumnSpot spot = SpotAt(p, footprint);
+        CloudBounds bounds = BoundsAt(spot);
+
+        if (height > bounds.top || height < bounds.bottom) {
+
+            continue;
+
+        }
+
+        CloudColumn c = ReadColumn(spot, bounds.stormy);
         CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, 0.0, max(1.5 * footprint, 0.3 * (high - low)), false);
         float step = s.extinction * (high - low);
 
