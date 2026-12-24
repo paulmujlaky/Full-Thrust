@@ -69,7 +69,7 @@ public sealed partial class ShaderLibrary : IDisposable {
 
         var kind = ShaderC.InferShaderKind(path);
 
-        using var result = _compiler.Compile(text, kind, fileName, "main", _options);
+        using var result = _compiler.Compile(Encoding.UTF8.GetBytes(text), kind, Encoding.UTF8.GetBytes(fileName + "\0"), "main"u8, _options);
 
         var spirv = new ReadOnlySpan<byte>(result.GetBytes(), (int)result.GetLength());
 

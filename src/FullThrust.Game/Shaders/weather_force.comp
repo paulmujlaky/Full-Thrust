@@ -1,0 +1,143 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+// Share of a texel-wide ripple each step rubs out; ten texels across, one lasts a day and a half.
+const float Smoothing = 0.03;
+
+const float CornerSmoothing = 0.05;
+
+const float RadiativeDays = 10.0;
+
+// Upper-layer depth a day's rain of one saturated tropical column builds, in layer depths.
+const float LatentLift = 0.55;
+
+// The guess carried back again shows what interpolation lost; half of it is put back, held within what lay round the departure point.
+vec3 CorrectedWind(samplerCube wind, samplerCube guess, vec3 up, float reach) {
+
+    vec3 here = textureLod(wind, up, 0.0).xyz;
+    vec3 from = Departure(wind, up, here, pc.planet.z);
+    vec3 ahead = Departure(wind, up, here, -pc.planet.z);
+
+    vec3 guessed = textureLod(guess, up, 0.0).xyz;
+    vec3 returned = Transport(textureLod(guess, ahead, 0.0).xyz, ahead, up);
+
+    vec3 a = EastAt(from) * reach;
+    vec3 b = cross(from, a);
+
+    vec3 low = vec3(1e9);
+    vec3 high = vec3(-1e9);
+
+    for (int i = 0; i < 4; i++) {
+
+        vec3 near = normalize(from + (i < 2 ? a : -a) + ((i & 1) == 0 ? b : -b));
+        vec3 value = Transport(textureLod(wind, near, 0.0).xyz, near, up);
+
+        low = min(low, value);
+        high = max(high, value);
+
+    }
+
+    return clamp(guessed + 0.5 * (here - returned), low, high);
+
+}
+
+float CorrectedMass(samplerCube wind, vec3 up, float reach, int layer) {
+
+    vec3 v = textureLod(wind, up, 0.0).xyz;
+    vec3 from = Departure(wind, up, v, pc.planet.z);
+    vec3 ahead = Departure(wind, up, v, -pc.planet.z);
+
+    vec3 a = EastAt(from) * reach;
+    vec3 b = cross(from, a);
+
+    vec4 near = vec4(
+        textureLod(layerMass, normalize(from + a + b), 0.0)[layer], textureLod(layerMass, normalize(from + a - b), 0.0)[layer],
+        textureLod(layerMass, normalize(from - a + b), 0.0)[layer], textureLod(layerMass, normalize(from - a - b), 0.0)[layer]);
+
+    float corrected = textureLod(massGuess, up, 0.0)[layer] + 0.5 * (textureLod(layerMass, up, 0.0)[layer] - textureLod(massGuess, ahead, 0.0)[layer]);
+
+    return clamp(corrected, min(min(near.x, near.y), min(near.z, near.w)), max(max(near.x, near.y), max(near.z, near.w)));
+
+}
+
+// What to take off a field to rub out ripples a few texels wide: its fourth difference along both axes of the face, and near a corner, where three faces meet at a slant, a little of the second.
+vec4 Ripple(samplerCube field, ivec3 texel, int size, vec3 up, bool vector) {
+
+    vec2 uv = CubeUv(texel.xy, size);
+    float step = 2.0 / float(size);
+    vec4 sum = 12.0 * textureLod(field, up, 0.0);
+    vec4 bend = sum / 3.0;
+
+    for (int i = 0; i < 8; i++) {
+
+        float side = (i & 1) == 0 ? 1.0 : -1.0;
+        float far = (i & 2) == 0 ? 1.0 : 2.0;
+        vec3 near = CubeDirection(texel.z, uv + (i < 4 ? vec2(side * far * step, 0.0) : vec2(0.0, side * far * step)));
+        vec4 value = textureLod(field, near, 0.0);
+
+        value.xyz = vector ? Transport(value.xyz, near, up) : value.xyz;
+        sum += value * (far > 1.5 ? 1.0 : -4.0);
+        bend -= far > 1.5 ? vec4(0.0) : value;
+
+    }
+
+    float corner = smoothstep(0.75, 0.95, min(abs(uv.x), abs(uv.y)));
+
+    return Smoothing * sum + CornerSmoothing * corner * bend;
+
+}
+
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(massTarget).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    vec3 up = CubeDirection(texel.z, CubeUv(texel.xy, size));
+    float reach = 1.0 / float(size);
+    float dt = pc.planet.z;
+
+    vec3 lower = CorrectedWind(lowerWind, lowerGuess, up, reach) - Ripple(lowerWind, texel, size, up, true).xyz;
+    vec3 upper = CorrectedWind(upperWind, upperGuess, up, reach) - Ripple(upperWind, texel, size, up, true).xyz;
+    vec2 mass = vec2(CorrectedMass(lowerWind, up, reach, 0), CorrectedMass(upperWind, up, reach, 1)) - Ripple(layerMass, texel, size, up, false).xy;
+
+    vec4 ground = textureLod(surfaceClimate, up, 0.0);
+
+    // The ground drags the lower layer, rough land twice as hard as the sea.
+    lower *= exp(-dt / (Day * mix(3.2, 1.5, ground.g)));
+
+    // Sunlight and the cold of space pull the air back to its warmth by latitude; rain moves air upward as it warms.
+    float rain = textureLod(moisture, up, 0.0).a;
+    float lift = (RadiativeDepth(up) - mass.y) / (RadiativeDays * Day) + LatentLift * LayerDepth * rain / Day;
+
+    mass += vec2(-lift, lift) * dt;
+    mass.x += (RestingDepth(up, RadiativeDepth(up)) - mass.x - mass.y) * dt / (RadiativeDays * Day);
+
+    for (int i = 0; i < int(StormCount); i++) {
+
+        vec4 swirl = StormWind(storms[i], up);
+        float follow = swirl.w * (1.0 - exp(-dt / 7200.0));
+
+        lower = mix(lower, swirl.xyz, follow);
+        upper = mix(upper, swirl.xyz * 0.45 + storms[i].motion.xyz * 0.55, follow);
+
+    }
+
+    lower -= up * dot(lower, up);
+    upper -= up * dot(upper, up);
+
+    // Winds past any real jet's mean the step has gone astray.
+    lower *= min(1.0, 70.0 / max(length(lower), 1.0));
+    upper *= min(1.0, 110.0 / max(length(upper), 1.0));
+
+    imageStore(lowerTarget, texel, vec4(lower, 0.0));
+    imageStore(upperTarget, texel, vec4(upper, 0.0));
+    imageStore(massTarget, texel, vec4(max(mass, vec2(0.12 * LayerDepth)), 0.0, 0.0));
+
+}

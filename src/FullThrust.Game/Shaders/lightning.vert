@@ -2,50 +2,40 @@
 
 #include "common.glsl"
 
-layout(location = 0) in vec4 inPositionSide;
-layout(location = 1) in vec4 inTangentWidth;
-layout(location = 2) in vec4 inColor;
-layout(location = 3) in vec4 inDetail;
-
-layout(push_constant) uniform Push {
-
-    vec4 params;
-
-} pc;
+layout(location = 0) in vec4 inStart;
+layout(location = 1) in vec4 inEnd;
+layout(location = 2) in vec4 inShape;
 
 layout(location = 0) out float vAcross;
-layout(location = 1) out vec4 vColor;
-layout(location = 2) out vec3 vWorldPos;
-layout(location = 3) out vec4 vDetail;
+layout(location = 1) out float vLight;
+layout(location = 2) out float vCore;
+layout(location = 3) out vec3 vPosition;
 
+// Widths of the channel its glow reaches out to on the ribbon.
+const float Glow = 14.0;
+
+// Every segment is an instance: a ribbon of four corners that faces the eye. inStart.w is its half width and inEnd.w its brightness.
 void main() {
 
-    vec3 pos = inPositionSide.xyz;
-    float side = inPositionSide.w;
-    vec3 tangent = normalize(inTangentWidth.xyz);
-    float baseWidth = inTangentWidth.w;
+    vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
+    vec3 along = normalize(inEnd.xyz - inStart.xyz);
+    vec3 p = mix(inStart.xyz, inEnd.xyz, corner.y);
+    vec3 toEye = frame.cameraPosition.xyz - p;
+    float distance = length(toEye);
+    vec3 side = normalize(cross(along, toEye / distance) + 1e-6);
 
-    vec3 toCamera = frame.cameraPosition.xyz - pos;
-    float dist = max(length(toCamera), 1.0);
-    vec3 viewDir = toCamera / dist;
-    vec3 right = cross(tangent, viewDir);
-    float rightLen = length(right);
+    // At least a pixel wide, and dimmer by as much as that widens it.
+    float pixel = distance * 2.0 * frame.viewport.w / abs(frame.projection[1][1]);
+    float core = max(inStart.w, 0.6 * pixel);
+    float reach = core * Glow;
 
-    right = rightLen > 1e-4 ? right / rightLen : normalize(cross(tangent, abs(tangent.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    p += side * ((corner.x * 2.0 - 1.0) * reach) + along * ((corner.y * 2.0 - 1.0) * core * 0.5);
 
-    // Tight ribbon around a razor-thin core: keeps distant filaments sharp and prevents close-up bolts from turning into wide tubes.
-    float branchTight = mix(1.0, 0.52, inDetail.z);
-    float minWidth = dist * pc.params.x * (2.4 * branchTight);
-    float ribbonHalf = max(baseWidth * 3.4, minWidth);
+    gl_Position = frame.viewProjection * vec4(p, 1.0);
 
-    // Slight endpoint cap extension closes elbow joints cleanly at sharp fractal bends.
-    vec3 world = pos + right * (side * ribbonHalf) + tangent * (inDetail.w * ribbonHalf * 0.22);
-
-    gl_Position = frame.viewProjection * vec4(world, 1.0);
-
-    vAcross = side;
-    vColor = inColor;
-    vWorldPos = world;
-    vDetail = inDetail;
+    vAcross = (corner.x * 2.0 - 1.0) * Glow;
+    vLight = inEnd.w * max(inStart.w / core, 0.15);
+    vCore = inShape.x;
+    vPosition = p;
 
 }

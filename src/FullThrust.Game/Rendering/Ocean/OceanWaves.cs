@@ -39,7 +39,10 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
     private const int Seed = 7741;
 
     // Float4s in FrameUniforms.Waves; must match waves in common.glsl.
-    public const int FrameVectors = 10;
+    public const int FrameVectors = 12;
+
+    // Where OceanSurface puts the windows of the near and far bed maps.
+    public const int BedVector = 10;
 
     // The second lookup of each cascade turns this far off the first, so the two never share a period; must match WaveCopyTurn in ocean.glsl.
     public const double CopyTurn = 0.55;
@@ -239,15 +242,16 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
         _step = (float)(step < 0 ? step + 3600 : step);
         _lastSeconds = seconds;
         uniforms.Waves = default;
-        var placement = default(OceanPlacement);
 
-        _placed = enabled && _terrain.TryPlaceOcean(out placement);
+        _placed = false;
 
-        if (!_placed) {
+        if (!enabled || !_terrain.TryPlaceOcean(out var placement)) {
 
             return;
 
         }
+
+        _placed = true;
 
         var wind = new double3(_weather.Wind.X, _weather.Wind.Y, _weather.Wind.Z);
         var speed = Math.Clamp(Math.Sqrt(wind.LengthSquared() + Breeze * Breeze), CalmWind, GaleWind);

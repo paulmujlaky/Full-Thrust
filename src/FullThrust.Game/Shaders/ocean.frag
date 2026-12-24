@@ -9,6 +9,7 @@ layout(set = 1, binding = 3) uniform sampler2D underlayVelocity;
 #include "common.glsl"
 #include "ocean.glsl"
 #include "ocean_surface.glsl"
+#define SHORE_SURFACE
 #include "shore.glsl"
 
 layout(location = 0) in vec3 vWorld;
@@ -94,7 +95,7 @@ void main() {
     float measuredStep = fwidth(measured);
 
     vec4 bed = Bathymetry(vPlane);
-    float depth = grounded ? measured : bed.x;
+    float depth = grounded ? measured : max(bed.x, 0.0);
 
     // The floor's caustics are laid out in body-fixed metres where the view meets it.
     vec3 bedPoint = frame.cameraPosition.xyz + view * min(underRange, range + 1000.0);

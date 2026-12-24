@@ -1002,7 +1002,7 @@ public static class TreeScan {
 
         using var document = JsonDocument.Parse(File.ReadAllText(path));
 
-        if (!document.RootElement.TryGetProperty("materials", out var materials)) {
+        if (!document.RootElement.TryGetProperty("materials"u8, out var materials)) {
 
             return result;
 
@@ -1010,15 +1010,15 @@ public static class TreeScan {
 
         foreach (var material in materials.EnumerateArray()) {
 
-            if (!material.TryGetProperty("name", out var name) || !material.TryGetProperty("pbrMetallicRoughness", out var pbr) || !pbr.TryGetProperty("baseColorTexture", out var texture) || !texture.TryGetProperty("extensions", out var extensions) || !extensions.TryGetProperty("KHR_texture_transform", out var transform)) {
+            if (!material.TryGetProperty("name"u8, out var name) || !material.TryGetProperty("pbrMetallicRoughness"u8, out var pbr) || !pbr.TryGetProperty("baseColorTexture"u8, out var texture) || !texture.TryGetProperty("extensions"u8, out var extensions) || !extensions.TryGetProperty("KHR_texture_transform"u8, out var transform)) {
 
                 continue;
 
             }
 
-            var offset = transform.TryGetProperty("offset", out var o) ? new float2(o[0].GetSingle(), o[1].GetSingle()) : float2.Zero;
-            var scale = transform.TryGetProperty("scale", out var s) ? new float2(s[0].GetSingle(), s[1].GetSingle()) : float2.One;
-            var rotation = transform.TryGetProperty("rotation", out var r) ? r.GetSingle() : 0;
+            var offset = transform.TryGetProperty("offset"u8, out var o) ? new float2(o[0].GetSingle(), o[1].GetSingle()) : float2.Zero;
+            var scale = transform.TryGetProperty("scale"u8, out var s) ? new float2(s[0].GetSingle(), s[1].GetSingle()) : float2.One;
+            var rotation = transform.TryGetProperty("rotation"u8, out var r) ? r.GetSingle() : 0;
 
             result[name.GetString() ?? ""] = new UvTransform(offset, scale, rotation);
 

@@ -1,0 +1,31 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+// The other half of a gravity wave step: air piles up where the winds meet.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(massTarget).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    Stencil s = StencilAt(texel, size, pc.planet.x);
+
+    float lower = dot(s.across, textureLod(lowerWind, s.east, 0.0).xyz - textureLod(lowerWind, s.west, 0.0).xyz)
+        + dot(s.along, textureLod(lowerWind, s.north, 0.0).xyz - textureLod(lowerWind, s.south, 0.0).xyz);
+
+    float upper = dot(s.across, textureLod(upperWind, s.east, 0.0).xyz - textureLod(upperWind, s.west, 0.0).xyz)
+        + dot(s.along, textureLod(upperWind, s.north, 0.0).xyz - textureLod(upperWind, s.south, 0.0).xyz);
+
+    vec2 mass = imageLoad(massTarget, texel).rg;
+
+    mass -= mass * vec2(lower, upper) * pc.planet.w;
+
+    imageStore(massTarget, texel, vec4(max(mass, vec2(0.12 * LayerDepth)), 0.0, 0.0));
+
+}

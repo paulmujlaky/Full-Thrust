@@ -49,6 +49,7 @@ public sealed class OceanBathymetry : IDisposable {
         public bool Valid;
 
         public Task<Half[]>? Building;
+        public Half[]? Built;
         public double2 BuildingCentre;
         public double3 BuildingAnchor;
 
@@ -153,7 +154,6 @@ public sealed class OceanBathymetry : IDisposable {
 
         var texel = extent / Side;
         var height = new float[Side * Side];
-        var depth = new float[Side * Side];
         var sea = new float[Side * Side];
         var offshore = new float[Side * Side];
 
@@ -166,7 +166,6 @@ public sealed class OceanBathymetry : IDisposable {
                 var sample = terrain.Sample(direction, texel);
 
                 height[y * Side + x] = (float)sample.Height;
-                depth[y * Side + x] = (float)Math.Max(-sample.Height, 0);
                 sea[y * Side + x] = sample.Ocean;
 
             }
@@ -175,6 +174,7 @@ public sealed class OceanBathymetry : IDisposable {
 
         OceanShore.Offshore(sea, height, Side, texel, OffshoreCap, offshore);
         SmoothOffshore(offshore, Side);
+        StraightenCrests(offshore, Side);
 
         // Openness and exposure are read on a coarser grid reaching past the map, so water near its edge still finds the land enclosing it and the deep water beyond.
         var coarse = Math.Max(texel, OpennessTexel);
@@ -213,7 +213,7 @@ public sealed class OceanBathymetry : IDisposable {
 
         for (var i = 0; i < Side * Side; i++) {
 
-            texels[i * 4] = (Half)Math.Min(depth[i], 60000f);
+            texels[i * 4] = (Half)Math.Clamp(-height[i], -200f, 60000f);
             texels[i * 4 + 1] = (Half)open[i];
             texels[i * 4 + 2] = (Half)offshore[i];
             texels[i * 4 + 3] = (Half)(exposure[i] * open[i]);
@@ -272,6 +272,57 @@ public sealed class OceanBathymetry : IDisposable {
 
     }
 
+    // Waves bend round a coast too slowly to follow its every notch: away from the waterline, distances keep only the broad shape of the shore.
+    private static void StraightenCrests(float[] offshore, int side) {
+
+        const int Passes = 12;
+        const float From = 10;
+        const float Whole = 60;
+
+        var broad = (float[])offshore.Clone();
+
+        for (var i = 0; i < Passes; i++) {
+
+            SmoothOffshore(broad, side);
+
+        }
+
+        for (var i = 0; i < offshore.Length; i++) {
+
+            offshore[i] += (broad[i] - offshore[i]) * Math.Clamp((offshore[i] - From) / (Whole - From), 0, 1);
+
+        }
+
+    }
+
+    // Takes over maps that have finished building, before the frame uniforms tell shaders where they lie; Upload copies them in the same frame.
+    public void Accept() {
+
+        foreach (var map in _maps) {
+
+            if (map.Building is not { IsCompleted: true } building) {
+
+                continue;
+
+            }
+
+            map.Building = null;
+
+            if (!building.IsCompletedSuccessfully) {
+
+                continue;
+
+            }
+
+            map.Built = building.Result;
+            map.Centre = map.BuildingCentre;
+            map.Anchor = map.BuildingAnchor;
+            map.Valid = true;
+
+        }
+
+    }
+
     // Clears the maps on first use, then copies in any that have finished building.
     public void Upload(CommandBuffer cmd) {
 
@@ -295,23 +346,17 @@ public sealed class OceanBathymetry : IDisposable {
 
             var map = _maps[i];
 
-            if (map.Building is not { IsCompleted: true } building) {
+            if (map.Built is not { } built) {
 
                 continue;
 
             }
 
-            map.Building = null;
-
-            if (!building.IsCompletedSuccessfully) {
-
-                continue;
-
-            }
+            map.Built = null;
 
             var bytes = Side * Side * TexelBytes;
 
-            building.Result.AsSpan().CopyTo(_stagingMapped.AsSpan<Half>().Slice(i * Side * Side * 4, Side * Side * 4));
+            built.AsSpan().CopyTo(_stagingMapped.AsSpan<Half>().Slice(i * Side * Side * 4, Side * Side * 4));
 
             Transition(cmd, VkImageLayout.ShaderReadOnlyOptimal, VkImageLayout.TransferDstOptimal, VkAccessFlags.ShaderReadBit, VkAccessFlags.TransferWriteBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit, VkPipelineStageFlags.TransferBit);
 
@@ -324,10 +369,6 @@ public sealed class OceanBathymetry : IDisposable {
             }]);
 
             Transition(cmd, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.TransferWriteBit, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit);
-
-            map.Centre = map.BuildingCentre;
-            map.Anchor = map.BuildingAnchor;
-            map.Valid = true;
 
         }
 

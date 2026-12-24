@@ -25,7 +25,7 @@ string? Value(string name) {
 double Number(string name, double fallback) => Value(name) is { } text ? double.Parse(text, CultureInfo.InvariantCulture) : fallback;
 
 // A hex mask of logical processors; FFFF0000 keeps the dev box off its unstable P-cores (README, Running).
-if (Value("--affinity") is { } affinity) {
+if (Value("--affinity") is { } affinity && (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())) {
 
     System.Diagnostics.Process.GetCurrentProcess().ProcessorAffinity = (nint)Convert.ToInt64(affinity, 16);
 
@@ -86,8 +86,7 @@ options.CameraClimb = Number("--camera-climb", 1);
 options.CameraTurn = Number("--camera-turn", 0);
 options.CameraHold = (int)Number("--camera-hold", 1);
 options.WarmupFrames = (int)Number("--warmup-frames", 0);
-options.StormIntensity = (float)Number("--storm-intensity", 1);
-options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather"), Value("--weather-seed"), Value("--weather-hours"), Value("--weather-biome"), Value("--weather-storm"));
+options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather-seed"), Value("--weather-hours"));
 
 using var game = new GameApp(options);
 

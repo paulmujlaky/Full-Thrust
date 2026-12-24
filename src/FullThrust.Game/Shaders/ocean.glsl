@@ -22,8 +22,6 @@ const vec4 WhitecapShare = vec4(0.58, 0.95, 0.48, 0.0);
 // A lake's short fetch and sheltered shores raise only short, low waves.
 const float LakeFetch = 0.35;
 
-// Metres above the calm sea the wash leaves the sand wet, which the terrain darkens.
-const float WetRise = 0.6;
 
 // Florida's lakes and lagoons drain swamps: tannins stain them dark tea over a bed of mud, the bed gone within a metre or two.
 const vec3 TanninStain = vec3(0.45, 0.85, 1.7);
@@ -180,7 +178,7 @@ vec2 AnchoredPlane(vec2 plane) {
 // Wind over the water at a body-fixed direction: calm between weather systems, a gale under them, with gusts a few hundred kilometres across.
 float SeaWind(vec3 direction) {
 
-    float storm = sqrt(WeatherSystems(direction).a);
+    float storm = sqrt(max(0.6 * textureLod(weatherMap, direction, 0.0).b, textureLod(stormMap, direction, 0.0).g));
     float gusts = textureLod(cloudNoise, direction * 19.0 + vec3(0.41, 0.17, 0.83), 0.0).r;
     float regional = textureLod(cloudNoise, direction * 3.1 + vec3(0.09, 0.63, 0.27), 0.0).g;
 
@@ -552,7 +550,7 @@ const float DrawnSkyHeight = 2500.0;
 // The sky along r as the frame drew it, clouds and their sunlit edges included, from the camera's probe; a is the share of the lookup that is open sky. Sky lies far enough off that the camera's view of it serves water anywhere in sight.
 vec4 DrawnSky(vec3 r, vec3 up, float roughness) {
 
-    if (lighting.probe.x < 0.5) {
+    if (lighting.probe.x < 0.5 || frame.waves[7].w >= DrawnSkyHeight) {
 
         return vec4(0.0);
 
@@ -615,7 +613,8 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     // Roughness squared is the GGX width, whose square is the unresolved slope variance over both axes.
     float fresnel = MeanFresnel(nv, roughness * roughness * 0.7071);
     // The scene pyramid's coarse levels magnify into boxes under rough water: the scene stays sharp and the sky carries the blur.
-    vec3 reflected = SceneReflection(p, r, min(roughness, 0.12), sky) * fresnel;
+    // From far off nothing that stands by the water shows in it.
+    vec3 reflected = (distance(p, frame.cameraPosition.xyz) < 60000.0 ? SceneReflection(p, r, min(roughness, 0.12), sky) : sky) * fresnel;
 
     // The sun's glint off every facet the pixel holds, and the moon's.
     vec3 glint = WaterGlint(n, v, l, roughness, f0) * key * shadow;

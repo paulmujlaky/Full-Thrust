@@ -48,10 +48,26 @@ layout(set = 0, binding = 0) uniform Frame {
     // Width, height and their reciprocals.
     vec4 viewport;
 
-    // Nearest cloud layer for shadows: centre xyz and inner radius w; outer radius, coverage, 1 / weather scale and drift; world-to-body rotation.
+    // The clouded body: xyz its centre, w the radius most clouds hang above; x the radius no cloud passes, z of sea level, w weather seconds since last frame; and the turn from render-local axes to the body.
     vec4 cloudShell;
     vec4 cloudWeather;
     vec4 cloudRotation;
+
+    // The turn from render-local axes to the noise clouds are cut from, which drifts with the wind; metres each use of the noise has slid upward, so that clouds grow and die.
+    vec4 cloudDomain;
+    vec4 cloudDrift;
+
+    // xyz the small turn that takes a cloud back to where the wind had it last frame.
+    vec4 cloudMotion;
+
+    // Metres across the cloud shadow maps: x the fine one, y the wide one, which grow as the eye climbs.
+    vec4 cloudShadow;
+
+    // xyz the point of the turning ground those maps are counted from.
+    vec4 cloudAnchor;
+
+    // Hurricanes, two vectors each: xyz unit centre on the body and w intensity; x eyewall radius, y seed, z radius, w turn of the bands.
+    vec4 cyclones[12];
 
     // Point lights such as engine plumes: xyz position, w softening radius; rgb intensity in candela; x count.
     vec4 lightPositions[8];
@@ -84,15 +100,15 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 groundAnchor;
 
     // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] each cascade's two lookups at the floating origin; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
-    vec4 waves[10];
+    vec4 waves[12];
 
-    // x: the terrain slot of the body the volumes hang over, or -1; y: render pixels per march texel across; z: radians the cloud layer drifted round its axis since last frame; w: weather seconds since last frame.
+    // x: the terrain slot of the body the clouds hang over, or -1; y: render pixels per texel of the resolved clouds across.
     vec4 volumeBody;
 
     // xy: the output's size, which temporal anti-aliasing resolves to; z: render pixels per output pixel, for detail that should fade with the pixels shown rather than those rendered; w: frames rendered, wrapped.
     vec4 outputSize;
 
-    // x: 1 when the cloud march ran last frame, so cloudDistance holds what it saw; y: frames old its texels may be (more than one when interleaved); z: time warp, simulated seconds per real second.
+    // x: 1 when clouds were drawn last frame, so cloudDistance holds what was seen; y: frames old it may be; z: time warp, simulated seconds per real second.
     vec4 cloudCover;
 
     // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
@@ -114,21 +130,22 @@ layout(set = 0, binding = 5) uniform sampler2D skyViewLut;
 layout(set = 0, binding = 6) uniform sampler2D irradianceLut;
 layout(set = 0, binding = 7) uniform sampler3D aerialPerspective;
 layout(set = 0, binding = 8) uniform sampler3D cloudNoise;
-layout(set = 0, binding = 11) uniform sampler3D weatherMap;
+// Smooth weather on the turning body: r share of sky under low cloud, g how cumuliform it is, b share under layered deck, a cirrus.
+layout(set = 0, binding = 11) uniform samplerCube weatherMap;
 layout(set = 0, binding = 9) uniform sampler2D skyShafts;
-layout(set = 0, binding = 10) uniform sampler2D cloudShadowMap;
+layout(set = 0, binding = 10) uniform sampler2DArray cloudShadowMap;
 layout(set = 0, binding = 12) uniform sampler3D aerialTransmittance;
 layout(set = 0, binding = 13) uniform sampler2DShadow horizonShadowMap;
 layout(set = 0, binding = 14) uniform sampler2DArrayShadow lightShadowMap;
 layout(set = 0, binding = 15) uniform sampler2DArray oceanWaves;
 
-// Surface climate atlas (Layer 0: lift, tempC, moisture, land; Layer 1: marineDeck, dust, convective, biome).
-layout(set = 0, binding = 25) uniform sampler2DArray climateAtlas;
+// r height of the ground in metres, g land share, b mean temperature in Celsius, a moisture.
+layout(set = 0, binding = 25) uniform samplerCube surfaceClimate;
 
 layout(set = 0, binding = 26) uniform sampler3D surfaceSkyLut;
 
-// Storm structure ring map: r anvil canopy, g convective core, b shelf/scud, a precip/charge.
-layout(set = 0, binding = 27) uniform sampler3D stormMap;
+// r thunderstorms, g rain, b height of the cloud base above the sea and a depth of the low clouds, both in km.
+layout(set = 0, binding = 27) uniform samplerCube stormMap;
 
 const float PI = 3.14159265359;
 
@@ -158,25 +175,14 @@ vec3 PreviousTerrainPosition(int body, vec3 world) {
 
 vec3 QuaternionRotate(vec4 q, vec3 v);
 
-// Where a point of the cloud layer was last frame: the layer drifts east round the body's axis with its wind (CloudDrifted), so it is turned back by the frame's drift before riding the ground. Under time warp the drift is tens of metres a frame, and history reprojected with the ground alone trailed every cloud.
+// Where a point of the clouds was last frame: they turn with the ground and drift over it with the wind. Smoke and steam near the ground stay with the ground.
 vec3 PreviousCloudPosition(int body, vec3 world) {
 
-    float turn = frame.volumeBody.z;
-
-    if (turn != 0.0 && frame.cloudShell.w > 0.0) {
+    if (frame.cloudShell.w > 0.0) {
 
         vec3 relative = world - frame.cloudShell.xyz;
-        vec3 b = QuaternionRotate(frame.cloudRotation, relative);
-        float s = sin(turn);
-        float h = 2.0 * sin(0.5 * turn) * sin(0.5 * turn);
 
-        // The turn's offset alone, so a radius of thousands of kilometres keeps its precision.
-        vec3 shift = vec3(-b.x * h - b.z * s, 0.0, b.x * s - b.z * h);
-
-        // Smoke and steam on the ground stay with it; only what stands at the layer's height drifts.
-        float aloft = smoothstep(frame.cloudShell.w - 600.0, frame.cloudShell.w, length(relative));
-
-        world += QuaternionRotate(vec4(-frame.cloudRotation.xyz, frame.cloudRotation.w), shift) * aloft;
+        world += cross(frame.cloudMotion.xyz, relative) * smoothstep(150.0, 600.0, length(relative) - frame.cloudWeather.z);
 
     }
 
@@ -192,7 +198,7 @@ const float CloudHiddenTransmission = 0.015;
 // Whether last frame's march found the cloud in front of this ground point all but opaque at every texel round where the point was then: a pass behind may skip its shading, which the composite would hide. Storm towers and decks seen from high up hid whole screens of sea and land that still paid full price. Not under time warp past a few times real speed, where the clouds move and change further between frames than the ring of texels covers: ground left blank behind a cloud's trailing edge showed as a dark smear.
 bool CloudHidden(int body, vec3 world) {
 
-    if (frame.cloudCover.x < 0.5 || body < 0 || frame.cloudCover.z > 3.0 || frame.volumeBody.w > 1.0) {
+    if (frame.cloudCover.x < 0.5 || body < 0 || frame.cloudCover.z > 3.0) {
 
         return false;
 
@@ -206,8 +212,7 @@ bool CloudHidden(int body, vec3 world) {
 
     }
 
-    // Last frame's march cast its rays through jittered pixels.
-    vec2 uv = (clip.xy / clip.w + frame.jitter.zw) * 0.5 + 0.5;
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     ivec2 size = textureSize(cloudDistance, 0);
     ivec2 centre = ivec2(floor(uv * frame.viewport.xy / VolumeScale()));
 
@@ -1089,72 +1094,14 @@ vec3 QuaternionRotate(vec4 q, vec3 v) {
 
 }
 
-// Weather at a body-fixed point, from planet_weather.comp: r cloud depth, g cirrus cover, b cumuliform share, a low and middle cloud cover. Filtering in depth blends one keyframe into the next.
-vec4 WeatherSystems(vec3 body) {
+// Cloud shadows come from two maps across the sunlight, a fine one round the eye and a wide one for the land seen from high up; past both, the sky cover map gives their mean.
+float CloudShadowExtent(int layer) {
 
-    vec3 p = normalize(body);
-    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
-    vec2 size = vec2(textureSize(weatherMap, 0).xy);
-
-    uv.y = clamp(uv.y, 0.5 / size.y, 1.0 - 0.5 / size.y);
-
-    // Cubic B-spline from four bilinear taps: a 20 km texel seen from orbit never shows its square.
-    vec2 texel = uv * size - 0.5;
-    vec2 f = fract(texel);
-    vec2 base = floor(texel);
-    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
-    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-    vec2 w3 = f * f * f / 6.0;
-    vec2 g0 = w0 + w1;
-    vec2 g1 = 1.0 - g0;
-    vec2 h0 = (base - 0.5 + w1 / g0) / size;
-    vec2 h1 = (base + 1.5 + w3 / g1) / size;
-    float w = weather.keyframe.x;
-
-    return g0.y * (g0.x * textureLod(weatherMap, vec3(h0.x, h0.y, w), 0.0) + g1.x * textureLod(weatherMap, vec3(h1.x, h0.y, w), 0.0))
-        + g1.y * (g0.x * textureLod(weatherMap, vec3(h0.x, h1.y, w), 0.0) + g1.x * textureLod(weatherMap, vec3(h1.x, h1.y, w), 0.0));
+    return layer == 0 ? frame.cloudShadow.x : frame.cloudShadow.y;
 
 }
 
-// Storm structure at a body-fixed point, from weather_grid.comp: r anvil canopy, g convective core, b shelf/scud, a precip/charge.
-vec4 StormSystems(vec3 body) {
-
-    vec3 p = normalize(body);
-    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
-    vec2 size = vec2(textureSize(stormMap, 0).xy);
-
-    uv.y = clamp(uv.y, 0.5 / size.y, 1.0 - 0.5 / size.y);
-
-    return textureLod(stormMap, vec3(uv, weather.keyframe.x), 0.0);
-
-}
-
-// Surface climate Layer 0: r base lift (m), g temperature (C), b moisture (0..1), a land share (0..1).
-vec4 ClimateLayer0(vec3 body) {
-
-    vec3 p = normalize(body);
-    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
-
-    return textureLod(climateAtlas, vec3(uv, 0.0), 0.0);
-
-}
-
-// Surface climate Layer 1: r marine deck, g dust potential, b convective potential, a normalized biome id.
-vec4 ClimateLayer1(vec3 body) {
-
-    vec3 p = normalize(body);
-    vec2 uv = 0.5 - vec2(atan(p.z, p.x) / (2.0 * PI), asin(clamp(p.y, -1.0, 1.0)) / PI);
-
-    return textureLod(climateAtlas, vec3(uv, 1.0), 0.0);
-
-}
-
-// Side of the square the cloud shadow map covers across the sunlight.
-const float CloudShadowExtent = 64000.0;
-const float CloudShadowFadeStart = 20000.0;
-const float CloudShadowFadeEnd = 40000.0;
-
-// Axes of the plane across the sunlight that the cloud shadow map lies in.
+// Axes of the plane across the sunlight that the maps lie in.
 void CloudShadowAxes(out vec3 u, out vec3 v) {
 
     vec3 sun = frame.sunDirection.xyz;
@@ -1165,37 +1112,45 @@ void CloudShadowAxes(out vec3 u, out vec3 v) {
 
 }
 
-// Where a point falls in that plane, in widths of the map: it repeats across the ground, so each texel stays on its own spot until the camera leaves it half a map behind. Counted from a point on the turning ground, or the clouds' shadows would slide through the texels.
-vec2 CloudShadowUv(vec3 worldPosition) {
+// Where a point falls in that plane in metres, counted from a point on the turning ground. The maps repeat across it, so each texel stays on its own spot until the eye leaves it half a map behind.
+vec2 CloudShadowPlane(vec3 worldPosition) {
 
     vec3 u;
     vec3 v;
 
     CloudShadowAxes(u, v);
 
-    vec3 offset = worldPosition - frame.groundAnchor.xyz;
+    vec3 offset = worldPosition - frame.cloudAnchor.xyz;
 
-    return vec2(dot(offset, u), dot(offset, v)) / CloudShadowExtent;
+    return vec2(dot(offset, u), dot(offset, v));
 
 }
 
-// Sunlight left after crossing the cloud layer above a point: the shadow map near the camera, the weather map beyond it.
-// Render pixels per volume march texel across.
+// Render pixels per texel of the resolved clouds across.
 float VolumeScale() {
 
     return max(frame.volumeBody.y, 1.0);
 
 }
 
-// A per-pixel offset in [0, 1): interleaved gradient noise shifted to a fresh random place each frame, since a shift that advances steadily can keep pace with clouds sliding across the screen and leave its diagonal grain standing on them.
-float FrameDither(vec2 pixel) {
+// How far clouds may show along a ray that meets the scene at a distance. From afar the ground is drawn with facets kilometres off the true globe, which would cut into the clouds just above it.
+float CloudReach(float scene) {
 
-    uvec3 v = uvec3(uint(frame.outputSize.w), 977u, 131u) * 1664525u + 1013904223u;
+    return scene + max(scene - 60000.0, 0.0) * 0.04;
+
+}
+
+// A per-pixel offset in [0, 1): interleaved gradient noise shifted to a fresh random place each frame, since a shift that advances steadily can keep pace with clouds sliding across the screen and leave its diagonal grain standing on them.
+float FrameDither(vec2 pixel, uint seed) {
+
+    uvec3 v = uvec3(seed, 977u, 131u) * 1664525u + 1013904223u;
 
     v.x += v.y * v.z;
     v.y += v.z * v.x;
     v.z += v.x * v.y;
+
     v ^= v >> 16u;
+
     v.x += v.y * v.z;
     v.y += v.z * v.x;
     v.z += v.x * v.y;
@@ -1206,33 +1161,61 @@ float FrameDither(vec2 pixel) {
 
 }
 
+float FrameDither(vec2 pixel) {
+
+    return FrameDither(pixel, uint(frame.outputSize.w));
+
+}
+
 float CloudShadow(vec3 worldPosition) {
 
     return CloudShadow(worldPosition, 0.0);
 
 }
 
-// blur hands the map over to the smooth weather map, for samples spaced wider than the map's shadows, which would alias as the samples move.
-// The shadow map through a cubic B-spline: cloud shadows are nearly black or white, and linear filtering would draw each texel's staircase.
-vec4 CloudShadowTexels(vec2 uv) {
+// A map through a cubic B-spline: cloud shadows are nearly black or white, and linear filtering would draw each texel's staircase.
+vec4 CloudShadowTexels(vec2 uv, float layer) {
 
-    vec2 size = vec2(textureSize(cloudShadowMap, 0));
+    vec2 size = vec2(textureSize(cloudShadowMap, 0).xy);
     vec2 texel = uv * size - 0.5;
     vec2 f = fract(texel);
     vec2 base = floor(texel);
+
     vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
     vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
     vec2 w3 = f * f * f / 6.0;
+
     vec2 g0 = w0 + w1;
     vec2 g1 = 1.0 - g0;
     vec2 h0 = (base - 0.5 + w1 / g0) / size;
     vec2 h1 = (base + 1.5 + w3 / g1) / size;
 
-    return g0.y * (g0.x * textureLod(cloudShadowMap, h0, 0.0) + g1.x * textureLod(cloudShadowMap, vec2(h1.x, h0.y), 0.0))
-        + g1.y * (g0.x * textureLod(cloudShadowMap, vec2(h0.x, h1.y), 0.0) + g1.x * textureLod(cloudShadowMap, h1, 0.0));
+    return g0.y * (g0.x * textureLod(cloudShadowMap, vec3(h0, layer), 0.0) + g1.x * textureLod(cloudShadowMap, vec3(h1.x, h0.y, layer), 0.0))
+        + g1.y * (g0.x * textureLod(cloudShadowMap, vec3(h0.x, h1.y, layer), 0.0) + g1.x * textureLod(cloudShadowMap, vec3(h1, layer), 0.0));
 
 }
 
+// Sunlight one map says is left at a point. Only the cloud sunward of the point shades it, taken as thickening evenly from where the cloud begins to where the light runs out.
+float CloudShadowFrom(int layer, vec3 worldPosition, vec2 plane) {
+
+    vec4 texels = CloudShadowTexels(plane / CloudShadowExtent(layer), float(layer));
+    float opacity = 1.0 - texels.r;
+
+    if (opacity <= 1e-3) {
+
+        return 1.0;
+
+    }
+
+    float along = dot(worldPosition - frame.cloudAnchor.xyz, frame.sunDirection.xyz);
+    float top = texels.g / opacity;
+    float bottom = texels.b / opacity;
+
+    return exp(log(max(texels.r, 1e-4)) * clamp((top - along) / max(top - bottom, 1.0), 0.0, 1.0));
+
+}
+
+// Sunlight left after crossing the clouds above a point. blur hands over to the wider, smoother maps, for samples spaced too far apart to follow the fine one.
 float CloudShadow(vec3 worldPosition, float blur) {
 
     if (frame.cloudShell.w <= 0.0) {
@@ -1242,60 +1225,45 @@ float CloudShadow(vec3 worldPosition, float blur) {
     }
 
     vec3 relative = worldPosition - frame.cloudShell.xyz;
-    float middle = (frame.cloudShell.w + frame.cloudWeather.x) * 0.5;
+    float r = length(relative);
 
-    float near;
-    float far;
-
-    if (dot(relative, relative) > middle * middle || !RaySphere(relative, frame.sunDirection.xyz, middle, near, far) || far <= 0.0) {
+    if (r > frame.cloudWeather.x || dot(relative, frame.sunDirection.xyz) < -0.2 * r) {
 
         return 1.0;
 
     }
 
-    vec2 uv = CloudShadowUv(worldPosition);
-    // Far away the map's texels alias against grazing surfaces such as glittering water, so the smooth weather map takes over.
-    float distant = smoothstep(CloudShadowFadeStart, CloudShadowFadeEnd, length(worldPosition - frame.cameraPosition.xyz));
-    vec2 outward = abs(uv - CloudShadowUv(frame.cameraPosition.xyz)) * 2.0;
-    float edge = max(max(outward.x, outward.y), distant);
-    float share = max(smoothstep(0.8, 1.0, edge), blur);
-    float mapped = 1.0;
+    vec2 plane = CloudShadowPlane(worldPosition);
+    vec2 outward = abs(plane - CloudShadowPlane(frame.cameraPosition.xyz)) * 2.0;
+    float outside = max(outward.x, outward.y);
 
-    if (edge < 1.0 && share < 1.0) {
+    float fine = (1.0 - smoothstep(0.75, 0.95, outside / CloudShadowExtent(0))) * (1.0 - blur);
+    float wide = 1.0 - smoothstep(0.8, 0.96, outside / CloudShadowExtent(1));
 
-        vec4 texels = CloudShadowTexels(uv);
-        float opacity = 1.0 - texels.r;
+    float shade = fine > 0.0 ? CloudShadowFrom(0, worldPosition, plane) : 1.0;
 
-        if (opacity > 1e-3) {
+    if (fine >= 1.0) {
 
-            // Only the cloud sunward of the point shades it, taken as thickening evenly from where the cloud begins to where the light runs out: air beside and above a cloud's top had drawn its shadow too, as beams rising out of the cloud.
-            float along = dot(worldPosition - frame.groundAnchor.xyz, frame.sunDirection.xyz);
-            float top = texels.g / opacity;
-            float bottom = texels.b / opacity;
-            float crossed = clamp((top - along) / max(top - bottom, 1.0), 0.0, 1.0);
-
-            mapped = exp(log(max(texels.r, 1e-4)) * crossed);
-
-        }
+        return shade;
 
     }
 
-    if (share <= 0.0) {
+    float far = wide > 0.0 ? CloudShadowFrom(1, worldPosition, plane) : 1.0;
 
-        return mapped;
+    if (wide < 1.0) {
+
+        // The sky cover map knows no heights, so air above the common run of cloud tops is taken as lit.
+        float mean = 1.0 - 0.8 * CloudCoverAt(worldPosition) * UnderClouds(r);
+
+        far = mix(mean, far, wide);
 
     }
 
-    float cover = smoothstep(0.0, 0.5, CloudCoverAt(worldPosition + frame.sunDirection.xyz * far));
-    // The weather map has no heights: fair-weather tops stand a tenth of the shell up, storm decks under half, and air above them stays lit.
-    float tops = frame.cloudShell.w + (frame.cloudWeather.x - frame.cloudShell.w) * mix(0.1, 0.45, cover);
-    float coarse = 1.0 - 0.85 * cover * (1.0 - smoothstep(tops - 0.3 * (tops - frame.cloudShell.w), tops, length(relative)));
-
-    return mix(mapped, coarse, share);
+    return mix(far, shade, fine);
 
 }
 
-// Share of the sky the cloud layer covers straight above a point, from the smooth weather map.
+// Share of the sky under cloud straight above a point.
 float CloudCoverAbove(vec3 worldPosition) {
 
     if (frame.cloudShell.w <= 0.0) {
@@ -1304,17 +1272,7 @@ float CloudCoverAbove(vec3 worldPosition) {
 
     }
 
-    vec3 relative = worldPosition - frame.cloudShell.xyz;
-    float r = length(relative);
-    float middle = (frame.cloudShell.w + frame.cloudWeather.x) * 0.5;
-
-    if (r >= middle) {
-
-        return 0.0;
-
-    }
-
-    return smoothstep(0.0, 0.5, CloudCoverAt(worldPosition));
+    return CloudCoverAt(worldPosition) * UnderClouds(length(worldPosition - frame.cloudShell.xyz));
 
 }
 

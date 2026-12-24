@@ -36,7 +36,8 @@ public sealed class CelestialBodyData {
 
     public AtmosphereData? Atmosphere { get; set; }
 
-    public CloudData? Clouds { get; set; }
+    // Whether the body has weather of its own, simulated from its sunlight, spin and ground.
+    public bool Weather { get; set; }
 
     public TerrainData? Terrain { get; set; }
 
@@ -74,36 +75,6 @@ public sealed class AtmosphereData {
 
     // Optical properties for rendering; null draws no sky.
     public ScatteringData? Scattering { get; set; }
-
-}
-
-// One cumulus layer; lengths in metres.
-public sealed class CloudData {
-
-    public double BaseAltitude { get; set; } = 1500;
-
-    public double Thickness { get; set; } = 4000;
-
-    // Scales the cover the climate weather map gives; 1 keeps it as generated.
-    public double Coverage { get; set; } = 1;
-
-    // Size of one weather system.
-    public double WeatherScale { get; set; } = 60_000;
-
-    // Size of the billows within a cloud.
-    public double ShapeScale { get; set; } = 3000;
-
-    public double DetailScale { get; set; } = 500;
-
-    // Extinction per metre inside a dense cloud.
-    public double Extinction { get; set; } = 0.04;
-
-    public double WindSpeed { get; set; } = 8;
-
-    public double CirrusAltitude { get; set; }
-
-    // Turns the weather map about the axis, in degrees east, to choose which systems sit over which ground.
-    public double WeatherLongitudeDeg { get; set; }
 
 }
 

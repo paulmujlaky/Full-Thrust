@@ -1,6 +1,7 @@
 #version 450
 
 #include "common.glsl"
+#include "clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -18,19 +19,23 @@ void main() {
     }
 
     float width;
-    vec3 up = GroundMapDirection(SkyCoverMap(), frame.cloudShell.w, (vec2(texel) + 0.5) / float(size) * 2.0 - 1.0, 2.0 / float(size), width);
+    vec3 up = GroundMapDirection(SkyCoverMap(), frame.cloudWeather.z, (vec2(texel) + 0.5) / float(size) * 2.0 - 1.0, 2.0 / float(size), width);
 
-    // Halfway up the layer, where the light that reaches the ground crosses it.
-    vec3 body = QuaternionRotate(frame.cloudRotation, up * (0.5 * (frame.cloudShell.w + frame.cloudWeather.x)));
-    vec4 systems = WeatherSystems(body);
-    vec4 storm = StormSystems(body);
+    // The sky over a point is lit from kilometres round it, so what single clouds do is averaged out.
+    CloudColumn c = ColumnAt(QuaternionRotate(frame.cloudRotation, up), QuaternionRotate(frame.cloudDomain, up), max(width, 6000.0));
 
-    imageStore(target, texel, vec4(OvercastAmount(systems, storm), OvercastDiffuse(systems, storm), clamp(storm.g * 0.55 + storm.b * 0.4, 0.0, 1.0), max(systems.a, storm.r * 0.9)));
+    float low = smoothstep(-1.5, 1.5, c.low) * mix(1.0, 0.8, c.cumuliform);
+    float deck = smoothstep(-1.2, 1.0, c.deck);
+    float storm = smoothstep(-1.6, 0.2, c.storm);
+    float veil = 1.0 - exp(-c.cirrus * 0.6);
 
-    vec3 coord = body * frame.cloudWeather.z + vec3(frame.cloudWeather.w, 0.0, 0.0);
-    float billow = textureLod(cloudNoise, coord, log2(max(width * frame.cloudWeather.z * float(textureSize(cloudNoise, 0).x), 1.0))).r;
-    float cover = max(systems.a, max(storm.r * 0.9, storm.g));
+    float cover = 1.0 - (1.0 - low) * (1.0 - deck) * (1.0 - storm);
 
-    imageStore(target, texel + ivec2(size, 0), vec4(clamp(cover * frame.cloudWeather.y * (0.7 + 0.6 * billow), 0.0, 1.0), 0.0, 0.0, 0.0));
+    // Light that gets through a cloud whose droplets scatter forward: 1 / (1 + 0.75 (1 - g) tau).
+    float depth = 0.02 * low * c.depth + 0.012 * deck * max(c.deckTop - c.deckBase, 0.0) + 90.0 * storm;
+    float through = 1.0 / (1.0 + 0.1125 * depth);
+
+    imageStore(target, texel, vec4(cover, through, clamp(storm + 0.4 * c.rain, 0.0, 1.0), cover));
+    imageStore(target, texel + ivec2(size, 0), vec4(1.0 - (1.0 - cover * (1.0 - 0.5 * through)) * (1.0 - 0.3 * veil), 0.0, 0.0, 0.0));
 
 }

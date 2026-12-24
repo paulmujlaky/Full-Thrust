@@ -351,12 +351,11 @@ void main() {
         // Under overcast or storm decks, soften the clear-sky horizon band so it never gleams brighter than the clouds and fog meeting it.
         if (frame.cloudShell.w > 0.0 && r < frame.cloudWeather.x) {
 
-            vec3 camBody = QuaternionRotate(frame.cloudRotation, frame.cameraPosition.xyz - frame.cloudShell.xyz);
-            float overcast = OvercastAmount(WeatherSystems(camBody), StormSystems(camBody));
+            float overcast = OvercastOver(frame.cameraPosition.xyz).amount;
 
             if (overcast > 0.01) {
 
-                float underCloud = 1.0 - smoothstep(frame.cloudShell.w, mix(frame.cloudShell.w, frame.cloudWeather.x, 0.45), r);
+                float underCloud = UnderClouds(r);
                 vec3 up = origin / r;
                 vec3 diffuseHorizon = AtmosphereIrradiance(frame.cameraPosition.xyz, up) / PI;
                 float horizonBand = 1.0 - smoothstep(-0.02, 0.25, dot(direction, up));

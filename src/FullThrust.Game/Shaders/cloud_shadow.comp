@@ -1,38 +1,27 @@
 #version 450
 
 #include "common.glsl"
-#include "volumetric.glsl"
+#include "clouds.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 7, rgba16f) uniform writeonly image2D cloudShadowTarget;
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2DArray target;
 
-// The first eight fields of VolumePrimitive; push constants stop at 128 bytes.
 layout(push_constant) uniform Push {
 
-    ivec4 kind;
-    vec4 position;
-    vec4 axis;
-    vec4 medium;
-    vec4 emission;
-    vec4 params0;
-    vec4 params1;
-    vec4 params2;
+    // x which map, y the first row refreshed this frame.
+    ivec4 strip;
 
 } pc;
 
-const int Steps = 24;
+const int Steps = 26;
 
-// A grazing sun crosses deep storm anvils and towers; past this the light is gone anyway.
-const float MaxCrossing = 22000.0;
-
-// Each texel marches its line of sunlight through the layer on the sun side of its base, sunward end first, and stores the transmittance and the stretch of the line that holds cloud.
-// Distances count along the sunlight from the map's plane, which CloudShadow measures the same way.
+// Each texel follows its line of sunlight down through the clouds, and keeps the light left and the stretch of the line that holds cloud, as metres towards the sun from the ground's anchor.
 void main() {
 
-    // kind.w: the first row of the strip refreshed this frame.
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.kind.w);
-    ivec2 size = imageSize(cloudShadowTarget);
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
+    ivec2 size = imageSize(target).xy;
+    int layer = pc.strip.x;
 
     if (any(greaterThanEqual(texel, size))) {
 
@@ -40,77 +29,78 @@ void main() {
 
     }
 
-    VolumePrimitive layer = VolumePrimitive(pc.kind, pc.position, pc.axis, pc.medium, pc.emission, pc.params0, pc.params1, pc.params2, vec4(0.0), ivec4(0));
-
     vec3 u;
     vec3 v;
 
     CloudShadowAxes(u, v);
 
-    // The repeat of this texel that lies nearest the camera.
+    // The repeat of this texel that lies nearest the eye.
+    float extent = CloudShadowExtent(layer);
     vec2 uv = (vec2(texel) + 0.5) / vec2(size);
-    vec2 offset = (uv + floor(CloudShadowUv(frame.cameraPosition.xyz) - uv + 0.5)) * CloudShadowExtent;
-    float texelSize = CloudShadowExtent / float(size.x);
+    vec2 plane = (uv + floor(CloudShadowPlane(frame.cameraPosition.xyz) / extent - uv + 0.5)) * extent;
 
     vec3 sun = frame.sunDirection.xyz;
-    vec3 line = frame.groundAnchor.xyz + u * offset.x + v * offset.y - layer.params0.xyz;
+    vec3 line = frame.cloudAnchor.xyz + u * plane.x + v * plane.y - frame.cloudShell.xyz;
+    vec4 clear = vec4(1.0, 0.0, 0.0, 0.0);
 
-    float outerNear;
-    float outerFar;
-    float innerNear;
-    float innerFar;
+    float near;
+    float far;
+    float start;
+    float end;
 
-    if (!RaySphere(line, sun, CloudOuter(layer), outerNear, outerFar)) {
+    if (!RaySphere(line, sun, frame.cloudWeather.x, near, end) || !RaySphere(line, sun, frame.cloudWeather.z + 200.0, near, start)) {
 
-        imageStore(cloudShadowTarget, texel, vec4(1.0, 0.0, 0.0, 0.0));
+        imageStore(target, ivec3(texel, layer), clear);
 
         return;
 
     }
 
-    float start = RaySphere(line, sun, layer.params0.w, innerNear, innerFar) ? innerFar : outerNear;
-    float end = min(outerFar, start + MaxCrossing);
-    float dt = (end - start) / float(Steps);
+    // Past this a low sun has crossed so much that the light is gone or the way was clear.
+    end = min(end, start + 160000.0);
+
+    float footprint = extent / float(size.x);
+    vec3 noiseLine = QuaternionRotate(frame.cloudDomain, line);
+    vec3 noiseSun = QuaternionRotate(frame.cloudDomain, sun);
+    vec3 bodyLine = QuaternionRotate(frame.cloudRotation, line);
+    vec3 bodySun = QuaternionRotate(frame.cloudRotation, sun);
+
     float depth = 0.0;
-
-    // Wisps finer than a texel or a step alias as the clouds drift through the map, which shimmers on the ground; the shadow of a whole cloud does not need them.
-    volumeFootprint = max(max(3.0 * texelSize, dt), 250.0);
-    cloudBillows = false;
-
-    // One column for the whole line: it crosses a few kilometres of fields that span sixteen and more.
-    vec3 middle = line + sun * (0.5 * (start + end));
-    CloudColumn column = CloudColumnAt(layer, QuaternionRotate(layer.axis, middle), length(middle));
-
-    if (column.cover < 0.01) {
-
-        imageStore(cloudShadowTarget, texel, vec4(1.0, 0.0, 0.0, 0.0));
-
-        return;
-
-    }
-
-    // Where the cloud begins from the sun's side, and how far into the line the light runs out or the cloud ends.
+    float top = 0.0;
+    float bottom = 0.0;
     bool found = false;
-    float top = end;
-    float bottom = start;
+    CloudColumn c = NoColumn();
+    float columnAt = 1e12;
 
-    for (int i = 0; i < Steps; i++) {
+    // From the sun's side down. Steps crowd towards the ground, where most cloud lies.
+    for (int i = Steps - 1; i >= 0; i--) {
 
-        float t = end - (float(i) + 0.5) * dt;
-        vec3 p = layer.params0.xyz + line + sun * t;
-        float step = CloudDensity(layer, column, p).extinction * dt;
+        float a = float(i) / float(Steps);
+        float b = float(i + 1) / float(Steps);
+        float low = mix(start, end, a * a);
+        float high = mix(start, end, b * b);
+        float t = 0.5 * (low + high);
+        float height = length(line + sun * t) - frame.cloudWeather.z;
 
-        if (step > 0.002) {
+        if (abs(columnAt - t) > 1500.0) {
 
-            top = found ? top : t + 0.5 * dt;
-            bottom = t - 0.5 * dt;
-            found = true;
+            c = ColumnAt(normalize(bodyLine + bodySun * t), normalize(noiseLine + noiseSun * t), footprint);
+            columnAt = t;
 
         }
 
-        depth += step;
+        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, max(1.5 * footprint, 0.3 * (high - low)), false);
+        float step = s.rain > 0.0 ? 0.0 : s.extinction * (high - low);
 
-        // Under a thousandth of the light is left: the rest of the march cannot change the shadow.
+        if (step > 0.002) {
+
+            top = found ? top : high;
+            bottom = low;
+            found = true;
+            depth += step;
+
+        }
+
         if (depth > 7.0) {
 
             break;
@@ -119,10 +109,19 @@ void main() {
 
     }
 
-    float transmittance = exp(-depth);
-    float opacity = 1.0 - transmittance;
+    if (!found) {
+
+        imageStore(target, ivec3(texel, layer), clear);
+
+        return;
+
+    }
+
+    // Clouds let through the light their droplets only nudge forward, so shadows are never as black as the beam alone would leave them.
+    float left = max(exp(-depth), 0.6 / (1.0 + 0.1125 * depth) * (1.0 - exp(-0.3 * depth)) * 0.35);
+    float opacity = 1.0 - left;
 
     // Weighted by opacity, so filtering between a cloud's texels and clear ones keeps the cloud's own heights.
-    imageStore(cloudShadowTarget, texel, !found ? vec4(1.0, 0.0, 0.0, 0.0) : vec4(transmittance, opacity * top, opacity * bottom, 0.0));
+    imageStore(target, ivec3(texel, layer), vec4(left, opacity * top, opacity * bottom, 0.0));
 
 }

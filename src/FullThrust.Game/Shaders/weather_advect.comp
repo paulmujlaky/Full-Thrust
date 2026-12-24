@@ -1,0 +1,26 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+// Carries the air's momentum and mass along with it: the first guess of a MacCormack step, which weather_force.comp corrects.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(massTarget).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    vec3 up = CubeDirection(texel.z, CubeUv(texel.xy, size));
+
+    vec3 lowerFrom = Departure(lowerWind, up, textureLod(lowerWind, up, 0.0).xyz, pc.planet.z);
+    vec3 upperFrom = Departure(upperWind, up, textureLod(upperWind, up, 0.0).xyz, pc.planet.z);
+
+    imageStore(lowerTarget, texel, vec4(Transport(textureLod(lowerWind, lowerFrom, 0.0).xyz, lowerFrom, up), 0.0));
+    imageStore(upperTarget, texel, vec4(Transport(textureLod(upperWind, upperFrom, 0.0).xyz, upperFrom, up), 0.0));
+    imageStore(massTarget, texel, vec4(textureLod(layerMass, lowerFrom, 0.0).r, textureLod(layerMass, upperFrom, 0.0).g, 0.0, 0.0));
+
+}

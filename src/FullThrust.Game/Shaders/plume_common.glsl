@@ -373,7 +373,7 @@ float PlumePhaseHG(float cosTheta, float g) {
 
 }
 
-// Cascaded sun shadow lookup matching volumetric.glsl so launch towers and rockets shadow the launch steam.
+// Cascaded sun shadow lookup, so launch towers and rockets shadow the launch steam.
 float PlumeSunShadow(vec3 p) {
 
     int count = int(frame.shadowParams.x);

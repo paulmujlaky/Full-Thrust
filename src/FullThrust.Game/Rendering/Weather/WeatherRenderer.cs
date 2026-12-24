@@ -1,128 +1,183 @@
+using System.Runtime.InteropServices;
 using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
-using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
-using FullThrust.Game.Rendering.Volumetrics;
+using FullThrust.Core.Space;
+using FullThrust.Game.Rendering.Clouds;
 
 namespace FullThrust.Game.Rendering.Weather;
 
-public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
+// Mirrors Push in Shaders/weather_compose.comp.
+[StructLayout(LayoutKind.Sequential)]
+public struct ComposePush {
 
-    private const int MapWidth = 2048;
-    private const int MapHeight = 1024;
-    private const int StormWidth = 1024;
-    private const int StormHeight = 512;
+    public float4 State;
+    public float4 Sun;
+    public int4 Region;
 
-    // Points across each of the two tiles of sky_cover.glsl.
+}
+
+// Mirrors Push in Shaders/weather_probe.comp.
+[StructLayout(LayoutKind.Sequential)]
+public struct ProbePush {
+
+    public float4 State;
+    public float4 Sun;
+
+}
+
+// Steps the planet's weather along with the clock, turns it into the maps clouds are drawn from, and works out what it does round the eye.
+public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniformsWriter {
+
+    private const int MapSize = 512;
     private const int CoverSize = 256;
+    private const int GroupSize = 8;
 
-    private const int Layers = 3;
-    private const double KeySpacing = 1800;
-    private const int Slices = 32;
-    private const double FlowCycle = 6 * 3600;
+    // The maps are refreshed a strip of rows at a time, all of them once in this many weather seconds or frames.
+    private const int StripRows = 64;
+    private const int Strips = MapSize / StripRows * CubeTexture.Faces;
+    private const double RefreshSeconds = 60;
+    private const int MostStrips = 12;
 
-    private static readonly ByteSize StateSize = ByteSize.Of<WeatherState>();
-    private static readonly ByteSize KeySize = ByteSize.Of<WeatherKey>();
+    // Under the fastest warp the weather falls behind the clock and catches up afterwards.
+    private const int MostSteps = 3;
+    private const double RestartLag = 20 * 86400;
+
+    // Nothing but the tops of the greatest storms passes this high.
+    private const double Ceiling = 19500;
+    private const double CommonBase = 1500;
+
+    private const float Fraying = 24000;
+
+    private sealed class Planet(WeatherSimulation simulation, VkDescriptorSet compose, VkDescriptorSet probe) {
+
+        public WeatherSimulation Simulation { get; } = simulation;
+
+        public VkDescriptorSet Compose { get; } = compose;
+        public VkDescriptorSet Probe { get; } = probe;
+
+        public bool Started { get; set; }
+
+    }
 
     private readonly DeviceEx _device;
+    private readonly GpuUploader _uploader;
+    private readonly FrameResources _frames;
+    private readonly CelestialSystem _system;
     private readonly WeatherSystem _weather;
-    private readonly VolumeNoise _noise;
-    private readonly ClimateAtlas _climate;
-    private readonly RenderTexture _weatherMap;
-    private readonly RenderTexture _stormMap;
+    private readonly CloudNoise _noise;
+
+    private readonly Dictionary<CelestialBody, Planet> _planets = [];
+    private Planet? _planet;
+
+    private readonly CubeTexture _weatherMap;
+    private readonly CubeTexture _stormMap;
     private readonly RenderTexture _skyCover;
-    private readonly VkSampler _mapSampler;
-    private readonly VkDescriptorSetLayout _mapLayout;
+
+    private readonly VkSampler _sampler;
+    private readonly VkDescriptorSetLayout _composeLayout;
+    private readonly VkDescriptorSetLayout _probeLayout;
     private readonly VkDescriptorSetLayout _coverLayout;
-    private readonly VkDescriptorSetLayout _emptyLayout;
     private readonly VkDescriptorPool _pool;
-    private readonly VkDescriptorSet[] _mapSets = new VkDescriptorSet[Renderer.FramesInFlight];
     private readonly VkDescriptorSet _coverSet;
-    private readonly VkDescriptorSet _emptySet;
-    private readonly ComputeKernel _gridKernel;
-    private readonly ComputeKernel _probeKernel;
-    private readonly ComputeKernel _coverKernel;
-    private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
-    private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
-    private readonly BufferEx[] _keyBuffers = new BufferEx[Renderer.FramesInFlight];
-    private readonly MappedMemory[] _keyMapped = new MappedMemory[Renderer.FramesInFlight];
-    private readonly bool[] _written = new bool[Renderer.FramesInFlight];
 
-    private readonly long[] _held = [long.MinValue, long.MinValue, long.MinValue];
-    private readonly List<(long Key, int FirstRow, int Rows)> _builds = [];
-    private long _building = long.MinValue;
-    private int _slice;
+    private readonly ComputeKernel _compose;
+    private readonly ComputeKernel _probe;
+    private readonly ComputeKernel _cover;
 
-    public WeatherRenderer(GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, VolumeNoise noise, WeatherSystem weather, CelestialSystem system) {
+    private readonly BufferEx[] _states = new BufferEx[Renderer.FramesInFlight];
+    private readonly MappedMemory[] _stateMemory = new MappedMemory[Renderer.FramesInFlight];
+    private readonly BufferEx[] _storms = new BufferEx[Renderer.FramesInFlight];
+    private readonly MappedMemory[] _stormMemory = new MappedMemory[Renderer.FramesInFlight];
+
+    // Weather time of the storms each frame copied, or NaN when it holds nothing yet.
+    private readonly double[] _stormTimes = new double[Renderer.FramesInFlight];
+
+    private int _strip;
+    private bool _composed;
+    private double3 _camera;
+
+    public WeatherRenderer(GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, CloudNoise noise, WeatherSystem weather, CelestialSystem system) {
 
         var device = uploader.Device;
 
         _device = device;
+        _uploader = uploader;
+        _frames = frames;
+        _system = system;
         _weather = weather;
         _noise = noise;
-        _climate = new ClimateAtlas(uploader, system);
 
-        _weatherMap = new RenderTexture(device, "WeatherMap", VkFormat.R8G8B8A8UNorm, MapWidth, MapHeight, Layers);
-        _stormMap = new RenderTexture(device, "StormMap", VkFormat.R8G8B8A8UNorm, StormWidth, StormHeight, Layers);
+        _weatherMap = new CubeTexture(device, "WeatherMap", VkFormat.R16G16B16A16SFloat, MapSize);
+        _stormMap = new CubeTexture(device, "StormMap", VkFormat.R16G16B16A16SFloat, MapSize);
         _skyCover = new RenderTexture(device, "SkyCover", VkFormat.R16G16B16A16SFloat, CoverSize * 2, CoverSize);
 
-        _mapSampler = device.CreateSampler(new VkSamplerCreateInfo {
+        _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
             MagFilter = VkFilter.Linear,
             MinFilter = VkFilter.Linear,
             MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.Repeat,
+
+            AddressModeU = VkSamplerAddressMode.ClampToEdge,
             AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.Repeat,
+            AddressModeW = VkSamplerAddressMode.ClampToEdge,
 
         }, null);
 
-        _mapLayout = Descriptors.CreateLayout(device, [
+        var bodies = system.Bodies.ToArray().Where(b => b.HasWeather).ToArray();
+        var sets = bodies.Length * 2 + 1;
 
-            Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
-            Descriptors.Binding(1, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
-            Descriptors.Binding(2, VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit),
-
+        _composeLayout = Descriptors.CreateLayout(device, [
+            Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
+            Pair(1), Pair(2), Pair(3), Pair(4),
+            Descriptors.Binding(5, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(6, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
         ]);
 
+        _probeLayout = Descriptors.CreateLayout(device, [Pair(0), Pair(1), Pair(2), Pair(3)]);
         _coverLayout = Descriptors.CreateLayout(device, [Descriptors.Binding(0, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit)]);
-        _emptyLayout = Descriptors.CreateLayout(device, []);
-        _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight + 2, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = Renderer.FramesInFlight * 2 + 1 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
-
+        _pool = Descriptors.CreatePool(device, sets, [
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 17 * sets },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * sets },
         ]);
 
-        _emptySet = Descriptors.Allocate(device, _pool, _emptyLayout);
         _coverSet = Descriptors.Allocate(device, _pool, _coverLayout);
         Descriptors.WriteStorageImage(device, _coverSet, 0, _skyCover.View);
-        _gridKernel = new ComputeKernel(device, shaders, "weather_grid.comp", frames.SetLayout, _mapLayout, ByteSize.Of<int4>());
-        _probeKernel = new ComputeKernel(device, shaders, "weather_probe.comp", frames.SetLayout, _emptyLayout, ByteSize.Zero);
-        _coverKernel = new ComputeKernel(device, shaders, "sky_cover.comp", frames.SetLayout, _coverLayout, ByteSize.Zero);
 
-        for (var i = 0; i < Renderer.FramesInFlight; i++) {
+        _compose = new ComputeKernel(device, shaders, "weather_compose.comp", _composeLayout, ByteSize.Of<ComposePush>());
+        _probe = new ComputeKernel(device, shaders, "weather_probe.comp", frames.SetLayout, _probeLayout, ByteSize.Of<ProbePush>());
+        _cover = new ComputeKernel(device, shaders, "sky_cover.comp", frames.SetLayout, _coverLayout, ByteSize.Zero);
 
-            _buffers[i] = HostBuffer("WeatherState", StateSize);
-            _mapped[i] = _buffers[i].Map();
-            _mapped[i].AsSpan<WeatherState>()[0] = default;
-            frames.WriteStorageBuffer(i, GlobalBindings.Weather, _buffers[i].VkBuffer, StateSize);
+        foreach (var body in bodies) {
 
-            _keyBuffers[i] = HostBuffer("WeatherKeys", KeySize * Layers);
-            _keyMapped[i] = _keyBuffers[i].Map();
-            _mapSets[i] = Descriptors.Allocate(device, _pool, _mapLayout);
-            Descriptors.WriteStorageImage(device, _mapSets[i], 0, _weatherMap.View);
-            Descriptors.WriteStorageImage(device, _mapSets[i], 1, _stormMap.View);
-            Descriptors.WriteStorageBuffer(device, _mapSets[i], 2, _keyBuffers[i].VkBuffer, KeySize * Layers);
+            _planets[body] = CreatePlanet(shaders, new WeatherSimulation(uploader, shaders, body, system.Sun, weather.Seed, weather.Offset));
 
         }
 
-        frames.WriteImage(GlobalBindings.WeatherMap, _weatherMap.View, _mapSampler, VkImageLayout.General);
-        frames.WriteImage(GlobalBindings.StormMap, _stormMap.View, _mapSampler, VkImageLayout.General);
-        frames.WriteImage(GlobalBindings.SkyCover, _skyCover.View, _mapSampler, VkImageLayout.General);
-        frames.WriteImage(GlobalBindings.ClimateAtlas, _climate.View, _mapSampler);
+        for (var i = 0; i < Renderer.FramesInFlight; i++) {
+
+            _states[i] = HostBuffer("WeatherState", ByteSize.Of<WeatherState>(), VkBufferUsageFlags.StorageBufferBit);
+            _stateMemory[i] = _states[i].Map();
+            _stateMemory[i].AsSpan<WeatherState>()[0] = default;
+
+            _storms[i] = HostBuffer("StormReadback", WeatherSimulation.StormBytes, VkBufferUsageFlags.TransferDstBit);
+            _stormMemory[i] = _storms[i].Map();
+            _stormTimes[i] = double.NaN;
+
+            frames.WriteStorageBuffer(i, GlobalBindings.Weather, _states[i].VkBuffer, ByteSize.Of<WeatherState>());
+
+        }
+
+        frames.WriteImage(GlobalBindings.CloudNoise, noise.View, noise.Sampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.WeatherMap, _weatherMap.View, _sampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.StormMap, _stormMap.View, _sampler, VkImageLayout.General);
+        frames.WriteImage(GlobalBindings.SkyCover, _skyCover.View, _sampler, VkImageLayout.General);
+
+        // Shaders read some climate even in a system without weather.
+        frames.WriteImage(GlobalBindings.SurfaceClimate, bodies.Length > 0 ? _planets[bodies[0]].Simulation.Climate.View : _weatherMap.View, _sampler, VkImageLayout.General);
 
     }
 
@@ -132,73 +187,55 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
     public bool Enabled { get; set; } = true;
 
+    public void Update(double3 camera) => _camera = camera;
+
+    public void Fill(ref FrameUniforms uniforms, bool enabled) {
+
+        if (!enabled || _weather.Body is not { } body) {
+
+            uniforms.CloudShell = default;
+
+            return;
+
+        }
+
+        var toBody = doubleQuat.Conjugate(_weather.Turn);
+
+        uniforms.CloudShell = new float4(_weather.ToLocal(default), (float)(body.Radius + CommonBase));
+        uniforms.CloudWeather = new float4((float)(body.Radius + Ceiling), 0, (float)body.Radius, (float)_weather.Elapsed);
+        uniforms.CloudRotation = Quaternion(toBody);
+        uniforms.CloudDomain = Quaternion(_weather.CloudDrift * toBody);
+        uniforms.CloudDrift = _weather.CloudEvolution();
+        uniforms.CloudMotion = new float4(_weather.CloudMotion, 0);
+
+        for (var i = 0; i < WeatherSimulation.StormCount; i++) {
+
+            var (centre, intensity) = _weather.StormAt(i);
+
+            uniforms.Cyclones[2 * i] = new float4(SpaceMath.ToFloat(centre), (float)intensity);
+            uniforms.Cyclones[2 * i + 1] = _weather.Storms[i].Shape;
+
+        }
+
+        FillGroundMap(ref uniforms, body.Radius);
+
+    }
+
     public void Upload(in FrameContext frame) {
 
-        ref var state = ref _mapped[frame.FrameIndex].AsSpan<WeatherState>()[0];
+        ref var state = ref _stateMemory[frame.FrameIndex].AsSpan<WeatherState>()[0];
 
-        if (_written[frame.FrameIndex]) {
+        Activate(_weather.Body);
 
-            _weather.Local = state.Local;
-            _weather.Nearby = state.Nearby;
-            _weather.LocalStorm = state.LocalStorm;
-            _weather.LocalClimate = state.LocalClimate;
+        if (!double.IsNaN(_stormTimes[frame.FrameIndex])) {
 
-        }
-
-        var body = _weather.Body;
-        var time = _weather.Time;
-
-        _climate.Update(body);
-
-        if (_weather.MapDirty) {
-
-            for (var i = 0; i < Layers; i++) {
-
-                _held[i] = long.MinValue;
-
-            }
-
-            _building = long.MinValue;
-            _weather.MapDirty = false;
+            _weather.Probe = state.Probe;
+            _weather.StormTime = _stormTimes[frame.FrameIndex];
+            _stormMemory[frame.FrameIndex].AsSpan<TropicalStorm>()[..WeatherSimulation.StormCount].CopyTo(_weather.Storms);
 
         }
 
-        state.Wind = new float4(_weather.Wind, _weather.Gustiness);
-        state.UpperWind = new float4(_weather.UpperShear, _weather.UpperShearSpeed);
-        state.Fog = new float4(_weather.FogExtinction, _weather.FogHeight, _weather.Humidity, _weather.DustFraction);
-        state.FogTint = new float4(_weather.FogTint, _weather.SnowFraction);
-        state.Surface = new float4(_weather.Wetness, _weather.PuddleFill, _weather.DynamicSnowCover, _weather.DustFilm);
-
-        var region = _weather.RegionCentre;
-
-        state.Region = new float4((float)region.X, (float)region.Y, (float)region.Z, (float)_weather.Settings.RegionRadius);
-        state.RegionWeather = _weather.ActiveRegionWeather();
-        state.RegionStorm = _weather.ActiveRegionStorm();
-        state.RegionExtra = new float4((float)_weather.RegionStrength, (float)(body?.Radius ?? 6.371e6), (float)_weather.ActiveArchetype(), (float)(_weather.Settings.Seed % 1000));
-
-        PlanBuilds(time);
-
-        var keys = _keyMapped[frame.FrameIndex].AsSpan<WeatherKey>();
-
-        for (var i = 0; i < _builds.Count; i++) {
-
-            WriteKey(ref keys[i], _builds[i]);
-
-        }
-
-        var position = time / KeySpacing;
-        var key = (long)Math.Floor(position);
-
-        state.Keyframe = new float4((float)((Ring(key) + (position - key) + 0.5) / Layers), (float)(time % 3600.0), _weather.PuddleScale, 0);
-
-        WriteDrift(ref state, body);
-
-        state.MoonDirection = new float4(_weather.MoonDirection, 0.99999f);
-        state.MoonIlluminance = new float4(_weather.MoonIlluminance, 0);
-
-        _weather.FillLightningState(ref state);
-
-        _written[frame.FrameIndex] = true;
+        _weather.Fill(ref state);
 
     }
 
@@ -206,173 +243,219 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader {
 
         var cmd = frame.CommandBuffer;
 
-        _noise.Prepare(cmd, frame.FrameSet);
-        _climate.Upload(cmd);
+        _noise.Prepare(cmd);
         _weatherMap.Prepare(cmd);
         _stormMap.Prepare(cmd);
         _skyCover.Prepare(cmd);
 
-        if (_builds.Count > 0) {
+        if (_planet is not { } planet) {
 
-            Barriers.ShadersToCompute(cmd);
-
-            for (var i = 0; i < _builds.Count; i++) {
-
-                var build = _builds[i];
-
-                _gridKernel.Dispatch(cmd, frame.FrameSet, _mapSets[frame.FrameIndex], new int4(i, 0, 0, 0), ComputeKernel.Groups(MapWidth, 8), ComputeKernel.Groups(build.Rows, 8), 1);
-
-            }
-
-            Barriers.ComputeToShaders(cmd);
+            return;
 
         }
 
+        var simulation = planet.Simulation;
+
         Barriers.ShadersToCompute(cmd);
-        _probeKernel.Dispatch(cmd, frame.FrameSet, _emptySet, 1, 1, 1);
-        _coverKernel.Dispatch(cmd, frame.FrameSet, _coverSet, ComputeKernel.Groups(CoverSize, 8), ComputeKernel.Groups(CoverSize, 8), 1);
+
+        for (var i = 0; i < MostSteps && simulation.Time < _weather.Time; i++) {
+
+            simulation.Step(cmd);
+
+        }
+
+        var share = (float)Math.Clamp((_weather.Time - simulation.Time) / WeatherSimulation.StepSeconds + 1, 0, 1);
+        var sun = simulation.SunAt(_weather.Time);
+        var sunVector = new float4(SpaceMath.ToFloat(sun), 0);
+
+        Compose(cmd, planet, share, sunVector);
+
+        _probe.Dispatch(cmd, frame.FrameSet, planet.Probe, new ProbePush { State = new float4(share, 1 - simulation.Current, 0, 0), Sun = sunVector }, 1, 1, 1);
+        _cover.Dispatch(cmd, frame.FrameSet, _coverSet, ComputeKernel.Groups(CoverSize, GroupSize), ComputeKernel.Groups(CoverSize, GroupSize), 1);
+        Barriers.ComputeToShaders(cmd);
+
+        CopyStorms(cmd, frame.FrameIndex, simulation);
+
+    }
+
+    private void Compose(CommandBuffer cmd, Planet planet, float share, float4 sun) {
+
+        var due = (int)Math.Ceiling(Math.Abs(_weather.Elapsed) / RefreshSeconds * Strips);
+        var count = _composed ? Math.Clamp(due, 1, MostStrips) : Strips;
+        var stripsPerFace = MapSize / StripRows;
+
+        for (var i = 0; i < count; i++) {
+
+            var push = new ComposePush {
+
+                State = new float4((float)planet.Simulation.Body.Radius, share, 1 - planet.Simulation.Current, Fraying),
+                Sun = sun,
+                Region = new int4(_strip / stripsPerFace, _strip % stripsPerFace * StripRows, 0, 0),
+
+            };
+
+            _compose.Dispatch(cmd, default, planet.Compose, push, MapSize / GroupSize, StripRows / GroupSize, 1);
+            _strip = (_strip + 1) % Strips;
+
+        }
+
+        _composed = true;
+
         Barriers.ComputeToShaders(cmd);
 
     }
 
-    private static int Ring(long key) => (int)(((key % Layers) + Layers) % Layers);
+    private void CopyStorms(CommandBuffer cmd, int index, WeatherSimulation simulation) {
 
-    private void PlanBuilds(double time) {
+        cmd.PipelineBarrier(VkPipelineStageFlags.ComputeShaderBit, VkPipelineStageFlags.TransferBit | VkPipelineStageFlags.HostBit, VkDependencyFlags.None, [
+            new VkMemoryBarrier { SrcAccessMask = VkAccessFlags.ShaderWriteBit, DstAccessMask = VkAccessFlags.TransferReadBit | VkAccessFlags.HostReadBit },
+        ], [], []);
 
-        _builds.Clear();
+        cmd.CopyBuffer(simulation.Storms, _storms[index].VkBuffer, [new VkBufferCopy { Size = WeatherSimulation.StormBytes }]);
 
-        var key = (long)Math.Floor(time / KeySpacing);
+        cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.HostBit, VkDependencyFlags.None, [
+            new VkMemoryBarrier { SrcAccessMask = VkAccessFlags.TransferWriteBit, DstAccessMask = VkAccessFlags.HostReadBit },
+        ], [], []);
 
-        for (var k = key; k <= key + 1; k++) {
+        _stormTimes[index] = simulation.Time;
 
-            if (_held[Ring(k)] != k) {
+    }
 
-                _builds.Add((k, 0, MapHeight));
-                _held[Ring(k)] = k;
+    // Brings a body's weather up to the clock. Its first run, and one back in time, replay the days before.
+    private void Activate(CelestialBody? body) {
+
+        var planet = body is null ? null : _planets[body];
+
+        if (planet != _planet && planet is not null && _planet is not null) {
+
+            _device.WaitIdle();
+            _frames.WriteImage(GlobalBindings.SurfaceClimate, planet.Simulation.Climate.View, _sampler, VkImageLayout.General);
+
+        }
+
+        var moved = planet != _planet;
+
+        _planet = planet;
+
+        if (planet is null) {
+
+            return;
+
+        }
+
+        var lag = _weather.Time - planet.Simulation.Time;
+        var restart = !planet.Started || lag < -2 * WeatherSimulation.StepSeconds || lag > RestartLag && _weather.Elapsed < 60;
+
+        if (restart) {
+
+            _device.WaitIdle();
+            planet.Simulation.Restart(_uploader, _weather.Time);
+            planet.Started = true;
+
+        }
+
+        if (moved || restart) {
+
+            _composed = false;
+            Array.Fill(_stormTimes, double.NaN);
+
+        }
+
+    }
+
+    // Mirrors ground_map.glsl.
+    private void FillGroundMap(ref FrameUniforms uniforms, double radius) {
+
+        const double Steady = 2000;
+
+        // Past the horizon by as far as low sunlight crosses the clouds before it reaches the ground.
+        const double Beyond = 600_000;
+
+        var eye = _camera - _weather.Centre;
+        var distance = eye.Length();
+        var up = eye / distance;
+        var east = double3.Normalize(double3.Cross(Math.Abs(up.Y) < 0.99 ? double3.UnitY : double3.UnitX, up));
+        var spacing = Math.Max(Steady, 0.5 * (distance - radius));
+        var below = Math.Min(radius / distance, 1);
+        var reach = Math.Min(radius * Math.Sqrt(1 - below * below) + Beyond, radius);
+
+        uniforms.GroundMapUp = new float4(SpaceMath.ToFloat(up), (float)spacing);
+        uniforms.GroundMapEast = new float4(SpaceMath.ToFloat(east), (float)Math.Log(1 + reach / spacing));
+        uniforms.GroundMapNorth = new float4(SpaceMath.ToFloat(double3.Cross(up, east)), 0);
+
+    }
+
+    private Planet CreatePlanet(ShaderLibrary shaders, WeatherSimulation simulation) {
+
+        var compose = Descriptors.Allocate(_device, _pool, _composeLayout);
+        var probe = Descriptors.Allocate(_device, _pool, _probeLayout);
+
+        Descriptors.WriteImage(_device, compose, 0, simulation.Climate.View, simulation.Sampler, VkImageLayout.General);
+
+        ReadOnlySpan<Func<int, CubeTexture>> fields = [simulation.Lower, simulation.Upper, simulation.Mass, simulation.Moisture];
+
+        for (var i = 0; i < fields.Length; i++) {
+
+            for (var state = 0; state < 2; state++) {
+
+                Descriptors.WriteImage(_device, compose, i + 1, fields[i](state).View, simulation.Sampler, VkImageLayout.General, state);
+                Descriptors.WriteImage(_device, probe, i, fields[i](state).View, simulation.Sampler, VkImageLayout.General, state);
 
             }
 
         }
 
-        var next = key + 2;
+        Descriptors.WriteStorageImage(_device, compose, 5, _weatherMap.Layers);
+        Descriptors.WriteStorageImage(_device, compose, 6, _stormMap.Layers);
 
-        if (_held[Ring(next)] == next) {
-
-            return;
-
-        }
-
-        if (_building != next) {
-
-            _building = next;
-            _slice = 0;
-
-        }
-
-        var rows = MapHeight / Slices;
-
-        _builds.Add((next, _slice * rows, rows));
-        _slice++;
-
-        if (_slice == Slices) {
-
-            _held[Ring(next)] = next;
-            _building = long.MinValue;
-
-        }
+        return new Planet(simulation, compose, probe);
 
     }
 
-    private void WriteKey(ref WeatherKey key, (long Key, int FirstRow, int Rows) build) {
+    private static VkDescriptorSetLayoutBinding Pair(int binding) => Descriptors.Binding(binding, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit, 2);
 
-        var time = build.Key * KeySpacing;
-        var phase = time / FlowCycle;
-        var a = Fraction(phase);
-        var b = Fraction(phase + 0.5);
+    private static float4 Quaternion(doubleQuat q) => new((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
 
-        key.Flow = new float4((float)(a * FlowCycle), (float)(b * FlowCycle), (float)(1 - Math.Abs(2 * a - 1)), (float)FlowCycle);
-        key.Evolve = new float4((float)Fraction(time / (9 * 86400.0)), (float)Fraction(time / (30 * 3600.0)), (float)Fraction(time / (4 * 3600.0)), (float)Fraction(time / (20 * 86400.0)));
-        key.Build = new float4(Ring(build.Key), build.FirstRow, build.Rows, 0);
-
-        for (var i = 0; i < StormWeatherModel.CycloneCount; i++) {
-
-            var cyclone = _weather.Model.CycloneAt(i, time);
-            var centre = StormWeatherModel.Direction(cyclone.Latitude, cyclone.Longitude);
-
-            key.Cyclones[i] = new float4((float)centre.X, (float)centre.Y, (float)centre.Z, (float)cyclone.Radius);
-            key.CycloneInfo[i] = new float4((float)cyclone.Strength, Math.Sign(cyclone.Latitude), (float)(cyclone.Seed % 1000), cyclone.Tropical ? 1 : 0);
-
-        }
-
-        for (var i = 0; i < StormWeatherModel.ConvectiveCount; i++) {
-
-            var cell = _weather.Model.CellAt(i, time);
-            var centre = StormWeatherModel.Direction(cell.Latitude, cell.Longitude);
-            var east = new double3(-Math.Sin(cell.Longitude), 0, -Math.Cos(cell.Longitude));
-            var north = double3.Cross(centre, east);
-            var shear = double3.Normalize(east * cell.ShearEast + north * cell.ShearNorth);
-
-            key.CellCenters[i] = new float4((float)centre.X, (float)centre.Y, (float)centre.Z, (float)cell.CoreRadius);
-            key.CellParams[i] = new float4((float)cell.AnvilRadius, (float)cell.Intensity, (float)cell.Maturity, (float)cell.ShelfStrength);
-            key.CellShear[i] = new float4((float)shear.X, (float)shear.Y, (float)shear.Z, (float)((int)cell.Archetype + (cell.Seed % 100.0) * 0.005));
-
-        }
-
-    }
-
-    private void WriteDrift(ref WeatherState state, CelestialBody? body) {
-
-        state.ShapeDrift = new float4(0, 0, 0, 1);
-
-        if (body?.Clouds is not { } clouds) {
-
-            return;
-
-        }
-
-        var (sine, cosine) = Math.SinCos(clouds.WindSpeed * 1.6 * _weather.Time / body.Radius % Math.Tau);
-        var rising = _weather.Time * 0.6;
-
-        state.ShapeDrift = new float4(0, (float)Fraction(rising / clouds.ShapeScale), 0, (float)cosine);
-        state.DetailDrift = new float4((float)Fraction(rising * 0.7 / clouds.DetailScale), (float)Fraction(rising * 1.6 / clouds.DetailScale), (float)Fraction(rising * 0.4 / clouds.DetailScale), (float)sine);
-
-    }
-
-    private BufferEx HostBuffer(string name, ByteSize size) => _device.CreateBuffer(new BufferEx.CreateInfo {
+    private BufferEx HostBuffer(string name, ByteSize size, VkBufferUsageFlags usage) => _device.CreateBuffer(new BufferEx.CreateInfo {
 
         Name = name,
         BufferSize = size,
-        BufferUsage = VkBufferUsageFlags.StorageBufferBit,
+        BufferUsage = usage,
         AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
 
     });
 
-    private static double Fraction(double x) => x - Math.Floor(x);
-
     public void Dispose() {
 
-        _gridKernel.Dispose();
-        _probeKernel.Dispose();
-        _coverKernel.Dispose();
-        _weatherMap.Dispose();
-        _stormMap.Dispose();
-        _skyCover.Dispose();
-        _climate.Dispose();
+        _compose.Dispose();
+        _probe.Dispose();
+        _cover.Dispose();
 
-        for (var i = 0; i < _buffers.Length; i++) {
+        foreach (var planet in _planets.Values) {
 
-            _mapped[i].Dispose();
-            _buffers[i].Dispose();
-            _keyMapped[i].Dispose();
-            _keyBuffers[i].Dispose();
+            planet.Simulation.Dispose();
 
         }
 
-        _device.DestroySampler(_mapSampler, null);
+        _weatherMap.Dispose();
+        _stormMap.Dispose();
+        _skyCover.Dispose();
+        _noise.Dispose();
+
+        for (var i = 0; i < _states.Length; i++) {
+
+            _stateMemory[i].Dispose();
+            _states[i].Dispose();
+            _stormMemory[i].Dispose();
+            _storms[i].Dispose();
+
+        }
+
+        _device.DestroySampler(_sampler, null);
         _device.DestroyDescriptorPool(_pool, null);
-        _device.DestroyDescriptorSetLayout(_mapLayout, null);
+        _device.DestroyDescriptorSetLayout(_composeLayout, null);
+        _device.DestroyDescriptorSetLayout(_probeLayout, null);
         _device.DestroyDescriptorSetLayout(_coverLayout, null);
-        _device.DestroyDescriptorSetLayout(_emptyLayout, null);
 
     }
 

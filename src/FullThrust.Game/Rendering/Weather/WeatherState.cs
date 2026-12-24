@@ -5,61 +5,59 @@ using FullThrust.Core.Atmosphere.Weather;
 
 namespace FullThrust.Game.Rendering.Weather;
 
-[InlineArray(StormWeatherModel.CycloneCount)]
-public struct CycloneVectors {
+[InlineArray(Count)]
+public struct StormSpots {
+
+    public const int Count = 4;
 
     private float4 _element;
 
 }
 
-[InlineArray(StormWeatherModel.ConvectiveCount)]
-public struct ConvectiveVectors {
+[InlineArray(Count)]
+public struct WakeVectors {
+
+    public const int Count = 48;
 
     private float4 _element;
 
 }
 
-[InlineArray(LightningModel.MaxBolts)]
-public struct LightningVectors {
+[InlineArray(Count)]
+public struct FlashVectors {
+
+    public const int Count = 8;
 
     private float4 _element;
 
 }
 
-[InlineArray(LightningModel.MaxBolts * LightningModel.ChannelKnots)]
-public struct LightningKnotVectors {
+[InlineArray(FlashVectors.Count * LightningFlash.MaxKnots)]
+public struct FlashKnotVectors {
 
     private float4 _element;
 
 }
 
-// Mirrors MapKey in Shaders/weather_grid.comp (std430).
+// What Shaders/weather_probe.comp finds round the eye; read back when its frame comes round again.
 [StructLayout(LayoutKind.Sequential)]
-public struct WeatherKey {
+public struct WeatherProbe {
 
-    // x phase A seconds, y phase B seconds, z blend weight of A, w cycle length.
-    public float4 Flow;
+    // Over the eye: x share of sky under cloud, y rain 0..1, z height of the cloud base in metres, w of the highest cloud.
+    public float4 Overhead;
 
-    // Noise evolution phases in [0, 1): synoptic, mesoscale, cells, steering.
-    public float4 Evolve;
+    // Within 25 km: x heaviest rain, y mean cloud, z strongest storm; w height of the ground.
+    public float4 Nearby;
 
-    // x ring layer, y first row, z rows written, w 0 for WeatherMap or 1 for StormMap.
-    public float4 Build;
+    // x temperature at the ground in Celsius, y relative humidity, z land share, w moisture of the climate.
+    public float4 Air;
 
-    // xyz unit centre in weather frame, w angular radius.
-    public CycloneVectors Cyclones;
+    // Winds on the turning body in m/s.
+    public float4 LowWind;
+    public float4 HighWind;
 
-    // x strength, y hemisphere, z seed, w 1 if tropical.
-    public CycloneVectors CycloneInfo;
-
-    // xyz unit centre in weather frame, w core angular radius.
-    public ConvectiveVectors CellCenters;
-
-    // x anvil angular radius, y intensity, z maturity, w shelf strength.
-    public ConvectiveVectors CellParams;
-
-    // xyz upper-level shear unit vector in weather frame, w archetype + seed hash.
-    public ConvectiveVectors CellShear;
+    // Where storms in view stand: xyz unit direction on the body, w strength.
+    public StormSpots Storms;
 
 }
 
@@ -67,64 +65,39 @@ public struct WeatherKey {
 [StructLayout(LayoutKind.Sequential)]
 public struct WeatherState {
 
-    // Written by weather_probe.comp: cover, cumuliform, depth, precipitation.
-    public float4 Local;
+    public WeatherProbe Probe;
 
-    // Written by weather_probe.comp: nearby max precip, nearby mean cover, cloud base m, cloud top m.
-    public float4 Nearby;
-
-    // Written by weather_probe.comp: anvil canopy, storm core, shelf/scud, electrical charge.
-    public float4 LocalStorm;
-
-    // Written by weather_probe.comp: base lift m, temperature C, moisture, dust potential.
-    public float4 LocalClimate;
-
-    // xyz surface wind (render-local m/s), w gustiness.
+    // xyz wind at the ground in render-local axes, w gustiness 0..1.
     public float4 Wind;
 
-    // xyz upper-tropospheric shear direction (weather frame), w shear speed (m/s).
-    public float4 UpperWind;
-
-    // x fog extinction (1/m), y scale height (m), z humidity (0..1), w dust fraction (0..1).
+    // x fog extinction per metre, y scale height, z humidity, w share of dust.
     public float4 Fog;
 
-    // rgb biome fog/dust/blizzard tint, w snow fraction (0..1).
+    // rgb tint of the fog, w share of precipitation that falls as snow.
     public float4 FogTint;
 
-    // x ground wetness, y puddle fill, z dynamic snow cover, w dust film.
+    // x wetness of the ground, y how full its puddles are, z fresh snow, w dust.
     public float4 Surface;
 
-    // Preset region in weather frame: xyz unit centre, w angular radius.
-    public float4 Region;
-
-    // Region cloud overrides: cover, depth, cumuliform, cirrus.
-    public float4 RegionWeather;
-
-    // Region storm overrides: anvil, stormCore, shelf, precipitation.
-    public float4 RegionStorm;
-
-    // x override strength, y planet radius, z archetype id, w region storm seed.
-    public float4 RegionExtra;
-
-    // x keyframe depth coord, y wrapped time seconds, z puddle scale, w active bolt count.
-    public float4 Keyframe;
-
-    public float4 ShapeDrift;
-    public float4 DetailDrift;
+    // x seconds, wrapped; y flashes alight; z nodes of the wake; w weather seconds since the last frame.
+    public float4 Clock;
 
     public float4 MoonDirection;
     public float4 MoonIlluminance;
 
-    // Compacted flashes, then each one's channel: x brightness 0..1, y leader progress, z glow radius m, w stroke + seed fraction.
-    public LightningVectors LightningState;
+    // xyz render-local centre, w radius, negative when a new path starts.
+    public WakeVectors Wake;
 
-    // rgb HDR tint * intensity, w channel knot count.
-    public LightningVectors LightningColor;
+    // x brightness, y how far the leader has grown, z metres the glow spreads, w stroke and seed.
+    public FlashVectors FlashState;
 
-    // xyz render-local centre, w radius past which a flash lights nothing.
-    public LightningVectors LightningBounds;
+    // rgb light, w knots of the channel.
+    public FlashVectors FlashColor;
 
-    // xyz render-local knot, w progress; a branch's first knot stores -(progress + 1).
-    public LightningKnotVectors LightningKnots;
+    // xyz render-local centre, w radius past which the flash lights nothing.
+    public FlashVectors FlashBounds;
+
+    // xyz render-local, w progress; a fork's first knot holds -(progress + 1).
+    public FlashKnotVectors FlashKnots;
 
 }

@@ -3,15 +3,59 @@
 #define WEATHER_WRITE
 
 #include "common.glsl"
+#include "clouds.glsl"
+#include "weather_sphere.glsl"
 
-// Samples local and 25 km surrounding weather, storm structure, and climate for CPU telemetry and scene shaders.
+// Reads the weather round the eye for the CPU and the scene's shaders, and looks for storms across all that is in view.
 layout(local_size_x = 64) in;
+
+// The simulation's two latest states.
+layout(set = 1, binding = 0) uniform samplerCube lowerWind[2];
+layout(set = 1, binding = 1) uniform samplerCube upperWind[2];
+layout(set = 1, binding = 2) uniform samplerCube layerMass[2];
+layout(set = 1, binding = 3) uniform samplerCube moisture[2];
+
+layout(push_constant) uniform Push {
+
+    // x share of the newer state, y which state is the older.
+    vec4 state;
+
+    // xyz direction of the sun on the turning body.
+    vec4 sun;
+
+} pc;
 
 const float NearbyReach = 25000.0;
 
-shared vec4 weatherSamples[64];
-shared vec4 stormSamples[64];
-shared float precipSamples[64];
+// Metres clouds are averaged over to say what stands over a place.
+const float Smoothing = 1500.0;
+
+shared vec4 around[64];
+shared vec4 storms[64];
+
+vec4 Blend(samplerCube fields[2], vec3 p) {
+
+    return mix(textureLod(fields[0], p, 0.0), textureLod(fields[1], p, 0.0), pc.state.y < 0.5 ? pc.state.x : 1.0 - pc.state.x);
+
+}
+
+CloudColumn Over(vec3 relative) {
+
+    vec3 up = normalize(relative);
+
+    return ColumnAt(QuaternionRotate(frame.cloudRotation, up), QuaternionRotate(frame.cloudDomain, up), Smoothing);
+
+}
+
+float Cover(CloudColumn c) {
+
+    float low = smoothstep(-1.0, 1.0, c.low);
+    float deck = smoothstep(-0.8, 0.8, c.deck);
+    float storm = smoothstep(-0.8, 0.4, c.storm);
+
+    return 1.0 - (1.0 - low) * (1.0 - deck) * (1.0 - storm);
+
+}
 
 void main() {
 
@@ -19,38 +63,31 @@ void main() {
 
     if (frame.cloudShell.w <= 0.0) {
 
-        if (index == 0u) {
-
-            weather.local = vec4(0.0);
-            weather.nearby = vec4(0.0);
-            weather.localStorm = vec4(0.0);
-            weather.localClimate = vec4(0.0);
-
-        }
-
         return;
 
     }
 
+    float radius = frame.cloudWeather.z;
     vec3 relative = frame.cameraPosition.xyz - frame.cloudShell.xyz;
     vec3 up = normalize(relative);
     vec3 side = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 forward = cross(up, side);
 
-    float radius = NearbyReach * sqrt(float(index) / 63.0);
+    // Fixed places close by, and fresh random ones each frame out to the horizon.
     float angle = float(index) * 2.39996323;
-    vec3 point = relative + (side * cos(angle) + forward * sin(angle)) * radius;
-    vec3 body = QuaternionRotate(frame.cloudRotation, point);
+    CloudColumn near = Over(up * radius + (side * cos(angle) + forward * sin(angle)) * (NearbyReach * sqrt(float(index) / 63.0)));
 
-    vec4 systems = WeatherSystems(body);
-    vec4 storm = StormSystems(body);
+    around[index] = vec4(near.rain, Cover(near), smoothstep(-0.4, 1.2, near.storm), 0.0);
 
-    systems.a *= frame.cloudWeather.y;
-    storm *= frame.cloudWeather.y;
+    vec3 random = SphereRandom(ivec3(int(index), int(frame.outputSize.w) & 1023, int(frame.outputSize.w) >> 10), 77u);
+    float high = max(length(relative) - radius, 0.0);
+    float horizon = min(sqrt(high * (2.0 * radius + high)) + 90000.0, 0.85 * radius);
+    float turn = random.x * 2.0 * PI;
+    float away = min(horizon * sqrt(random.y), horizon) / radius;
+    vec3 place = up * sqrt(max(1.0 - away * away, 0.0)) + (side * cos(turn) + forward * sin(turn)) * away;
+    CloudColumn far = Over(place * radius);
 
-    weatherSamples[index] = systems;
-    stormSamples[index] = storm;
-    precipSamples[index] = WeatherPrecipitation(systems, storm);
+    storms[index] = vec4(QuaternionRotate(frame.cloudRotation, normalize(place)), smoothstep(0.35, 1.8, far.storm) * smoothstep(-1000.0, 3000.0, far.eye));
 
     barrier();
 
@@ -60,32 +97,60 @@ void main() {
 
     }
 
-    vec4 meanWeather = vec4(0.0);
-    vec4 peakStorm = vec4(0.0);
-    float heaviestPrecip = 0.0;
+    float heaviest = 0.0;
+    float strongest = 0.0;
+    float cover = 0.0;
+
+    vec4 spots[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
 
     for (int i = 0; i < 64; i++) {
 
-        meanWeather += weatherSamples[i];
-        peakStorm = max(peakStorm, stormSamples[i]);
-        heaviestPrecip = max(heaviestPrecip, precipSamples[i]);
+        heaviest = max(heaviest, around[i].r);
+        strongest = max(strongest, around[i].b);
+        cover += around[i].g / 64.0;
+
+        vec4 spot = storms[i];
+
+        for (int k = 0; k < 4; k++) {
+
+            if (spot.w > spots[k].w) {
+
+                vec4 weaker = spots[k];
+
+                spots[k] = spot;
+                spot = weaker;
+
+            }
+
+        }
 
     }
 
-    meanWeather /= 64.0;
+    vec3 body = QuaternionRotate(frame.cloudRotation, up);
+    vec4 ground = textureLod(surfaceClimate, body, 0.0);
+    float airAloft = AirTemperature(Blend(layerMass, body).g);
+    float relativeHumidity = Blend(moisture, body).r / SaturationHumidity(min(airAloft, ground.b + 2.5));
 
-    vec4 here = weatherSamples[0];
-    vec4 hereStorm = stormSamples[0];
-    vec3 hereBody = QuaternionRotate(frame.cloudRotation, relative);
-    vec4 clim0 = ClimateLayer0(hereBody);
-    vec4 clim1 = ClimateLayer1(hereBody);
-    float shell = frame.cloudWeather.x - frame.cloudShell.w;
-    float base = frame.cloudShell.w - frame.atmosphereCenter.w + clim0.r;
-    float topFrac = max(mix(0.08, 0.72, here.r), max(hereStorm.r * 0.92, hereStorm.g));
+    // Ground follows the sun an hour or two behind it, wet ground and the sea far less than dry land.
+    float height = dot(normalize(body + EastAt(body) * -0.42), pc.sun.xyz);
+    float swing = mix(0.5, mix(9.0, 4.0, ground.a), ground.g) * (1.0 - 0.6 * cover);
+    float temperature = ground.b + 0.3 * clamp(airAloft - ground.b, -14.0, 10.0) + swing * (max(height, -0.2) - 0.25);
 
-    weather.local = vec4(here.a, here.b, here.r, precipSamples[0]);
-    weather.nearby = vec4(heaviestPrecip, meanWeather.a, base, base + shell * clamp(topFrac, 0.08, 1.0));
-    weather.localStorm = vec4(max(hereStorm.r, peakStorm.r * 0.5), max(hereStorm.g, peakStorm.g * 0.5), max(hereStorm.b, peakStorm.b * 0.6), max(hereStorm.a, peakStorm.a * 0.7));
-    weather.localClimate = vec4(clim0.r, clim0.g, clim0.b, clim1.g);
+    // The same vapour fills cold air further than warm.
+    float humidity = clamp((0.42 + 0.48 * relativeHumidity) * mix(1.0, 0.72 + 0.3 * ground.a, ground.g) * exp(-0.045 * swing * (max(height, -0.2) - 0.25)), 0.08, 1.0);
+
+    CloudColumn here = Over(relative);
+
+    weather.overhead = vec4(Cover(here), here.rain, here.base, max(here.top, here.base));
+    weather.nearby = vec4(heaviest, cover, strongest, ground.r);
+    weather.air = vec4(temperature, humidity, ground.g, ground.a);
+    weather.lowWind = Blend(lowerWind, body);
+    weather.highWind = Blend(upperWind, body);
+
+    for (int k = 0; k < 4; k++) {
+
+        weather.stormSpots[k] = spots[k];
+
+    }
 
 }

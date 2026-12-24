@@ -1,0 +1,113 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+// Days the sea takes to moisten a dry column under a light breeze, and hours a column past its limit takes to rain out.
+const float EvaporationDays = 2.2;
+const float RainHours = 3.0;
+
+float Corrected(samplerCube wind, vec3 up, vec3 v, float reach, int channel) {
+
+    vec3 from = Departure(wind, up, v, pc.planet.z);
+    vec3 ahead = Departure(wind, up, v, -pc.planet.z);
+
+    vec3 a = EastAt(from) * reach;
+    vec3 b = cross(from, a);
+
+    vec4 near = vec4(
+        textureLod(moisture, normalize(from + a + b), 0.0)[channel], textureLod(moisture, normalize(from + a - b), 0.0)[channel],
+        textureLod(moisture, normalize(from - a + b), 0.0)[channel], textureLod(moisture, normalize(from - a - b), 0.0)[channel]);
+
+    float corrected = textureLod(moistureGuess, up, 0.0)[channel] + 0.5 * (textureLod(moisture, up, 0.0)[channel] - textureLod(moistureGuess, ahead, 0.0)[channel]);
+
+    return clamp(corrected, min(min(near.x, near.y), min(near.z, near.w)), max(max(near.x, near.y), max(near.z, near.w)));
+
+}
+
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(moistureTarget).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    float dt = pc.planet.z;
+    float reach = 1.0 / float(size);
+
+    // Spread to the coarser grid the winds are kept on.
+    Stencil s = StencilAt(ivec3(texel.xy, texel.z), size, pc.planet.x);
+    vec3 up = s.centre;
+
+    vec3 lower = textureLod(lowerWind, up, 0.0).xyz;
+    vec3 upper = textureLod(upperWind, up, 0.0).xyz;
+
+    float vapour = Corrected(lowerWind, up, lower, reach, 0);
+    float cloud = Corrected(lowerWind, up, mix(lower, upper, 0.4), reach, 1);
+    float ice = Corrected(upperWind, up, upper, reach, 2);
+
+    vec4 ground = textureLod(surfaceClimate, up, 0.0);
+    float upperDepth = textureLod(layerMass, up, 0.0).g;
+    float air = min(AirTemperature(upperDepth), ground.b + 2.5);
+
+    float spread = dot(s.across, textureLod(lowerWind, s.east, 0.0).xyz - textureLod(lowerWind, s.west, 0.0).xyz)
+        + dot(s.along, textureLod(lowerWind, s.north, 0.0).xyz - textureLod(lowerWind, s.south, 0.0).xyz);
+
+    // Air blown up a slope rises as surely as air squeezed from the sides.
+    vec3 slope = s.across * (textureLod(surfaceClimate, s.east, 0.0).r - textureLod(surfaceClimate, s.west, 0.0).r)
+        + s.along * (textureLod(surfaceClimate, s.north, 0.0).r - textureLod(surfaceClimate, s.south, 0.0).r);
+
+    float climb = dot(lower, slope) / 4500.0;
+    float gather = clamp(climb - spread, -5e-5, 5e-5);
+
+    // Eddies far smaller than the grid leave some places wetter than others.
+    float patchy = 1.0 + 0.55 * SphereNoise(up * 22.0 + pc.clock.x * vec3(0.31, 0.17, 0.23), uint(pc.clock.y) + 9u) + 0.35 * SphereNoise(up * 47.0 - pc.clock.x * vec3(0.27, 0.41, 0.19), uint(pc.clock.y) + 10u);
+
+    float day = max(dot(up, pc.sun.xyz), 0.0);
+    float surface = mix(ground.b, min(ground.b, air + 9.0), 0.4);
+    float wet = mix(1.0, 0.25 + 0.75 * ground.a, ground.g);
+
+    float limit = SaturationHumidity(air);
+    float supply = min(SaturationHumidity(surface) * 0.92, limit * 0.95) * wet * patchy;
+    float breeze = (0.5 + length(lower) / 9.0) * mix(1.0, 0.2 + 1.8 * day, ground.g);
+
+    vapour += max(supply - vapour, 0.0) * (1.0 - exp(-dt * breeze / (EvaporationDays * Day)));
+    vapour *= exp(dt * gather);
+
+    float relative = vapour / limit;
+
+    // Rising air rains before the whole column is damp, sinking air holds on well past it.
+    float threshold = clamp(0.84 - gather * 6000.0, 0.62, 1.05) - 0.12 * (patchy - 1.0);
+    float rain = max(relative - threshold, 0.0) * limit * (1.0 - exp(-dt / (RainHours * 3600.0)));
+
+    vapour = clamp(vapour - rain, 0.004, 1.35);
+
+    float rate = rain * Day / dt;
+    float settled = mix(textureLod(moistureGuess, up, 0.0).a, rate, 1.0 - exp(-dt / 5400.0));
+
+    // Cloud fills in within hours where the column nears its limit, and thins over half a day once the air sinks.
+    float target = smoothstep(threshold - 0.2, threshold + 0.03, relative);
+    float hours = target > cloud ? 2.5 : 9.0 / (1.0 + 4e4 * max(-gather, 0.0));
+
+    cloud = mix(cloud, target, 1.0 - exp(-dt / (hours * 3600.0)));
+
+    // Deep rain sends ice to the top of the troposphere; so do warm fronts, more thinly. It drifts for most of a day.
+    float source = 2.2 * settled + 0.35 * smoothstep(0.4e-5, 2.5e-5, gather) * cloud;
+
+    ice = mix(ice, clamp(source, 0.0, 1.0), source > ice ? 1.0 - exp(-dt / 7200.0) : 1.0 - exp(-dt / (13.0 * 3600.0)));
+
+    for (int i = 0; i < int(StormCount); i++) {
+
+        vec4 swirl = StormWind(storms[i], up);
+        float soak = swirl.w * swirl.w * storms[i].centre.w;
+
+        vapour = mix(vapour, 1.05 * SaturationHumidity(28.0), soak * dt / 21600.0);
+
+    }
+
+    imageStore(moistureTarget, texel, vec4(vapour, cloud, ice, settled));
+
+}

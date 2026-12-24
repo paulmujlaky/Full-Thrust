@@ -34,7 +34,7 @@ public struct OceanPush {
 }
 
 // The sea as its own surface (after Bruneton et al. 2010 and Scatterer): a grid of about one vertex per few pixels projected from the screen onto the sea-level sphere out to the horizon and displaced by every wave it can resolve, depth-tested against the opaque scene, whose ground behind it sets the water's depth and shows through. Lakes are the terrain's own.
-public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener {
+public sealed class OceanSurface : IRenderPass, IFrameUniformsWriter, IFrameUploader, IResizeListener {
 
     // Of the screen, the grid reaches this far past each edge, so waves displaced in from outside it are drawn.
     private const float Margin = 0.15f;
@@ -189,6 +189,7 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
         CreateGrid(target.OutputExtent);
         CreateFramebuffer();
         WriteDescriptors();
+        frames.WriteImage(GlobalBindings.OceanBed, _bathymetry.View, _linearSampler);
 
     }
 
@@ -323,18 +324,38 @@ public sealed class OceanSurface : IRenderPass, IFrameUploader, IResizeListener 
 
     }
 
-    public void Upload(in FrameContext frame) {
+    // The ground takes the wash from the same maps.
+    public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
-        _bathymetry.Upload(frame.CommandBuffer);
-        var placement = default(OceanPlacement);
+        _bathymetry.Accept();
 
-        _placed = Enabled && _terrain.TryPlaceOcean(out placement);
-
-        if (!_placed) {
+        if (!enabled || !_terrain.TryPlaceOcean(out var placement)) {
 
             return;
 
         }
+
+        for (var i = 0; i < OceanBathymetry.Maps; i++) {
+
+            uniforms.Waves[OceanWaves.BedVector + i] = _bathymetry.Window(i, placement);
+
+        }
+
+    }
+
+    public void Upload(in FrameContext frame) {
+
+        _bathymetry.Upload(frame.CommandBuffer);
+
+        _placed = false;
+
+        if (!Enabled || !_terrain.TryPlaceOcean(out var placement)) {
+
+            return;
+
+        }
+
+        _placed = true;
 
         _bathymetry.Update(placement);
 

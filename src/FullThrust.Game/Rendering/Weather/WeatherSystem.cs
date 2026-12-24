@@ -3,255 +3,136 @@ using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
+using FullThrust.Game.Rendering.Clouds;
 
 namespace FullThrust.Game.Rendering.Weather;
 
+// The weather round the eye as the CPU knows it: what the probe read from the simulation a frame or two ago, and what follows from it for wind, rain, fog, wet ground, lightning and the drift of clouds.
 public sealed class WeatherSystem {
 
-    private const double LightningMinReach = 1200;
-    private const double LightningMaxReach = 14000;
-
-    // Above this the eye sees storms across its horizon, and flashes spread over every storm in view rather than round its own ground point.
-    private const double StormWideAltitude = 30000;
-
-    // Flashes a minute from a fully developed convective cell, and the cloud base and top assumed for storms the probe cannot see.
-    private const double StormCellFlashRate = 20;
-
-    // From high up only a small share of flashes show, each a small glow of this many cd/m2 against the night's few hundredths.
-    private const double DistantFlashShare = 0.08;
-    private const double DistantFlashGlow = 0.3;
-    private const double NearFlashGlow = 55000;
-    private const double StormBase = 1200;
-    private const double StormTop = 12500;
-
-    // The fog is that of the ground below; between these altitudes it fades out, or one coast's mist would veil the whole planet.
+    // The fog is that of the ground below; between these altitudes it fades out.
     private const double FogFadeStart = 15000;
     private const double FogFadeEnd = 60000;
 
+    // From here up, flashes show as glows in the tops of storms all round the horizon rather than as channels overhead.
+    private const double AloftStart = 9000;
+    private const double AloftEnd = 30000;
+
+    private const double NearFlash = 45000;
+    private const double DistantFlash = 0.8;
+
+    // Three flashes in four stay within the cloud.
+    private const double GroundShare = 0.27;
+
+    private const double StrongestCyclone = 78;
+    private const double Evolution = 60000;
+
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
+    private readonly WeatherSettings _settings;
 
-    private WeatherPreset _preset;
-    private WeatherBiome? _forcedBiome;
-    private StormArchetype? _forcedStorm;
-    private WeatherRegime _regime;
+    private readonly List<LightningFlash> _flashes = new(FlashVectors.Count);
 
-    private double3 _regionCentre;
-    private bool _regionPlaced;
+    private double3 _centre;
+    private doubleQuat _turn = doubleQuat.Identity;
+    private double3 _up = double3.UnitY;
+
     private double _lastTime = double.NaN;
-    private double _flashSlot = double.NaN;
-    private ulong _manualSeed = 1;
+    private double _slot = double.NaN;
+    private double _evolved;
+    private double3 _steering;
 
     public WeatherSystem(CelestialSystem system, FloatingOrigin origin, WeatherSettings settings) {
 
         _system = system;
         _origin = origin;
-        Settings = settings;
-        Model = new StormWeatherModel(settings.Seed);
-        Lightning = new LightningModel();
-
-        _preset = settings.Preset;
-        _forcedBiome = settings.ForcedBiome;
-        _forcedStorm = settings.ForcedStorm;
-        _regime = WeatherRegime.For(_preset);
-
-        HoursOffset = settings.HoursOffset;
+        _settings = settings;
 
     }
 
-    public WeatherSettings Settings { get; }
+    public int Seed => _settings.Seed;
 
-    public StormWeatherModel Model { get; }
-
-    public LightningModel Lightning { get; }
+    // Seconds the weather runs ahead of the game's clock.
+    public double Offset => _settings.HoursOffset * 3600;
 
     public CelestialBody? Body { get; private set; }
 
+    // Weather time, and how much of it passed since the last frame.
     public double Time { get; private set; }
-
-    public double HoursOffset { get; set; }
-
-    public WeatherPreset Preset {
-
-        get => _preset;
-
-        set {
-
-            if (_preset == value) {
-
-                return;
-
-            }
-
-            _preset = value;
-            _regime = WeatherRegime.For(value);
-            ResetTransientSurface();
-            MapDirty = true;
-
-        }
-
-    }
-
-    public WeatherBiome? ForcedBiome {
-
-        get => _forcedBiome;
-
-        set {
-
-            if (_forcedBiome == value) {
-
-                return;
-
-            }
-
-            _forcedBiome = value;
-            ResetTransientSurface();
-            MapDirty = true;
-
-        }
-
-    }
-
-    public StormArchetype? ForcedStorm {
-
-        get => _forcedStorm;
-
-        set {
-
-            if (_forcedStorm == value) {
-
-                return;
-
-            }
-
-            _forcedStorm = value;
-            MapDirty = true;
-
-        }
-
-    }
-
-    public WeatherRegime Regime => _regime;
-
-    // Debug/UI override multipliers and toggles.
-    public bool AutoLightning { get; set; } = true;
-
-    // 0 beneath the storms, 1 high above them.
-    public float LightningDistance => (float)Noise.SmoothStep(8000, StormWideAltitude, Altitude);
-    public float LightningRateScale { get; set; } = 1.0f;
-    public float WetnessOverride { get; set; } = -1.0f;
-    public float PuddleOverride { get; set; } = -1.0f;
-    public float WindScale { get; set; } = 1.0f;
-    public float FogScale { get; set; } = 1.0f;
-    public float StormIntensityScale { get; set; } = 1.0f;
-    public float PuddleScale { get; set; } = 1.0f;
-
-    public bool MapDirty { get; internal set; }
-
-    // GPU-readback state from weather_probe.comp.
-    public float4 Local { get; internal set; }
-    public float4 Nearby { get; internal set; }
-    public float4 LocalStorm { get; internal set; }
-    public float4 LocalClimate { get; internal set; }
-
-    // Derived local telemetry.
-    public WeatherBiome CurrentBiome { get; private set; } = WeatherBiome.TemperateContinental;
-    public float TemperatureC { get; private set; } = 15.0f;
-    public float Humidity { get; private set; } = 0.55f;
-    public float FogExtinction { get; private set; }
-    public float FogHeight { get; private set; } = 300.0f;
-    public float3 FogTint { get; private set; } = new(0.88f, 0.91f, 0.95f);
-
-    public float DustFraction { get; private set; }
-    public float SnowFraction { get; private set; }
-
-    public float Wetness { get; private set; }
-    public float PuddleFill { get; private set; }
-    public float DynamicSnowCover { get; private set; }
-    public float DustFilm { get; private set; }
-
-    public float3 Wind { get; private set; }
-    public float Gustiness { get; private set; }
-    public float3 UpperShear { get; private set; } = new(1, 0, 0);
-    public float UpperShearSpeed { get; private set; } = 24.0f;
+    public double Elapsed { get; private set; }
 
     public double Altitude { get; private set; }
-    public float RainRate => Local.W * (1.0f - SnowFraction) * (1.0f - DustFraction);
-    public float SnowRate => Local.W * SnowFraction;
-    public float DustRate => Math.Max(DustFraction * Math.Clamp(Wind.Length() / 16.0f, 0.0f, 1.0f), Local.W * DustFraction);
-    public float PrecipitationRate => Local.W;
 
-    public float Visibility => FogExtinction > 1e-6f ? 3.912f / FogExtinction : float.PositiveInfinity;
+    // Written by WeatherRenderer once the GPU has them; the storms are where they stood at StormTime.
+    public WeatherProbe Probe { get; set; }
+    public TropicalStorm[] Storms { get; } = new TropicalStorm[WeatherSimulation.StormCount];
+    public double StormTime { get; set; }
 
-    public doubleQuat WeatherFrame { get; private set; } = doubleQuat.Identity;
-    public double3 RegionCentre => _regionCentre;
-    public double RegionStrength => (_preset == WeatherPreset.Auto && _forcedStorm is null) || !_regionPlaced ? 0 : 1;
+    // The air where the eye is. Wind is in render-local axes in m/s; rain and snow run from 0 to 1.
+    public float3 Wind { get; private set; }
+    public float Gustiness { get; private set; }
+    public double Temperature { get; private set; } = 15;
+    public double Humidity { get; private set; } = 0.6;
+    public float Rain { get; private set; }
+    public float Snow { get; private set; }
+    public float SnowShare { get; private set; }
+
+    public float Wetness { get; private set; }
+    public float Puddles { get; private set; }
+    public float SnowCover { get; private set; }
+    public float Dust { get; private set; }
+
+    public float FogExtinction { get; private set; }
+    public float FogHeight { get; private set; } = 300;
+    public float3 FogTint { get; private set; } = new(1, 1, 1);
+
+    public double Visibility => AirPhysics.Visibility(FogExtinction);
 
     public float3 MoonDirection { get; private set; } = float3.UnitY;
     public float3 MoonIlluminance { get; private set; }
 
-    public double3 LastCameraWorld { get; private set; }
-    public double LastUniversalTime { get; private set; }
+    public CloudWake Wake { get; } = new();
 
-    public void CenterRegionOnCamera() {
+    // The turn from the body to the noise clouds are cut from, and in render-local axes the small turn that takes a cloud back to where it was last frame.
+    public doubleQuat CloudDrift { get; private set; } = doubleQuat.Identity;
+    public float3 CloudMotion { get; private set; }
 
-        if (Body is null) {
+    public IReadOnlyList<LightningFlash> Flashes => _flashes;
 
-            return;
+    // 0 beneath the storms, 1 high above them.
+    public float Aloft => (float)AirPhysics.SmoothStep(AloftStart, AloftEnd, Altitude);
 
-        }
+    // The point of the turning body under the eye, from its centre.
+    public double3 Nadir => _up * (Body?.Radius ?? 1);
 
-        var centre = _system.StateAt(Body.Index, LastUniversalTime).Position;
-        var local = WeatherFrame * (LastCameraWorld - centre);
+    public double3 Centre => _centre;
+    public doubleQuat Turn => _turn;
 
-        if (local.LengthSquared() > 1e-6) {
+    public float3 ToLocal(double3 bodyPoint) => _origin.ToLocal(_centre + _turn * bodyPoint);
 
-            _regionCentre = double3.Normalize(local);
-            _regionPlaced = true;
-            MapDirty = true;
-
-        }
-
-    }
-
-    public void TriggerLightning(LightningKind? preferredKind = null) {
-
-        if (Body is not { Clouds: not null } body) {
-
-            return;
-
-        }
-
-        var centre = _system.StateAt(body.Index, LastUniversalTime).Position;
-        var relative = LastCameraWorld - centre;
-        var local = WeatherFrame * relative;
-
-        if (local.LengthSquared() < 1e-6) {
-
-            return;
-
-        }
-
-        var up = double3.Normalize(local);
-
-        SpawnBolt(body, up, _manualSeed++ * 7919ul + (ulong)(Time * 1000), preferredKind);
-
-    }
+    public double3 ToBody(double3 world) => doubleQuat.Conjugate(_turn) * (world - _centre);
 
     public void Update(double3 camera, double universalTime, double3 sunIlluminance) {
 
-        LastCameraWorld = camera;
-        LastUniversalTime = universalTime;
-
-        Time = universalTime + HoursOffset * 3600;
-        Model.Update(Time);
-        Lightning.Prune(Time);
+        Time = universalTime + Offset;
+        Elapsed = double.IsNaN(_lastTime) ? 0 : Time - _lastTime;
+        _lastTime = Time;
 
         UpdateMoon(camera, universalTime, sunIlluminance);
 
-        Body = NearestCloudyBody(camera, universalTime);
+        var body = NearestCloudyBody(camera, universalTime);
 
-        if (Body is not { Clouds: { } clouds } body) {
+        if (body != Body) {
+
+            Body = body;
+            Probe = default;
+            Array.Clear(Storms);
+            Wake.Clear();
+            _flashes.Clear();
+
+        }
+
+        if (body is null) {
 
             Wind = default;
             FogExtinction = 0;
@@ -260,713 +141,342 @@ public sealed class WeatherSystem {
 
         }
 
-        var centre = _system.StateAt(body.Index, universalTime).Position;
-        var turn = body.RotationAt(universalTime) * doubleQuat.CreateFromAxisAngle(double3.UnitY, clouds.WeatherLongitudeDeg * Math.PI / 180);
+        _centre = _system.StateAt(body.Index, universalTime).Position;
+        _turn = body.RotationAt(universalTime);
 
-        WeatherFrame = doubleQuat.Conjugate(turn);
+        var relative = ToBody(camera);
 
-        var relative = camera - centre;
-        var local = WeatherFrame * relative;
-        var up = double3.Normalize(local);
-        var latitude = Math.Asin(Math.Clamp(up.Y, -1, 1));
-        var longitude = Math.Atan2(-up.Z, up.X);
-        var altitude = relative.Length() - body.Radius;
+        _up = double3.Normalize(relative);
+        Altitude = relative.Length() - body.Radius;
 
-        Altitude = altitude;
+        // Time set by hand starts the ground and the drift afresh.
+        var seconds = Elapsed is >= 0 and < 86400 ? Elapsed : 0;
 
-        if (!_regionPlaced) {
+        UpdateDrift(body, seconds);
+        UpdateAir(body);
+        UpdateGround(Math.Min(seconds, 600));
+        UpdateFog();
+        UpdateLightning(body, seconds);
 
-            _regionCentre = up;
-            _regionPlaced = true;
-
-        }
-
-        var region = RegionWeight(up);
-        var dt = double.IsNaN(_lastTime) ? 0.0 : Math.Clamp(Time - _lastTime, 0.0, 30.0);
-
-        _lastTime = Time;
-
-        UpdateBiomeAndClimate(body, up, latitude, altitude, region);
-        UpdateWind(turn, up, latitude, longitude, region);
-        UpdateSurfaceAndFog(region, dt);
-        UpdateLightning(centre, body, up, altitude, region);
+        Wake.Drift(_steering, seconds, Time);
 
     }
 
-    // Converts a body-fixed point on Body into current render-local space so lightning stays locked to rotating ground and clouds.
-    public float3 BoltPointToLocal(LightningBolt bolt, double3 bodyPoint) {
+    // A hurricane's place on the body at the present, from where the simulation last had it.
+    public (double3 Centre, double Intensity) StormAt(int index) {
 
-        var body = _system.Bodies[bolt.BodyIndex];
-        var centre = _system.StateAt(body.Index, LastUniversalTime).Position;
-        var world = centre + body.RotationAt(LastUniversalTime) * bodyPoint;
+        var storm = Storms[index];
+        var centre = new double3(storm.Centre.X, storm.Centre.Y, storm.Centre.Z);
 
-        return _origin.ToLocal(world);
+        if (storm.Centre.W <= 0 || Body is null) {
+
+            return (double3.UnitY, 0);
+
+        }
+
+        var motion = new double3(storm.Motion.X, storm.Motion.Y, storm.Motion.Z);
+        var ahead = Math.Clamp(Time - StormTime, -WeatherSimulation.StepSeconds * 2, WeatherSimulation.StepSeconds * 2);
+
+        return (double3.Normalize(centre + motion * (ahead / Body.Radius)), storm.Centre.W);
+
+    }
+
+    // Metres each use of the noise has slid along the vertical, back and forth over a bounded stretch, so that clouds grow and die where they float.
+    public float4 CloudEvolution() {
+
+        return new float4(Slide(1.0), Slide(1.5), Slide(1.0), Slide(3.6));
+
+        float Slide(double speed) {
+
+            var x = _evolved * speed / Evolution % 2;
+
+            return (float)(Evolution * (x < 1 ? x : 2 - x));
+
+        }
 
     }
 
     public void AddLightningLights(PointLights lights) {
 
-        // From high up the ground under a storm is hidden and the cloud glow carries the flash; a bare point light would mirror off the sea as a disc.
-        if (Altitude > StormWideAltitude) {
+        // From high up the glow within the cloud carries the flash; a bare light would mirror off the sea as a disc.
+        if (Altitude > AloftEnd) {
 
             return;
 
         }
 
-        var bolts = Lightning.ActiveBolts;
+        foreach (var flash in _flashes) {
 
-        for (var i = 0; i < bolts.Count; i++) {
+            var light = flash.Brightness(Time) * (1 - Aloft);
 
-            var bolt = bolts[i];
-            var flash = bolt.EvaluateFlash(Time);
-
-            if (flash <= 0.02f) {
+            if (light <= 0.02f) {
 
                 continue;
 
             }
 
-            var originLocal = BoltPointToLocal(bolt, bolt.GlowOriginBody);
-            flash *= 1 - LightningDistance;
+            var knot = flash.Knots[flash.ReachesGround ? 1 : 3];
 
-            var intensity = bolt.CoreColor * (flash * 2.8e9f);
-
-            lights.Add(originLocal, 380.0f, intensity, default, true);
-
-            if (bolt.Kind == LightningKind.CloudToGround && flash > 0.15f) {
-
-                var impactLocal = BoltPointToLocal(bolt, bolt.GroundImpactBody);
-
-                lights.Add(impactLocal, 120.0f, bolt.CoreColor * (flash * 6.5e8f), default, true);
-
-            }
+            lights.Add(ToLocal(knot.Position), 380, new float3(0.9f, 0.95f, 1.0f) * (light * 2.8e9f), default, true);
 
         }
 
     }
 
-    public void FillLightningState(ref WeatherState state) {
+    public void Fill(ref WeatherState state) {
 
-        var bolts = Lightning.ActiveBolts;
+        state.Wind = new float4(Wind, Gustiness);
+        state.Fog = new float4(FogExtinction, FogHeight, (float)Humidity, Dust);
+        state.FogTint = new float4(FogTint, SnowShare);
+        state.Surface = new float4(Wetness, Puddles, SnowCover, Dust);
+        state.MoonDirection = new float4(MoonDirection, 0);
+        state.MoonIlluminance = new float4(MoonIlluminance, 0);
+
+        var flashes = FillFlashes(ref state);
+        var nodes = Body is null ? 0 : Wake.Fill(ref state.Wake, ToLocal, Time);
+
+        state.Clock = new float4((float)(Time % 3600), flashes, nodes, (float)Math.Abs(Elapsed));
+
+    }
+
+    private int FillFlashes(ref WeatherState state) {
+
+        const float Spread = 1700;
+
         var count = 0;
-        var brightness = (float)(NearFlashGlow * Math.Pow(DistantFlashGlow / NearFlashGlow, LightningDistance));
-        var spread = float.Lerp(1.0f, 0.6f, LightningDistance);
+        var strength = (float)(NearFlash * Math.Pow(DistantFlash / NearFlash, Aloft));
 
-        // Shaders walk only the first Keyframe.W slots, so the flashing bolts are packed to the front.
-        for (var i = 0; i < bolts.Count && count < LightningModel.MaxBolts; i++) {
+        foreach (var flash in _flashes) {
 
-            var bolt = bolts[i];
-            var flash = bolt.EvaluateFlash(Time, out var leader, out _);
+            var light = flash.Brightness(Time);
 
-            if (flash <= 0.01f || bolt.Channel.Length < 2) {
+            if (light <= 0.01f) {
 
                 continue;
 
             }
 
-            var knots = Math.Min(bolt.Channel.Length, LightningModel.ChannelKnots);
-            var first = count * LightningModel.ChannelKnots;
+            var first = count * LightningFlash.MaxKnots;
             var centre = float3.Zero;
 
-            for (var k = 0; k < knots; k++) {
+            for (var k = 0; k < flash.Knots.Length; k++) {
 
-                var knot = bolt.Channel[k];
-                var local = BoltPointToLocal(bolt, knot.Position);
+                var knot = flash.Knots[k];
+                var local = ToLocal(knot.Position);
 
-                state.LightningKnots[first + k] = new float4(local, knot.StartsBranch ? -(knot.Progress + 1.0f) : knot.Progress);
-                centre += local;
-
-            }
-
-            centre /= knots;
-
-            var reach = 0.0f;
-
-            for (var k = 0; k < knots; k++) {
-
-                var knot = state.LightningKnots[first + k];
-
-                reach = MathF.Max(reach, (new float3(knot.X, knot.Y, knot.Z) - centre).Length());
+                state.FlashKnots[first + k] = new float4(local, knot.StartsFork ? -(knot.Progress + 1) : knot.Progress);
+                centre += local / flash.Knots.Length;
 
             }
 
-            var stroke = bolt.StrokeAt(Time);
-            var seed = (float)LightningBolt.HashUnit(bolt.Seed, 31);
+            var reach = 0f;
 
-            state.LightningState[count] = new float4(flash, leader, bolt.GlowRadius * spread, Math.Max(stroke, 0) + seed);
-            state.LightningColor[count] = new float4(bolt.CoronaColor * (flash * brightness), knots);
-            state.LightningBounds[count] = new float4(centre, reach + bolt.GlowRadius * spread * 9.0f);
+            for (var k = 0; k < flash.Knots.Length; k++) {
+
+                reach = MathF.Max(reach, (ToLocal(flash.Knots[k].Position) - centre).Length());
+
+            }
+
+            var tint = flash.ReachesGround ? new float3(0.62f, 0.7f, 1.0f) : new float3(0.7f, 0.64f, 1.0f);
+
+            state.FlashState[count] = new float4(light, flash.Leader(Time), Spread, flash.Stroke(Time) + flash.Seed);
+            state.FlashColor[count] = new float4(tint * (light * strength), flash.Knots.Length);
+            state.FlashBounds[count] = new float4(centre, reach + 9 * Spread);
 
             count++;
 
         }
 
-        for (var i = count; i < LightningModel.MaxBolts; i++) {
-
-            state.LightningState[i] = default;
-            state.LightningColor[i] = default;
-            state.LightningBounds[i] = default;
-
-        }
-
-        state.Keyframe.W = count;
+        return count;
 
     }
 
-    public float4 ActiveRegionWeather() {
+    // Clouds ride the wind of the air they float in, eased so that they never lurch.
+    private void UpdateDrift(CelestialBody body, double seconds) {
 
-        var r = _regime;
-        var intensity = Math.Clamp(StormIntensityScale, 0.25f, 2.0f);
+        var target = Vector(Probe.LowWind) * 0.75 + Vector(Probe.HighWind) * 0.25;
 
-        if (_forcedStorm is { } storm && _preset == WeatherPreset.Auto) {
+        _steering += (target - _steering) * (1 - Math.Exp(-seconds / 120));
+        _evolved += seconds;
 
-            return storm switch {
+        var spin = double3.Cross(_up, _steering) / body.Radius;
+        var angle = spin.Length() * seconds;
 
-                StormArchetype.ToweringCumulus => new float4(0.62f, 0.65f, 0.94f, 0.4f),
-                StormArchetype.Multicell => new float4(0.86f, 0.92f, 0.88f, 0.78f),
-                StormArchetype.Supercell => new float4(0.84f, 1.0f, 0.96f, 0.92f),
-                StormArchetype.SquallLine => new float4(0.92f, 0.92f, 0.8f, 0.84f),
-                StormArchetype.TropicalCyclone => new float4(0.98f, 1.0f, 0.84f, 0.95f),
-                StormArchetype.BlizzardFront => new float4(0.96f, 0.58f, 0.25f, 0.55f),
-                StormArchetype.DustHaboob => new float4(0.36f, 0.35f, 0.45f, 0.25f),
-                _ => new float4(0.35f, 0.25f, 0.8f, 0.2f),
+        if (angle < 1e-15) {
 
-            };
-
-        }
-
-        return new float4((float)r.Cover, (float)Math.Clamp(r.Depth * intensity, 0, 1), (float)r.Cumuliform, (float)r.Cirrus);
-
-    }
-
-    public float4 ActiveRegionStorm() {
-
-        var r = _regime;
-        var intensity = Math.Clamp(StormIntensityScale, 0.25f, 2.0f);
-
-        if (_forcedStorm is { } storm && _preset == WeatherPreset.Auto) {
-
-            return storm switch {
-
-                StormArchetype.ToweringCumulus => new float4(0.25f, 0.58f, 0.12f, 0.42f) * intensity,
-                StormArchetype.Multicell => new float4(0.82f, 0.86f, 0.62f, 0.88f) * intensity,
-                StormArchetype.Supercell => new float4(1.0f, 1.0f, 0.95f, 1.0f) * intensity,
-                StormArchetype.SquallLine => new float4(0.8f, 0.88f, 1.0f, 0.95f) * intensity,
-                StormArchetype.TropicalCyclone => new float4(0.95f, 0.95f, 0.7f, 1.0f) * intensity,
-                StormArchetype.BlizzardFront => new float4(0.2f, 0.45f, 0.3f, 0.92f) * intensity,
-                StormArchetype.DustHaboob => new float4(0.1f, 0.25f, 0.65f, 0.82f) * intensity,
-                _ => default,
-
-            };
-
-        }
-
-        return new float4(
-            (float)Math.Clamp(r.Anvil * intensity, 0, 1),
-            (float)Math.Clamp(r.StormCore * intensity, 0, 1),
-            (float)Math.Clamp(r.ShelfCloud * intensity, 0, 1),
-            (float)Math.Clamp(r.Precipitation * intensity, 0, 1));
-
-    }
-
-    public StormArchetype ActiveArchetype() {
-
-        if (_forcedStorm is { } forced) {
-
-            return forced;
-
-        }
-
-        if (_preset != WeatherPreset.Auto) {
-
-            return _regime.Archetype;
-
-        }
-
-        if (LocalStorm.Y > 0.72f && LocalStorm.X > 0.65f) {
-
-            return StormArchetype.Supercell;
-
-        }
-
-        if (LocalStorm.Z > 0.65f) {
-
-            return StormArchetype.SquallLine;
-
-        }
-
-        if (SnowFraction > 0.65f && Local.W > 0.35f) {
-
-            return StormArchetype.BlizzardFront;
-
-        }
-
-        if (DustFraction > 0.55f && Wind.Length() > 11.0f) {
-
-            return StormArchetype.DustHaboob;
-
-        }
-
-        if (LocalStorm.Y > 0.4f) {
-
-            return StormArchetype.Multicell;
-
-        }
-
-        if (Local.Z > 0.5f && Local.Y > 0.65f) {
-
-            return StormArchetype.ToweringCumulus;
-
-        }
-
-        return StormArchetype.None;
-
-    }
-
-    private void ResetTransientSurface() {
-
-        // Changing presets or forcing a biome should immediately clear leftover snow/puddles from the previous regime.
-        Wetness = (float)_regime.Wetness;
-        PuddleFill = (float)_regime.Puddles;
-        DynamicSnowCover = (float)(_regime.SnowBias * 0.65);
-        DustFilm = (float)(_regime.DustDensity * 0.85);
-
-    }
-
-    private void UpdateBiomeAndClimate(CelestialBody body, double3 weatherUp, double latitudeRad, double altitude, double region) {
-
-        var latDeg = latitudeRad * 180 / Math.PI;
-        var hasProbe = LocalClimate.X != 0 || LocalClimate.Y != 0 || LocalClimate.Z != 0;
-        var moisture = hasProbe ? (double)LocalClimate.Z : 0.5;
-        var surfaceTemp = hasProbe ? (double)LocalClimate.Y : Climate.SeaLevelTemperature(weatherUp);
-        var dustPot = hasProbe ? (double)LocalClimate.W : 0.0;
-        var landShare = 1.0;
-        var groundElevation = Math.Max(altitude, 0.0);
-
-        if (body.Terrain is PlanetTerrain terrain) {
-
-            var offsetRad = (body.Clouds?.WeatherLongitudeDeg ?? 0) * Math.PI / 180;
-            var bodyDir = doubleQuat.CreateFromAxisAngle(double3.UnitY, offsetRad) * weatherUp;
-            var height = terrain.Landmass.Sample(LandmassChannel.Height, bodyDir);
-
-            groundElevation = Math.Max(height, 0);
-            landShare = height > 0 ? 1.0 : 0.0;
-            moisture = terrain.Climate is not null ? terrain.Climate.Moisture(bodyDir) : 0.5;
-            surfaceTemp = Climate.Temperature(bodyDir, groundElevation);
-            dustPot = BiomeClassifier.DustPotential(latDeg, surfaceTemp, moisture, landShare);
-
-        }
-
-        var cameraTemp = surfaceTemp - 0.0065 * Math.Max(altitude - groundElevation, 0.0);
-
-        CurrentBiome = _forcedBiome ?? BiomeClassifier.Classify(latDeg, groundElevation, surfaceTemp, moisture, landShare);
-
-        var profile = BiomeClimateProfile.For(CurrentBiome);
-
-        if (_forcedBiome is not null) {
-
-            dustPot = profile.DustPropensity;
-
-            if (_forcedBiome == WeatherBiome.PolarTundra) {
-
-                cameraTemp = -14.0;
-                surfaceTemp = -14.0;
-
-            } else if (_forcedBiome == WeatherBiome.AlpineHighland) {
-
-                cameraTemp = -6.0;
-                surfaceTemp = -4.0;
-
-            } else if (_forcedBiome == WeatherBiome.AridDesert) {
-
-                cameraTemp = 34.0;
-                surfaceTemp = 36.0;
-
-            } else if (_forcedBiome == WeatherBiome.EquatorialRainforest) {
-
-                cameraTemp = 28.0;
-                surfaceTemp = 28.0;
-
-            }
-
-        }
-
-        TemperatureC = (float)cameraTemp;
-
-        // Snow only occurs below ~1.5 C at the ground surface, unless explicitly forced by a Blizzard preset.
-        var tempSnow = 1.0 - SmoothStep(-2.5, 1.5, surfaceTemp);
-        var biomeSnow = tempSnow * Math.Max(0.4, profile.SnowTendency);
-        var presetSnow = _regime.SnowBias * region;
-
-        SnowFraction = (float)Math.Clamp(Math.Max(biomeSnow, presetSnow), 0.0, 1.0);
-
-        var windSpeed = Wind.Length();
-        var biomeDust = dustPot * SmoothStep(8.0, 18.0, windSpeed) * (1.0 - Math.Clamp(Wetness, 0.0, 1.0));
-        var presetDust = _regime.DustDensity * region;
-
-        DustFraction = (float)Math.Clamp(Math.Max(biomeDust, presetDust) * (1.0 - SnowFraction), 0.0, 1.0);
-
-        var climateHumidity = double.Lerp(profile.HumidityFloor, profile.HumidityCeiling, Math.Clamp(Local.X * 0.7 + Local.W * 0.5, 0.0, 1.0));
-
-        Humidity = (float)Math.Clamp(double.Lerp(climateHumidity, _regime.Humidity, region), 0.08, 0.99);
-
-    }
-
-    private void UpdateWind(doubleQuat turn, double3 weatherUp, double latitude, double longitude, double region) {
-
-        var profile = BiomeClimateProfile.For(CurrentBiome);
-        var flow = Model.WindAt(latitude, longitude) * profile.WindScale;
-        var east = new double3(-Math.Sin(longitude), 0, -Math.Cos(longitude));
-        var north = double3.Cross(weatherUp, east);
-        var speed = flow.Length();
-
-        if (region > 0 && _regime.WindSpeed > 0 && speed > 1e-3) {
-
-            flow *= double.Lerp(1.0, _regime.WindSpeed / speed, region);
-
-        }
-
-        flow *= Math.Clamp(WindScale, 0.0f, 3.0f);
-
-        // Storm downdrafts add turbulent gustiness near intense convective cells.
-        var stormBoost = 1.0 + 0.45 * LocalStorm.Y + 0.35 * LocalStorm.Z;
-
-        flow *= stormBoost;
-
-        var world = turn * (east * flow.X + north * flow.Y);
-
-        Wind = new float3((float)world.X, (float)world.Y, (float)world.Z);
-        Gustiness = (float)Math.Clamp(flow.Length() / 22.0 + LocalStorm.Y * 0.45 + LocalStorm.Z * 0.35, 0.0, 1.0);
-
-        var shear2 = StormWeatherModel.UpperShear(latitude);
-        var shearWeather = east * shear2.X + north * shear2.Y;
-
-        UpperShear = new float3((float)shearWeather.X, (float)shearWeather.Y, (float)shearWeather.Z);
-        UpperShearSpeed = (float)(18.0 + 18.0 * Math.Exp(-Math.Pow((Math.Abs(latitude) * 180 / Math.PI - 40.0) / 16.0, 2.0)));
-
-    }
-
-    private void UpdateSurfaceAndFog(double region, double dt) {
-
-        var profile = BiomeClimateProfile.For(CurrentBiome);
-        var precip = Math.Max(Local.W, Nearby.X * 0.45f);
-        var liquidRain = precip * (1.0f - SnowFraction) * (1.0f - DustFraction);
-
-        // Wetness rises quickly in liquid rain and dries depending on biome warmth & aridity.
-        var drySeconds = CurrentBiome == WeatherBiome.AridDesert ? 600.0 : 1800.0;
-        var targetWet = Math.Max(_regime.Wetness * region * (1.0 - SnowFraction) * (1.0 - DustFraction), Math.Min(liquidRain * 1.65, 1.0));
-        var decayedWet = Wetness * Math.Exp(-dt / drySeconds);
-
-        Wetness = WetnessOverride >= 0.0f
-            ? Math.Clamp(WetnessOverride, 0.0f, 1.0f)
-            : (float)Math.Clamp(Math.Max(targetWet, decayedWet), 0.0, 1.0);
-
-        // Puddles fill only from rain falling here, not a shower somewhere in the surrounding 25 km, more slowly than the ground dampens; they soak away within minutes of it stopping, the shallow sheets first.
-        var rainHere = Local.W * (1.0f - SnowFraction) * (1.0f - DustFraction);
-        var targetPuddle = Math.Max(_regime.Puddles * region * (1.0 - SnowFraction) * (1.0 - DustFraction), Math.Clamp((rainHere - 0.12) * 1.35 * profile.PuddleRetention, 0.0, 1.0));
-        var puddleFillRate = dt > 0 ? 1.0 - Math.Exp(-dt / 45.0) : 1.0;
-        var puddleDrain = Math.Exp(-dt / (drySeconds * 0.25));
-
-        if (PuddleOverride >= 0.0f) {
-
-            PuddleFill = Math.Clamp(PuddleOverride, 0.0f, 1.0f);
-
-        } else if (targetPuddle > PuddleFill) {
-
-            PuddleFill = (float)Math.Clamp(double.Lerp(PuddleFill, targetPuddle, puddleFillRate), 0.0, 1.0);
-
-        } else {
-
-            PuddleFill = (float)Math.Clamp(Math.Max(targetPuddle, PuddleFill * puddleDrain), 0.0, 1.0);
-
-        }
-
-        var targetSnow = Math.Clamp(SnowRate * 1.1 + _regime.SnowBias * region * 0.65, 0.0, 1.0);
-
-        // Warm air melts transient snow quickly; freezing air retains it slowly.
-        var meltSeconds = SnowFraction > 0.2f ? 1800.0 : 4.0;
-
-        DynamicSnowCover = targetSnow > DynamicSnowCover
-            ? (float)Math.Clamp(double.Lerp(DynamicSnowCover, targetSnow, dt > 0 ? 1.0 - Math.Exp(-dt / 12.0) : 1.0), 0.0, 1.0)
-            : (float)Math.Clamp(Math.Max(targetSnow, DynamicSnowCover * Math.Exp(-dt / meltSeconds)), 0.0, 1.0);
-
-        DustFilm = (float)Math.Clamp(DustFraction * 0.85, 0.0, 1.0);
-
-        // Biome-specific atmospheric fog: coastal advection mist, blizzard whiteout, desert dust storm, or rain haze.
-        var fogDensity = _regime.FogDensity * region;
-        var fogHeight = Math.Max(_regime.FogHeight, 120.0);
-
-        if (CurrentBiome is WeatherBiome.CoastalShelf or WeatherBiome.TemperateMaritime && Humidity > 0.84f && Wind.Length() < 8.5f) {
-
-            var coastalMist = profile.FogPropensity * SmoothStep(0.84, 0.97, Humidity) * 0.0014;
-
-            if (coastalMist > fogDensity) {
-
-                fogDensity = coastalMist;
-                fogHeight = 160.0;
-
-            }
-
-        }
-
-        if (SnowRate > 0.1f) {
-
-            var blizzardFog = 0.0018 * SnowRate * (0.6 + 0.4 * Gustiness);
-
-            if (blizzardFog > fogDensity) {
-
-                fogDensity = blizzardFog;
-                fogHeight = 460.0;
-
-            }
-
-        } else if (DustFraction > 0.1f) {
-
-            var dustFog = 0.0016 * DustFraction * (0.55 + 0.45 * Gustiness);
-
-            if (dustFog > fogDensity) {
-
-                fogDensity = dustFog;
-                fogHeight = 520.0;
-
-            }
-
-        } else if (liquidRain > 0.1f) {
-
-            var rainFog = 0.0003 * liquidRain;
-
-            if (rainFog > fogDensity) {
-
-                fogDensity = rainFog;
-                fogHeight = 1400.0;
-
-            }
-
-        }
-
-        FogExtinction = (float)(fogDensity * Math.Clamp(FogScale, 0.0f, 3.0f) * (1.0 - SmoothStep(FogFadeStart, FogFadeEnd, Altitude)));
-        FogHeight = (float)fogHeight;
-
-        var rainTint = new float3(0.82f, 0.86f, 0.92f);
-        var snowTint = new float3(0.92f, 0.95f, 1.0f);
-        var dustTint = new float3(0.86f, 0.67f, 0.46f);
-
-        var tint = float3.Lerp(rainTint, snowTint, SnowFraction);
-
-        FogTint = float3.Lerp(tint, dustTint, DustFraction);
-
-    }
-
-    private void UpdateLightning(double3 centre, CelestialBody body, double3 up, double altitude, double region) {
-
-        var slot = Math.Floor(Time * 10);
-
-        if (!AutoLightning || slot == _flashSlot) {
+            CloudMotion = default;
 
             return;
 
         }
 
-        _flashSlot = slot;
+        CloudDrift = doubleQuat.Normalize(CloudDrift * doubleQuat.CreateFromAxisAngle(double3.Normalize(spin), -angle));
+        CloudMotion = SpaceMath.ToFloat(_turn * spin * -seconds);
 
-        var wide = altitude > StormWideAltitude;
-        var horizon = Math.Acos(body.Radius / (body.Radius + Math.Max(altitude, 0.0)));
-        var rate = (wide ? StormWideRate(up, horizon) : LocalLightningRate(region)) * Math.Clamp(LightningRateScale, 0.0f, 5.0f) * double.Lerp(1.0, DistantFlashShare, LightningDistance);
-        var expected = rate / 600.0;
+    }
 
-        // A second flash a slot lets a horizon full of storms flicker faster than the slots tick.
-        for (var n = 0; n < 2; n++) {
+    private void UpdateAir(CelestialBody body) {
 
-            if (rate <= 0 || Hash(slot, 1 + n * 7) >= expected - n) {
+        var probe = Probe;
+        var land = (double)probe.Air.Z;
+        var wind = Vector(probe.LowWind) * AirPhysics.SurfaceWindShare(land);
+        var storminess = 0.0;
+
+        for (var i = 0; i < Storms.Length; i++) {
+
+            var (centre, intensity) = StormAt(i);
+            var offset = _up - centre;
+            var distance = offset.Length() * body.Radius;
+
+            if (intensity <= 0 || distance > 2 * Storms[i].Shape.Z) {
 
                 continue;
 
             }
 
-            var seed = (ulong)(long)slot * 0x9E3779B97F4A7C15ul ^ (ulong)Settings.Seed * 0xD1B54A32D192ED03ul ^ (ulong)n * 0x94D049BB133111EBul;
+            var speed = AirPhysics.CycloneWind(distance, Storms[i].Shape.X, StrongestCyclone * intensity) * AirPhysics.SurfaceWindShare(land);
+            var round = double3.Cross(centre, offset);
 
-            if (wide) {
+            wind += round.LengthSquared() > 1e-20 ? double3.Normalize(round) * (Math.Sign(centre.Y) * speed) : default;
+            storminess = Math.Max(storminess, speed / StrongestCyclone);
 
-                var spot = StormWideSpot(up, horizon, seed);
+        }
 
-                SpawnBoltAt(body, spot, seed, null, StormBase, StormTop, 0.3);
+        // Storms pour cold air that bursts outward along the ground.
+        wind *= 1 + 0.5 * probe.Nearby.Z;
 
-            } else {
+        Wind = SpaceMath.ToFloat(_turn * wind);
+        Gustiness = (float)Math.Clamp(wind.Length() / 28 + 0.4 * probe.Nearby.Z + storminess, 0, 1);
 
-                SpawnBolt(body, up, seed, null);
+        Temperature = probe.Air.X - 0.0065 * Math.Clamp(Altitude - probe.Nearby.W, 0, 11000);
+        Humidity = Math.Clamp(Math.Max(probe.Air.Y, 0.97 * probe.Overhead.Y), 0.05, 1);
+        SnowShare = (float)AirPhysics.SnowShare(probe.Air.X, Humidity);
+
+        // Rain thins through the lowest cloud, where it forms.
+        var falling = 1 - AirPhysics.SmoothStep(probe.Overhead.Z - 300, probe.Overhead.Z + 900, Altitude);
+
+        Rain = (float)(probe.Overhead.Y * falling * (1 - SnowShare));
+        Snow = (float)(probe.Overhead.Y * falling * SnowShare);
+
+        var parched = land * (1 - AirPhysics.SmoothStep(0.06, 0.2, probe.Air.W)) * (1 - Wetness);
+
+        Dust = (float)(parched * AirPhysics.SmoothStep(9, 20, wind.Length()));
+
+    }
+
+    // Rain wets the ground within a minute and fills puddles in several; sun and wind dry it over the better part of an hour.
+    private void UpdateGround(double seconds) {
+
+        var rain = Probe.Overhead.Y * (1 - SnowShare);
+        var snow = Probe.Overhead.Y * SnowShare;
+        var drying = 0.4 + 1.2 * (1 - Humidity) + Math.Max(Temperature, 0) / 30;
+
+        Wetness = Ease(Wetness, Math.Min(rain * 4, 1), 40, 2400 / drying);
+        Puddles = Ease(Puddles, Math.Clamp((rain - 0.1) * 1.8, 0, 1), 240, 1500 / drying);
+        SnowCover = Ease(SnowCover, Math.Min(snow * 2, 1), 900, Temperature < 0 ? 86400 : 1800);
+
+        float Ease(double now, double target, double rise, double fall) {
+
+            // The first probe finds the ground as the weather has already left it.
+            if (seconds <= 0) {
+
+                return (float)Math.Max(now, target);
 
             }
 
-        }
-
-    }
-
-    private double LocalLightningRate(double region) {
-
-        var profile = BiomeClimateProfile.For(CurrentBiome);
-        var presetRate = _regime.LightningRate * region;
-        var convective = Math.Clamp((LocalStorm.W - 0.15) * 1.4, 0.0, 1.0) * Math.Clamp(LocalStorm.Y + LocalStorm.X * 0.5, 0.0, 1.0);
-
-        return Math.Max(presetRate, convective * 18.0 * profile.LightningScale * StormIntensityScale);
-
-    }
-
-    // Flashes a minute from the storms within reach of the eye: the preset region's and each convective cell's.
-    private double StormWideRate(double3 up, double horizon) {
-
-        var total = 0.0;
-
-        for (var i = 0; i <= StormWeatherModel.ConvectiveCount; i++) {
-
-            total += StormWeight(i, up, horizon, out _, out _);
+            return (float)(now + (target - now) * (1 - Math.Exp(-seconds / (target > now ? rise : fall))));
 
         }
 
-        return total;
+    }
+
+    private void UpdateFog() {
+
+        var probe = Probe;
+        var rate = AirPhysics.RainRate(probe.Overhead.Y);
+        var rain = AirPhysics.RainExtinction(rate * (1 - SnowShare));
+        var snow = AirPhysics.SnowExtinction(rate * SnowShare * 0.35);
+        var calm = 1 - AirPhysics.SmoothStep(3, 9, Wind.Length());
+
+        // Still air soaked to saturation condenses where it lies.
+        var mist = 0.004 * calm * AirPhysics.SmoothStep(0.95, 1, probe.Air.Y) * (1 - probe.Overhead.Y);
+        var dust = 0.0018 * Dust * (0.5 + 0.5 * Gustiness);
+        var total = rain + snow + mist + dust;
+
+        if (total < 1e-6) {
+
+            FogExtinction = 0;
+
+            return;
+
+        }
+
+        FogExtinction = (float)(total * (1 - AirPhysics.SmoothStep(FogFadeStart, FogFadeEnd, Altitude)));
+        FogHeight = (float)((rain * 1500 + snow * 700 + mist * 90 + dust * 600) / total);
+        FogTint = float3.Lerp(new float3(0.97f, 0.99f, 1.0f), new float3(0.86f, 0.67f, 0.46f), (float)(dust / total));
 
     }
 
-    private double3 StormWideSpot(double3 up, double horizon, ulong seed) {
+    private void UpdateLightning(CelestialBody body, double seconds) {
 
-        var total = StormWideRate(up, horizon);
-        var pick = LightningBolt.HashUnit(seed, 11) * total;
-        var stormCentre = up;
-        var radius = 0.0;
+        _flashes.RemoveAll(f => Time < f.Time || Time > f.Time + f.Duration);
 
-        for (var i = 0; i <= StormWeatherModel.ConvectiveCount; i++) {
+        var slot = Math.Floor(Time * 10);
 
-            pick -= StormWeight(i, up, horizon, out stormCentre, out radius);
+        // Under time warp flashes would be over before they were drawn.
+        if (slot == _slot || seconds is <= 0 or > 1) {
 
-            if (pick <= 0) {
+            _slot = slot;
 
-                break;
+            return;
+
+        }
+
+        _slot = slot;
+
+        for (var i = 0; i < StormSpots.Count; i++) {
+
+            var storm = Probe.Storms[i];
+            var random = new Random(HashCode.Combine(_settings.Seed, (long)slot, i));
+
+            // A common thunderstorm flashes every twenty seconds or so, a great one several times as often.
+            var perMinute = 2 + 14 * storm.W * storm.W;
+
+            if (storm.W <= 0.05f || random.NextDouble() > perMinute / 600 || _flashes.Count == FlashVectors.Count) {
+
+                continue;
 
             }
 
-        }
-
-        var refAxis = Math.Abs(stormCentre.Y) < 0.9 ? double3.UnitY : double3.UnitX;
-        var east = double3.Normalize(double3.Cross(refAxis, stormCentre));
-        var north = double3.Cross(stormCentre, east);
-        var angle = LightningBolt.HashUnit(seed, 12) * Math.Tau;
-        var reach = radius * Math.Sqrt(LightningBolt.HashUnit(seed, 13));
-
-        return double3.Normalize(stormCentre + (east * Math.Cos(angle) + north * Math.Sin(angle)) * reach);
-
-    }
-
-    // Index ConvectiveCount is the preset region; the rest are the model's convective cells. Angles are radians on the unit sphere of the weather frame.
-    private double StormWeight(int index, double3 up, double horizon, out double3 stormCentre, out double radius) {
-
-        double weight;
-
-        if (index == StormWeatherModel.ConvectiveCount) {
-
-            stormCentre = _regionCentre;
-            radius = Settings.RegionRadius * 0.4;
-            weight = RegionStrength > 0 ? _regime.LightningRate * StormIntensityScale : 0.0;
-
-        } else {
-
-            var cell = Model.ConvectiveCells[index];
-
-            stormCentre = StormWeatherModel.Direction(cell.Latitude, cell.Longitude);
-            radius = cell.CoreRadius * 1.6;
-            weight = cell.Intensity * StormCellFlashRate * StormIntensityScale;
+            _flashes.Add(Strike(body, Vector(storm), random));
 
         }
 
-        var angle = Math.Acos(Math.Clamp(double3.Dot(up, stormCentre), -1.0, 1.0));
-
-        return weight > 0 && angle < horizon + radius ? weight : 0.0;
-
     }
 
-    private void SpawnBolt(CelestialBody body, double3 up, ulong seed, LightningKind? forcedKind) {
+    private LightningFlash Strike(CelestialBody body, double3 storm, Random random) {
 
-        var angle = LightningBolt.HashUnit(seed, 2) * Math.Tau;
-        var reach = LightningMinReach + (LightningMaxReach - LightningMinReach) * Math.Sqrt(LightningBolt.HashUnit(seed, 3));
-        var refAxis = Math.Abs(up.Y) < 0.9 ? double3.UnitY : double3.UnitX;
-        var east = double3.Normalize(double3.Cross(refAxis, up));
-        var north = double3.Cross(up, east);
-        var offset = (east * Math.Cos(angle) + north * Math.Sin(angle)) * reach;
-        var spotDir = double3.Normalize(up * body.Radius + offset);
-        var baseAlt = Math.Max(Nearby.Z, 1100.0);
+        var east = double3.Normalize(double3.Cross(Math.Abs(storm.Y) < 0.9 ? double3.UnitY : double3.UnitX, storm));
+        var north = double3.Cross(storm, east);
+        var ground = random.NextDouble() < GroundShare;
 
-        SpawnBoltAt(body, spotDir, seed, forcedKind, baseAlt, Math.Max(Nearby.W, baseAlt + 4500.0), 0.55);
+        // Charge gathers where the cloud is 10 to 20 degrees below freezing.
+        var source = Beside(3500) * (body.Radius + 5500 + 1800 * random.NextDouble());
 
-    }
+        var end = ground
+            ? Beside(5000) * (body.Radius + Math.Max(body.Terrain?.GroundHeight(storm) ?? 0, 0))
+            : Beside(14000) * (body.Radius + 6500 + 4000 * random.NextDouble());
 
-    // spotDir is a unit direction in the weather frame; groundShare is the share of flashes that reach the ground.
-    private void SpawnBoltAt(CelestialBody body, double3 spotDir, ulong seed, LightningKind? forcedKind, double baseAlt, double topAlt, double groundShare) {
+        return new LightningFlash(Time, (ulong)random.NextInt64(), source, end, storm, ground);
 
-        var refAxis = Math.Abs(spotDir.Y) < 0.9 ? double3.UnitY : double3.UnitX;
-        var east = double3.Normalize(double3.Cross(refAxis, spotDir));
-        var north = double3.Cross(spotDir, east);
+        double3 Beside(double reach) {
 
-        var kindRoll = LightningBolt.HashUnit(seed, 4);
-        var kind = forcedKind ?? (kindRoll < groundShare
-            ? LightningKind.CloudToGround
-            : kindRoll < groundShare + (1.0 - groundShare) * 0.6
-                ? LightningKind.Intracloud
-                : LightningKind.AnvilCrawler);
+            var angle = random.NextDouble() * Math.Tau;
+            var distance = reach * Math.Sqrt(random.NextDouble()) / body.Radius;
 
-        var startHeight = kind == LightningKind.AnvilCrawler
-            ? Math.Clamp(topAlt * 0.76, 6500.0, 10500.0)
-            : baseAlt + 1200.0 + 2600.0 * LightningBolt.HashUnit(seed, 5);
-
-        var offsetRad = (body.Clouds?.WeatherLongitudeDeg ?? 0) * Math.PI / 180;
-        var weatherToBody = doubleQuat.CreateFromAxisAngle(double3.UnitY, offsetRad);
-        double3 endLocal;
-
-        if (kind == LightningKind.CloudToGround) {
-
-            var groundAlt = 0.0;
-
-            if (body.Terrain is PlanetTerrain terrain) {
-
-                groundAlt = Math.Max(terrain.GroundHeight(weatherToBody * spotDir), 0.0);
-
-            }
-
-            var driftAngle = LightningBolt.HashUnit(seed, 6) * Math.Tau;
-            var drift = (east * Math.Cos(driftAngle) + north * Math.Sin(driftAngle)) * (250.0 + 650.0 * LightningBolt.HashUnit(seed, 7));
-
-            endLocal = double3.Normalize(spotDir * body.Radius + drift) * (body.Radius + groundAlt);
-
-        } else {
-
-            // Intracloud flashes run several kilometres; anvil crawlers spread tens of kilometres through the canopy.
-            var arcAngle = LightningBolt.HashUnit(seed, 6) * Math.Tau;
-            var arcSpan = kind == LightningKind.AnvilCrawler ? 12000.0 + 28000.0 * LightningBolt.HashUnit(seed, 7) : 4000.0 + 8000.0 * LightningBolt.HashUnit(seed, 7);
-            var endDir = double3.Normalize(spotDir * body.Radius + (east * Math.Cos(arcAngle) + north * Math.Sin(arcAngle)) * arcSpan);
-            var endHeight = startHeight + (LightningBolt.HashUnit(seed, 8) - 0.45) * 1800.0;
-
-            endLocal = endDir * (body.Radius + Math.Max(endHeight, baseAlt + 400.0));
+            return double3.Normalize(storm + (east * Math.Cos(angle) + north * Math.Sin(angle)) * distance);
 
         }
-
-        // Store bolt geometry in body-fixed coordinates so it remains strictly pinned to the planet's surface and storm cell as the planet rotates.
-        var startBody = weatherToBody * (spotDir * (body.Radius + startHeight));
-        var endBody = weatherToBody * endLocal;
-        var bodyUp = double3.Normalize(weatherToBody * spotDir);
-
-        Lightning.Spawn(Time, seed, kind, startBody, endBody, bodyUp, body.Index);
-
-    }
-
-    private double RegionWeight(double3 up) {
-
-        if (RegionStrength <= 0) {
-
-            return 0;
-
-        }
-
-        var angle = Math.Acos(Math.Clamp(double3.Dot(up, _regionCentre), -1, 1));
-        var t = Math.Clamp((angle - Settings.RegionRadius) / (Settings.RegionRadius * 0.8), 0, 1);
-
-        return 1 - t * t * (3 - 2 * t);
 
     }
 
@@ -1004,13 +514,14 @@ public sealed class WeatherSystem {
 
         }
 
+        // A ball of dust 12 % bright, lit from the side the phase shows.
         var toMoon = (_system.StateAt(moon.Index, universalTime).Position - camera) / nearest;
         var phase = Math.Acos(Math.Clamp(double3.Dot(-toMoon, sun), -1, 1));
         var lambert = (Math.Sin(phase) + (Math.PI - phase) * Math.Cos(phase)) / Math.PI;
         var scale = 0.12 * (moon.Radius / nearest) * (moon.Radius / nearest) * lambert;
 
-        MoonDirection = new float3((float)toMoon.X, (float)toMoon.Y, (float)toMoon.Z);
-        MoonIlluminance = new float3((float)(sunIlluminance.X * scale), (float)(sunIlluminance.Y * scale), (float)(sunIlluminance.Z * scale));
+        MoonDirection = SpaceMath.ToFloat(toMoon);
+        MoonIlluminance = SpaceMath.ToFloat(sunIlluminance * scale);
 
     }
 
@@ -1021,15 +532,9 @@ public sealed class WeatherSystem {
 
         foreach (var body in _system.Bodies) {
 
-            if (body.Clouds is null) {
-
-                continue;
-
-            }
-
             var distance = (_system.StateAt(body.Index, universalTime).Position - camera).Length() / body.Radius;
 
-            if (distance < nearest) {
+            if (body.HasWeather && distance < nearest) {
 
                 nearest = distance;
                 best = body;
@@ -1042,24 +547,6 @@ public sealed class WeatherSystem {
 
     }
 
-    private double Hash(double slot, int salt) {
-
-        var h = (ulong)(long)slot * 0x9E3779B97F4A7C15ul ^ (ulong)Settings.Seed * 0xC2B2AE3D27D4EB4Ful ^ (ulong)salt * 0x165667B19E3779F9ul;
-
-        h ^= h >> 31;
-        h *= 0xBF58476D1CE4E5B9ul;
-        h ^= h >> 27;
-
-        return (h >> 11) / (double)(1ul << 53);
-
-    }
-
-    private static double SmoothStep(double edge0, double edge1, double x) {
-
-        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
-
-        return t * t * (3.0 - 2.0 * t);
-
-    }
+    private static double3 Vector(float4 v) => new(v.X, v.Y, v.Z);
 
 }

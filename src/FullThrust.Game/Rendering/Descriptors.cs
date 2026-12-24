@@ -118,7 +118,7 @@ public static class Descriptors {
 
     }
 
-    public static unsafe void WriteImage(Device device, VkDescriptorSet set, int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal) {
+    public static unsafe void WriteImage(Device device, VkDescriptorSet set, int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal, int element = 0) {
 
         var info = new VkDescriptorImageInfo { ImageView = view, Sampler = sampler, ImageLayout = layout };
 
@@ -128,6 +128,7 @@ public static class Descriptors {
 
                 DstSet = set,
                 DstBinding = binding,
+                DstArrayElement = element,
                 DescriptorCount = 1,
                 DescriptorType = VkDescriptorType.CombinedImageSampler,
                 ImageInfo = &info,

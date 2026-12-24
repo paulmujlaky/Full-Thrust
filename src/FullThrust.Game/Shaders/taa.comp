@@ -243,12 +243,18 @@ void main() {
     // Visible cloud nearer than the surface behind it moves as cloud, riding the turning planet with its own parallax: over sky as soon as it shows, since thin cloud moved as sky stood still while the eye flew at it and smeared into streaks; over ground only once it hides the ground's own detail.
     float cloudShare = nearest > 0.0 ? smoothstep(0.05, 0.5, cover) : smoothstep(0.005, 0.08, cover);
 
+    // Motion blur knows clouds by the turning of the eye alone: their own speeds differ from texel to texel, and would draw combs along their edges.
+    vec2 blurred = velocity;
+
     if (cloud < 1e9 && body >= 0 && cloudShare > 0.0 && (nearest <= 0.0 || cloud < 0.9 * frame.projection[3][2] / nearest)) {
 
         vec4 before = frame.previousViewProjection * vec4(PreviousCloudPosition(body, frame.cameraPosition.xyz + direction * cloud), 1.0);
 
         velocity = before.w > 0.0 ? mix(velocity, (ndc - before.xy / before.w) * 0.5, cloudShare) : vec2(2.0);
         seenAt = cloudShare > 0.5 ? cloud : seenAt;
+
+        vec4 turned = frame.previousViewProjection * vec4(direction, 0.0);
+        blurred = turned.w > 0.0 ? mix(blurred, (ndc - turned.xy / turned.w) * 0.5, cloudShare) : vec2(2.0);
 
     }
 
@@ -263,6 +269,7 @@ void main() {
             vec4 clip = frame.previousViewProjection * vec4(before, 1.0);
 
             velocity = clip.w > 0.0 ? (ndc - clip.xy / clip.w) * 0.5 : vec2(2.0);
+            blurred = velocity;
             seenAt = distance;
 
         }
@@ -270,7 +277,7 @@ void main() {
     }
 
     // Past a screen's width a frame it was behind the eye or cut to, and there is no streak to draw.
-    vec2 moved = any(greaterThan(abs(velocity), vec2(1.0))) ? vec2(0.0) : velocity;
+    vec2 moved = any(greaterThan(abs(blurred), vec2(1.0))) ? vec2(0.0) : blurred;
 
     imageStore(motion, pixel, vec4(moved, log2(max(seenAt, 1e-3)), 0.0));
 

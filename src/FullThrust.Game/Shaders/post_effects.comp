@@ -108,8 +108,8 @@ vec2 HeatHaze(vec2 uv, float sceneDistance) {
 
     for (int i = 0; i < int(frame.lightCount.x); i++) {
 
-        // Beamed lights are lamps; the others are flames and plasma.
-        if (frame.lightDirections[i].w > 0.0) {
+        // Beamed lights are lamps, and flagged ones lightning; the others are flames and plasma.
+        if (frame.lightDirections[i].w > 0.0 || frame.lightIntensities[i].w > 0.5) {
 
             continue;
 

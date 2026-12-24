@@ -1,16 +1,13 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Simulation;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Debug;
 
-// Time, camera focus, orbit lines and the weather preset.
+// Time, camera focus, orbit lines and the weather where the camera is.
 public sealed class WorldPanel : IDebugPanel {
-
-    private static readonly WeatherPreset[] Presets = Enum.GetValues<WeatherPreset>();
 
     private readonly OrbitDebugDraw _orbits;
     private readonly CameraController _camera;
@@ -84,23 +81,16 @@ public sealed class WorldPanel : IDebugPanel {
 
     private void DrawWeather() {
 
-        if (!ImGui.BeginCombo("Weather"u8, _weather.Preset.ToString())) {
+        if (_weather.Body is null) {
 
             return;
 
         }
 
-        foreach (var preset in Presets) {
+        var falling = _weather.Snow > _weather.Rain ? "snow" : "rain";
 
-            if (ImGui.Selectable(preset.ToString(), preset == _weather.Preset)) {
-
-                _weather.Preset = preset;
-
-            }
-
-        }
-
-        ImGui.EndCombo();
+        ImGui.Text($"{_weather.Temperature:F0} C  humidity {_weather.Humidity:P0}  wind {_weather.Wind.Length():F0} m/s");
+        ImGui.Text($"Cloud {_weather.Probe.Overhead.X:P0}  base {_weather.Probe.Overhead.Z / 1000:F1} km  {falling} {Math.Max(_weather.Rain, _weather.Snow):P0}");
 
     }
 

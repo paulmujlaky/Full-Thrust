@@ -9,6 +9,7 @@
 #include "terrain_surface.glsl"
 #include "terrain_materials.glsl"
 #include "ocean.glsl"
+#include "swash.glsl"
 
 layout(location = 0) out vec4 outColor;
 
@@ -135,8 +136,8 @@ vec3 SrgbToLinear(vec3 c) {
 
 const int Picks = 3;
 
-// Metres across the ground from the water's edge that the wash leaves wet.
-const float WetReach = 25.0;
+// Metres above the sea past which no wash is looked for.
+const float WashCeiling = 6.0;
 
 // The sea floor: the beach's own sand soaked dark under the water, silt past the depth the waves stir, and seagrass on the flats between.
 const int BeachChannel = 3;
@@ -171,6 +172,61 @@ vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPi
     bed = mix(bed, SeaSilt, smoothstep(4.0, 30.0, depth));
 
     return mix(bed, SeaGrass, meadow * 0.6);
+
+}
+
+// The sea on the beach: a thin sheet running up the sand and draining, the foam it carries and strands, and the sand it leaves wet.
+void ApplySwash(inout Surface s, inout vec3 n, float height, float tilt, float forest, float metresPerPixel) {
+
+    vec2 plane = WavePlane(vWorldPosition);
+    vec4 bed = ShoreBed(plane);
+
+    if (abs(bed.z) > 200.0) {
+
+        return;
+
+    }
+
+    vec3 up = normalize(vUp);
+    vec4 east = ShoreBed(plane + vec2(9.0, 0.0));
+    vec4 north = ShoreBed(plane + vec2(0.0, 9.0));
+    float slope = clamp(length(vec2(east.x - bed.x, north.x - bed.x)) / 9.0, 0.02, 0.14);
+    float swell = ShoreSwell(OceanWind(OceanBodyDirection(up))) * smoothstep(0.02, 0.5, bed.w);
+    float runUp = max(ShoreRunUp(swell, slope), 0.05);
+    float open = (1.0 - smoothstep(0.2, 0.4, tilt)) * (1.0 - forest);
+
+    // Flat ground would wash over all at once, and far inland, so distance from the sea counts as height too.
+    height = max(height, max(-bed.z, 0.0) * max(slope, 0.035));
+
+    if (height > 1.5 * runUp || open <= 0.0) {
+
+        return;
+
+    }
+
+    vec2 absolute = AnchoredPlane(plane);
+    vec2 inland = normalize(vec2(bed.z - east.z, bed.z - north.z) + vec2(1e-5, 0.0));
+    float time = frame.exposure.w;
+    float froth;
+    float lace;
+    float chunks;
+
+    SampleFoamTexture(absolute, inland, time, metresPerPixel, froth, lace, chunks);
+
+    Swash wash = SwashAt(absolute, height, slope * metresPerPixel, metresPerPixel, runUp, time, froth, lace);
+    float sheet = smoothstep(0.0, 0.012 + slope * metresPerPixel, wash.over) * open;
+    float damp = max(wash.wet, 0.6 * (1.0 - smoothstep(0.7 * runUp, 1.3 * runUp, height))) * open;
+    float foam = wash.foam * open;
+
+    // Water fills the pores of the sand, which then swallows more of the light; the sheet over it is a mirror.
+    s.albedo *= 1.0 - 0.45 * damp;
+    s.albedo = mix(s.albedo, s.albedo * vec3(0.72, 0.8, 0.82), sheet);
+    s.roughness = mix(mix(s.roughness, 0.4, damp), 0.07 + 0.1 * abs(wash.flow), sheet);
+    s.reflectance = mix(s.reflectance, 0.02, max(sheet, 0.5 * damp));
+    n = normalize(mix(n, up, max(0.85 * sheet, 0.3 * damp)));
+
+    s.albedo = mix(s.albedo, vec3(0.82, 0.85, 0.86) * mix(0.8, 1.05, chunks), foam);
+    s.roughness = mix(s.roughness, 0.7, foam);
 
 }
 
@@ -797,22 +853,17 @@ void main() {
 
     }
 
-    // Wet beach wash & dynamic glistening swash film: wet sand mirrors the sky right after each wave recedes and dries slowly higher up the beach.
-    if (ocean && shore >= 0.0 && shore < WetRise * 1.45 && vShore.y < WetReach) {
+    if (ocean && shore >= 0.0 && shore < WashCeiling && vShore.y < 120.0) {
 
-        float wavePulse = 0.5 + 0.5 * sin(frame.exposure.w * 0.72 + (DetailNoise(48.0, 13.0, metresPerPixel) - 0.5) * 4.5);
-        float washLimit = WetRise * (0.95 + 0.45 * wavePulse);
-        float damp = (1.0 - smoothstep(0.2 * washLimit, washLimit, shore)) * (1.0 - smoothstep(0.45 * WetReach, WetReach, vShore.y)) * (1.0 - forestShare);
-        float glossSheet = (1.0 - smoothstep(0.0, 0.42 * washLimit, shore)) * (1.0 - smoothstep(0.18, 0.35, tilt)) * damp;
-
-        s.albedo *= 1.0 - 0.44 * damp;
-        s.roughness = mix(s.roughness, mix(0.42, 0.06, glossSheet), damp);
-        s.reflectance = mix(s.reflectance, 0.02, glossSheet * 0.7);
-        n = normalize(mix(n, normalize(vUp), glossSheet * 0.35));
+        ApplySwash(s, n, shore, tilt, forestShare, metresPerPixel);
 
     }
 
-    ApplyGroundWeather(s, n, vWorldPosition, vDetail, normalize(vUp), bodyUp, mat3(pc.model), tilt, d, patchy, shore, forestShare, weights[5], weights[3], weights[4], metresPerPixel, weathered);
+    if (weathered) {
+
+        ApplyGroundWeather(s, n, vDetail, normalize(vUp), bodyUp, mat3(pc.model), tilt, d, patchy, shore, forestShare, weights[5], weights[3], weights[4], metresPerPixel);
+
+    }
 
     if (pc.detail.w > 0.0) {
 

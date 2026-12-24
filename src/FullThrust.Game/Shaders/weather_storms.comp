@@ -1,0 +1,135 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+// Mean days a resting slot waits between tries at a new storm; most tries land where none can form.
+const float TryDays = 0.35;
+
+// Warm sea and little shear, far enough from the equator for the air to turn: what a hurricane needs (Emanuel 2003).
+float Favour(vec3 up, float shear) {
+
+    vec4 ground = textureLod(surfaceClimate, up, 0.0);
+
+    return smoothstep(25.5, 28.0, ground.b) * (1.0 - smoothstep(0.0, 0.4, ground.g)) * (1.0 - smoothstep(13.0, 30.0, shear)) * smoothstep(0.07, 0.14, abs(up.y));
+
+}
+
+void Advance(int index) {
+
+    TropicalStorm storm = storms[index];
+
+    float dt = pc.planet.z;
+    uint seed = uint(pc.clock.y);
+
+    if (storm.centre.w <= 0.0) {
+
+        vec3 chance = SphereRandom(ivec3(index, int(pc.clock.z) & 0xFFFF, int(pc.clock.z) >> 16), seed + 20u);
+        vec3 place = SphereRandom(ivec3(index, int(pc.clock.z) & 0xFFFF, int(pc.clock.z) >> 16), seed + 21u);
+
+        if (chance.x > dt / (TryDays * Day)) {
+
+            return;
+
+        }
+
+        // Three in four form in the hemisphere the sun stands over.
+        float side = chance.y < 0.5 + 0.5 * clamp(pc.sun.w * 2.0, -0.5, 0.5) ? 1.0 : -1.0;
+        float latitude = radians(mix(8.0, 21.0, place.x)) * side;
+        float longitude = place.y * 6.2831853;
+        vec3 up = vec3(cos(latitude) * cos(longitude), sin(latitude), -cos(latitude) * sin(longitude));
+
+        float shear = length(textureLod(upperWind, up, 0.0).xyz - textureLod(lowerWind, up, 0.0).xyz);
+        float moist = smoothstep(0.55, 0.85, textureLod(moisture, up, 0.0).r);
+
+        for (int i = 0; i < int(StormCount); i++) {
+
+            if (i != index && storms[i].centre.w > 0.0 && dot(storms[i].centre.xyz, up) > 0.95) {
+
+                return;
+
+            }
+
+        }
+
+        if (Favour(up, shear) * moist < 0.4) {
+
+            return;
+
+        }
+
+        storms[index] = TropicalStorm(vec4(up, 0.05), vec4(0.0), vec4(mix(28e3, 60e3, place.z), chance.z * 100.0, mix(420e3, 780e3, chance.z), 0.0));
+
+        return;
+
+    }
+
+    vec3 up = storm.centre.xyz;
+    vec3 east = EastAt(up);
+    vec3 north = cross(up, east);
+
+    // The flow a storm rides, taken from a ring outside its own swirl.
+    vec3 lower = vec3(0.0);
+    vec3 upper = vec3(0.0);
+
+    for (int i = 0; i < 8; i++) {
+
+        float angle = float(i) * 0.78539816;
+        vec3 ring = normalize(up + (east * cos(angle) + north * sin(angle)) * (1.4 * storm.shape.z / pc.planet.x));
+
+        lower += Transport(textureLod(lowerWind, ring, 0.0).xyz, ring, up) * 0.125;
+        upper += Transport(textureLod(upperWind, ring, 0.0).xyz, ring, up) * 0.125;
+
+    }
+
+    float side = up.y >= 0.0 ? 1.0 : -1.0;
+    float tropics = 1.0 - smoothstep(0.35, 0.5, abs(up.y));
+
+    // The turning sphere itself pushes a cyclone poleward and west at a couple of metres a second.
+    vec3 steering = 0.55 * lower + 0.45 * upper + east * mix(0.0, -4.0, tropics) + north * side * 1.7;
+
+    storm.motion.xyz = mix(storm.motion.xyz, steering, 1.0 - exp(-dt / 21600.0));
+    storm.motion.xyz *= min(1.0, 18.0 / max(length(storm.motion.xyz), 1.0));
+    storm.motion.w += dt;
+
+    vec3 moved = normalize(up + storm.motion.xyz * (dt / pc.planet.x));
+
+    storm.motion.xyz = Transport(storm.motion.xyz, up, moved);
+    storm.centre.xyz = moved;
+
+    vec4 ground = textureLod(surfaceClimate, moved, 0.0);
+    float favour = Favour(moved, length(upper - lower));
+    float days = mix(mix(1.6, 0.6, ground.g), 2.6, favour);
+
+    storm.centre.w = favour > 0.25
+        ? storm.centre.w + (min(favour * 1.1, 1.0) - storm.centre.w) * (1.0 - exp(-dt / (days * Day)))
+        : storm.centre.w * exp(-dt / (days * Day));
+
+    // Air at the eyewall circles once in a couple of hours, but the bands themselves turn far more slowly.
+    storm.shape.w = mod(storm.shape.w + side * dt * 6.2831853 / (11.0 * 3600.0), 6.2831853);
+
+    if (storm.centre.w < 0.04 || abs(moved.y) > 0.72 || storm.motion.w > 16.0 * Day) {
+
+        storm.centre.w = 0.0;
+
+    }
+
+    storms[index] = storm;
+
+}
+
+void main() {
+
+    if (any(greaterThan(gl_GlobalInvocationID, uvec3(0u)))) {
+
+        return;
+
+    }
+
+    // One after another, so a storm sees where those before it now stand.
+    for (int i = 0; i < int(StormCount); i++) {
+
+        Advance(i);
+
+    }
+
+}

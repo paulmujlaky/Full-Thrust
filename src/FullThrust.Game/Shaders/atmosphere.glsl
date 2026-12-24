@@ -41,10 +41,6 @@ struct Medium {
 
 };
 
-vec4 WeatherSystems(vec3 body);
-vec4 StormSystems(vec3 body);
-vec4 ClimateLayer0(vec3 body);
-vec4 ClimateLayer1(vec3 body);
 float CloudShadow(vec3 worldPosition, float blur);
 float CloudShadow(vec3 worldPosition);
 vec3 QuaternionRotate(vec4 q, vec3 v);
@@ -66,7 +62,7 @@ Haze MeanHaze() {
 
 }
 
-// Relative humidity from the biome climate and weather overhead: deserts stay crisp and dry, storms and coastal fog saturate.
+// Relative humidity from the climate of the ground and the cloud over it: deserts stay crisp and dry, rainy air is nearly full.
 float Humidity(vec3 worldPosition) {
 
     if (frame.cloudShell.w <= 0.0) {
@@ -76,10 +72,11 @@ float Humidity(vec3 worldPosition) {
     }
 
     vec3 body = QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz);
-    float cover = WeatherSystems(body).a;
-    float moisture = ClimateLayer0(body).b;
-    float biomeBase = mix(0.24, 0.62, moisture);
-    float climate = clamp(biomeBase + 0.34 * sqrt(cover), 0.16, 0.88);
+    vec4 above = textureLod(weatherMap, body, 0.0);
+    float cover = max(above.r * (1.0 - 0.6 * above.g), above.b);
+    float moisture = textureLod(surfaceClimate, body, 0.0).a;
+    float ground = mix(0.24, 0.62, moisture);
+    float climate = clamp(ground + 0.34 * sqrt(cover), 0.16, 0.88);
     float near = 1.0 - smoothstep(50000.0, 200000.0, length(worldPosition - frame.cameraPosition.xyz));
 
     return mix(climate, weather.fog.z, near * 0.85);
@@ -709,16 +706,14 @@ vec3 AtmosphereIrradianceFrom(vec3 worldPosition, vec3 n, vec3 lightDirection, v
     // Under a deck or storm anvil the sky dims and greys; above it the cloud tops are a bright floor.
     if (frame.cloudShell.w > 0.0) {
 
-        vec3 relative = worldPosition - frame.cloudShell.xyz;
-        float shell = length(relative);
         Overcast deck = OvercastOver(worldPosition);
-        float under = 1.0 - smoothstep(frame.cloudShell.w, mix(frame.cloudShell.w, frame.cloudWeather.x, 0.45), shell);
+        float under = UnderClouds(length(worldPosition - frame.cloudShell.xyz));
         vec3 direct = Transmittance(r, sunCos) * SunVisibility(r, sunCos) * max(sunCos, 0.0) * sun;
 
         sky = OvercastSky(sky, direct, deck, under);
         groundSky = OvercastSky(groundSky, groundSun, deck, under);
         groundSun *= 1.0 - deck.amount * under;
-        albedo = mix(albedo, vec3(0.74), deck.ceiling * frame.cloudWeather.y * (1.0 - under));
+        albedo = mix(albedo, vec3(0.74), deck.ceiling * (1.0 - under));
 
     }
 
@@ -1008,8 +1003,25 @@ vec3 ApplyFog(vec3 radiance, vec3 worldPosition, float opacity) {
 
 }
 
+// The moon lights the air before far things as it does the sky behind them, or they would stand black against it.
+vec3 MoonHaze(vec3 offset, float distance) {
+
+    vec3 origin = PlanetRelative(frame.cameraPosition.xyz);
+
+    if (distance < 1000.0 || dot(normalize(origin), frame.sunDirection.xyz) >= 0.1 || dot(weather.moonIlluminance.rgb, vec3(1.0)) <= 0.0) {
+
+        return vec3(0.0);
+
+    }
+
+    // The same steps as the sky takes in background.frag, so that the two meet.
+    return IntegrateScattering(origin, offset / distance, weather.moonDirection.xyz, 10, distance, CameraHaze()).luminance * weather.moonIlluminance.rgb * smoothstep(1000.0, 4000.0, distance);
+
+}
+
 // Aerial perspective between the camera and a surface; radiance is before exposure. aerialPerspective.w picks the method.
-vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, float opacity) {
+// What floats well above the ground is not grounded: near the limb the last few percent of the way down hold most of the haze.
+vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, float opacity, bool grounded) {
 
     if (!AtmosphereEnabled() || frame.aerialPerspective.z < 0.5) {
 
@@ -1019,26 +1031,36 @@ vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, f
 
     vec3 offset = worldPosition - frame.cameraPosition.xyz;
     float distance = length(offset);
-    float marched = frame.aerialPerspective.w;
+    // The haze volume's cells along the horizon end at the sea a few kilometres off, and hold next to none of the haze before a far cloud.
+    float marched = grounded ? frame.aerialPerspective.w : max(frame.aerialPerspective.w, smoothstep(15000.0, 35000.0, distance));
 
     vec3 froxel = marched < 1.0 ? FroxelAerialPerspective(radiance, distance, fragCoord, opacity) : radiance;
+    vec3 moon = MoonHaze(offset, distance) * opacity;
 
     if (marched <= 0.0) {
 
-        return ApplyFog(froxel, worldPosition, opacity);
+        return ApplyFog(froxel + moon, worldPosition, opacity);
 
     }
 
     ScatteringResult r;
 
-    if (!SurfaceHazeAt(fragCoord, distance, r)) {
+    if (!grounded || !SurfaceHazeAt(fragCoord, distance, r)) {
 
         r = MarchToSurface(PlanetRelative(frame.cameraPosition.xyz), offset / max(distance, 1e-5), distance);
 
     }
-    vec3 direct = radiance * r.transmittance + r.luminance * opacity * frame.sunIlluminance.rgb;
+    // Seen from above, the air over bright cloud scatters the light of the cloud all round as well, which keeps far cloud white.
+    float filled = grounded ? 0.0 : 0.4 * smoothstep(8000.0, 40000.0, length(PlanetRelative(frame.cameraPosition.xyz)) - BottomRadius());
+    vec3 direct = radiance * mix(r.transmittance, vec3(1.0), filled * sqrt(r.transmittance.g)) + r.luminance * opacity * frame.sunIlluminance.rgb;
 
-    return ApplyFog(mix(froxel, direct, marched), worldPosition, opacity);
+    return ApplyFog(mix(froxel, direct, marched) + moon, worldPosition, opacity);
+
+}
+
+vec3 ApplyAerialPerspective(vec3 radiance, vec3 worldPosition, vec2 fragCoord, float opacity) {
+
+    return ApplyAerialPerspective(radiance, worldPosition, fragCoord, opacity, true);
 
 }
 

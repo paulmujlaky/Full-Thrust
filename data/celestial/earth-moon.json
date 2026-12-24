@@ -111,7 +111,7 @@
           { "type": "lakes", "seed": 1, "cell": 2600, "chance": 0.4, "smallest": 60, "largest": 450, "depth": 0.03 }
         ]
       },
-      "clouds": { "baseAltitude": 900, "thickness": 5500, "coverage": 1.0, "weatherScale": 60000, "shapeScale": 3000, "detailScale": 500, "extinction": 0.024, "windSpeed": 8, "cirrusAltitude": 9800, "weatherLongitudeDeg": 0 },
+      "weather": true,
       "atmosphere": {
         "height": 140000,
         "surfacePressure": 101325,

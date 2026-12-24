@@ -20,7 +20,7 @@ for (var i = 0; i < args.Length; i++) {
             output = args[++i];
             break;
 
-        case "--affinity":
+        case "--affinity" when OperatingSystem.IsWindows() || OperatingSystem.IsLinux():
             Process.GetCurrentProcess().ProcessorAffinity = (nint)Convert.ToInt64(args[++i], 16);
             break;
 

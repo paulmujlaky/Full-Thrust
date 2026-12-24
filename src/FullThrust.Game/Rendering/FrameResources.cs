@@ -79,6 +79,12 @@ public struct FrameUniforms {
     public float4 CloudShell;
     public float4 CloudWeather;
     public float4 CloudRotation;
+    public float4 CloudDomain;
+    public float4 CloudDrift;
+    public float4 CloudMotion;
+    public float4 CloudShadow;
+    public float4 CloudAnchor;
+    public CycloneVectors Cyclones;
 
     // Point lights such as engine plumes: xyz position, w softening radius; rgb intensity in candela; x count.
     public LightVectors LightPositions;
@@ -112,13 +118,13 @@ public struct FrameUniforms {
     // The nearest sea's wave frame: see OceanWaves.Frame.
     public WaveVectors Waves;
 
-    // x: the terrain slot of the body the volumes hang over, or -1; TAA moves cloud with that body's ground. y: render pixels per march texel across.
+    // x: the terrain slot of the body the clouds hang over, or -1; TAA moves cloud with that body's ground. y: render pixels per texel of the resolved clouds across.
     public float4 VolumeBody;
 
     // xy: the output's size; z: render pixels per output pixel; w: frames rendered, wrapped.
     public float4 OutputSize;
 
-    // x: 1 when the cloud march ran last frame, so CloudDistance holds what it saw and passes behind cloud may skip their shading; y: frames old its texels may be; z: time warp.
+    // x: 1 when clouds were drawn last frame, so CloudDistance holds what was seen and passes behind cloud may skip their shading; y: frames old its texels may be; z: time warp.
     public float4 CloudCover;
 
     // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
@@ -145,6 +151,13 @@ public struct TerrainMotions {
     public const int MaxBodies = 4;
 
     private float4x4 _element;
+
+}
+
+[InlineArray(Weather.WeatherSimulation.StormCount * 2)]
+public struct CycloneVectors {
+
+    private float4 _element;
 
 }
 
@@ -192,16 +205,16 @@ public static class GlobalBindings {
     public const int ShadowDepth = 22;
     public const int SceneVelocity = 23;
 
-    // How far the half-resolution volume march saw cloud along each ray, so TAA can move cloud with the ground it hangs over.
+    // How far off the clouds of each ray lie, so TAA can move cloud with the ground it hangs over.
     public const int CloudDistance = 24;
 
-    // Surface climate atlas for biome-driven weather and cloud base heights: Rendering/Weather/ClimateAtlas.cs.
-    public const int ClimateAtlas = 25;
+    // Height, land, warmth and moisture of the ground: SurfaceClimate.cs.
+    public const int SurfaceClimate = 25;
 
     // The sky seen from sea level for any height of the sun, which surfaces far from the camera reflect.
     public const int SurfaceSkyLut = 26;
 
-    // Storm structure ring map: anvil canopy, convective core, shelf/scud, and precipitation/charge.
+    // Storms, rain and cloud heights, beside the cover in WeatherMap: weather_compose.comp.
     public const int StormMap = 27;
 
     // The air in front of the surface for high cameras, a texel per block of pixels: Rendering/SurfaceHaze.cs.
@@ -211,13 +224,16 @@ public static class GlobalBindings {
     // What the clouds do to the light over the ground round the eye: Rendering/Weather/WeatherRenderer.cs, sky_cover.glsl.
     public const int SkyCover = 30;
 
+    // The sea bed round the camera: Rendering/Ocean/OceanBathymetry.cs, swash.glsl.
+    public const int OceanBed = 31;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 31;
+    public const int Count = 32;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 31;
+    public const int Weather = 32;
 
 }
 

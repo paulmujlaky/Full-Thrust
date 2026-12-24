@@ -67,9 +67,10 @@ void main() {
 
         // Equiangular sampling (Kulla and Fajardo 2012): samples crowd where the ray passes closest to the light.
         float a = atan(-along / h);
-        float b = atan((far - along) / h);
+        // In one arctangent, as the difference of two is lost for a light far beyond the haze.
+        float span = atan(h * far, h * h + along * (along - far));
 
-        if (b - a < 1e-4) {
+        if (span <= 0.0) {
 
             continue;
 
@@ -79,7 +80,7 @@ void main() {
 
         for (int s = 0; s < samples; s++) {
 
-            float t = along + h * tan(mix(a, b, (float(s) + noise) / float(samples)));
+            float t = along + h * tan(a + span * (float(s) + noise) / float(samples));
             vec3 x = origin + view * t;
             vec3 toLamp = light.xyz - x;
             float distanceSquared = dot(toLamp, toLamp);
@@ -96,7 +97,7 @@ void main() {
             float shadow = LightShadowCoord(i, x, pl, coord) ? texture(lightShadowMap, coord) : 1.0;
 
             // One over the sampling density, which cancels the inverse square but for the light's own softening.
-            float inverseDensity = (b - a) * (h * h + (t - along) * (t - along)) / h;
+            float inverseDensity = span * (h * h + (t - along) * (t - along)) / h;
 
             sum += beam * shadow * HazePhase(dot(pl, view), pc.params.y) * exp(-sigma * 1.1 * t) * inverseDensity / (distanceSquared + light.w * light.w);
 
@@ -106,6 +107,6 @@ void main() {
 
     }
 
-    imageStore(scattering, pixel, vec4(min(total * sigma * frame.exposure.x, vec3(64000.0)), 0.0));
+    imageStore(scattering, pixel, vec4(min(total * sigma * frame.exposure.x, vec3(1000.0)), 0.0));
 
 }

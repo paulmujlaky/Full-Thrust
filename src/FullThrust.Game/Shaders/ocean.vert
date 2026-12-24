@@ -77,16 +77,26 @@ void main() {
     vec3 shift = WaveDisplacement(waves, plane, spacing, gains, DisplacementLayer);
     vec3 before = WaveDisplacement(waves, plane, spacing, gains, PreviousLayer);
 
-    // Refracted shoaling waves and physical beach swash run-up displace both current and previous frames for crisp TAA motion vectors.
-    if (bed.z < ShoreZoneReach && bed.z > -18.0 && bed.w > 0.015) {
+    if (bed.z < ShoreZoneReach && bed.z > -12.0 && bed.w > 0.02 && bed.x < ShoreHandover * 1.2) {
 
+        ShoreGeometry g = ShoreGeometryFrom(bed, BathymetryFast(plane + vec2(ShoreGradStep, 0.0)), BathymetryFast(plane + vec2(0.0, ShoreGradStep)));
         float now = frame.exposure.w;
-        float prev = now - frame.exposure.z;
-        ShoreDisplacementResult shoreNow = EvaluateShoreDisplacement(plane, bed, wind, now, spacing);
-        ShoreDisplacementResult shorePrev = EvaluateShoreDisplacement(plane, bed, wind, prev, spacing);
 
-        shift += shoreNow.shift;
-        before += shorePrev.shift;
+        shift += ShoreDisplacement(plane, bed, g, wind, now, spacing);
+        before += ShoreDisplacement(plane, bed, g, wind, now - frame.exposure.z, spacing);
+
+        // Troughs never drain the shallows to bare sand.
+        float least = -0.15 * max(bed.x, 0.0);
+        float shoal = smoothstep(2.5, 0.8, bed.x);
+
+        shift.y = mix(shift.y, max(shift.y, least), shoal);
+        before.y = mix(before.y, max(before.y, least), shoal);
+
+        // Breaking waves push the water up against the shore.
+        float setup = 0.05 * ShoreSwell(wind) * bed.w * smoothstep(1.5, 0.0, bed.x);
+
+        shift.y += setup;
+        before.y += setup;
 
     }
 

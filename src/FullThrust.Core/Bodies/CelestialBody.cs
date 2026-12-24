@@ -44,7 +44,7 @@ public sealed class CelestialBody {
 
     public AtmosphereData? Atmosphere { get; init; }
 
-    public CloudData? Clouds { get; init; }
+    public bool HasWeather { get; init; }
 
     public IAtmosphereModel? AtmosphereModel { get; init; }
 

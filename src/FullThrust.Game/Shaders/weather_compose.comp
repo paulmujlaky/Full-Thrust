@@ -1,0 +1,130 @@
+#version 450
+
+#include "weather_sphere.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform samplerCube surfaceClimate;
+
+// The simulation's two latest states, the older first.
+layout(set = 0, binding = 1) uniform samplerCube lowerWind[2];
+layout(set = 0, binding = 2) uniform samplerCube upperWind[2];
+layout(set = 0, binding = 3) uniform samplerCube layerMass[2];
+layout(set = 0, binding = 4) uniform samplerCube moisture[2];
+
+// See weatherMap and stormMap in clouds.glsl.
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2DArray weatherTarget;
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2DArray stormTarget;
+
+layout(push_constant) uniform Push {
+
+    // x radius in metres, y share of the newer state, z which state is the older, w metres the finest wisps are blown about.
+    vec4 state;
+
+    // xyz direction of the sun on the turning body.
+    vec4 sun;
+
+    // x face, y first row.
+    ivec4 region;
+
+} pc;
+
+vec4 Blend(samplerCube fields[2], vec3 p) {
+
+    return mix(textureLod(fields[0], p, 0.0), textureLod(fields[1], p, 0.0), pc.state.z < 0.5 ? pc.state.y : 1.0 - pc.state.y);
+
+}
+
+// The moisture grid through four taps set apart by half its spacing, whose blend hides the grid's own diamonds.
+vec4 SmoothMoisture(vec3 up) {
+
+    float reach = 0.5 / float(textureSize(moisture[0], 0).x);
+    vec3 a = EastAt(up) * reach;
+    vec3 b = cross(up, a);
+
+    return 0.25 * (Blend(moisture, normalize(up + a + b)) + Blend(moisture, normalize(up + a - b)) + Blend(moisture, normalize(up - a + b)) + Blend(moisture, normalize(up - a - b)));
+
+}
+
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID.x, int(gl_GlobalInvocationID.y) + pc.region.y, pc.region.x);
+    int size = imageSize(weatherTarget).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    vec3 up = CubeDirection(texel.z, CubeUv(texel.xy, size));
+    float radius = pc.state.x;
+
+    // Eddies too small for the simulation fray the edges of what it draws.
+    vec3 q = up * (radius / 90e3);
+    vec3 fray = vec3(SphereNoise(q, 40u), SphereNoise(q, 41u), SphereNoise(q, 42u)) + 0.5 * vec3(SphereNoise(q * 2.3, 43u), SphereNoise(q * 2.3, 44u), SphereNoise(q * 2.3, 45u));
+    vec3 frayed = normalize(up + cross(up, fray) * (pc.state.w / radius));
+
+    vec4 wet = SmoothMoisture(frayed);
+    vec4 ground = textureLod(surfaceClimate, up, 0.0);
+    vec3 lower = Blend(lowerWind, up).xyz;
+    float air = AirTemperature(Blend(layerMass, up).g);
+
+    Stencil s = StencilAt(texel, size, radius);
+
+    // Twice as wide as the map's texels, about the spacing of the winds.
+    vec3 e = normalize(s.centre + 2.0 * (s.east - s.centre));
+    vec3 w = normalize(s.centre + 2.0 * (s.west - s.centre));
+    vec3 n = normalize(s.centre + 2.0 * (s.north - s.centre));
+    vec3 d = normalize(s.centre + 2.0 * (s.south - s.centre));
+
+    float spread = 0.5 * (dot(s.across, Blend(lowerWind, e).xyz - Blend(lowerWind, w).xyz) + dot(s.along, Blend(lowerWind, n).xyz - Blend(lowerWind, d).xyz));
+
+    float land = ground.g;
+    float relative = clamp(wet.r / SaturationHumidity(min(air, ground.b + 2.5)), 0.0, 1.1);
+
+    // The ground is warmest an hour or two after noon.
+    vec3 east = EastAt(up);
+    float height = dot(normalize(up + east * -0.42), pc.sun.xyz);
+    float heat = smoothstep(0.05, 0.75, height) * land;
+
+    // Air that blows on to warmer water is heated from below and bubbles up into cumulus, as behind every cold front; blown on to colder water it chills into a sheet.
+    float across = (textureLod(surfaceClimate, e, 0.0).b - textureLod(surfaceClimate, w, 0.0).b) * dot(s.across, lower);
+    float along = (textureLod(surfaceClimate, n, 0.0).b - textureLod(surfaceClimate, d, 0.0).b) * dot(s.along, lower);
+    float warming = 0.5 * (across + along) * 86400.0;
+    float outbreak = smoothstep(1.5, 9.0, warming) * (1.0 - land);
+
+    // Where cold water wells up under sinking air, a lid of warm air traps stratocumulus; the mean sea of a latitude is some 28 cos^1.7 C.
+    float chill = 27.9 * pow(max(1.0 - up.y * up.y, 1e-4), 0.85) - ground.b;
+    float sinking = smoothstep(-0.4e-5, 1.0e-5, spread);
+    float lid = max(smoothstep(0.5, 4.0, chill) * (0.4 + 0.6 * sinking), 0.7 * smoothstep(1.0, 7.0, -warming)) * smoothstep(0.35, 0.6, relative);
+
+    float sheet = 0.93 * lid;
+    float trade = 0.07 + 0.2 * smoothstep(0.5, 0.95, relative);
+    float cold = outbreak * mix(0.35, 0.72, smoothstep(0.5, 0.9, relative));
+    float fair = smoothstep(0.38, 0.95, relative) * (0.04 + 0.4 * heat);
+    float dull = smoothstep(0.84, 1.0, relative) * (1.0 - 0.6 * heat) * 0.8;
+
+    // Whole covers are blended across the shore, so no coast is ringed by a gap.
+    float heaped = mix(max(trade, cold), fair, land);
+    float layered = max(sheet * (1.0 - land), dull);
+    float low = max(heaped, layered);
+    float cumuliform = 1.0 - smoothstep(-0.1, 0.35, layered - heaped);
+
+    // Air must rise 125 m for each degree between its temperature and its dew point before it clouds over (Espy).
+    float damp = mix(clamp(0.5 + 0.36 * relative, 0.0, 0.97), clamp(0.18 + 0.72 * relative - 0.16 * heat, 0.08, 0.95), land);
+    float condensation = 125.0 * 20.0 * (1.0 - damp) + 120.0;
+    float base = ground.r + condensation;
+
+    float depth = mix(mix(260.0, 520.0, relative), 900.0 + 2600.0 * relative * relative + 900.0 * max(outbreak, heat), cumuliform);
+
+    // Storms need warm, wet air to feed on; frost-cold rain falls from quiet layers instead.
+    float warmth = smoothstep(8.0, 23.0, min(air, ground.b + 4.0));
+    float storm = max(smoothstep(0.05, 0.55, wet.a), 0.75 * heat * smoothstep(0.66, 0.92, relative)) * warmth;
+
+    float rain = 1.0 - exp(-2.6 * max(wet.a - 0.02, 0.0));
+
+    imageStore(weatherTarget, texel, vec4(clamp(low, 0.0, 0.97), cumuliform, clamp(wet.g * mix(1.0, 0.7, storm), 0.0, 1.0), clamp(wet.b, 0.0, 1.0)));
+    imageStore(stormTarget, texel, vec4(storm, rain, base * 1e-3, depth * 1e-3));
+
+}

@@ -1,0 +1,54 @@
+#version 450
+
+#include "weather_sim.glsl"
+
+float Orography(vec3 p) {
+
+    // The ground pushes a sixth as hard as it stands, since the light gravity here makes every slope steeper to the air.
+    return 0.16 * textureLod(surfaceClimate, p, 0.0).r;
+
+}
+
+// Heights that press on each layer: x lower, y upper.
+vec2 Heads(vec3 p) {
+
+    vec2 mass = textureLod(layerMass, p, 0.0).rg;
+
+    return LayerGravity * vec2(mass.x + LayerDensity * mass.y, mass.x + mass.y) + LayerGravity * Orography(p);
+
+}
+
+// Half a gravity wave step: pressure and the planet's turning push the winds.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    int size = imageSize(lowerTarget).x;
+
+    if (any(greaterThanEqual(texel.xy, ivec2(size)))) {
+
+        return;
+
+    }
+
+    Stencil s = StencilAt(texel, size, pc.planet.x);
+
+    vec2 across = Heads(s.east) - Heads(s.west);
+    vec2 along = Heads(s.north) - Heads(s.south);
+
+    vec3 lower = imageLoad(lowerTarget, texel).xyz;
+    vec3 upper = imageLoad(upperTarget, texel).xyz;
+
+    float dt = pc.planet.w;
+    float turn = pc.planet.y * s.centre.y * dt;
+
+    lower -= dt * (s.across * across.x + s.along * along.x) + turn * cross(s.centre, lower);
+    upper -= dt * (s.across * across.y + s.along * along.y) + turn * cross(s.centre, upper);
+
+    // The turning is taken half from the wind before and half from the wind after, so it neither feeds nor drains it.
+    lower = (lower - turn * cross(s.centre, lower)) / (1.0 + turn * turn);
+    upper = (upper - turn * cross(s.centre, upper)) / (1.0 + turn * turn);
+
+    imageStore(lowerTarget, texel, vec4(lower, 0.0));
+    imageStore(upperTarget, texel, vec4(upper, 0.0));
+
+}

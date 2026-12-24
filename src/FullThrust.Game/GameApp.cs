@@ -22,11 +22,11 @@ using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Platform;
 using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Rendering.Clouds;
 using FullThrust.Game.Rendering.Effects;
 using FullThrust.Game.Rendering.Exhaust;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
-using FullThrust.Game.Rendering.Volumetrics;
 using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Scene;
 using FullThrust.Game.Terrain;
@@ -100,7 +100,7 @@ public sealed class GameOptions {
 
     };
 
-    // low, medium or high: steps through the cloud layer, whether each pixel is marched every frame or every fourth, and the cloud shadow map's resolution.
+    // low, medium or high: rays and steps through the clouds, and the resolution of their shadows.
     public string? CloudQuality;
 
     // low, medium or high: how far vegetation keeps its finer mesh levels and how far small plants cast shadows.
@@ -130,9 +130,6 @@ public sealed class GameOptions {
     // Frames rendered before a scripted run starts, in place of the timed warm-up, so runs repeat exactly.
     public int WarmupFrames;
 
-    // Scales storms as the weather panel's slider does, for scripted runs.
-    public float StormIntensity = 1.0f;
-
     // Replaces the shaded scene with a debug view for captures: "ao", "cascades" or "levels".
     public string? DebugView;
 
@@ -142,7 +139,7 @@ public sealed class GameOptions {
     // Turns temporal anti-aliasing off, for before-and-after captures.
     public bool NoTaa;
 
-    // Preset, seed and hour of the weather, so captures are reproducible.
+    // Seed and hour of the weather, so captures are reproducible.
     public WeatherSettings Weather = new();
 
     public double TimeScale = 1;
@@ -181,6 +178,9 @@ public sealed class GameApp : IDisposable {
     // Radius that covers any one moving part of a launch pad.
     private const float PadPartReach = 40;
 
+    // Metres across the column of exhaust and dragged air a launcher leaves in cloud.
+    private const double WakeWidth = 9;
+
     private readonly GameOptions _options;
 
     private readonly GlfwWindow _window;
@@ -198,9 +198,9 @@ public sealed class GameApp : IDisposable {
     private AmbientOcclusion? _occlusion;
     private BackgroundPass? _background;
     private AtmosphereRenderer? _atmosphere;
-    private VolumetricRenderer? _volumetrics;
-    private CloudSource? _clouds;
+    private CloudRenderer? _clouds;
     private WeatherSystem? _weather;
+    private WeatherRenderer? _weatherRenderer;
     private ExhaustSystem? _exhaust;
     private PuffSystem? _puffs;
     private PlumeRenderer? _plumeRenderer;
@@ -458,22 +458,17 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_background);
 
         _weather = new WeatherSystem(_bodies, _origin, _options.Weather);
-        _weather.StormIntensityScale = _options.StormIntensity;
         _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
         _renderer.AddPass(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
-        var cloudQuality = CloudPresets.Parse(_options.CloudQuality);
 
-        _volumetrics = new VolumetricRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _origin, CloudPresets.ColumnSize(cloudQuality));
-        _renderer.AddPass(_volumetrics);
-        _renderer.AddPass(_volumetrics.CompositePass);
-        _renderer.AddPass(new LightningPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _origin, _weather));
-        _renderer.AddPass(new PrecipitationPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
+        var cloudQuality = CloudQuality.For(_options.CloudQuality);
 
-        _clouds = new CloudSource(_bodies, _origin, _weather);
-        CloudPresets.Apply(cloudQuality, _clouds);
-        _volumetrics.Interleave = CloudPresets.Interleave(cloudQuality);
-        _volumetrics.RayBudget = CloudPresets.MarchRays(cloudQuality);
-        _volumetrics.AddSource(_clouds);
+        _clouds = new CloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _weather, _lighting, cloudQuality);
+        _renderer.AddPass(_clouds);
+        _renderer.AddPass(_clouds.CompositePass);
+        _renderer.AddPass(new LightningPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
+        _renderer.AddPass(new SprayPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _terrain));
+        _renderer.AddPass(new RainPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
 
         var exhaustCatalog = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
@@ -506,10 +501,11 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(puffRenderer.FrontPass);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
-        _renderer.AddPass(new WeatherRenderer(_uploader, shaders, _renderer.Frames, _volumetrics.Noise, _weather, _bodies));
+        _weatherRenderer = new WeatherRenderer(_uploader, shaders, _renderer.Frames, new CloudNoise(_vulkan.Device, shaders), _weather, _bodies);
+        _renderer.AddPass(_weatherRenderer);
 
         // Cloud shadows come first among the preparation passes: the aerial perspective table shades its haze with them.
-        _renderer.AddPass(new CloudShadowMap(_vulkan.Device, shaders, _renderer.Frames, _volumetrics.Noise, _clouds, _lighting, CloudPresets.ShadowSize(cloudQuality)));
+        _renderer.AddPass(new CloudShadows(_vulkan.Device, shaders, _renderer.Frames, _weather, cloudQuality));
 
         _atmosphere = new AtmosphereRenderer(_vulkan.Device, shaders, _renderer.Frames, _bodies, _origin);
         _renderer.AddPass(_atmosphere);
@@ -570,7 +566,7 @@ public sealed class GameApp : IDisposable {
 
         foreach (var pass in _renderer.Passes) {
 
-            // Spaces are optional, so names pass through a shell unquoted: --disable-pass CloudShadows,Volumetrics.
+            // Spaces are optional, so names pass through a shell unquoted: --disable-pass CloudShadows,Clouds.
             if (_options.DisabledPasses.Contains(pass.Name.Replace(" ", ""), StringComparer.OrdinalIgnoreCase)) {
 
                 pass.Enabled = false;
@@ -790,6 +786,12 @@ public sealed class GameApp : IDisposable {
 
             _renderer.Shadows.Movers.Add((_origin.ToLocal(vessel.CenterOfMass), (float)reach, (float)(speed * _clock.FrameTime.DeltaTime)));
 
+            if (_weather?.Body is not null) {
+
+                _weather.Wake.Follow(vessel.Id, _weather.ToBody(vessel.CenterOfMass), vessel.Environment.GroundAltitude, vessel.Environment.AirSpeed, WakeWidth, _weather.Time);
+
+            }
+
         }
 
         foreach (var (position, moved) in _sites.Moving) {
@@ -832,21 +834,16 @@ public sealed class GameApp : IDisposable {
         }
 
         _atmosphere?.Update(_camera.Camera.Position, _clock.UniversalTime);
-        _clouds?.Update(_camera.Camera.Position, _clock.UniversalTime);
+        _weatherRenderer?.Update(_camera.Camera.Position);
 
         _postEffects!.SuspendBlur = _warp.Rate > 1;
 
-        if (_volumetrics is not null && _terrain is not null) {
-
-            _volumetrics.GroundBody = _terrain.SlotOf(_bodies.DominantBodyAt(_camera.Camera.Position, _clock.UniversalTime));
-
-        }
-
-        if (_volumetrics is not null) {
+        if (_clouds is not null) {
 
             var frameTime = _clock.FrameTime;
 
-            _volumetrics.WarpRate = frameTime.RealDeltaTime > 0 ? frameTime.DeltaTime / frameTime.RealDeltaTime : 1;
+            _clouds.GroundBody = _terrain is null ? -1 : _terrain.SlotOf(_bodies.DominantBodyAt(_camera.Camera.Position, _clock.UniversalTime));
+            _clouds.WarpRate = frameTime.RealDeltaTime > 0 ? frameTime.DeltaTime / frameTime.RealDeltaTime : 1;
 
         }
 
@@ -1105,7 +1102,7 @@ public sealed class GameApp : IDisposable {
         var extent = _renderer.Swapchain.Extent;
 
         Log.Info($"Smoke: GPU {extent.Width}x{extent.Height}, frame {profiler.AverageFrameMs:F2} ms, scene {_renderer.Hdr.Extent.Width}x{_renderer.Hdr.Extent.Height}");
-        Log.Info($"Smoke: volumes {_volumetrics?.VolumeCount ?? 0}");
+        Log.Info($"Smoke: weather {_weather?.Temperature:F1} C, humidity {_weather?.Humidity:P0}, wind {_weather?.Wind.Length():F1} m/s, cloud {_weather?.Probe.Overhead.X:P0}, rain {_weather?.Rain:F2}, base {_weather?.Probe.Overhead.Z:F0} m, top {_weather?.Probe.Overhead.W:F0} m, hurricanes {_weather?.Storms.Count(s => s.Centre.W > 0.2f)}");
 
         for (var i = 0; i < _renderer.Passes.Count && i < GpuProfiler.MaxScopes; i++) {
 

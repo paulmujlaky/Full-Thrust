@@ -12,17 +12,21 @@ public sealed class RenderTexture : IDisposable {
     private readonly VkFormat _format;
     private readonly VkImageUsageFlags _usage;
 
+    // Zero for a plain image rather than an array.
+    private readonly int _layers;
+
     private ImageEx? _image;
     private ImageViewEx _view;
 
     private bool _ready;
 
-    public RenderTexture(DeviceEx device, string name, VkFormat format, int width, int height, int depth = 1, VkImageUsageFlags extraUsage = VkImageUsageFlags.None) {
+    public RenderTexture(DeviceEx device, string name, VkFormat format, int width, int height, int depth = 1, VkImageUsageFlags extraUsage = VkImageUsageFlags.None, int layers = 0) {
 
         _device = device;
         _name = name;
         _format = format;
         _usage = VkImageUsageFlags.StorageBit | VkImageUsageFlags.SampledBit | extraUsage;
+        _layers = layers;
 
         Create(width, height, depth);
 
@@ -69,7 +73,7 @@ public sealed class RenderTexture : IDisposable {
                 SrcQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
                 DstQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
                 Image = _image!.Value.VkImage,
-                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
+                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = Math.Max(1, _layers) },
 
             },
 
@@ -94,7 +98,7 @@ public sealed class RenderTexture : IDisposable {
             ImageFormat = _format,
             ImageExtent = new VkExtent3D { Width = Width, Height = Height, Depth = Depth },
             ImageMipLevels = 1,
-            ImageArrayLayers = 1,
+            ImageArrayLayers = Math.Max(1, _layers),
             ImageSamples = VkSampleCountFlags._1Bit,
             ImageTiling = VkImageTiling.Optimal,
             ImageUsage = _usage,
@@ -103,7 +107,7 @@ public sealed class RenderTexture : IDisposable {
         });
 
         _image = image;
-        _view = image.CreateImageView(volume ? VkImageViewType._3D : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+        _view = image.CreateImageView(volume ? VkImageViewType._3D : _layers > 0 ? VkImageViewType._2DArray : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
         _ready = false;
 
     }
