@@ -68,33 +68,49 @@ Origin OriginAt(samplerCube before, samplerCube after, vec3 body) {
 
 }
 
-// A pair of patterns: where to read the one and the other.
+// A pair of patterns: where to read the one and the other, and the point itself, in metres from the body's centre.
 struct Origins {
 
     Origin first;
     Origin second;
 
+    vec3 here;
+
 };
 
 Origins OriginsBelow(vec3 body) {
 
-    return Origins(OriginAt(cloudPatterns[0], cloudPatterns[1], body), OriginAt(cloudPatterns[2], cloudPatterns[3], body));
+    return Origins(OriginAt(cloudPatterns[0], cloudPatterns[1], body), OriginAt(cloudPatterns[2], cloudPatterns[3], body), body * frame.cloudWeather.z);
 
 }
 
 Origins OriginsAloft(vec3 body) {
 
-    return Origins(OriginAt(cloudPatternsAloft[0], cloudPatternsAloft[1], body), OriginAt(cloudPatternsAloft[2], cloudPatternsAloft[3], body));
+    return Origins(OriginAt(cloudPatternsAloft[0], cloudPatternsAloft[1], body), OriginAt(cloudPatternsAloft[2], cloudPatternsAloft[3], body), body * frame.cloudWeather.z);
+
+}
+
+// How much of a pattern outlasts the winds. Pinched many times over, its strands lie side by side like grooves; real air has mixed them by then.
+float Unmixed(Origin origin) {
+
+    return smoothstep(5.0, 2.0, origin.pinch);
+
+}
+
+// One of a pair of patterns. Whatever is mixed gives way to the same waves as they are before any wind draws them out.
+float DrawnFrom(Origin origin, vec3 here, float shift, float tile, float footprint) {
+
+    float unmixed = Unmixed(origin);
+    float waves = unmixed > 0.0 ? unmixed * CrossedWaves(origin.at / tile + shift, tile, footprint * origin.pinch) : 0.0;
+
+    return unmixed < 1.0 ? waves + sqrt(1.0 - unmixed * unmixed) * CrossedWaves(here / tile + shift + 0.21, tile, footprint) : waves;
 
 }
 
 // Smooth waves of the noise pulled about by the winds, in standard deviations.
 float Drawn(Origins from, float tile, float footprint) {
 
-    float first = CrossedWaves(from.first.at / tile, tile, footprint * from.first.pinch);
-    float second = CrossedWaves(from.second.at / tile + 0.43, tile, footprint * from.second.pinch);
-
-    return frame.cloudPatterns.y * first + frame.cloudPatterns.z * second;
+    return frame.cloudPatterns.y * DrawnFrom(from.first, from.here, 0.0, tile, footprint) + frame.cloudPatterns.z * DrawnFrom(from.second, from.here, 0.43, tile, footprint);
 
 }
 
@@ -104,7 +120,7 @@ float FinelyDrawn(Origins from, float tile, float footprint) {
     float first = Waves(textureLod(cloudNoise, from.first.at / tile, CloudLod(footprint * from.first.pinch, tile)).rg);
     float second = Waves(textureLod(cloudNoise, from.second.at / tile + 0.43, CloudLod(footprint * from.second.pinch, tile)).rg);
 
-    return frame.cloudPatterns.y * first + frame.cloudPatterns.z * second;
+    return frame.cloudPatterns.y * Unmixed(from.first) * first + frame.cloudPatterns.z * Unmixed(from.second) * second;
 
 }
 

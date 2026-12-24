@@ -26,12 +26,8 @@ float ClearAhead(CloudColumn c, vec3 q, float height, float climb, float footpri
 
     CloudNoise n = NoiseAt(q, footprint);
     CloudShape s = ShapeAt(c, n, height, BlurOf(footprint, climb));
-    vec3 gap = -s.potential - FringeOf(s, BillowsShown(footprint)) - width * (s.rise + abs(s.steep));
-    float room = min(RoomTo(gap.x, s.rise.x, s.steep.x, climb), RoomTo(gap.y, s.rise.y, s.steep.y, climb));
 
-    room = s.potential.z > NoCloud ? min(room, RoomTo(gap.z, s.rise.z, s.steep.z, climb)) : room;
-
-    return max(room, RoomBelow(c, height + width + s.blur, climb));
+    return max(RoomFor(s, BillowsShown(footprint), climb, width), RoomBelow(c, height + width + s.blur, climb));
 
 }
 

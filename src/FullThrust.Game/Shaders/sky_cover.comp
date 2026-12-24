@@ -26,7 +26,7 @@ void main() {
     ColumnSpot spot = SpotAt(up * frame.cloudWeather.z, max(width, 6000.0));
     CloudColumn c = ReadColumn(spot, true);
 
-    float low = smoothstep(-1.5, 1.5, c.low) * mix(1.0, 0.8, c.cumuliform);
+    float low = smoothstep(-1.5, 1.5, c.low) * mix(1.0, 0.9, c.cumuliform);
     float deck = smoothstep(-1.2, 1.0, c.deck);
     float storm = smoothstep(-1.6, 0.2, c.storm);
     float veil = 1.0 - exp(-ReadCirrus(spot) * 0.6);

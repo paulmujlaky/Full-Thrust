@@ -455,11 +455,19 @@ Sheet SheetAlong(Ray ray, float radius, float end, float mu, float peak, bool ab
 
     vec3 p = ray.origin + ray.direction * at;
     vec3 up = p / radius;
-    float footprint = at * ray.spread;
-    float slant = max(abs(dot(ray.direction, up)), 0.12);
+    float width = at * ray.spread;
+    float steep = abs(dot(ray.direction, up));
+    float slant = max(steep, 0.12);
+
+    // A ray that only grazes the sheet takes in many kilometres of it. Fibres finer than that would turn into dots.
+    float footprint = width / max(steep, 0.03);
+
+    // Where the sheet curves away behind the limb, it has to thin out over more than a ray is wide, or it ends in a row of steps.
+    float sunk = radius - length(cross(ray.origin, ray.direction));
+    float whole = smoothstep(0.0, 1500.0 + 1.5 * width, sunk);
 
     // Most light an ice crystal turns goes on almost straight ahead, as good as untouched.
-    float thickness = 0.4 * CirrusDepth(QuaternionRotate(frame.cloudRotation, up), ReadCirrus(SpotAt(p, footprint)), footprint) / slant;
+    float thickness = 0.4 * whole * CirrusDepth(QuaternionRotate(frame.cloudRotation, up), ReadCirrus(SpotAt(p, footprint)), footprint) / slant;
 
     if (thickness <= 0.002) {
 

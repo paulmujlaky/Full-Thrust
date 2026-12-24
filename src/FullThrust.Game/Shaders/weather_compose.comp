@@ -135,6 +135,9 @@ void main() {
     float low = max(heaped, layered);
     float cumuliform = 1.0 - smoothstep(-0.1, 0.35, layered - heaped);
 
+    // Over the open sea heaps keep further apart than where the sun warms the ground beneath them.
+    low *= 1.0 - 0.25 * cumuliform * (1.0 - land);
+
     // Past the first rows of cloud, air streaming out over warmer water settles into open cells.
     float open = cumuliform * smoothstep(0.35, 0.85, outbreak);
 

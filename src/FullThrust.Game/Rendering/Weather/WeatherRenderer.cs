@@ -212,10 +212,10 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
         for (var i = 0; i < WeatherSimulation.StormCount; i++) {
 
-            var (centre, intensity) = _weather.StormAt(i);
+            var (centre, intensity, shape) = _weather.StormAt(i);
 
             uniforms.Cyclones[2 * i] = new float4(SpaceMath.ToFloat(centre), (float)intensity);
-            uniforms.Cyclones[2 * i + 1] = _weather.Storms[i].Shape;
+            uniforms.Cyclones[2 * i + 1] = shape;
 
         }
 
