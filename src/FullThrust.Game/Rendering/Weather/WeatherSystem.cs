@@ -67,6 +67,7 @@ public sealed class WeatherSystem {
     public WeatherProbe Probe { get; set; }
     public TropicalStorm[] Storms { get; } = new TropicalStorm[WeatherSimulation.StormCount];
     public double StormTime { get; set; }
+    public bool StormsKnown { get; set; }
 
     // The air where the eye is. Wind is in render-local axes in m/s; rain and snow run from 0 to 1.
     public float3 Wind { get; private set; }
@@ -126,6 +127,7 @@ public sealed class WeatherSystem {
 
             Body = body;
             Probe = default;
+            StormsKnown = false;
             Array.Clear(Storms);
             Wake.Clear();
             _flashes.Clear();

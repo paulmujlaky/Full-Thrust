@@ -26,6 +26,9 @@ const float NearScene = 3000.0;
 
 const float Opaque = 0.04;
 
+// Metres over which the outline of billows rises or falls by a standard deviation, across the way to the sun.
+const float SlopeLength = 150.0;
+
 struct Ray {
 
     // From the body's centre: in render-local axes and in the noise's frame.
@@ -255,6 +258,7 @@ vec3 Shade(Ray ray, Air air, CloudBounds bounds, CloudColumn c, CloudSample s, v
     float straight = 0.0;
     float known = 0.0;
     float facing = sunUp;
+    float turned = 0.0;
     int box = min(int(LightLevel(spot.place, footprint)), LightBoxes - 1);
     vec3 q = ray.noiseOrigin + ray.noiseDirection * t;
 
@@ -286,7 +290,16 @@ vec3 Shade(Ray ray, Air air, CloudBounds bounds, CloudColumn c, CloudSample s, v
 
         }
 
-        // How far the side of the cloud here is turned to the sun, from how its outline runs up and towards it.
+        // Billows are turned to the sun where the way there soon leads out of the cloud, and away from it where it leads deeper in.
+        if (i == 0) {
+
+            float leaves = (s.inside - beside.inside) * SlopeLength / at;
+
+            turned = leaves / sqrt(1.0 + leaves * leaves) * (1.0 - alone);
+
+        }
+
+        // From further off the whole side of the cloud is, by how its outline runs up and towards the sun.
         if (i == 0 && alone > 0.0) {
 
             float level = sqrt(max(1.0 - sunUp * sunUp, 1e-4));
@@ -323,7 +336,7 @@ vec3 Shade(Ray ray, Air air, CloudBounds bounds, CloudColumn c, CloudSample s, v
     straight += beyond;
 
     // Lit places stand out and hollows sink from the even light of the volume, by how much more or less cloud lies between them and the sun than it took there to be.
-    float nearer = (0.5 + Diffusion * known) / (0.5 + Diffusion * towards);
+    float nearer = (0.5 + Diffusion * known) / (0.5 + Diffusion * towards) * exp2(1.3 * turned);
     float lit = clamp(glow.sun * facing / max(sunUp, 0.02), 0.0, 0.98);
 
     lit = nearer * lit / (1.0 + (nearer - 1.0) * lit);

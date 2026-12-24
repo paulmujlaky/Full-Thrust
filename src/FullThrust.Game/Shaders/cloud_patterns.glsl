@@ -91,8 +91,8 @@ Origins OriginsAloft(vec3 body) {
 // Smooth waves of the noise pulled about by the winds, in standard deviations.
 float Drawn(Origins from, float tile, float footprint) {
 
-    float first = Waves(textureLod(cloudNoise, from.first.at / tile, CloudLod(footprint * from.first.pinch, tile)).rg);
-    float second = Waves(textureLod(cloudNoise, from.second.at / tile + 0.43, CloudLod(footprint * from.second.pinch, tile)).rg);
+    float first = CrossedWaves(from.first.at / tile, tile, footprint * from.first.pinch);
+    float second = CrossedWaves(from.second.at / tile + 0.43, tile, footprint * from.second.pinch);
 
     return frame.cloudPatterns.y * first + frame.cloudPatterns.z * second;
 

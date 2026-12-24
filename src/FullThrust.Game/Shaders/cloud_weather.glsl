@@ -67,8 +67,8 @@ float AnvilAt(vec3 body, vec3 domain, vec3 shear, float storm, float fibres, flo
 
 }
 
-// A hurricane's own cloud over whatever the maps hold: a clear eye, the ring of storms round it, a dense canopy and rainbands spiralling in at some twelve degrees.
-void ApplyCyclones(vec3 body, float footprint, inout CloudColumn c) {
+// A hurricane's own cloud over whatever the maps hold: a clear eye, the ring of storms round it, a smooth dense canopy frayed by the air that streams out aloft, and rainbands that spiral in, steeper the further out.
+void ApplyCyclones(vec3 body, vec3 domain, float footprint, inout CloudColumn c) {
 
     for (int i = 0; i < 6; i++) {
 
@@ -77,7 +77,7 @@ void ApplyCyclones(vec3 body, float footprint, inout CloudColumn c) {
         vec3 offset = body - centre.xyz;
         float r = length(offset) * frame.cloudWeather.z;
 
-        if (centre.w < 0.12 || r > 1.35 * shape.z) {
+        if (centre.w < 0.12 || r > 1.45 * shape.z) {
 
             continue;
 
@@ -93,39 +93,47 @@ void ApplyCyclones(vec3 body, float footprint, inout CloudColumn c) {
         float eyewall = shape.x * (1.0 + 0.07 * cos(2.0 * angle + shape.y - shape.w * side) + 0.04 * cos(3.0 * angle - 2.0 * shape.y));
 
         // Noise wound up round the eye as the winds wind up the cloud, tighter the further in.
-        float wind = 4.7 * log(max(r / eyewall, 0.2));
+        float outward = log(max(r / eyewall, 0.2));
+        float wind = outward * (5.7 - 0.65 * outward);
         float turned = angle + wind - shape.w * side;
         vec3 wound = vec3(vec2(cos(turned), sin(turned)) * r, shape.y * 90000.0);
-        float streaks = 0.75 * Waves(textureLod(cloudNoise, wound / 420000.0, CloudLod(4.8 * footprint, 420000.0)).rg)
-            + 0.66 * Waves(textureLod(cloudNoise, wound / 110000.0, CloudLod(4.8 * footprint, 110000.0)).rg);
+        float coils = CrossedWaves(wound / 900000.0, 900000.0, 5.0 * footprint);
+        float strands = CrossedWaves(wound / 260000.0, 260000.0, 5.0 * footprint);
+        float cells = WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint).g;
+
+        // Aloft the air streams out, turning the other way, and combs the rim of the canopy into fibres.
+        float reach = mix(0.3, 0.5, strength) * shape.z;
+        float blown = angle - 0.9 * log(max(r / reach, 0.2)) - 0.3 * shape.w * side;
+        float fibres = CrossedWaves(vec3(vec2(cos(blown), sin(blown)) * (0.8 * reach + 0.2 * r), shape.y * 90000.0) / 240000.0, 240000.0, footprint);
 
         // Weak storms have no eye yet.
         float open = smoothstep(0.42, 0.7, strength);
         float arms = cos(turned) + 0.55 * cos(2.0 * angle + 2.0 * wind + shape.y);
-        float canopy = max(mix(0.24, 0.36, strength) * shape.z * (1.0 + 0.16 * cos(angle - shape.y) + 0.15 * arms + 0.07 * streaks), 2.5 * eyewall);
+        float canopy = max(reach * (1.0 + 0.16 * cos(angle - shape.y) + 0.12 * arms), 2.5 * eyewall);
 
-        float dense = clamp((canopy - r) / (0.14 * canopy), -3.0, 2.6);
-        float bands = 0.85 * arms + 0.95 * streaks - mix(0.4, 3.6, smoothstep(0.25, 1.15, r / shape.z));
-        float share = smoothstep(0.12, 0.35, strength) * (1.0 - smoothstep(1.05, 1.35, r / shape.z));
-        float swirl = max(dense, bands) + 0.3 * streaks;
+        float dense = clamp((canopy * (1.0 + 0.1 * fibres) - r) / (0.2 * canopy), -3.0, 2.6);
+        float bands = 0.85 * arms + 0.7 * coils + 0.3 * strands + 0.45 * cells - mix(0.2, 3.4, smoothstep(0.25, 1.25, r / shape.z));
+        float share = smoothstep(0.12, 0.35, strength) * (1.0 - smoothstep(1.1, 1.45, r / shape.z));
+        float inside = smoothstep(-0.5, 1.5, dense);
+        float swirl = max(dense, bands) + 0.25 * strands * (1.0 - inside);
 
-        // The canopy slopes away from the eyewall, rippled by the bands beneath it.
-        float roof = mix(1.03, 0.84, smoothstep(0.0, 1.1, r / canopy)) + 0.03 * streaks + 0.03 * arms;
+        // The canopy slopes away from the eyewall, barely rippled by the bands beneath it.
+        float roof = mix(1.03, 0.86, smoothstep(0.0, 1.1, r / canopy)) + 0.012 * coils + 0.004 * strands;
 
         c.storm = mix(c.storm, max(swirl, NoCloud), share);
         c.anvil = mix(c.anvil, max(swirl, NoCloud), share);
         c.deck = mix(c.deck, max(swirl - 0.6, NoCloud), share);
         c.low = mix(c.low, max(c.low, swirl + 0.4), share);
         c.rain = mix(c.rain, clamp(0.45 * swirl, 0.0, 1.0), share);
-        c.cirrus = max(c.cirrus, share * strength * 0.75 * smoothstep(0.8, 1.05, r / canopy) * (1.0 - smoothstep(1.5, 2.6, r / canopy)));
+        c.cirrus = max(c.cirrus, share * strength * clamp(0.75 + 0.4 * fibres, 0.0, 1.0) * smoothstep(0.8, 1.05, r / canopy) * (1.0 - smoothstep(1.4, 2.4, r / canopy)));
         c.stormTop = mix(c.stormTop, c.stormTop * mix(0.8, 1.02, strength) * roof, share);
-        c.eye = min(c.eye, open > 0.0 ? r - 0.72 * open * eyewall + 1200.0 * streaks : 1e6);
+        c.eye = min(c.eye, open > 0.0 ? r - 0.72 * open * eyewall + 1200.0 * coils : 1e6);
 
         // Low cloud trapped beneath sinking air curls through the calm of the eye.
         float calm = open * (1.0 - smoothstep(0.6, 0.95, r / eyewall));
         float curl = cos(angle - 5.0 * r / eyewall - shape.w * side) + 0.4 * cos(3.0 * angle - 9.0 * r / eyewall + shape.y);
 
-        c.low = mix(c.low, 0.55 + 0.75 * curl + 0.4 * streaks, calm);
+        c.low = mix(c.low, 0.55 + 0.75 * curl + 0.4 * strands, calm);
         c.depth = mix(c.depth, 900.0, calm);
         c.cumuliform = mix(c.cumuliform, 0.3, calm);
         c.rain *= 1.0 - calm;
@@ -135,11 +143,11 @@ void ApplyCyclones(vec3 body, float footprint, inout CloudColumn c) {
 
 }
 
-// The air over a point of the ground; body and domain are its unit directions on the turning body and in the noise, which drifts with the wind.
-CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
+// The air over a point of the ground; body and domain are its unit directions on the turning body and in the noise, which drifts with the wind. spacing is how many metres the readings lie apart.
+CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
 
-    // No finer than readings are apart, or what falls between two would change as the eye moves.
-    footprint = max(footprint, 2400.0);
+    // Coarser than that, or the grid they are read on would show between them.
+    float footprint = max(1.6 * spacing, 2400.0);
 
     vec4 weatherHere = textureLod(weatherMap, body, 0.0);
     vec4 stormHere = textureLod(stormMap, body, 0.0);
@@ -147,7 +155,8 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
     // Winds draw patches of cloud out into streaks and curl them round each other.
     Origins below = OriginsBelow(body);
     float broad = Drawn(below, 700000.0, footprint);
-    float streaks = 0.75 * broad + 0.66 * Drawn(below, 160000.0, footprint);
+    float narrow = Drawn(below, 160000.0, footprint);
+    float streaks = 0.75 * broad + 0.66 * narrow;
 
     // Rising air keeps to rounder shapes, of every size from single showers to fields a few hundred kilometres wide.
     vec2 clusters = WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint);
@@ -165,7 +174,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
     if (weatherHere.r > 0.01) {
 
         float open = clamp(weatherHere.g - 1.0, 0.0, 1.0);
-        float heaps = 0.5 * fields + 0.3 * clusters.g + 0.35 * groups + 0.55 * streaks;
+        float heaps = 0.3 * fields + 0.35 * clusters.g + 0.45 * groups + 0.25 * broad + 0.4 * narrow;
         float sheet = 0.7 * streaks + 0.25 * clusters.r;
 
         if (c.cumuliform < 1.0 || open > 0.0) {
@@ -173,13 +182,14 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
             // Air overturning beneath a lid settles into cells: over cool water a sheet split by thin seams, behind a cold front rings of cumulus round clear middles (Wood and Hartmann 2006).
             float within = WithinCell(domain * ((frame.cloudWeather.z + frame.cloudDrift.z) / CellWidth) + 0.25 * vec3(clusters, broad));
             float soft = footprint / CellWidth;
+            float seen = smoothstep(0.85, 0.3, soft);
 
-            sheet += 0.8 * (smoothstep(0.0, 0.26 + soft, within) - 0.62) / 0.36;
-            heaps = mix(heaps, 1.1 * (0.38 - smoothstep(0.03, 0.36 + soft, within)) / 0.36 + 0.5 * streaks + 0.25 * clusters.r, open);
+            sheet += 0.8 * seen * (smoothstep(0.0, 0.26 + soft, within) - 0.62) / 0.36;
+            heaps = mix(heaps, 1.1 * seen * (0.38 - smoothstep(0.03, 0.36 + soft, within)) / 0.36 + 0.5 * streaks + 0.25 * clusters.r, open);
 
         }
 
-        c.low = Probit(weatherHere.r) * mix(1.27, 1.45, c.cumuliform) + mix(sheet, heaps, c.cumuliform);
+        c.low = Probit(weatherHere.r) * mix(1.27, 1.4, c.cumuliform) + mix(sheet, heaps, c.cumuliform);
 
     }
 
@@ -207,7 +217,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float footprint) {
     c.eye = 1e6;
     c.cirrus = weatherHere.a;
 
-    ApplyCyclones(body, footprint, c);
+    ApplyCyclones(body, domain, footprint, c);
     FindExtent(c);
 
     return c;

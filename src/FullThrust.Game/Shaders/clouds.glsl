@@ -18,8 +18,8 @@ const float ShapeSpread = 0.0466;
 const float CellMean = 0.478;
 const float CellSpread = 0.119;
 
-// Extinction per metre of dense cloud: 0.3 g of water a cubic metre in 8 micron droplets gives 0.056, and of ice crystals a tenth of a millimetre long.
-const float WaterExtinction = 0.05;
+// Extinction per metre of dense cloud: half a gram of water a cubic metre in 9 micron droplets gives 0.083, and of ice crystals a tenth of a millimetre long.
+const float WaterExtinction = 0.085;
 const float IceExtinction = 0.012;
 
 const float NoCloud = -8.0;
@@ -164,10 +164,16 @@ vec2 WideNoise(vec3 domain, float slide, float tile, float footprint) {
 
 }
 
-// Smooth waves of every length from a fifth of a tile down, in standard deviations.
+// Smooth waves of every length from a fifth of a tile down, in standard deviations, at a point given in tiles.
+float CrossedWaves(vec3 p, float tile, float footprint) {
+
+    return 0.8 * Waves(textureLod(cloudNoise, p, CloudLod(footprint, tile)).rg) + 0.6 * Waves(textureLod(cloudNoise, Askew * p * Second + 0.37, CloudLod(footprint, tile / Second)).rg);
+
+}
+
 float WideWaves(vec3 domain, float slide, float tile, float footprint) {
 
-    return Waves(textureLod(cloudNoise, domain * ((frame.cloudWeather.z + slide) / tile), CloudLod(footprint, tile)).rg);
+    return CrossedWaves(domain * ((frame.cloudWeather.z + slide) / tile), tile, footprint);
 
 }
 
@@ -228,7 +234,7 @@ void FindExtent(inout CloudColumn c) {
 // The eyewall leans outward, ever further with height, like the seats of a stadium.
 float EyeWall(CloudColumn c, float height, float z) {
 
-    return (c.eye - height * (0.35 + 0.6 * height / c.stormTop)) / 3200.0 + 0.6 * z;
+    return (c.eye - height * (0.35 + 0.6 * height / c.stormTop)) / 3200.0 + 0.25 * z;
 
 }
 
@@ -294,7 +300,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
     s.potential.x = mix(sheet, heap, c.cumuliform);
     s.steep.x = -mix(112.0 * over, 1.7, c.cumuliform) / c.depth;
-    s.body.x = mix(SheetBody(0.3, 1.8, c.low + 0.65 * n.waves), 1.0, c.cumuliform);
+    s.body.x = mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform);
 
     // The layered deck thins towards its top and its base.
     float thick = max(c.deckTop - c.deckBase, 1.0);
@@ -303,7 +309,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
 
     s.potential.y = c.deck + 0.6 * n.waves - hold * middle * middle * middle * middle;
     s.steep.y = -8.0 * hold * middle * middle * middle / thick;
-    s.body.y = SheetBody(0.08, 2.4, c.deck + 0.6 * n.waves);
+    s.body.y = SheetBody(0.05, 3.2, c.deck + 0.6 * n.waves);
 
     // Thunderstorms: towers off a level base that flare into an anvil where the stratosphere stops them, and burst through it above the strongest updraughts.
     float full = max(c.stormTop - c.base, 1.0);
@@ -320,8 +326,8 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height) {
         float capped = max(rise - burst + 0.03, 0.0);
         float tower = c.storm - 0.45 * rise + mix(0.6 * n.waves, 0.55 * n.heaps + 0.16 * n.lumps, smoothstep(0.02, 0.15, rise));
 
-        // Anvils spread from towers; where there are none, noise alone must not make one.
-        float anvil = c.anvil + 1.55 + (0.38 * n.waves + 0.08 * n.lumps) * smoothstep(-2.3, -0.8, c.anvil);
+        // Anvils spread from towers; where there are none, noise alone must not make one. Their edges are torn, but the thick of them lies smooth.
+        float anvil = c.anvil + 1.55 + (0.38 * n.waves + 0.08 * n.lumps) * smoothstep(-2.3, -0.8, c.anvil) * mix(1.0, 0.25, smoothstep(0.6, 2.4, c.anvil + 1.55));
 
         s.potential.z = min(mix(tower, anvil, spreading) - 26.0 * capped, EyeWall(c, height, n.heaps));
         s.steep.z = (6.0 * spreading * (1.0 - spreading) - (capped > 0.0 ? 26.0 : 0.0)) / full;
@@ -458,12 +464,12 @@ vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
     vec2 sheet = max(c.low + 0.65 * (n.waves + finer), 0.0);
     vec2 roof = c.base + c.depth * mix(0.62 * smoothstep(0.0, 0.4, sheet) + sqrt(sheet / 56.0), heap, c.cumuliform);
 
-    vec2 around = 0.8 * WaterExtinction * mix(SheetBody(0.3, 1.8, c.low + 0.65 * n.waves), 1.0, c.cumuliform) * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
+    vec2 around = 0.8 * WaterExtinction * mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform) * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
 
     float middle = 0.5 * (c.deckBase + c.deckTop);
     vec2 reach = 0.5 * (c.deckTop - c.deckBase) * pow(clamp((c.deck + 0.6 * (n.waves + finer)) / (2.8 + 1.1 * max(c.deck, 0.0)), 0.0, 1.0), vec2(0.25));
 
-    around += DenseExtinction(middle, c.stormTop) * SheetBody(0.08, 2.4, c.deck + 0.6 * n.waves) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
+    around += DenseExtinction(middle, c.stormTop) * SheetBody(0.05, 3.2, c.deck + 0.6 * n.waves) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
 
     if (max(c.storm, c.anvil) > LeastStorm) {
 

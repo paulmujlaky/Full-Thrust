@@ -45,6 +45,9 @@ void main() {
 
     }
 
-    imageStore(cover, texel, vec4(c.low, c.deck, c.storm, c.cirrus));
+    // The eye of a hurricane shows from any distance.
+    float wall = c.eye / 3200.0;
+
+    imageStore(cover, texel, vec4(c.low, min(c.deck, wall), min(c.storm, wall), c.cirrus));
 
 }

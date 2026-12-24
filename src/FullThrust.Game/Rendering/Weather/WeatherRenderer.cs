@@ -228,6 +228,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
             _weather.Probe = state.Probe;
             _weather.StormTime = _stormTimes[frame.FrameIndex];
+            _weather.StormsKnown = true;
             _stormMemory[frame.FrameIndex].AsSpan<TropicalStorm>()[..WeatherSimulation.StormCount].CopyTo(_weather.Storms);
 
         }

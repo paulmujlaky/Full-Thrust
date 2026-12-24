@@ -56,6 +56,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private readonly ComputeKernel _globe;
 
     private CelestialBody? _body;
+    private bool _stormsKnown;
     private int _moves;
     private double2 _eye;
     private int _strip;
@@ -132,7 +133,8 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
 
         }
 
-        var fresh = body != _body;
+        // Hurricanes are heard of a few frames after the rest of the weather, and would come up strip by strip.
+        var fresh = body != _body || _weather.StormsKnown != _stormsKnown;
         var whole = fresh || Grid.Moves != _moves;
         var moved = whole ? 0 : Math.Max(Math.Abs(Grid.Eye.X - _eye.X), Math.Abs(Grid.Eye.Y - _eye.Y));
         var elapsed = Math.Abs(_weather.Elapsed);
@@ -164,6 +166,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
         Barriers.ComputeToShaders(cmd);
 
         _body = body;
+        _stormsKnown = _weather.StormsKnown;
         _moves = Grid.Moves;
         _eye = Grid.Eye;
         _strip = (_strip + 1) % Strips;
