@@ -91,6 +91,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
     private readonly double[] _stormTimes = new double[Renderer.FramesInFlight];
 
     private int _strip;
+    private int _steps;
     private bool _composed;
     private double3 _camera;
 
@@ -164,8 +165,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         frames.WriteImage(GlobalBindings.WeatherMap, _weatherMap.View, _sampler, VkImageLayout.General);
         frames.WriteImage(GlobalBindings.StormMap, _stormMap.View, _sampler, VkImageLayout.General);
 
-        // Shaders read some climate even in a system without weather.
-        frames.WriteImage(GlobalBindings.SurfaceClimate, bodies.Length > 0 ? _planets[bodies[0]].Simulation.Climate.View : _weatherMap.View, _sampler, VkImageLayout.General);
+        BindPlanet(bodies.Length > 0 ? _planets[bodies[0]].Simulation : null);
 
     }
 
@@ -179,13 +179,23 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
-        if (!enabled || _weather.Body is not { } body) {
+        if (enabled) {
+
+            Activate(_weather.Body);
+
+        }
+
+        if (!enabled || _planet is not { } planet) {
 
             uniforms.CloudShell = default;
 
             return;
 
         }
+
+        var body = planet.Simulation.Body;
+
+        _steps = planet.Simulation.StepsTo(_weather.Time, MostSteps);
 
         var toBody = doubleQuat.Conjugate(_weather.Turn);
 
@@ -195,6 +205,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         uniforms.CloudDomain = Quaternion(_weather.CloudDrift * toBody);
         uniforms.CloudDrift = _weather.CloudEvolution();
         uniforms.CloudMotion = new float4(_weather.CloudMotion, 0);
+        uniforms.CloudPatterns = planet.Simulation.Patterns(_weather.Time, _steps);
 
         for (var i = 0; i < WeatherSimulation.StormCount; i++) {
 
@@ -212,8 +223,6 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
     public void Upload(in FrameContext frame) {
 
         ref var state = ref _stateMemory[frame.FrameIndex].AsSpan<WeatherState>()[0];
-
-        Activate(_weather.Body);
 
         if (!double.IsNaN(_stormTimes[frame.FrameIndex])) {
 
@@ -245,7 +254,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
         Barriers.ShadersToCompute(cmd);
 
-        for (var i = 0; i < MostSteps && simulation.Time < _weather.Time; i++) {
+        for (var i = 0; i < _steps; i++) {
 
             simulation.Step(cmd);
 
@@ -315,7 +324,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         if (planet != _planet && planet is not null && _planet is not null) {
 
             _device.WaitIdle();
-            _frames.WriteImage(GlobalBindings.SurfaceClimate, planet.Simulation.Climate.View, _sampler, VkImageLayout.General);
+            BindPlanet(planet.Simulation);
 
         }
 
@@ -344,6 +353,26 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
 
             _composed = false;
             Array.Fill(_stormTimes, double.NaN);
+
+        }
+
+    }
+
+    // Points every shader at what a planet's simulation keeps. They read some climate even in a system without weather.
+    private void BindPlanet(WeatherSimulation? simulation) {
+
+        _frames.WriteImage(GlobalBindings.SurfaceClimate, simulation?.Climate.View ?? _weatherMap.View, _sampler, VkImageLayout.General);
+
+        for (var i = 0; i < WeatherSimulation.PatternCount; i++) {
+
+            // Both states of one pattern, then of the other it takes turns with.
+            var binding = i < 2 ? GlobalBindings.CloudPatterns : GlobalBindings.CloudPatternsAloft;
+
+            for (var state = 0; state < 2; state++) {
+
+                _frames.WriteImage(binding, simulation?.Pattern(state, i).View ?? _weatherMap.View, _sampler, VkImageLayout.General, i % 2 * 2 + state);
+
+            }
 
         }
 

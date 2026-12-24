@@ -98,7 +98,7 @@ public static class Descriptors {
 
     }
 
-    public static unsafe void WriteStorageImage(Device device, VkDescriptorSet set, int binding, VkImageView view) {
+    public static unsafe void WriteStorageImage(Device device, VkDescriptorSet set, int binding, VkImageView view, int element = 0) {
 
         var info = new VkDescriptorImageInfo { ImageView = view, ImageLayout = VkImageLayout.General };
 
@@ -108,6 +108,7 @@ public static class Descriptors {
 
                 DstSet = set,
                 DstBinding = binding,
+                DstArrayElement = element,
                 DescriptorCount = 1,
                 DescriptorType = VkDescriptorType.StorageImage,
                 ImageInfo = &info,

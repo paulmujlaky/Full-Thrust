@@ -73,7 +73,7 @@ float Humidity(vec3 worldPosition) {
 
     vec3 body = QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz);
     vec4 above = textureLod(weatherMap, body, 0.0);
-    float cover = max(above.r * (1.0 - 0.6 * above.g), above.b);
+    float cover = max(above.r * (1.0 - 0.6 * min(above.g, 1.0)), above.b);
     float moisture = textureLod(surfaceClimate, body, 0.0).a;
     float ground = mix(0.24, 0.62, moisture);
     float climate = clamp(ground + 0.34 * sqrt(cover), 0.16, 0.88);

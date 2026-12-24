@@ -141,6 +141,9 @@ public struct FrameUniforms {
     public float4 CloudGridNorth;
     public float4 CloudGridUp;
 
+    // How the patterns winds draw in the clouds are read: see WeatherSimulation.Patterns.
+    public float4 CloudPatterns;
+
 }
 
 [InlineArray(ExhaustSystem.MaxColumnMotions * 4)]
@@ -243,13 +246,20 @@ public static class GlobalBindings {
     public const int CloudLight = 37;
     public const int CloudFlow = 38;
 
+    // How winds have drawn the clouds out, for the lower ones and for the ice aloft: Rendering/Weather/WeatherSimulation.cs, cloud_patterns.glsl.
+    public const int CloudPatterns = 39;
+    public const int CloudPatternsAloft = 40;
+
     // Every binding but the uniform blocks is a combined image sampler; add new ones here and in common.glsl or lighting.glsl.
-    public const int Count = 39;
+    public const int Count = 41;
 
     public static bool IsUniformBlock(int binding) => binding is Frame or Lighting or IrradianceSh;
 
+    // Images under one binding, which only compute shaders read where there is more than one.
+    public static int Elements(int binding) => binding is CloudPatterns or CloudPatternsAloft ? 4 : 1;
+
     // A storage buffer set apart from the images: the weather state of Rendering/Weather/WeatherState.cs and weather.glsl.
-    public const int Weather = 39;
+    public const int Weather = 41;
 
 }
 
@@ -276,13 +286,16 @@ public sealed class FrameResources : IDisposable {
         Span<VkDescriptorSetLayoutBinding> bindings = stackalloc VkDescriptorSetLayoutBinding[GlobalBindings.Count + 1];
 
         var blocks = 0;
+        var images = 0;
 
         for (var i = 0; i < GlobalBindings.Count; i++) {
 
             var block = GlobalBindings.IsUniformBlock(i);
+            var elements = GlobalBindings.Elements(i);
 
-            bindings[i] = Descriptors.Binding(i, block ? VkDescriptorType.UniformBuffer : VkDescriptorType.CombinedImageSampler, AllStages);
+            bindings[i] = Descriptors.Binding(i, block ? VkDescriptorType.UniformBuffer : VkDescriptorType.CombinedImageSampler, elements > 1 ? VkShaderStageFlags.ComputeBit : AllStages, elements);
             blocks += block ? 1 : 0;
+            images += block ? 0 : elements;
 
         }
 
@@ -293,7 +306,7 @@ public sealed class FrameResources : IDisposable {
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = Renderer.FramesInFlight * blocks },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * (GlobalBindings.Count - blocks) },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Renderer.FramesInFlight * images },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
@@ -351,11 +364,11 @@ public sealed class FrameResources : IDisposable {
     }
 
     // Not per frame: call at load or on resize, while no frame that uses the sets is in flight.
-    public void WriteImage(int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal) {
+    public void WriteImage(int binding, VkImageView view, VkSampler sampler, VkImageLayout layout = VkImageLayout.ShaderReadOnlyOptimal, int element = 0) {
 
         foreach (var set in _sets) {
 
-            Descriptors.WriteImage(_device, set, binding, view, sampler, layout);
+            Descriptors.WriteImage(_device, set, binding, view, sampler, layout, element);
 
         }
 

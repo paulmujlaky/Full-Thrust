@@ -6,47 +6,6 @@
 const float EvaporationDays = 2.2;
 const float RainHours = 3.0;
 
-// The moisture a step ago where air now at a point came from, read through a cubic held within the four texels round it. Read straight, fronts blurred away as they travelled; put right afterwards by carrying them back again, as the winds are, their edges grew combs.
-vec4 Carried(vec3 from) {
-
-    int size = textureSize(moisture, 0).x;
-    vec2 uv;
-    int face = CubeFace(from, uv);
-
-    vec2 position = (uv * 0.5 + 0.5) * float(size) - 0.5;
-    vec2 centre = floor(position);
-    vec2 f = position - centre;
-
-    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3 = f * f * (-0.5 + 0.5 * f);
-    vec2 w12 = w1 + w2;
-
-    float texel = 2.0 / float(size);
-    vec2 at0 = (centre - 0.5) * texel - 1.0;
-    vec2 at1 = (centre + 0.5) * texel - 1.0;
-    vec2 at2 = (centre + 1.5) * texel - 1.0;
-    vec2 at3 = (centre + 2.5) * texel - 1.0;
-    vec2 at12 = (centre + 0.5 + w2 / w12) * texel - 1.0;
-
-    vec4 sum = textureLod(moisture, CubeDirection(face, at12), 0.0) * (w12.x * w12.y);
-
-    sum += textureLod(moisture, CubeDirection(face, vec2(at0.x, at12.y)), 0.0) * (w0.x * w12.y);
-    sum += textureLod(moisture, CubeDirection(face, vec2(at3.x, at12.y)), 0.0) * (w3.x * w12.y);
-    sum += textureLod(moisture, CubeDirection(face, vec2(at12.x, at0.y)), 0.0) * (w12.x * w0.y);
-    sum += textureLod(moisture, CubeDirection(face, vec2(at12.x, at3.y)), 0.0) * (w12.x * w3.y);
-    sum /= (w12.x + w0.x + w3.x) * w12.y + w12.x * (w0.y + w3.y);
-
-    vec4 a = textureLod(moisture, CubeDirection(face, at1), 0.0);
-    vec4 b = textureLod(moisture, CubeDirection(face, vec2(at2.x, at1.y)), 0.0);
-    vec4 c = textureLod(moisture, CubeDirection(face, vec2(at1.x, at2.y)), 0.0);
-    vec4 d = textureLod(moisture, CubeDirection(face, at2), 0.0);
-
-    return clamp(sum, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
-
-}
-
 void main() {
 
     ivec3 texel = ivec3(gl_GlobalInvocationID);
@@ -71,10 +30,10 @@ void main() {
     vec3 low = Departure(lowerWind, up, lower, dt);
     vec3 high = Departure(upperWind, up, upper, dt);
 
-    vec4 below = Carried(low);
+    vec4 below = Carried(moisture, low);
     float vapour = below.r;
-    float cloud = Carried(normalize(mix(low, high, 0.4))).g;
-    float ice = Carried(high).b;
+    float cloud = Carried(moisture, normalize(mix(low, high, 0.4))).g;
+    float ice = Carried(moisture, high).b;
 
     vec4 ground = textureLod(surfaceClimate, up, 0.0);
     float upperDepth = textureLod(layerMass, up, 0.0).g;

@@ -99,10 +99,13 @@ void main() {
     float sinking = smoothstep(-0.4e-5, 1.0e-5, spread);
     float lid = max(smoothstep(0.5, 4.0, chill) * (0.4 + 0.6 * sinking), 0.7 * smoothstep(1.0, 7.0, -warming)) * smoothstep(0.35, 0.6, relative);
 
-    float sheet = 0.93 * lid;
-    float trade = 0.07 + 0.2 * smoothstep(0.5, 0.95, relative);
+    // Cool seas lie grey under broken low cloud most of the year, wherever the air is not quite dry.
+    float grey = 0.78 * smoothstep(20.0, 9.0, ground.b) * smoothstep(0.25, 0.75, relative);
+
+    float sheet = max(0.93 * lid, grey);
+    float trade = 0.05 + 0.4 * smoothstep(0.35, 0.95, relative);
     float cold = outbreak * mix(0.35, 0.72, smoothstep(0.5, 0.9, relative));
-    float fair = smoothstep(0.38, 0.95, relative) * (0.04 + 0.4 * heat);
+    float fair = smoothstep(0.32, 0.9, relative) * (0.05 + 0.45 * heat);
     float dull = smoothstep(0.84, 1.0, relative) * (1.0 - 0.6 * heat) * 0.8;
 
     // Whole covers are blended across the shore, so no coast is ringed by a gap.
@@ -110,6 +113,9 @@ void main() {
     float layered = max(sheet * (1.0 - land), dull);
     float low = max(heaped, layered);
     float cumuliform = 1.0 - smoothstep(-0.1, 0.35, layered - heaped);
+
+    // Past the first rows of cloud, air streaming out over warmer water settles into open cells.
+    float open = cumuliform * smoothstep(0.35, 0.85, outbreak);
 
     // Air must rise 125 m for each degree between its temperature and its dew point before it clouds over (Espy).
     float damp = mix(clamp(0.5 + 0.36 * relative, 0.0, 0.97), clamp(0.18 + 0.72 * relative - 0.16 * heat, 0.08, 0.95), land);
@@ -124,7 +130,7 @@ void main() {
 
     float rain = 1.0 - exp(-2.6 * max(wet.a - 0.02, 0.0));
 
-    imageStore(weatherTarget, texel, vec4(clamp(low, 0.0, 0.97), cumuliform, clamp(wet.g * mix(1.0, 0.7, storm), 0.0, 1.0), clamp(wet.b, 0.0, 1.0)));
+    imageStore(weatherTarget, texel, vec4(clamp(low, 0.0, 0.97), cumuliform + open, clamp(wet.g * mix(1.0, 0.7, storm), 0.0, 1.0), clamp(wet.b, 0.0, 1.0)));
     imageStore(stormTarget, texel, vec4(storm, rain, base * 1e-3, depth * 1e-3));
 
 }

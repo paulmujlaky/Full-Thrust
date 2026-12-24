@@ -125,6 +125,9 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 cloudGridNorth;
     vec4 cloudGridUp;
 
+    // The patterns of cloud_patterns.glsl: x share of the second of the two states they are kept in, yz how much of each of a pair shows, w the age of the first as a share of its life.
+    vec4 cloudPatterns;
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;
@@ -135,7 +138,7 @@ layout(set = 0, binding = 5) uniform sampler2D skyViewLut;
 layout(set = 0, binding = 6) uniform sampler2D irradianceLut;
 layout(set = 0, binding = 7) uniform sampler3D aerialPerspective;
 layout(set = 0, binding = 8) uniform sampler3D cloudNoise;
-// Smooth weather on the turning body: r share of sky under low cloud, g how cumuliform it is, b share under layered deck, a cirrus.
+// Smooth weather on the turning body: r share of sky under low cloud, g how cumuliform it is, and past 1 how far it has opened into rings, b share under layered deck, a cirrus.
 layout(set = 0, binding = 11) uniform samplerCube weatherMap;
 layout(set = 0, binding = 9) uniform sampler2D skyShafts;
 layout(set = 0, binding = 10) uniform sampler2DArray cloudShadowMap;

@@ -9,21 +9,19 @@ layout(set = 0, binding = 0) uniform samplerCube surfaceClimate;
 
 layout(set = 0, binding = 1) uniform samplerCube lowerWind;
 layout(set = 0, binding = 2) uniform samplerCube upperWind;
+
+// Metres each layer stands: r lower, g upper; ba what the latest wave step added to them.
 layout(set = 0, binding = 3) uniform samplerCube layerMass;
 
 // r vapour as a share of a saturated column at 28 C, g cloud, b ice aloft, a rain in shares of that column a day.
 layout(set = 0, binding = 4) uniform samplerCube moisture;
 
-layout(set = 0, binding = 5) uniform samplerCube lowerGuess;
-layout(set = 0, binding = 6) uniform samplerCube upperGuess;
-layout(set = 0, binding = 7) uniform samplerCube massGuess;
+layout(set = 0, binding = 5, rgba32f) uniform image2DArray lowerTarget;
+layout(set = 0, binding = 6, rgba32f) uniform image2DArray upperTarget;
+layout(set = 0, binding = 7, rgba32f) uniform image2DArray massTarget;
+layout(set = 0, binding = 8, rgba16f) uniform image2DArray moistureTarget;
 
-layout(set = 0, binding = 8, rgba32f) uniform image2DArray lowerTarget;
-layout(set = 0, binding = 9, rgba32f) uniform image2DArray upperTarget;
-layout(set = 0, binding = 10, rg32f) uniform image2DArray massTarget;
-layout(set = 0, binding = 11, rgba16f) uniform image2DArray moistureTarget;
-
-layout(std430, set = 0, binding = 12) buffer Storms {
+layout(std430, set = 0, binding = 9) buffer Storms {
 
     TropicalStorm storms[];
 
@@ -72,6 +70,47 @@ vec3 Departure(samplerCube wind, vec3 up, vec3 v, float seconds) {
     vec3 middle = textureLod(wind, normalize(up - v * (0.5 * turn)), 0.0).xyz;
 
     return normalize(up - Transport(middle, normalize(up - v * (0.5 * turn)), up) * turn);
+
+}
+
+// What a field held a step ago where air now at a point came from, read through a cubic held within the four texels round it. Read straight, fronts blurred away as they travelled; put right afterwards by carrying them back again, their edges grew combs and the corners of the cube shook.
+vec4 Carried(samplerCube field, vec3 from) {
+
+    int size = textureSize(field, 0).x;
+    vec2 uv;
+    int face = CubeFace(from, uv);
+
+    vec2 position = (uv * 0.5 + 0.5) * float(size) - 0.5;
+    vec2 centre = floor(position);
+    vec2 f = position - centre;
+
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+
+    float texel = 2.0 / float(size);
+    vec2 at0 = (centre - 0.5) * texel - 1.0;
+    vec2 at1 = (centre + 0.5) * texel - 1.0;
+    vec2 at2 = (centre + 1.5) * texel - 1.0;
+    vec2 at3 = (centre + 2.5) * texel - 1.0;
+    vec2 at12 = (centre + 0.5 + w2 / w12) * texel - 1.0;
+
+    vec4 sum = textureLod(field, CubeDirection(face, at12), 0.0) * (w12.x * w12.y);
+
+    sum += textureLod(field, CubeDirection(face, vec2(at0.x, at12.y)), 0.0) * (w0.x * w12.y);
+    sum += textureLod(field, CubeDirection(face, vec2(at3.x, at12.y)), 0.0) * (w3.x * w12.y);
+    sum += textureLod(field, CubeDirection(face, vec2(at12.x, at0.y)), 0.0) * (w12.x * w0.y);
+    sum += textureLod(field, CubeDirection(face, vec2(at12.x, at3.y)), 0.0) * (w12.x * w3.y);
+    sum /= (w12.x + w0.x + w3.x) * w12.y + w12.x * (w0.y + w3.y);
+
+    vec4 a = textureLod(field, CubeDirection(face, at1), 0.0);
+    vec4 b = textureLod(field, CubeDirection(face, vec2(at2.x, at1.y)), 0.0);
+    vec4 c = textureLod(field, CubeDirection(face, vec2(at1.x, at2.y)), 0.0);
+    vec4 d = textureLod(field, CubeDirection(face, at2), 0.0);
+
+    return clamp(sum, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
 
 }
 
