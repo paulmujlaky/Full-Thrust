@@ -325,7 +325,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
         float dense = DenseExtinction(high, c.stormTop) * width;
         // The column is the same a short way off.
         CloudColumn over = at < 0.25 * ColumnSpacing ? c : ReadColumn(SpotAt(there, blur), bounds.stormy);
-        CloudSample beside = CloudAt(over, q + ray.noiseKey * at, high, 0.0, blur, i == 0);
+        CloudSample beside = CloudAt(over, q + ray.noiseKey * at, high, 0.5 * blur, 0.0, blur, i == 0);
 
         // What is too fine to be seen is met by the side the eye looks at.
         float seen = beside.filled * smoothstep(0.2, 1.0, at / max(footprint, 1.0));
@@ -342,7 +342,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
         // Further off, what would be met if the cloud here went on just as it is.
         if (alone > 0.0) {
 
-            known += SpreadDepth(FilledBy(ShapeAt(c, noise, high, 0.0), 0.0, high) * smoothstep(0.2, 1.0, at / footprint), dense) * alone;
+            known += SpreadDepth(FillingOf(c, ShapeAt(c, noise, high, 0.0), 0.0, high).share * smoothstep(0.2, 1.0, at / footprint), dense) * alone;
 
         }
 
@@ -511,8 +511,8 @@ void PassSheet(inout Seen seen, float t) {
 
 }
 
-// Takes in a stretch of the ray whose extinction changes evenly from one end to the other, and returns the share of the light that comes from it.
-float Gather(inout Seen seen, float from, float to, float depth) {
+// Takes in a stretch of the ray whose extinction changes evenly from one end to the other, of which a share gets through clear, and returns the share of the light that comes from it.
+float Gather(inout Seen seen, float from, float to, float depth, float clear) {
 
     PassSheet(seen, to);
 
@@ -522,11 +522,10 @@ float Gather(inout Seen seen, float from, float to, float depth) {
 
     }
 
-    float clear = exp(-depth);
     float share = seen.transmittance * (1.0 - clear);
 
     // How much the far end counts for against the near one, behind what lies before it.
-    float later = depth > 0.02 ? 1.0 / depth - clear / (1.0 - clear) : 0.5;
+    float later = depth > 0.02 ? 1.0 / depth - 1.0 / (exp(depth) - 1.0) : 0.5;
 
     seen.middle += share * mix(from, to, later);
     seen.weight += share;
@@ -639,6 +638,8 @@ void main() {
 
     Seen seen = Seen(1.0, 0.0, 0.0, 1e9, sheet.distance, sheet.clear, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
+    bool grounded = dot(ray.origin, direction) < 0.0 && length(cross(ray.origin, direction)) < sea;
+
     Way way = WayOf(imageLoad(scouted, texel / ScoutSpan));
     float marked = ShareMarked(way);
 
@@ -658,6 +659,11 @@ void main() {
     float extinction = 0.0;
     float stride = 0.0;
     bool fresh = true;
+
+    // How much of that cloud there has been so far, how far it went on above and below the ray, and what gets through it.
+    float crossed = 0.0;
+    vec2 reach = vec2(-1.0);
+    float through = 1.0;
 
     int most = int(pc.march.y);
 
@@ -692,7 +698,10 @@ void main() {
 
         ColumnSpot spot = SpotAt(ray.origin + direction * t, footprint);
         CloudColumn c = ReadColumn(spot, bounds.stormy);
-        CloudSample s = CloudAt(c, q, height.x, height.y, footprint, true);
+
+        // A ray that ends in the ground never sees what would lie below.
+        float blur = min(BlurOf(footprint, height.y), grounded ? max(c.base, 0.0) : 1e9);
+        CloudSample s = CloudAt(c, q, height.x, blur, height.y, footprint, true);
         float pace = PaceAt(t, end, marked, 0.8 * float(most) - float(taken));
         float least = max(LeastStep(ray, t, height.y), 0.5 * pace);
 
@@ -700,7 +709,17 @@ void main() {
 
             s.extinction *= s.extinction > 0.0 ? ClearedAt(ray, t) : 1.0;
 
-            Gather(seen, before, t, 0.5 * (extinction + s.extinction) * (t - before));
+            float depth = 0.5 * (extinction + s.extinction) * (t - before);
+
+            crossed += depth;
+            reach = max(reach, s.reach);
+
+            // Where the ray only grazes a cloud, a part of it meets all there is, and the rest passes over it or below.
+            float met = clamp(0.5 * (min(reach.x, 1.0) + min(reach.y, 1.0)), 0.02, 1.0);
+            float left = 1.0 - met * (1.0 - exp(-crossed / met));
+
+            Gather(seen, before, t, depth / met, min(left / through, 1.0));
+            through = left;
 
             if (s.extinction > 0.0 && placeCount < MostPlaces && (fresh || seen.depth > PlaceDepth && seen.transmittance > 0.12)) {
 
@@ -753,6 +772,9 @@ void main() {
                 before = mix(outer.x, inner.x, share);
                 extinction = 0.0;
                 fresh = true;
+                crossed = 0.0;
+                reach = vec2(-1.0);
+                through = 1.0;
                 stride = min(max(6.0, 0.4 * footprint), 60.0 / max(abs(height.y), 0.02));
                 t = before + stride;
 
@@ -768,7 +790,8 @@ void main() {
         if (falling + rain > 0.0) {
 
             float middle = 0.5 * (outer.x + t);
-            float share = Gather(seen, outer.x, t, 0.5 * (falling + rain) * (t - outer.x));
+            float depth = 0.5 * (falling + rain) * (t - outer.x);
+            float share = Gather(seen, outer.x, t, depth, exp(-depth));
 
             seen.rain += share;
             seen.rainMiddle += share * middle;

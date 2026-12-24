@@ -29,6 +29,9 @@ const float IceExtinction = 0.012;
 
 const float NoCloud = -8.0;
 
+// What a ray takes for its width, in halves of a texel of the resolved image.
+const float RayWidth = 1.3;
+
 // Potentials below which a layer is not worth looking for.
 const float LeastLow = -2.6;
 const float LeastDeck = -1.8;
@@ -103,7 +106,7 @@ struct CloudShape {
     vec3 steep;
     vec3 rise;
 
-    // By how much outlines are smeared where the noise is too fine to be seen, and on top of that where the height is.
+    // By how much outlines are smeared where the noise is too fine to be seen, and how much further within them the best of the heights that a ray stands for lies.
     vec3 width;
     vec3 smear;
 
@@ -112,9 +115,20 @@ struct CloudShape {
 
     float ice;
 
-    // Metres above sea level of the level base of whichever layer is here, and how far to either side of it that is blurred.
+    // Metres above sea level of the level base of whichever layer is here, and how far up and down one ray stands for.
     float bed;
     float blur;
+
+};
+
+// What clouds make of the air at a point.
+struct Filling {
+
+    // Share of it that they fill as densely as cloud can, on the whole of what a ray stands for.
+    float share;
+
+    // How far they go on above and below, in half widths of the ray: from 1 on all of it meets them there, at -1 none.
+    vec2 reach;
 
 };
 
@@ -129,6 +143,9 @@ struct CloudSample {
     // What a straight ray meets a metre, on the whole, and the share of the air the cloud fills where it is too fine to be seen.
     float extinction;
     float filled;
+
+    // How far the cloud goes on above and below, as in Filling.
+    vec2 reach;
 
     // How far billows stand out of the cloud here, or are sunk between others.
     float relief;
@@ -312,10 +329,10 @@ float MergedAt(CloudColumn c) {
 
 }
 
-// Metres to either side that one ray stands for in height. Far off, a layer of cloud seen edge on is thinner than a ray is wide, and would break up into dots.
+// Metres up and down that one ray stands for: half a texel where it runs level, for far off a layer of cloud seen edge on is thinner than that and would break up into dots. Steep rays pass through any layer whole.
 float BlurOf(float footprint, float climb) {
 
-    return 0.5 * footprint * sqrt(max(1.0 - climb * climb, 0.0));
+    return footprint / RayWidth * smoothstep(0.3, 0.05, abs(climb));
 
 }
 
@@ -368,6 +385,20 @@ CloudNoise NoiseAt(vec3 q, float footprint) {
 
 }
 
+// How much a deck loses from its middle to its top or its base.
+float DeckHold(CloudColumn c) {
+
+    return 2.8 + 1.1 * max(c.deck, 0.0);
+
+}
+
+// The height at which the stratosphere stops a storm, in shares of the way from its base to the tropopause: the strongest updraughts burst through that.
+float StormCap(CloudColumn c) {
+
+    return 0.97 + 0.1 * clamp(c.storm - 0.6, 0.0, 1.0);
+
+}
+
 // Clouds of a column at a height above sea level, blurred over some way up and down.
 CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
 
@@ -394,13 +425,21 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
     s.rise = vec3(mix(NoiseRise, mix(LumpRise, NoiseRise, large) + merged / (MergedUpTo * c.depth), c.cumuliform), NoiseRise, NoiseRise);
     s.body.x = mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform);
 
+    float lower = max(over - blur / c.depth, 0.0);
+
+    s.smear.x = mix(56.0 * (over * over - lower * lower), tapering * clamp(y, 0.0, blur / c.depth), c.cumuliform);
+
     // The layered deck thins towards its top and its base.
     float thick = max(c.deckTop - c.deckBase, 1.0);
     float middle = 2.0 * (height - c.deckBase) / thick - 1.0;
-    float hold = 2.8 + 1.1 * max(c.deck, 0.0);
+    float hold = DeckHold(c);
+
+    float inner = max(abs(middle) - 2.0 * blur / thick, 0.0);
+    float edge = hold * middle * middle * middle * middle;
 
     s.crest.y = c.deck + DeckGrain * n.waves;
-    s.potential.y = s.crest.y - hold * middle * middle * middle * middle;
+    s.potential.y = s.crest.y - edge;
+    s.smear.y = edge - hold * inner * inner * inner * inner;
     s.steep.y = -8.0 * hold * middle * middle * middle / thick;
     s.body.y = SheetBody(0.05, 3.2, s.crest.y);
 
@@ -412,12 +451,12 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
     s.potential.z = NoCloud;
     s.crest.z = NoCloud;
     s.steep.z = 0.0;
+    s.smear.z = 0.0;
     s.body.z = 1.0;
 
     if (max(c.storm, c.anvil) > LeastStorm) {
 
-        float burst = 1.0 + 0.1 * clamp(c.storm - 0.6, 0.0, 1.0);
-        float capped = max(rise - burst + 0.03, 0.0);
+        float capped = max(rise - StormCap(c), 0.0);
 
         // Towers stand on what lies below them, so the noise only shapes their sides: were it to count for more, bits of cloud would hang about them.
         float tower = TowerSteepness * (c.storm - 0.45 * rise) + mix(0.6 * n.waves, 0.4 * n.heaps + 0.15 * n.lumps, smoothstep(0.02, 0.15, rise));
@@ -428,6 +467,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
         s.potential.z = min(mix(tower, anvil, spreading) - 26.0 * capped, EyeWall(c, height, n.heaps));
         s.crest.z = max(TowerSteepness * c.storm + max(0.6 * n.waves, 0.4 * n.heaps + 0.15 * n.lumps), anvil);
         s.steep.z = (6.0 * spreading * (1.0 - spreading) - (capped > 0.0 ? 26.0 : 0.0)) / full;
+        s.smear.z = 6.0 * spreading * (1.0 - spreading) * blur / full + 26.0 * min(capped, blur / full);
         s.body.z = mix(1.0, SheetBody(0.12, 1.6, anvil), spreading);
 
     }
@@ -441,25 +481,51 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
     // Rising air clouds over at one height, so whatever lies above, the base is level.
     s.bed = !towers && s.potential.y > s.potential.x ? c.deckBase : c.base;
 
-    // Each layer loses as much to the mips as the noise counts for in it, and to height by how steep it is near its outline: further out sheets fall away ever faster.
-    float edge = min(abs(middle), 0.85);
-    vec3 skin = vec3(mix(112.0 * min(over, 0.2), tapering, c.cumuliform) / c.depth, 8.0 * hold * edge * edge * edge / thick, abs(s.steep.z));
-
+    // Each layer loses as much to the mips as the noise counts for in it.
     s.width = mix(0.13, 0.6, s.ice) + n.lost * vec3(mix(0.65, mix(1.7, 1.0, large), c.cumuliform), DeckGrain, mix(0.6, 0.35, spreading));
-    s.smear = blur * skin;
     s.blur = blur;
 
     return s;
 
 }
 
-// Share of the air a shape fills as densely as cloud can; grown is how far billows push its outline out. However much its height is smeared, a layer fills no more than where it is thickest, or the thin ones would show far off where there are none.
-float FilledBy(CloudShape s, float grown, float height) {
+// What a shape fills; grown is how far billows push its outline out. Where a ray only grazes a layer, no more of it is filled than lies between the layer's top and its base.
+Filling FillingOf(CloudColumn c, CloudShape s, float grown, float height) {
 
-    vec3 wide = s.width + s.smear;
-    vec3 share = s.body * min(smoothstep(vec3(0.0), 2.0 * wide, s.potential + grown + wide), smoothstep(vec3(0.0), 2.0 * s.width, s.crest + grown + s.width));
+    vec3 share = s.body * smoothstep(vec3(0.0), 2.0 * s.width, min(s.potential + s.smear, s.crest) + grown + s.width);
 
-    return max(share.x, max(share.y, share.z)) * smoothstep(-25.0 - s.blur, 60.0 + s.blur, height - s.bed);
+    Filling filling;
+
+    filling.reach = vec2(1.0);
+
+    if (s.blur > 0.0) {
+
+        // Where each layer ends goes by how it falls away with height, and so does how many metres a standard deviation more would raise that by.
+        float brim = max(sqrt(max(s.crest.x + s.width.x, 0.0) / 56.0), 0.03);
+        float sheet = c.depth * (0.62 + brim) + c.base - height;
+        float heap = 1.0 / max(-s.steep.x, 0.5 / c.depth);
+
+        float held = max(s.crest.y + s.width.y, 0.05);
+        float extent = 0.5 * (c.deckTop - c.deckBase) * sqrt(sqrt(held / DeckHold(c)));
+        float middle = height - 0.5 * (c.deckBase + c.deckTop);
+
+        float full = max(c.stormTop - c.base, 1.0);
+        float cap = max(StormCap(c) * full + c.base - height, 0.0);
+
+        vec3 lift = vec3(mix(c.depth / (112.0 * brim), heap, c.cumuliform), 0.25 * extent / held, full / 26.0);
+        vec3 above = vec3(mix(sheet, (s.potential.x + s.width.x) * heap, c.cumuliform), extent - middle, cap + (s.potential.z + s.width.z) * lift.z) + grown * lift;
+        vec3 beneath = vec3(height - c.base, extent + middle, height - c.base);
+
+        above /= s.blur;
+        beneath /= s.blur;
+        share *= clamp(0.5 * (clamp(above, -1.0, 1.0) + clamp(beneath, -1.0, 1.0)), 0.0, 1.0);
+        filling.reach = share.z >= max(share.x, share.y) ? vec2(above.z, beneath.z) : share.y > share.x ? vec2(above.y, beneath.y) : vec2(above.x, beneath.x);
+
+    }
+
+    filling.share = max(share.x, max(share.y, share.z)) * smoothstep(-25.0, 60.0, height + s.blur - s.bed);
+
+    return filling;
 
 }
 
@@ -494,13 +560,13 @@ float SteepestOf(CloudShape s) {
 
 }
 
-// Cloud at a height above sea level in a column; climb is how steeply the ray through it rises. billows of false leaves the finest shapes out.
-CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float footprint, bool billows) {
+// Cloud at a height above sea level in a column, over blur metres up and down; climb is how steeply the ray through it rises. billows of false leaves the finest shapes out.
+CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb, float footprint, bool billows) {
 
     CloudSample s;
 
     s.noise = NoiseAt(q, footprint);
-    s.shape = ShapeAt(c, s.noise, height, BlurOf(footprint, climb));
+    s.shape = ShapeAt(c, s.noise, height, blur);
     s.relief = 0.0;
 
     float low = s.shape.potential.x;
@@ -555,6 +621,7 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float foot
     s.room = max(room, RoomBelow(c, height + s.shape.blur, climb));
     s.extinction = 0.0;
     s.filled = 0.0;
+    s.reach = vec2(-1.0);
 
     if (s.inside <= 0.0) {
 
@@ -562,7 +629,10 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float climb, float foot
 
     }
 
-    s.filled = FilledBy(s.shape, s.relief, height);
+    Filling filling = FillingOf(c, s.shape, s.relief, height);
+
+    s.filled = filling.share;
+    s.reach = filling.reach;
 
     // Rising air condenses more water the higher it gets above its base.
     float extinction = mix(WaterExtinction * mix(0.45, 1.15, clamp((height - c.base) / c.depth * 1.3, 0.0, 1.0)), IceExtinction, ice);
@@ -592,7 +662,7 @@ vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
     vec2 around = 0.8 * WaterExtinction * mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform) * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
 
     float middle = 0.5 * (c.deckBase + c.deckTop);
-    vec2 reach = 0.5 * (c.deckTop - c.deckBase) * pow(clamp((c.deck + DeckGrain * (n.waves + finer)) / (2.8 + 1.1 * max(c.deck, 0.0)), 0.0, 1.0), vec2(0.25));
+    vec2 reach = 0.5 * (c.deckTop - c.deckBase) * pow(clamp((c.deck + DeckGrain * (n.waves + finer)) / DeckHold(c), 0.0, 1.0), vec2(0.25));
 
     around += DenseExtinction(middle, c.stormTop) * SheetBody(0.05, 3.2, c.deck + DeckGrain * n.waves) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
 

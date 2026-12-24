@@ -10,6 +10,10 @@ const int AnvilSteps = 5;
 // Metres they mostly get in that time.
 const float AnvilDrift = 100000.0;
 
+// Shares of the sky the weather maps may leave out. Whatever they hold less of has to have thinned out to nothing by then, or it would break off with the maps' own texels for an edge.
+const float LeastCover = 0.001;
+const float LeastStorms = 0.002;
+
 // How far a point stands from the walls between cells scattered evenly through space, as a share of their width: 0 on a wall, 0.4 in the middle of most.
 float WithinCell(vec3 p) {
 
@@ -38,7 +42,7 @@ float StormAt(vec3 body, vec3 domain, float footprint) {
 
     float storms = textureLod(stormMap, body, 0.0).r;
 
-    if (storms <= 0.02) {
+    if (storms <= LeastStorms) {
 
         return NoCloud;
 
@@ -46,7 +50,7 @@ float StormAt(vec3 body, vec3 domain, float footprint) {
 
     float clusters = 0.6 * WideWaves(domain, frame.cloudDrift.w, FieldTile, footprint) + 0.55 * WideWaves(domain, frame.cloudDrift.w, 0.6 * StormTile, footprint) + 0.35 * WideNoise(domain, frame.cloudDrift.w, StormTile, footprint).g + 0.45 * WideNoise(domain, frame.cloudDrift.z, ClusterTile, footprint).g;
 
-    return clusters - mix(4.4, 1.55, sqrt(storms));
+    return clusters - mix(4.4, 1.55, sqrt(storms)) - 3.0 * smoothstep(0.03, LeastStorms, storms);
 
 }
 
@@ -65,7 +69,7 @@ bool StormsNear(vec3 body, float here) {
 
     }
 
-    return storms > 0.02;
+    return storms > LeastStorms;
 
 }
 
@@ -174,8 +178,9 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     // Coarser than that, or the grid they are read on would show between them.
     float footprint = max(1.6 * spacing, 2400.0);
 
-    vec4 weatherHere = textureLod(weatherMap, body, 0.0);
-    vec4 stormHere = textureLod(stormMap, body, 0.0);
+    Spline spline = SplineAt(body, textureSize(weatherMap, 0).x);
+    vec4 weatherHere = Smoothed(weatherMap, spline);
+    vec4 stormHere = Smoothed(stormMap, spline);
 
     // Winds draw patches of cloud out into streaks and curl them round each other.
     Origins below = OriginsBelow(body);
@@ -202,7 +207,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     c.low = NoCloud;
 
     // Each pattern takes nothing from the share of sky under cloud: that share is what the noise as a whole must come out at.
-    if (weatherHere.r > 0.01) {
+    if (weatherHere.r > LeastCover) {
 
         float open = clamp(weatherHere.g - 1.0, 0.0, 1.0);
         float heaps = 1.2 * systems + 0.5 * fields + 0.4 * clusters.g + 0.7 * groups + 0.6 * broad + 0.8 * narrow;
@@ -229,7 +234,7 @@ CloudColumn ColumnAt(vec3 body, vec3 domain, float spacing) {
     }
 
     // The deck keeps some of its texture where the sky is quite covered.
-    c.deck = weatherHere.b > 0.02 ? Probit(min(weatherHere.b, 0.965)) * 1.2 + 0.6 * systems + 0.92 * streaks + 0.15 * clusters.r : NoCloud;
+    c.deck = weatherHere.b > LeastCover ? Probit(min(weatherHere.b, 0.965)) * 1.2 + 0.6 * systems + 0.92 * streaks + 0.15 * clusters.r : NoCloud;
     c.rain = stormHere.g * smoothstep(-0.8, 0.9, c.deck);
     c.stormTop = TropopauseHeight(body.y);
     c.storm = StormAt(body, domain, footprint);

@@ -41,10 +41,10 @@ vec3 RayDirection(vec2 pixel) {
 
 }
 
-// Metres across what a ray stands for at one metre: a little more than one texel of the resolved image, so that neighbours blend.
+// Metres across what a ray takes in at one metre: rather less than a texel of the resolved image, for what is finer still shows as it is resolved.
 float RaySpread() {
 
-    return 1.3 * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
+    return RayWidth * VolumeScale() / (abs(frame.projection[1][1]) * frame.viewport.y);
 
 }
 

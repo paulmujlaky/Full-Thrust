@@ -35,7 +35,7 @@ void main() {
     // Smooth enough that no voxel shows between its neighbours.
     CloudColumn c = ReadColumn(SpotAt(p, 2.0 * spacing), true);
 
-    CloudSample s = CloudAt(c, QuaternionRotate(frame.cloudDomain, p), height, 0.0, 2.0 * spacing, false);
+    CloudSample s = CloudAt(c, QuaternionRotate(frame.cloudDomain, p), height, spacing, 0.0, 2.0 * spacing, false);
 
     imageStore(extinctionTarget, texel + ivec3(0, 0, box * int(LightSlices)), vec4(s.extinction, s.filled, 0.0, 0.0));
 

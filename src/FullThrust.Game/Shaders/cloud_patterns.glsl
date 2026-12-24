@@ -17,10 +17,18 @@ struct Origin {
 
 };
 
-// Through a cubic, for in the kinks of a straight blend every streak would bend at once.
-Origin OriginAt(samplerCube before, samplerCube after, vec3 body) {
+// Where to read a cube map for a smooth blend of its texels: a B-spline made of four straight readings. In the kinks of a straight blend every streak would bend at once, and the edges of what the map holds would run in steps.
+struct Spline {
 
-    int size = textureSize(before, 0).x;
+    vec3 points[4];
+
+    // Share of the points that lie further along the face, one way and the other.
+    vec2 far;
+
+};
+
+Spline SplineAt(vec3 body, int size) {
+
     vec2 uv;
     int face = CubeFace(body, uv);
 
@@ -29,7 +37,6 @@ Origin OriginAt(samplerCube before, samplerCube after, vec3 body) {
     vec2 f = place - cell;
     vec2 g = 1.0 - f;
 
-    // A B-spline made of four straight readings.
     vec2 w0 = g * g * g / 6.0;
     vec2 w1 = (4.0 + f * f * (3.0 * f - 6.0)) / 6.0;
     vec2 w3 = f * f * f / 6.0;
@@ -40,7 +47,24 @@ Origin OriginAt(samplerCube before, samplerCube after, vec3 body) {
     vec2 a = (cell - 0.5 + w1 / near) * texel - 1.0;
     vec2 b = (cell + 1.5 + w3 / far) * texel - 1.0;
 
-    vec3 points[4] = vec3[4](CubeDirection(face, a), CubeDirection(face, vec2(b.x, a.y)), CubeDirection(face, vec2(a.x, b.y)), CubeDirection(face, b));
+    return Spline(vec3[4](CubeDirection(face, a), CubeDirection(face, vec2(b.x, a.y)), CubeDirection(face, vec2(a.x, b.y)), CubeDirection(face, b)), far);
+
+}
+
+vec4 Smoothed(samplerCube map, Spline spline) {
+
+    vec4 near = mix(textureLod(map, spline.points[0], 0.0), textureLod(map, spline.points[1], 0.0), spline.far.x);
+    vec4 far = mix(textureLod(map, spline.points[2], 0.0), textureLod(map, spline.points[3], 0.0), spline.far.x);
+
+    return mix(near, far, spline.far.y);
+
+}
+
+Origin OriginAt(samplerCube before, samplerCube after, vec3 body) {
+
+    Spline spline = SplineAt(body, textureSize(before, 0).x);
+    vec3 points[4] = spline.points;
+    vec2 far = spline.far;
     vec3 origins[4];
 
     for (int i = 0; i < 4; i++) {

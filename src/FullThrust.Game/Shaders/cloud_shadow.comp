@@ -89,7 +89,8 @@ void main() {
         }
 
         CloudColumn c = ReadColumn(spot, bounds.stormy);
-        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, 0.0, max(1.5 * footprint, 0.3 * (high - low)), false);
+        float blur = max(1.5 * footprint, 0.3 * (high - low));
+        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, 0.5 * blur, 0.0, blur, false);
         float step = s.extinction * (high - low);
 
         if (step > 0.002) {
