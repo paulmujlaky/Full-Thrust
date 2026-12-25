@@ -71,7 +71,9 @@ public sealed partial class ExhaustSystem {
 
         // Seen from the side, how much of the sun's light it sends on against what the exposure shows.
         var level = ice / (2 * width) * light.SunIlluminance.Y * HazePhase * light.Exposure;
-        var shown = Math.Clamp((level - HazeSeen) / (HazeClear - HazeSeen), 0, 1) * open;
+        // From within it is only a veil over everything, and a dear one.
+        var apart = Math.Clamp(((column.Exit - cameraPosition).Length() / width - 0.7) / 0.9, 0, 1);
+        var shown = Math.Clamp((level - HazeSeen) / (HazeClear - HazeSeen), 0, 1) * open * apart;
 
         if (shown <= 0) {
 

@@ -73,8 +73,10 @@ public sealed partial class ExhaustSystem {
     private const float CollectiveCell = 2.2f;
     private const float SingleCell = 0.55f;
 
-    // Cosine of the angle between swinging and fixed bells up to which they feed one column.
+    // Cosine of the angle between swinging and fixed bells up to which they feed one column, or one fan where the air is this thin.
     private const double OneColumn = 0.99996;
+    private const double OneFan = 0.9994;
+    private const double OneFanThinning = 0.7;
 
     // Length of an ignition or cutoff flash in exit radii, and its light next to a full burn's.
     private const float TransientReach = 16;
@@ -823,7 +825,12 @@ public sealed partial class ExhaustSystem {
             var still = Measure(members[..fixedCount]);
             var swinging = Measure(members[fixedCount..memberCount]);
 
-            if (_engines[still.Dominant].Effect == _engines[swinging.Dominant].Effect && double3.Dot(still.Axis, swinging.Axis) > OneColumn) {
+            // High up all jets open into one wide fan, whatever bells they left by.
+            ref readonly var main = ref _engines[column.Dominant];
+            var fan = main.Slot.Engine.Thinning(ResolveAmbientPressure(main.Vessel), column.Throttle) > OneFanThinning;
+            var alike = fan || _engines[still.Dominant].Effect == _engines[swinging.Dominant].Effect;
+
+            if (alike && double3.Dot(still.Axis, swinging.Axis) > (fan ? OneFan : OneColumn)) {
 
                 EmitCluster(members[..memberCount], column, column, true, universalTime, cameraPosition, cameraFovYRad);
 
