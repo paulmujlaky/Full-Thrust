@@ -67,7 +67,7 @@ public sealed partial class PuffSystem {
 
                     Add(FromPort(vessel, port, Range(16, 52), 0.34) with {
 
-                        Radius = (float)(0.012 + 0.03 * Math.Pow(_random.NextDouble(), 4)),
+                        Radius = (float)(0.018 + 0.04 * Math.Pow(_random.NextDouble(), 4)),
                         Weight = 1,
                         Life = (float)Range(2.2, 4.5),
                         Opacity = 1,
@@ -129,7 +129,7 @@ public sealed partial class PuffSystem {
             }
 
             _crystalCount++;
-            puff.Albedo = Ice * (0.25f + 180 * MathF.Pow(MathF.Abs(MathF.Sin(puff.Age * puff.Spin + puff.Seed * 40)), 60));
+            puff.Albedo = Ice * (0.25f + 700 * MathF.Pow(MathF.Abs(MathF.Sin(puff.Age * puff.Spin + puff.Seed * 40)), 60));
 
         }
 
