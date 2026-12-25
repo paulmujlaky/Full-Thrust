@@ -117,12 +117,12 @@
         {
           "id": "gridfin-rudder", "model": "vehicles/starship-v3/gridfin.glb", "count": 1, "ringRadius": 4.465, "phaseDeg": 0, "y": 65.366,
           "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20 } ],
-          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "slope": 4, "drag": 0.5 }
+          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "tips": [[3.75, 0, -1.7], [3.75, 0, 1.7]], "slope": 4, "drag": 0.5 }
         },
         {
           "id": "gridfin-side", "model": "vehicles/starship-v3/gridfin.glb", "count": 2, "ringRadius": 4.465, "phaseDeg": 90, "y": 65.366,
           "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20 } ],
-          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "slope": 4, "drag": 0.5 }
+          "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "tips": [[3.75, 0, -1.7], [3.75, 0, 1.7]], "slope": 4, "drag": 0.5 }
         }
       ]
     },
@@ -198,22 +198,22 @@
         {
           "id": "forward-flap-a", "model": "vehicles/starship-v3/forward-flap-a.glb", "count": 1, "ringRadius": 3.91, "phaseDeg": 110, "y": 45.203,
           "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, 0.061], "neutralDeg": 30, "rangeDeg": 28, "requires": "flaps" } ],
-          "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
+          "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "tips": [[3.9, -3.3, -0.2], [3.9, -1.1, -0.2]], "slope": 3, "requires": "flaps" }
         },
         {
           "id": "forward-flap-b", "model": "vehicles/starship-v3/forward-flap-b.glb", "count": 1, "ringRadius": 3.91, "phaseDeg": 250, "y": 45.203,
           "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, -0.061], "neutralDeg": -30, "rangeDeg": 28, "requires": "flaps" } ],
-          "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
+          "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "tips": [[3.9, -3.3, 0.2], [3.9, -1.1, 0.2]], "slope": 3, "requires": "flaps" }
         },
         {
           "id": "aft-flap-a", "model": "vehicles/starship-v3/aft-flap-a.glb", "count": 1, "ringRadius": 4.997, "phaseDeg": 90, "y": 5.683,
           "motions": [ { "kind": "steer", "axis": [0, 1, 0], "neutralDeg": 40, "rangeDeg": 38, "requires": "flaps" } ],
-          "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
+          "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "tips": [[3.05, -5.7, 0], [3.05, 1.6, 0]], "slope": 3, "requires": "flaps" }
         },
         {
           "id": "aft-flap-b", "model": "vehicles/starship-v3/aft-flap-b.glb", "count": 1, "ringRadius": 4.997, "phaseDeg": 270, "y": 5.683,
           "motions": [ { "kind": "steer", "axis": [0, 1, 0], "neutralDeg": -40, "rangeDeg": 38, "requires": "flaps" } ],
-          "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "slope": 3, "requires": "flaps" }
+          "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "tips": [[3.05, -5.7, 0], [3.05, 1.6, 0]], "slope": 3, "requires": "flaps" }
         }
       ]
     }

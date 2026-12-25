@@ -49,8 +49,8 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
     // Past this the hull lies across the air, and nothing goes round it evenly.
     private const double Across = 35 * Math.PI / 180;
 
-    // Of the vortex core per square of the lift coefficient, and the share of all there is that a core may take.
-    private const double CoreSuction = 5;
+    // Of a vortex core about a tenth of the chord wide, per square of the lift coefficient, and the share of all there is that a core may take.
+    private const double CoreSuction = 1.2;
     private const double DeepestCore = 0.8;
 
     // Mach numbers and the fall in pressure there, as a share of dynamic pressure.
@@ -198,16 +198,9 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
         }
 
-        // Along the part's edge: across the air, whichever of its own axes that is.
-        var edge = pose.Rotation * double3.UnitY;
+        foreach (var tip in surface.Tips) {
 
-        edge = Math.Abs(double3.Dot(edge, flow.Downstream)) > 0.7 ? pose.Rotation * double3.UnitZ : edge;
-
-        for (var end = -1; end <= 1; end += 2) {
-
-            var tip = pose.Position + pose.Rotation * (center + double3.UnitX * (span - center.X)) + edge * (end * width * 0.45);
-
-            stations.Add(new AirflowStation(AirflowSite.Tip, tip, 0.07 * span, core) { Outward = outward });
+            stations.Add(new AirflowStation(AirflowSite.Tip, pose.Position + pose.Rotation * VehicleDefinition.Vector(tip, "tips"), 0.07 * span, core) { Outward = outward });
 
         }
 

@@ -311,6 +311,9 @@ public sealed class SurfaceData {
 
     public double[] Normal { get; set; } = [0, 0, 1];
 
+    // Both ends of its outer edge, where a vortex leaves it under load; none sheds none.
+    public List<double[]> Tips { get; set; } = [];
+
     // Lift-curve slope per radian; a grid fin's lattice makes more than a plate of its outline.
     public double Slope { get; set; } = 3;
 

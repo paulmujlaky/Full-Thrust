@@ -40,12 +40,13 @@ public class AirflowTests {
     public void CloudRoundANoseStaysThinEnoughToSeeThrough() {
 
         var water = AirPhysics.CloudWater(1, -24, 0.6, 44_000, 0.44);
-        var growth = AirPhysics.CloudGrowth(water, -24, 44_000, 315);
-        var densest = AirPhysics.CloudExtinction(water);
+        var droplets = AirPhysics.CloudDroplets(1, -24, 0.6, 0.44);
+        var growth = AirPhysics.CloudGrowth(water, droplets, -24, 44_000, 315);
+        var densest = AirPhysics.CloudExtinction(water, droplets);
 
         Assert.InRange(growth, 0.03, 0.15);
         Assert.InRange(growth * 3, 0, 0.75 * densest);
-        Assert.Equal(growth / 2, AirPhysics.CloudGrowth(water, -24, 44_000, 630), 1e-6);
+        Assert.Equal(growth / 2, AirPhysics.CloudGrowth(water, droplets, -24, 44_000, 630), 1e-6);
 
     }
 
@@ -156,6 +157,62 @@ public class AirflowTests {
 
         Assert.InRange(flow.AngleOfAttack * 180 / Math.PI, 11.9, 12.1);
         Assert.Contains(leaning, s => s.Site == AirflowSite.Tip && s.Suction > 0.5);
+
+    }
+
+    [Fact]
+    public void FallingShipShedsVaporFromTheEndsOfItsFlapsOnlyInMoistAir() {
+
+        Read(NoseFirst: true, mach: 0.22, 0, out var ship, out _);
+
+        ship.Stages[0] = false;
+
+        foreach (var part in ship.Vehicle.Stages[0].Parts) {
+
+            ship.Parts[part] = false;
+
+        }
+
+        foreach (var part in ship.Vehicle.Stages[1].Parts) {
+
+            ship.Steer[part] = (ship.Vehicle.Parts[part].Data.Motions.Find(m => m.Kind == "steer")?.NeutralDeg ?? 0) * Math.PI / 180;
+
+        }
+
+        Array.Fill(ship.GroupTarget, 1);
+        ship.UpdatePoses(1000);
+        ship.Environment = ship.Environment with { AirSpeed = 75, AirVelocity = double3.UnitX * 75 };
+
+        var stations = new List<AirflowStation>();
+
+        Airflow.Stations(ship, stations);
+
+        Assert.Equal(8, stations.Count);
+
+        foreach (var station in stations) {
+
+            // Off the hull, and between the ends of the straight outer edges of the aft and the forward flaps.
+            Assert.Equal(AirflowSite.Tip, station.Site);
+            Assert.True(new double2(station.Position.X, station.Position.Z).Length() > 5);
+            Assert.True(station.Position.Y - 72.03 is > -0.2 and < 7.5 or > 41 and < 45);
+
+            // At 75 m/s near the ground it takes air all but saturated; the same load at twice the speed clouds drier air over.
+            Assert.True(station.Suction < AirPhysics.CloudingSuction(0.22, 23, 0.75));
+            Assert.True(station.Suction > 0.5 * AirPhysics.CloudingSuction(0.22, 23, 0.95));
+            Assert.True(AirPhysics.CloudingSuction(0.44, 23, 0.75) < 0.3 * AirPhysics.CloudingSuction(0.22, 23, 0.75));
+
+        }
+
+    }
+
+    [Fact]
+    public void ASlightChillWakesFewDroplets() {
+
+        var slight = AirPhysics.CloudDroplets(0.22, 23, 0.9, 1);
+        var sharp = AirPhysics.CloudDroplets(1, -24, 0.6, 0.44);
+
+        Assert.InRange(slight, 1e8, sharp / 10);
+        Assert.Equal(AirPhysics.CloudDroplets(2, -10, 0.6, 0.3), AirPhysics.CloudDroplets(2, -10, 0.9, 0.3));
 
     }
 
