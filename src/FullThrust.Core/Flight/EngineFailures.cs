@@ -21,6 +21,9 @@ public sealed class EngineFailures {
     private const double StartFuse = 0.3;
     private const double RelightFuse = 15;
 
+    // Seconds a nozzle lasts with the flow tearing off its wall.
+    private const double TornFuse = 2;
+
     private ulong _state;
 
     public EngineFailures(ulong seed) {
@@ -70,6 +73,12 @@ public sealed class EngineFailures {
                 engine.Rolled = true;
                 engine.Burns++;
                 engine.Fuse = Fuse(vessel.Vehicle.Engines[e], engine.Burns > 1, scale);
+
+            }
+
+            if (engine.Fuse <= 0 && vessel.Environment.Air.Pressure > vessel.Vehicle.Engines[e].Engine.SeparationPressure) {
+
+                engine.Fuse = TornFuse;
 
             }
 

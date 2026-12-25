@@ -1,0 +1,75 @@
+{
+  // How the pumps are driven. `pressureRise` is what they lift the propellant to against the chamber; closed cycles burn the turbine's gas in the chamber, open ones lose it.
+  // The limits are about the best flown or fired of each kind: Merlin 1D, RD-191 and RS-25, Raptor 3, RL10 and Vinci.
+  "cycles": [
+    {
+      "id": "gas-generator", "name": "Gas generator", "pressureRise": 1.4, "closed": false, "maxPressure": 1.2e7,
+      "start": { "chill": 0.2, "spin": 0.5, "preburn": 0.25, "preburnLevel": 0.04, "rise": 0.55, "overshoot": 0.03, "settle": 0.25, "throttleLag": 0.15, "tailOff": 0.6, "scatter": 0.06 }
+    },
+    {
+      "id": "staged", "name": "Staged combustion", "pressureRise": 2.0, "closed": true, "maxPressure": 2.7e7,
+      "start": { "chill": 0.4, "spin": 0.5, "preburn": 0.5, "preburnLevel": 0.05, "rise": 1.1, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.2, "tailOff": 1.2, "scatter": 0.05 }
+    },
+    {
+      "id": "full-flow", "name": "Full-flow staged", "pressureRise": 2.2, "closed": true, "maxPressure": 3.5e7,
+      "start": { "chill": 0.3, "spin": 0.4, "preburn": 0.3, "preburnLevel": 0.05, "rise": 0.7, "overshoot": 0.04, "settle": 0.3, "throttleLag": 0.12, "tailOff": 1.0, "scatter": 0.05 }
+    },
+    {
+      // The walls' heat drives the pumps, and grows slower than the flow it has to pump. Kerosene does not boil into a gas that could.
+      "id": "expander", "name": "Expander", "pressureRise": 2.4, "closed": true, "maxPressure": 6.5e6, "maxThrust": 300000, "mixtures": [ "methalox", "hydrolox" ],
+      "start": { "chill": 1.2, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.4, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0.05 }
+    }
+  ],
+  // PUB: the maker's figures. REP: press and Wikipedia. EST: derived here. Throats are EST from thrust and chamber pressure, expansions from throat and exit.
+  "engines": [
+    {
+      // Thrust and Isp PUB/REP (845 kN and 282 s at sea level, 914 kN and 311 s in vacuum), 470 kg and 40% throttle REP, chamber pressure REP for the uprated version.
+      // Exit from the thrust lost at sea level; the start is lit by TEA-TEB and takes under two seconds (EST).
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.245, "expansion": 14.5,
+      "data": {
+        "id": "merlin-1d", "name": "Merlin 1D", "thrustVacuum": 914000, "thrustSeaLevel": 845000, "ispVacuum": 311, "ispSeaLevel": 282,
+        "minThrottle": 0.4, "gimbalDeg": 5, "gimbalRateDeg": 25, "mass": 470, "exitDiameter": 0.93, "length": 2.031,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.36, "chamberPressure": 1.08e7, "exhaust": "kerolox",
+        "cycle": { "chill": 0.2, "spin": 0.5, "preburn": 0.25, "preburnLevel": 0.04, "rise": 0.55, "overshoot": 0.03, "settle": 0.25, "throttleLag": 0.15, "tailOff": 0.6, "scatter": 0.06 },
+        "model": "kits/falcon/merlin-1d.glb"
+      }
+    },
+    {
+      // 981 kN, 348 s and expansion 165 PUB/REP; mass and throttle EST. Its nozzle extension is radiatively cooled niobium.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.2415, "expansion": 165,
+      "data": {
+        "id": "merlin-vac", "name": "Merlin Vacuum", "thrustVacuum": 981000, "ispVacuum": 348, "ispSeaLevel": 0,
+        "minThrottle": 0.39, "gimbalDeg": 4, "gimbalRateDeg": 15, "mass": 610, "exitDiameter": 3.1, "length": 4.575,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.36, "chamberPressure": 1.08e7, "exhaust": "kerolox-vacuum",
+        "cycle": { "chill": 0.8, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.8, "overshoot": 0.03, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.7, "scatter": 0.05 },
+        "model": "kits/falcon/merlin-vacuum.glb"
+      }
+    },
+    {
+      // Sea-level thrust 250 tf and mass 1,525 kg PUB; vacuum thrust EST (250 tf x 350/330); Isp 350 s PUB (vacuum), sea level EST.
+      // Throttle floor 30% EST (REP 40%, but three engines have to let a nearly empty booster sink), gimbal 15 deg, 1.3 m exit REP; pivot-to-exit length EST.
+      "mixture": "methalox", "cycle": "full-flow", "throat": 0.229, "expansion": 32.2,
+      "data": {
+        "id": "raptor-3", "name": "Raptor 3", "thrustVacuum": 2600000, "thrustSeaLevel": 2452000, "ispVacuum": 350, "ispSeaLevel": 330,
+        "minThrottle": 0.3, "gimbalDeg": 15, "gimbalRateDeg": 20, "mass": 1525, "exitDiameter": 1.3, "length": 2.89,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6,
+        // About 2 s from the start command to full thrust and 1 s to run down REP; its steps EST.
+        "cycle": { "chill": 0.3, "spin": 0.4, "preburn": 0.3, "preburnLevel": 0.05, "rise": 0.7, "overshoot": 0.04, "settle": 0.3, "throttleLag": 0.12, "tailOff": 1.0, "scatter": 0.05 },
+        "chamberPressure": 35.0e6, "exhaust": "methalox-staged",
+        "model": "vehicles/starship-v3/raptor-3.glb"
+      }
+    },
+    {
+      // Vacuum thrust 275 tf PUB; Isp about 380 s REP; exit diameter 2.4 m REP (design); mass and length EST. Fixed, no gimbal.
+      "mixture": "methalox", "cycle": "full-flow", "throat": 0.222, "expansion": 107.3,
+      "data": {
+        "id": "raptor-3-vac", "name": "Raptor 3 Vacuum", "thrustVacuum": 2697000, "ispVacuum": 380, "ispSeaLevel": 300,
+        "minThrottle": 0.4, "gimbalDeg": 0, "mass": 1700, "exitDiameter": 2.3, "length": 4.37,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6,
+        "cycle": { "chill": 0.35, "spin": 0.45, "preburn": 0.35, "preburnLevel": 0.05, "rise": 0.9, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.15, "tailOff": 1.2, "scatter": 0.05 },
+        "chamberPressure": 35.0e6, "exhaust": "methalox-vacuum",
+        "model": "vehicles/starship-v3/raptor-3-vac.glb"
+      }
+    }
+  ]
+}

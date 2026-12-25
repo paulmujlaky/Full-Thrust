@@ -106,6 +106,8 @@ public sealed class EngineData {
     // An exhaust profile from data/effects/exhaust.json.
     public string Exhaust { get; set; } = "";
 
+    public EngineData Copy() => (EngineData)MemberwiseClone();
+
 }
 
 // How an engine comes up to full thrust and runs down again. Times in seconds, levels as shares of full thrust.

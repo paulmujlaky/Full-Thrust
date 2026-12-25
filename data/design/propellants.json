@@ -1,0 +1,39 @@
+{
+  // Vapour figures are textbook ones. LOX and methane are subcooled (EST), RP-1 is chilled to about -7 C (REP), hydrogen boils at one atmosphere.
+  "propellants": [
+    { "name": "LOX", "density": 1230, "gasConstant": 259.8, "heatRatio": 1.4, "boilingHeat": 213000 },
+    { "name": "CH4", "density": 445, "gasConstant": 518.3, "heatRatio": 1.3, "boilingHeat": 510000 },
+    { "name": "RP-1", "density": 833, "gasConstant": 2077, "heatRatio": 1.66, "boilingHeat": 246000 },
+    { "name": "LH2", "density": 70.8, "gasConstant": 4124, "heatRatio": 1.41, "boilingHeat": 446000 }
+  ],
+  // What burning them together gives, against oxidizer to fuel by mass (rows) and chamber pressure (columns).
+  // `velocity` is the characteristic velocity in m/s, `heatRatio` the ratio of specific heats with which a simple expansion gives the same thrust as one in shifting equilibrium.
+  // Worked out from the NASA nine-coefficient species data with propellants at their boiling points, as NASA's CEA does.
+  // `turbineWork` is what a kilogram of fuel-rich gas does in a gas generator's turbine (J), `turbineIsp` what it still pushes with overboard (s); both EST.
+  "mixtures": [
+    {
+      "id": "kerolox", "name": "Kerosene", "oxidizer": "LOX", "fuel": "RP-1", "ratio": 2.36, "turbineWork": 340000, "turbineIsp": 130,
+      "ratios": [1.6, 1.9, 2.2, 2.5, 2.8, 3.1, 3.4],
+      "pressures": [1.0e6, 1.0e7, 4.0e7],
+      "velocity": [[1686, 1688, 1688], [1762, 1776, 1780], [1778, 1811, 1824], [1762, 1807, 1830], [1735, 1785, 1813], [1707, 1758, 1786], [1680, 1730, 1758]],
+      "heatRatio": [[1.257, 1.251, 1.244], [1.223, 1.233, 1.235], [1.177, 1.198, 1.207], [1.137, 1.16, 1.173], [1.115, 1.131, 1.143], [1.105, 1.116, 1.123], [1.103, 1.113, 1.118]],
+      "exhaust": "kerolox", "exhaustVacuum": "kerolox-vacuum"
+    },
+    {
+      "id": "methalox", "name": "Methane", "oxidizer": "LOX", "fuel": "CH4", "ratio": 3.6, "turbineWork": 520000, "turbineIsp": 160,
+      "ratios": [2.2, 2.6, 3.0, 3.4, 3.8, 4.2, 4.6],
+      "pressures": [1.0e6, 1.0e7, 4.0e7],
+      "velocity": [[1804, 1808, 1808], [1843, 1863, 1870], [1832, 1871, 1888], [1801, 1848, 1872], [1765, 1813, 1839], [1730, 1776, 1802], [1698, 1742, 1766]],
+      "heatRatio": [[1.234, 1.235, 1.234], [1.196, 1.21, 1.214], [1.153, 1.173, 1.183], [1.121, 1.139, 1.151], [1.107, 1.119, 1.127], [1.105, 1.117, 1.123], [1.108, 1.121, 1.129]],
+      "exhaust": "methalox", "exhaustVacuum": "methalox-vacuum"
+    },
+    {
+      "id": "hydrolox", "name": "Hydrogen", "oxidizer": "LOX", "fuel": "LH2", "ratio": 6, "turbineWork": 1900000, "turbineIsp": 270,
+      "ratios": [3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5],
+      "pressures": [1.0e6, 1.0e7, 4.0e7],
+      "velocity": [[2424, 2428, 2428], [2380, 2401, 2407], [2306, 2346, 2362], [2222, 2275, 2300], [2139, 2195, 2224], [2062, 2116, 2144], [1994, 2043, 2068]],
+      "heatRatio": [[1.266, 1.269, 1.27], [1.217, 1.229, 1.232], [1.172, 1.192, 1.2], [1.137, 1.158, 1.169], [1.117, 1.132, 1.142], [1.115, 1.129, 1.139], [1.12, 1.137, 1.145]],
+      "exhaust": "hydrolox", "exhaustVacuum": "hydrolox-vacuum"
+    }
+  ]
+}

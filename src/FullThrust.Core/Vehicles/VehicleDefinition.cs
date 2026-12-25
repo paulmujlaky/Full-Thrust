@@ -63,6 +63,12 @@ public sealed class EngineDefinition {
 
     public double ExitMach { get; }
 
+    // Below about this share of the air's pressure the flow tears off the nozzle's wall, first here and then there.
+    public const double Tearing = 0.25;
+
+    // Pascals of air in which the nozzle no longer runs full and its bell is shaken apart.
+    public double SeparationPressure => ExitPressure / Tearing;
+
     // Mach number the jet reaches once it has settled to an ambient pressure, at a throttle level; shock cells scale with it.
     public double JetMach(double pressure, double level) {
 
