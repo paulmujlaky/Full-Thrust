@@ -17,6 +17,7 @@ struct Vapor {
     vec4 look;
     vec4 lee;
     vec4 torn;
+    vec4 fall;
 
 };
 
@@ -31,6 +32,6 @@ layout(std430, set = 1, binding = 1) readonly buffer Vapors {
 // How far upstream of its place a cloud may begin.
 float VaporLead(Vapor v) {
 
-    return int(v.lee.w) == VaporShell ? 0.15 * v.originRadius.w : 0.6 * v.originRadius.w;
+    return int(v.lee.w) == VaporShell ? v.fall.y : 0.6 * v.originRadius.w;
 
 }

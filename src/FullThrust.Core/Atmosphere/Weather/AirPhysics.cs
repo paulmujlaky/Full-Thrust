@@ -19,6 +19,11 @@ public static class AirPhysics {
     private const double VaporGas = 461.5;
     private const double Condensing = 2.5e6;
 
+    private const double WaterDensity = 1000;
+
+    // In a cubic metre: so sharp a chill wakes nearly every speck in the air. Fitted to how dense rockets near the speed of sound are seen to cloud over.
+    private const double Droplets = 1.6e11;
+
     // Hectopascals over water (Bolton 1980).
     public static double SaturationPressure(double celsius) => 6.112 * Math.Exp(17.67 * celsius / (celsius + 243.5));
 
@@ -82,6 +87,18 @@ public static class AirPhysics {
         var share = 0.622 * SaturationPressure(cold) * 100 / (pressure * left);
 
         return Math.Max(excess, 0) / (1 + Condensing * Condensing * share / (AirHeat * VaporGas * kelvin * kelvin));
+
+    }
+
+    // Extinction per metre of so many kilograms of water in a cubic metre, once it is all in droplets.
+    public static double CloudExtinction(double water) => 2 * Math.PI * Droplets * Math.Pow(3 * water / (4 * Math.PI * Droplets * WaterDensity), 2.0 / 3);
+
+    // Extinction per metre that a cloud gains with every metre its air goes on with that much water more than it can hold: it passes a vessel in hundredths of a second, too soon for its droplets to take up more than a little.
+    public static double CloudGrowth(double water, double celsius, double pressure, double speed) {
+
+        var diffusivity = 2.11e-5 * Math.Pow((celsius + Freezing) / Freezing, 1.94) * 101_325 / pressure;
+
+        return 4 * Math.PI * Droplets * diffusivity * water / (WaterDensity * speed);
 
     }
 

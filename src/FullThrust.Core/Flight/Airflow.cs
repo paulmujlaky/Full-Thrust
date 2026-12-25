@@ -5,7 +5,7 @@ namespace FullThrust.Core.Flight;
 
 public enum AirflowSite {
 
-    // Where the nose meets the straight hull.
+    // Just ahead of where the nose meets the straight hull: the air has turned away furthest there.
     Shoulder,
 
     // The open ring between two stages.
@@ -15,7 +15,7 @@ public enum AirflowSite {
     Engines,
     Wake,
 
-    // Beside a folded flap, and behind a fin.
+    // Off the trailing edge of a folded flap, and behind a fin.
     Flap,
     Fin,
 
@@ -24,11 +24,19 @@ public enum AirflowSite {
 
 }
 
-// A place where air speeds up round the hull and its pressure falls, in the vehicle frame.
+// A place where air speeds up round the hull and its pressure is least, in the vehicle frame.
 public readonly record struct AirflowStation(AirflowSite Site, double3 Position, double Radius, double Suction) {
 
     // Away from the hull; zero for what goes all the way round it.
     public double3 Outward { get; init; }
+
+    // Metres over which the pressure falls on the way there, and over which it comes back where no shock does it at once.
+    public double Fall { get; init; }
+
+    public double Recovery { get; init; }
+
+    // Metres upstream in which the hull narrows to a point; zero where it is straight.
+    public double Nose { get; init; }
 
     // Metres downstream at which a shock brings the pressure back.
     public double Shock { get; init; }
@@ -47,14 +55,14 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
     // Mach numbers and the fall in pressure there, as a share of dynamic pressure.
     private static readonly double[] ShoulderCurve = [0.60, 0.20, 0.80, 0.33, 0.95, 0.48, 1.02, 0.42, 1.12, 0.24, 1.30, 0.12, 2.00, 0.03];
-    private static readonly double[] RingCurve = [0.60, 0.10, 0.85, 0.26, 0.98, 0.36, 1.08, 0.28, 1.20, 0.14, 1.50, 0.06, 2.50, 0.02];
-    private static readonly double[] FlapCurve = [0.60, 0.10, 0.85, 0.24, 0.98, 0.34, 1.08, 0.26, 1.20, 0.13, 1.50, 0.05, 2.50, 0.02];
+    private static readonly double[] RingCurve = [0.60, 0.12, 0.85, 0.34, 0.98, 0.48, 1.08, 0.38, 1.20, 0.18, 1.50, 0.07, 2.50, 0.02];
+    private static readonly double[] FlapCurve = [0.60, 0.12, 0.85, 0.32, 0.98, 0.46, 1.08, 0.36, 1.20, 0.17, 1.50, 0.06, 2.50, 0.02];
     private static readonly double[] FinCurve = [0.50, 0.30, 0.80, 0.50, 1.00, 0.62, 1.30, 0.46, 2.00, 0.27, 3.00, 0.14, 4.00, 0.08];
     private static readonly double[] EdgeCurve = [0.40, 0.45, 0.80, 0.80, 1.00, 0.72, 1.30, 0.46, 2.00, 0.24, 3.00, 0.12, 4.00, 0.07];
     private static readonly double[] WakeCurve = [0.60, 0.13, 0.90, 0.22, 1.05, 0.34, 1.30, 0.25, 2.00, 0.14, 3.00, 0.08, 4.00, 0.05];
 
     // Radii downstream at which the shock stands: it moves aft as the vessel nears the speed of sound.
-    private static readonly double[] ShockCurve = [0.70, 0.35, 0.85, 0.8, 0.95, 1.5, 1.00, 2.2, 1.06, 3.4, 1.15, 5.0, 1.40, 7.0];
+    private static readonly double[] ShockCurve = [0.70, 0.1, 0.85, 0.3, 0.95, 0.7, 1.00, 1.1, 1.06, 1.9, 1.15, 3.2, 1.40, 6.0];
 
     public static Airflow Of(Vessel vessel) {
 
@@ -100,11 +108,17 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
             if (flow.NoseFirst) {
 
-                Around(AirflowSite.Shoulder, stages[top].Top - stages[top].Data.NoseLength, stages[top], ShoulderCurve, even);
+                var nose = stages[top].Data.NoseLength;
+                var turned = 0.9 * nose;
+                var fall = Math.Max(0.55 * nose, 0.5 * stages[top].Radius);
+
+                Around(AirflowSite.Shoulder, stages[top].Top - turned, stages[top], ShoulderCurve, even, new AirflowStation { Fall = fall, Recovery = 1.5 * stages[top].Radius, Nose = turned });
 
                 for (var s = bottom; s < top; s++) {
 
-                    Around(AirflowSite.Ring, stages[s].Top, stages[s], RingCurve, even);
+                    var radius = stages[s].Radius;
+
+                    Around(AirflowSite.Ring, stages[s].Top - 0.6 * radius, stages[s], RingCurve, even, new AirflowStation { Fall = 0.7 * radius, Recovery = 1.6 * radius });
 
                 }
 
@@ -113,9 +127,10 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
                 // Exhaust blown into the wind pushes the air aside before it reaches the edge.
                 var area = Math.PI * stages[bottom].Radius * stages[bottom].Radius;
                 var blown = vessel.Thrust / Math.Max(vessel.Environment.DynamicPressure * area, 1);
+                var radius = stages[bottom].Radius;
 
-                Around(AirflowSite.Engines, stages[bottom].Base, stages[bottom], EdgeCurve, Math.Sqrt(even) * Math.Exp(-blown / 0.8));
-                Around(AirflowSite.Wake, stages[top].Top, stages[top], WakeCurve, Math.Sqrt(even));
+                Around(AirflowSite.Engines, stages[bottom].Base + 0.2 * radius, stages[bottom], EdgeCurve, Math.Sqrt(even) * Math.Exp(-blown / 0.8), new AirflowStation { Fall = 0.3 * radius, Recovery = 1.6 * radius });
+                Around(AirflowSite.Wake, stages[top].Top, stages[top], WakeCurve, Math.Sqrt(even), default);
 
             }
 
@@ -131,9 +146,9 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
         }
 
-        void Around(AirflowSite site, double y, StageDefinition stage, double[] curve, double share) {
+        void Around(AirflowSite site, double y, StageDefinition stage, double[] curve, double share, AirflowStation shape) {
 
-            stations.Add(new AirflowStation(site, new double3(0, y, 0), stage.Radius, Read(curve, mach) * share) { Shock = Read(ShockCurve, mach) * stage.Radius });
+            stations.Add(shape with { Site = site, Position = new double3(0, y, 0), Radius = stage.Radius, Suction = Read(curve, mach) * share, Shock = Read(ShockCurve, mach) * stage.Radius });
 
         }
 
@@ -158,12 +173,15 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
             // Built to stand in the wind, a fin on the way up only slips through it.
             var curve = folds ? FlapCurve : FinCurve;
-            var share = folds || !flow.NoseFirst ? 1 : 0.6;
-            var root = folds ? pose.Position + flow.Downstream * (width * 0.25) : middle;
+            var share = folds || !flow.NoseFirst ? 1 : 0.8;
+            var radius = folds ? span * 0.8 : span * 0.5;
+            var root = folds ? pose.Position + flow.Downstream * (width * 0.45) : flow.NoseFirst ? middle + flow.Downstream * radius : middle;
 
-            stations.Add(new AirflowStation(folds ? AirflowSite.Flap : AirflowSite.Fin, root, folds ? span * 0.8 : span * 0.5, Read(curve, mach) * share) {
+            stations.Add(new AirflowStation(folds ? AirflowSite.Flap : AirflowSite.Fin, root, radius, Read(curve, mach) * share) {
 
                 Outward = outward,
+                Fall = radius,
+                Recovery = 2 * radius,
                 Shock = Read(ShockCurve, mach) * span * 0.5,
 
             });

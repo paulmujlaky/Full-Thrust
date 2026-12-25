@@ -35,6 +35,20 @@ public class AirflowTests {
 
     }
 
+    // Air is round a nose for a few hundredths of a second: too short a time to fill the cloud with all the water it could hold.
+    [Fact]
+    public void CloudRoundANoseStaysThinEnoughToSeeThrough() {
+
+        var water = AirPhysics.CloudWater(1, -24, 0.6, 44_000, 0.44);
+        var growth = AirPhysics.CloudGrowth(water, -24, 44_000, 315);
+        var densest = AirPhysics.CloudExtinction(water);
+
+        Assert.InRange(growth, 0.03, 0.15);
+        Assert.InRange(growth * 3, 0, 0.75 * densest);
+        Assert.Equal(growth / 2, AirPhysics.CloudGrowth(water, -24, 44_000, 630), 1e-6);
+
+    }
+
     [Fact]
     public void AirIsMoistUnderTheCloudsAndDryInTheStratosphere() {
 
@@ -100,7 +114,11 @@ public class AirflowTests {
         Assert.True(flow.NoseFirst);
         Assert.Contains(stations, s => s.Site == AirflowSite.Ring);
         Assert.DoesNotContain(stations, s => s.Site is AirflowSite.Engines or AirflowSite.Tip);
-        Assert.InRange(shoulder.Position.Y, 105, 115);
+
+        // Its pressure begins to fall on the nose, by the forward flaps, and the shock stands less than a hull's width down the cylinder.
+        Assert.InRange(shoulder.Position.Y, 109.2, 115);
+        Assert.InRange(shoulder.Position.Y + shoulder.Fall, 115, 122);
+        Assert.InRange(shoulder.Position.Y - shoulder.Shock, 100, 110);
         Assert.True(faster.Shock > shoulder.Shock);
         Assert.True(past.Suction < shoulder.Suction / 5);
 

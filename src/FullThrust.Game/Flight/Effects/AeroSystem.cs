@@ -9,14 +9,14 @@ namespace FullThrust.Game.Flight.Effects;
 
 public enum VaporKind {
 
-    // Round the whole hull, a wake behind one part, or the core of a vortex.
+    // Round the hull or a part of it as the air speeds past, a wake torn off one, or the core of a vortex.
     Shell,
     Wake,
     Rope,
 
 }
 
-// Mirrors Vapor in Shaders/vapor_common.glsl (std430, 112 bytes).
+// Mirrors Vapor in Shaders/vapor_common.glsl (std430, 128 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuVapor {
 
@@ -32,14 +32,17 @@ public struct GpuVapor {
     // x suction over what the air needs to cloud, y power it falls outward with, z metres to the shock, w metres the shock takes.
     public float4 Suction;
 
-    // x extinction per metre, y how far waves lean back per metre outward, z seed, w how far the noise has slid, in its own lengths.
+    // x extinction per metre, which a shell gains with each metre the air goes on; y how far the shock leans back per metre outward, z seed, w how far the noise has slid, in its own lengths.
     public float4 Look;
 
     // xyz render-space lee side by how much more it clouds, w kind.
     public float4 Lee;
 
-    // x how lumpy, y share of the time a wake bursts, z how far it is frayed rather than ended by a shock.
+    // x how streaky, y how much of the way round a shell is whole, or share of the time a wake bursts; w a shell's most extinction per metre.
     public float4 Torn;
+
+    // Of a shell: metres x upstream to the point of the nose, y over which the pressure falls and z over which it comes back; w how far the first wave leans back per metre outward.
+    public float4 Fall;
 
 }
 
@@ -62,18 +65,22 @@ public sealed class AeroSystem {
     private const double SeaLevelDensity = 1.225;
     private const double ThinnestAir = 0.015;
 
-    // Radius in metres at a gram of water a cubic metre, less where there is less; the smallest that scatters; the densest cloud drawn.
-    private const double DropletRadius = 0.9e-6;
-    private const double SmallestDroplet = 0.22e-6;
-    private const double DensestCloud = 0.9;
+    // Radii the air turns over for behind a part, while its droplets grow.
+    private const double WakeStay = 10;
 
-    // Air turning over behind a hull has mixed with the dry air beside it.
+    // Behind a hull it has mixed with the dry air beside it.
     private const double HollowShare = 0.3;
 
-    // Mirrors ShellSlope in Shaders/vapor.frag.
-    private const double ShellSlope = 1.05;
+    // By how much air that has sped up round a hull outruns the vessel, in Mach numbers.
+    private const double SpedUp = 0.28;
 
     private const double FaintestCloud = 0.004;
+
+    // Metres a second at which lumps are drawn going by: at the air's own speed they would go too far between frames to be followed.
+    private const double SeenSpeed = 50;
+
+    // Lengths of the noise a second at which streaks round the hull change: they hang on what sheds them.
+    private const double StreakChange = 0.3;
 
     // Metres of the noise's own length along the air; mirrors StreakLength in vapor_common.glsl.
     private const double StreakLength = 60;
@@ -195,30 +202,40 @@ public sealed class AeroSystem {
             }
 
             var water = AirPhysics.CloudWater(mach, celsius, Math.Min(humidity * 1.12, 1), environment.Air.Pressure, suction);
-            var droplet = Math.Max(DropletRadius * Math.Cbrt(water * 1000), SmallestDroplet);
-            var extinction = Math.Min(1.5 * water / (1000 * droplet), DensestCloud) * (station.Site == AirflowSite.Wake ? HollowShare : 1);
+            var densest = AirPhysics.CloudExtinction(water);
 
-            if (extinction < FaintestCloud) {
+            if (densest < FaintestCloud) {
 
                 continue;
 
             }
 
+            // The shock ahead of a flat end slows the air: it goes round the edge at about the speed of sound.
+            var speed = station.Site == AirflowSite.Engines ? Math.Min(environment.AirSpeed, environment.Air.SpeedOfSound) : environment.AirSpeed;
+            var growth = AirPhysics.CloudGrowth(water, celsius, environment.Air.Pressure, speed);
+
+            // What sheds a wake is a part, or an end, that the air cannot follow.
             var volume = station.Site switch {
 
                 AirflowSite.Tip => Rope(station, flow, excess),
-                AirflowSite.Fin or AirflowSite.Flap or AirflowSite.Wake => Wake(station, flow, excess, mach),
-                _ => Shell(station, axis, excess, mach),
+                AirflowSite.Wake => Wake(station, flow, excess, mach),
+                AirflowSite.Fin or AirflowSite.Flap when !flow.NoseFirst => Wake(station, flow, excess, mach),
+                AirflowSite.Fin or AirflowSite.Flap => Shell(station, flow.Downstream, Aside(station, flow), excess, mach, 0.6),
+                AirflowSite.Shoulder => Shell(station, axis, new float3(1, 0, 0), excess, mach, 0.75),
+                _ => Shell(station, axis, new float3(1, 0, 0), excess, mach, 0.6),
 
             };
+
+            var shell = (int)volume.Lee.W == (int)VaporKind.Shell;
+            var extinction = station.Site == AirflowSite.Tip ? densest : Math.Min(densest, growth * (shell ? station.Fall + station.Shock : WakeStay * station.Radius)) * (station.Site == AirflowSite.Wake ? HollowShare : 1);
 
             if (extinction * station.Radius * Math.Clamp(excess - 1, 0, 1) > FollowedDepth) {
 
                 var place = double3.Dot(station.Position, axis);
                 var aside = (station.Position - axis * place).Length();
 
-                // It thins out well before its end.
-                _stretches.Add(new Stretch(station.Site, place - 0.5 * station.Radius, place + 0.7 * volume.AxisLength.W, aside + 0.8 * volume.RightReach.W));
+                // A wake thins out well before its end, and a shell towards its rim.
+                _stretches.Add(new Stretch(station.Site, place - 0.5 * (shell ? station.Fall : station.Radius), place + (shell ? 1 : 0.7) * volume.AxisLength.W, aside + (shell ? 0.6 : 0.8) * volume.RightReach.W));
 
             }
 
@@ -227,7 +244,8 @@ public sealed class AeroSystem {
             volume.OriginRadius = new float4(_origin.ToLocal(world), (float)station.Radius);
             volume.AxisLength = new float4(Turned(vessel, volume.AxisLength), volume.AxisLength.W);
             volume.RightReach = new float4(Turned(vessel, volume.RightReach), volume.RightReach.W);
-            volume.Look = new float4((float)extinction, volume.Look.Y, (float)(seed - Math.Floor(seed)), (float)(time * environment.AirSpeed / StreakLength % 1));
+            volume.Look = new float4((float)(shell ? growth / Math.Max(excess - 1, 0.25) : extinction), volume.Look.Y, (float)(seed - Math.Floor(seed)), (float)(time * (shell ? StreakChange : SeenSpeed / StreakLength) % 1));
+            volume.Torn.W = (float)densest;
             volume.Lee = new float4(Turned(vessel, new float4(SpaceMath.ToFloat(flow.Windward * -lean), 0)), volume.Lee.W);
 
             _volumes[VolumeCount++] = volume;
@@ -236,29 +254,32 @@ public sealed class AeroSystem {
 
     }
 
-    private static GpuVapor Shell(in AirflowStation station, double3 axis, double excess, double mach) {
+    private static GpuVapor Shell(in AirflowStation station, double3 axis, float3 right, double excess, double mach, double whole) {
 
         // Sideways, a disturbance dies away most slowly at the speed of sound, where it cannot run ahead.
         var sonic = Math.Exp(-Math.Pow((mach - 1) / 0.09, 2));
-        var fade = double.Lerp(mach > 1 ? 3.4 : 2.6, 1.35, sonic);
-        var lean = Math.Sqrt(Math.Max(mach * mach - 1, 0));
+        var fade = double.Lerp(mach > 1 ? 2.8 : 2.4, 0.95, sonic);
         var radius = station.Radius;
 
+        // Waves lie back to the Mach angle: further in the air that has sped up than where the shock stands.
+        var last = Math.Sqrt(Math.Max(mach * mach - 1, 0));
+        var first = Math.Sqrt(Math.Max((mach + SpedUp) * (mach + SpedUp) - 1, 0.1));
+
         // No shock ends a cloud cleanly once the air is well past the speed of sound.
-        var fast = AirPhysics.SmoothStep(1.12, 1.5, mach);
-        var soft = double.Lerp(0.12, 1.6 * radius, fast);
-        var widest = radius + (station.Shock + soft + 0.1 * radius) / ShellSlope;
-        var reach = Math.Min(radius * Math.Clamp(Math.Pow(excess * 1.4, 1 / fade), 1.15, 4.2), widest);
-        var length = station.Shock + (reach - radius) * Math.Min(lean, 2) + soft + 0.3 * radius;
+        var soft = double.Lerp(0.15, 1.2 * radius, AirPhysics.SmoothStep(1.12, 1.5, mach));
+        var widest = (station.Shock + soft + station.Fall) / (first - last);
+        var away = Math.Min(radius * Math.Clamp(Math.Pow(excess * 1.5, 1 / fade) - 1, 0.1, 2.6), widest);
+        var length = station.Shock + away * (last + 0.13) + soft + 0.4 * radius;
 
         return new GpuVapor {
 
             AxisLength = new float4(SpaceMath.ToFloat(axis), (float)Math.Min(length, 11 * radius)),
-            RightReach = new float4(1, 0, 0, (float)reach),
+            RightReach = new float4(right, (float)(radius + away)),
             Suction = new float4((float)excess, (float)fade, (float)station.Shock, (float)soft),
-            Look = new float4(0, (float)Math.Min(lean, 2), 0, 0),
+            Look = new float4(0, (float)last, 0, 0),
             Lee = new float4(0, 0, 0, (float)VaporKind.Shell),
-            Torn = new float4((float)double.Lerp(0.45, 1.0, fast), 1, (float)fast, 0),
+            Torn = new float4(0.8f, (float)whole, 0, 0),
+            Fall = new float4((float)station.Nose, (float)station.Fall, (float)station.Recovery, (float)first),
 
         };
 
@@ -277,7 +298,7 @@ public sealed class AeroSystem {
             RightReach = new float4(Aside(station, flow), (float)(station.Radius * (1.5 + 0.35 * Math.Log(excess + 1)) + 0.12 * length)),
             Suction = new float4((float)excess, 1.1f, (float)length, 1),
             Lee = new float4(0, 0, 0, (float)VaporKind.Wake),
-            Torn = new float4(1, (float)Math.Clamp(0.35 + 0.05 * excess, 0, 0.75), 1, 0),
+            Torn = new float4(1, (float)Math.Clamp(0.35 + 0.05 * excess, 0, 0.75), 0, 0),
 
         };
 

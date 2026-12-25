@@ -23,12 +23,16 @@ public static class ShockLines {
     public const int Capacity = AeroSystem.MaxShocks * 2;
 
     // Radians the density step of a shock turns grazing light by near the ground, and how thick the step seems, in metres.
-    private const float Bend = 6e-3f;
-    private const float Thickness = 0.10f;
+    private const float Bend = 1.2e-2f;
+    private const float Thickness = 0.8f;
 
-    // Pixels at 1080p that no lens takes it past.
-    private const float MostBend = 3.2f;
-    private const float MostWidth = 5.0f;
+    // Pixels at 1080p that no lens takes it past, and the narrowest that weather behind it can show.
+    private const float MostBend = 9.0f;
+    private const float LeastWidth = 4.0f;
+    private const float MostWidth = 9.0f;
+
+    // Of its width: bent further, what lies behind would fold over into a drawn edge.
+    private const float Fold = 0.8f;
 
     private const float NearPlane = -0.5f;
 
@@ -74,7 +78,8 @@ public static class ShockLines {
                 from = from.Z > NearPlane ? float3.Lerp(from, to, (NearPlane - from.Z) / (to.Z - from.Z)) : from;
                 to = to.Z > NearPlane ? float3.Lerp(to, from, (NearPlane - to.Z) / (from.Z - to.Z)) : to;
 
-                var bend = MathF.Min(Bend * front.Strength / pixel, MostBend * scale * MathF.Min(front.Strength, 1));
+                var width = Math.Clamp(Thickness / (-from.Z * pixel), LeastWidth * scale, MostWidth * scale);
+                var bend = MathF.Min(MathF.Min(Bend * front.Strength / pixel, MostBend * scale * MathF.Min(front.Strength, 1)), Fold * width);
 
                 if (bend < 0.08f) {
 
@@ -85,7 +90,7 @@ public static class ShockLines {
                 lines[count++] = new GpuShockLine {
 
                     Ends = new float4(ToPixel(from, frame.Projection, size), ToPixel(to, frame.Projection, size)),
-                    Look = new float4(bend, Math.Clamp(Thickness / (-from.Z * pixel), 1.1f, MostWidth * scale), -from.Z, -to.Z),
+                    Look = new float4(bend, width, -from.Z, -to.Z),
 
                 };
 
