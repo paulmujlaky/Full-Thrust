@@ -76,6 +76,19 @@ struct Sheet {
 
 const Sheet NoSheet = Sheet(1e12, 1.0, vec3(0.0));
 
+// The ice frozen exhaust left where a ray crosses its path, told as the sheet is, and how thick it is there.
+struct Trail {
+
+    float distance;
+    float clear;
+    vec3 light;
+
+    float width;
+
+};
+
+const Trail NoTrail = Trail(1e12, 1.0, vec3(0.0), 0.0);
+
 // What a ray has gathered.
 struct Seen {
 
@@ -100,6 +113,12 @@ struct Seen {
     float share;
     float deeper;
 
+    // How far off a craft's trail lies, until the ray has passed it; what gets through it, half its thickness, and what share of its light shows.
+    float trail;
+    float trailClear;
+    float trailWidth;
+    float trailShare;
+
 };
 
 // The places in clouds whose light the ray gathers, worked out once it knows what it sees of them: how far off each is, its share of the light, how far within its cloud it lies and how far billows stand out there; and the noise.
@@ -108,8 +127,10 @@ vec3 placeNoise[MostPlaces];
 int placeCount = 0;
 
 // The tunnels the ray may pass through: both ends, with their radii.
-vec4 wakeFrom[WakeNodes];
-vec4 wakeTo[WakeNodes];
+const int MostTunnels = 32;
+
+vec4 wakeFrom[MostTunnels];
+vec4 wakeTo[MostTunnels];
 int wakeCount = 0;
 
 // Only tunnels the ray passes near need testing at each step.
@@ -117,7 +138,7 @@ void GatherWake(vec3 camera, vec3 direction) {
 
     int count = int(weather.clock.z + 0.5);
 
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < count && wakeCount < MostTunnels; i++) {
 
         vec4 to = weather.wake[i];
         vec4 from = to.w > 0.0 && i > 0 ? weather.wake[i - 1] : to;
@@ -496,6 +517,234 @@ Sheet SheetAlong(Ray ray, float radius, float end, float mu, float peak, bool ab
 
 }
 
+// How far a point lies from a stretch of a craft's path, in radii of the trail there; and the trail there: radius, extinction, metres along the way.
+float TrailMiss(int node, vec3 p, out vec3 offset, out vec4 there) {
+
+    vec3 from = weather.wake[node - 1].xyz;
+    vec3 way = weather.wake[node].xyz - from;
+    float along = clamp(dot(p - from, way) / max(dot(way, way), 1.0), 0.0, 1.0);
+
+    there = mix(weather.trail[node - 1], weather.trail[node], along);
+    offset = p - from - way * along;
+
+    return length(offset) / there.x;
+
+}
+
+Trail TrailAlong(Ray ray, float end, float mu, float peak) {
+
+    vec3 camera = frame.cameraPosition.xyz;
+    int count = int(weather.clock.z + 0.5);
+
+    // The first of its nodes says whether any of the paths carry ice.
+    if (count < 2 || weather.trail[0].w <= 0.0) {
+
+        return NoTrail;
+
+    }
+
+    // A look along a trail passes many joined stretches, taken as one; of trails that cross, the one met most squarely shows.
+    int last = -1;
+    int entered = 0;
+    int nearest = 0;
+    float runLeast = 1e9;
+    float runFrom = 0.0;
+    float runTo = 0.0;
+    float least = 1e9;
+    float from = 0.0;
+    float to = 0.0;
+
+    for (int i = 1; i < count; i++) {
+
+        if (weather.wake[i].w < 0.0 || weather.trail[i - 1].y + weather.trail[i].y <= 0.0) {
+
+            continue;
+
+        }
+
+        vec3 way = weather.wake[i].xyz - weather.wake[i - 1].xyz;
+        vec3 offset = camera - weather.wake[i - 1].xyz;
+        float square = max(dot(way, way), 1.0);
+        float across = dot(ray.direction, way);
+        float along = clamp((dot(way, offset) - across * dot(ray.direction, offset)) / max(square - across * across, 1.0), 0.0, 1.0);
+        float t = max(dot(way * along - offset, ray.direction), 0.0);
+        float radius = mix(weather.trail[i - 1].x, weather.trail[i].x, along);
+        float miss = length(offset + ray.direction * t - way * along) / radius;
+
+        if (miss > 1.35) {
+
+            continue;
+
+        }
+
+        float ahead = -dot(offset, ray.direction);
+        float width = 1.35 * max(weather.trail[i - 1].x, weather.trail[i].x);
+        float reach = width / sqrt(max(1.0 - across * across / square, 0.003));
+        float enters = max(max(t - reach, min(ahead, ahead + across) - width), 0.0);
+        float leaves = min(t + reach, max(ahead, ahead + across) + width);
+
+        if (i - 1 != last) {
+
+            runLeast = 1e9;
+            runFrom = 1e12;
+            runTo = 0.0;
+
+        }
+
+        last = i;
+        runLeast = min(runLeast, miss);
+        runTo = max(runTo, leaves);
+
+        if (enters < runFrom) {
+
+            runFrom = enters;
+            entered = i;
+
+        }
+
+        if (runLeast <= least) {
+
+            least = runLeast;
+            from = runFrom;
+            to = runTo;
+            nearest = entered;
+
+        }
+
+    }
+
+    const int Steps = 12;
+
+    float stride = (min(to, end) - from) / float(Steps);
+
+    if (nearest == 0 || stride <= 0.0) {
+
+        return NoTrail;
+
+    }
+
+    float width = weather.trail[nearest].x * 1.35;
+    float clear = 1.0;
+    float reached = 0.0;
+    float exposed = 0.0;
+    float dither = FrameDither(vec2(gl_GlobalInvocationID.xy));
+
+    for (int i = 0; i < Steps; i++) {
+
+        float t = from + (float(i) + dither) * stride;
+        vec3 p = camera + ray.direction * t;
+        vec3 offset;
+        vec4 there;
+        float miss = TrailMiss(nearest, p, offset, there);
+
+        // On along the path with the ray, as far as the next stretch lies nearer.
+        for (int turn = 0; turn < 4; turn++) {
+
+            int here = nearest;
+
+            for (int side = -1; side <= 1; side += 2) {
+
+                int node = here + side;
+
+                if (node < 1 || node >= count || weather.wake[max(node, here)].w < 0.0 || weather.wake[node].w < 0.0) {
+
+                    continue;
+
+                }
+
+                vec3 otherOffset;
+                vec4 other;
+                float otherMiss = TrailMiss(node, p, otherOffset, other);
+
+                if (otherMiss < miss) {
+
+                    miss = otherMiss;
+                    offset = otherOffset;
+                    there = other;
+                    nearest = node;
+
+                }
+
+            }
+
+            if (nearest == here) {
+
+                break;
+
+            }
+
+        }
+
+        // Billows roll out as it widens, and so keep their place in it.
+        vec3 place = offset / there.x * 0.23 + there.z / vec3(410.0, 560.0, 470.0);
+        float billow = textureLod(cloudNoise, place, 0.0).g * 0.6 + textureLod(cloudNoise, place * 2.7 + 0.4, 0.0).g * 0.4;
+        float depth = there.y * smoothstep(1.05, 0.1, miss + (0.47 - billow) * 1.7) * stride;
+
+        if (depth <= 1e-4) {
+
+            continue;
+
+        }
+
+        // The side turned to the sun, less what of the trail stands before it.
+        float towards = dot(offset / max(length(offset), 1.0), ray.key);
+        float share = clear * (1.0 - exp(-depth));
+
+        exposed += share * exp(-0.22 * there.y * there.x * max(1.0 - towards - miss * 0.3, 0.0)) * (0.7 + 0.6 * smoothstep(0.35, 0.6, billow));
+        reached += share * t;
+        clear *= exp(-depth);
+
+    }
+
+    float opacity = 1.0 - clear;
+
+    if (opacity < 0.004) {
+
+        return NoTrail;
+
+    }
+
+    float at = reached / opacity;
+    vec3 world = camera + ray.direction * at;
+    vec3 up = normalize(world - frame.cloudShell.xyz);
+    vec3 key = ray.moonlit ? weather.moonIlluminance.rgb : frame.sunIlluminance.rgb;
+    vec3 sun = ray.moonlit ? key * Transmittance(length(world - frame.cloudShell.xyz), dot(up, ray.key)) : SunIlluminanceAt(world);
+    vec3 sky = AtmosphereClearSkyIrradiance(world, ray.key, key) + NightIrradiance(world, up);
+    vec3 ground = AtmosphereIrradianceFrom(world, -up, ray.key, key);
+
+    // Light turned many times in the thick of it adds to what is turned once.
+    float once = 0.35 * peak + 0.5 * LobePhase(mu, 1.0);
+    vec3 light = sun * (exposed / opacity) * (once * mix(1.0, 0.3, opacity) + 0.62 / PI * opacity) + 0.5 * (sky + ground) / PI;
+
+    return Trail(at, clear, light, width);
+
+}
+
+// Takes in a craft's trail once a ray has got past it.
+void PassTrail(inout Seen seen, float t) {
+
+    if (t <= seen.trail) {
+
+        return;
+
+    }
+
+    seen.trailShare = seen.transmittance * (1.0 - seen.trailClear);
+    seen.middle += seen.trailShare * seen.trail;
+    seen.weight += seen.trailShare;
+
+    // A trace of it must not have the cloud behind taken for something close by.
+    if (seen.trailShare > 0.05) {
+
+        seen.front = min(seen.front, seen.trail - seen.trailWidth);
+
+    }
+
+    seen.transmittance *= seen.trailClear;
+    seen.trail = 1e12;
+
+}
+
 // Takes in the cirrus sheet once a ray has got past it.
 void PassSheet(inout Seen seen, float t) {
 
@@ -514,6 +763,7 @@ void PassSheet(inout Seen seen, float t) {
 // Takes in a stretch of the ray whose extinction changes evenly from one end to the other, of which a share gets through clear, and returns the share of the light that comes from it.
 float Gather(inout Seen seen, float from, float to, float depth, float clear) {
 
+    PassTrail(seen, to);
     PassSheet(seen, to);
 
     if (depth <= 1e-5) {
@@ -636,7 +886,8 @@ void main() {
 
     }
 
-    Seen seen = Seen(1.0, 0.0, 0.0, 1e9, sheet.distance, sheet.clear, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    Trail trail = TrailAlong(ray, end, mu, peak);
+    Seen seen = Seen(1.0, 0.0, 0.0, 1e9, sheet.distance, sheet.clear, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, trail.distance, trail.clear, trail.width, 0.0);
 
     bool grounded = dot(ray.origin, direction) < 0.0 && length(cross(ray.origin, direction)) < sea;
 
@@ -823,11 +1074,12 @@ void main() {
 
         }
 
+        PassTrail(seen, 1e11);
         PassSheet(seen, 1e11);
 
     }
 
-    vec3 light = vec3(0.0);
+    vec3 light = trail.light * seen.trailShare;
     Air air = Air(vec3(0.0), vec3(0.0), vec3(0.0), -1e9, 0.0);
 
     for (int i = 0; i < placeCount; i++) {

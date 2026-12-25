@@ -1,11 +1,13 @@
+using System.Runtime.InteropServices;
 using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Flight.Effects;
 
 namespace FullThrust.Game.Rendering;
 
-// Camera effects on the resolved image: heat haze around flames, then motion blur along each pixel's velocity.
+// Camera effects on the resolved image: heat haze around flames and the bent light of shocks, then motion blur along each pixel's velocity.
 public sealed class PostEffects : IRenderPass, IResizeListener {
 
     private const int GroupSize = 8;
@@ -23,8 +25,15 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkDescriptorSetLayout _tileLayout;
     private readonly VkDescriptorPool _pool;
-    private readonly VkDescriptorSet _set;
+    private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Renderer.FramesInFlight];
     private readonly VkDescriptorSet _tileSet;
+
+    private const int ShockHeader = 16;
+
+    private static readonly int ShockBytes = Marshal.SizeOf<GpuShockLine>();
+
+    private readonly BufferEx[] _shockBuffers = new BufferEx[Renderer.FramesInFlight];
+    private readonly MappedMemory[] _shockMapped = new MappedMemory[Renderer.FramesInFlight];
 
     private readonly ComputeKernel _kernel;
     private readonly ComputeKernel _tileKernel;
@@ -47,6 +56,7 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(3, VkDescriptorType.StorageImage, VkShaderStageFlags.ComputeBit),
             Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.ComputeBit),
+            Descriptors.Binding(5, VkDescriptorType.StorageBuffer, VkShaderStageFlags.ComputeBit),
 
         ]);
 
@@ -57,14 +67,34 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
 
         ]);
 
-        _pool = Descriptors.CreatePool(device, 2, [
+        _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight + 1, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 * Renderer.FramesInFlight + 1 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = Renderer.FramesInFlight + 1 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
 
-        _set = Descriptors.Allocate(device, _pool, _setLayout);
+        for (var i = 0; i < Renderer.FramesInFlight; i++) {
+
+            var size = new ByteSize((nuint)(ShockHeader + ShockLines.Capacity * ShockBytes));
+
+            _shockBuffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
+
+                Name = $"Shocks{i}",
+                BufferSize = size,
+                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
+                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+
+            });
+
+            _shockMapped[i] = _shockBuffers[i].Map();
+            _sets[i] = Descriptors.Allocate(device, _pool, _setLayout);
+
+            Descriptors.WriteStorageBuffer(device, _sets[i], 5, _shockBuffers[i].VkBuffer, size);
+
+        }
+
         _tileSet = Descriptors.Allocate(device, _pool, _tileLayout);
         _kernel = new ComputeKernel(device, shaders, "post_effects.comp", frames.SetLayout, _setLayout, ByteSize.Of<float4>());
         _tileKernel = new ComputeKernel(device, shaders, "motion_tiles.comp", _tileLayout, ByteSize.Zero);
@@ -97,6 +127,9 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
     // How far the shimmer reaches around a flame, in radii of its light.
     public float HazeReach { get; set; } = 2.6f;
 
+    // Shocks off the vessels in view, which bend what lies behind them.
+    public List<ShockFront>? Shocks { get; set; }
+
     private static int Tiles(int pixels) => (pixels + TileSize - 1) / TileSize;
 
     private static VkSampler CreateSampler(DeviceEx device, VkFilter filter) {
@@ -125,11 +158,15 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
 
     private void WriteDescriptors() {
 
-        Descriptors.WriteImage(_device, _set, 0, _target.PostView, _linearSampler, _target.PostLayout);
-        Descriptors.WriteImage(_device, _set, 1, _antiAliasing.MotionView, _pointSampler, VkImageLayout.General);
-        Descriptors.WriteImage(_device, _set, 2, _target.DepthView, _pointSampler, VkImageLayout.DepthStencilReadOnlyOptimal);
-        Descriptors.WriteStorageImage(_device, _set, 3, _result.View);
-        Descriptors.WriteImage(_device, _set, 4, _tiles.View, _pointSampler, VkImageLayout.General);
+        foreach (var set in _sets) {
+
+            Descriptors.WriteImage(_device, set, 0, _target.PostView, _linearSampler, _target.PostLayout);
+            Descriptors.WriteImage(_device, set, 1, _antiAliasing.MotionView, _pointSampler, VkImageLayout.General);
+            Descriptors.WriteImage(_device, set, 2, _target.DepthView, _pointSampler, VkImageLayout.DepthStencilReadOnlyOptimal);
+            Descriptors.WriteStorageImage(_device, set, 3, _result.View);
+            Descriptors.WriteImage(_device, set, 4, _tiles.View, _pointSampler, VkImageLayout.General);
+
+        }
 
         Descriptors.WriteImage(_device, _tileSet, 0, _antiAliasing.MotionView, _pointSampler, VkImageLayout.General);
         Descriptors.WriteStorageImage(_device, _tileSet, 1, _tiles.View);
@@ -143,6 +180,11 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
         var cmd = frame.CommandBuffer;
         var scale = _result.Height / 1080.0f;
 
+        var shocks = _shockMapped[frame.FrameIndex].AsSpan<byte>();
+        var count = Shocks is null ? 0 : ShockLines.Trace(Shocks, frame, MemoryMarshal.Cast<byte, GpuShockLine>(shocks[ShockHeader..]));
+
+        MemoryMarshal.Write(shocks, new int4(count, 0, 0, 0));
+
         _result.Prepare(cmd);
         _tiles.Prepare(cmd);
 
@@ -150,7 +192,7 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
 
         _tileKernel.Dispatch(cmd, default, _tileSet, ComputeKernel.Groups(_tiles.Width, GroupSize), ComputeKernel.Groups(_tiles.Height, GroupSize), 1);
         Barriers.ComputeToShaders(cmd);
-        _kernel.Dispatch(cmd, frame.FrameSet, _set, new float4(SuspendBlur ? 0 : Shutter, MathF.Min(MaxBlur * scale, 2 * TileSize), HeatHaze * scale, HazeReach), ComputeKernel.Groups(_result.Width, GroupSize), ComputeKernel.Groups(_result.Height, GroupSize), 1);
+        _kernel.Dispatch(cmd, frame.FrameSet, _sets[frame.FrameIndex], new float4(SuspendBlur ? 0 : Shutter, MathF.Min(MaxBlur * scale, 2 * TileSize), HeatHaze * scale, HazeReach), ComputeKernel.Groups(_result.Width, GroupSize), ComputeKernel.Groups(_result.Height, GroupSize), 1);
         Barriers.ComputeToShaders(cmd);
 
     }
@@ -161,6 +203,13 @@ public sealed class PostEffects : IRenderPass, IResizeListener {
         _tileKernel.Dispose();
         _result.Dispose();
         _tiles.Dispose();
+
+        for (var i = 0; i < Renderer.FramesInFlight; i++) {
+
+            _shockMapped[i].Dispose();
+            _shockBuffers[i].Dispose();
+
+        }
 
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);

@@ -1,0 +1,403 @@
+using System.Runtime.InteropServices;
+using Brutal.Numerics;
+using FullThrust.Core.Atmosphere.Weather;
+using FullThrust.Core.Flight;
+using FullThrust.Core.Space;
+using FullThrust.Game.Rendering;
+
+namespace FullThrust.Game.Flight.Effects;
+
+public enum VaporKind {
+
+    // Round the whole hull, a wake behind one part, or the core of a vortex.
+    Shell,
+    Wake,
+    Rope,
+
+}
+
+// Mirrors Vapor in Shaders/vapor_common.glsl (std430, 112 bytes).
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuVapor {
+
+    // xyz render-local place the air speeds up at, w radius of what it goes round.
+    public float4 OriginRadius;
+
+    // xyz unit way the air goes, w metres until the cloud ends.
+    public float4 AxisLength;
+
+    // xyz unit across it, away from the hull, w farthest the cloud reaches from the axis.
+    public float4 RightReach;
+
+    // x suction over what the air needs to cloud, y power it falls outward with, z metres to the shock, w metres the shock takes.
+    public float4 Suction;
+
+    // x extinction per metre, y how far waves lean back per metre outward, z seed, w how far the noise has slid, in its own lengths.
+    public float4 Look;
+
+    // xyz render-space lee side by how much more it clouds, w kind.
+    public float4 Lee;
+
+    // x how lumpy, y share of the time a wake bursts, z how far it is frayed rather than ended by a shock.
+    public float4 Torn;
+
+}
+
+// A shock standing off a vessel, for the light it bends: a cone from its apex along the way the air goes.
+public readonly record struct ShockFront(float3 Apex, float3 Axis, float Slope, float From, float Length, float Strength);
+
+// What the air does round vessels that fly through it fast: the cloud that forms where its pressure falls, and shocks.
+public sealed class AeroSystem {
+
+    public const int MaxVolumes = 48;
+    public const int MaxShocks = 12;
+
+    // First source of its cones in GasMotions, and the most one vessel takes of them.
+    private const int MotionSource = 200;
+    private const int MostFollowed = 3;
+
+    // Optical depth below which a cloud is too faint to follow.
+    private const double FollowedDepth = 0.2;
+
+    private const double SeaLevelDensity = 1.225;
+    private const double ThinnestAir = 0.015;
+
+    // Radius in metres at a gram of water a cubic metre, less where there is less; the smallest that scatters; the densest cloud drawn.
+    private const double DropletRadius = 0.9e-6;
+    private const double SmallestDroplet = 0.22e-6;
+    private const double DensestCloud = 0.9;
+
+    // Air turning over behind a hull has mixed with the dry air beside it.
+    private const double HollowShare = 0.3;
+
+    // Mirrors ShellSlope in Shaders/vapor.frag.
+    private const double ShellSlope = 1.05;
+
+    private const double FaintestCloud = 0.004;
+
+    // Metres of the noise's own length along the air; mirrors StreakLength in vapor_common.glsl.
+    private const double StreakLength = 60;
+
+    // Burnt methalox: its mass share of water, and joules a kilogram gives the air.
+    private const double TrailWater = 0.49;
+    private const double TrailHeat = 10.9e6;
+
+    private readonly FlightSimulation _simulation;
+    private readonly FloatingOrigin _origin;
+    private readonly GasMotions _motions;
+
+    private readonly GpuVapor[] _volumes = new GpuVapor[MaxVolumes];
+    private readonly List<AirflowStation> _stations = [];
+
+    // Metres down the hull with cloud worth following, and how far it stands out from the axis.
+    private readonly record struct Stretch(AirflowSite Site, double From, double To, double Reach);
+
+    private readonly List<Stretch> _stretches = [];
+
+    public AeroSystem(FlightSimulation simulation, FloatingOrigin origin, GasMotions motions) {
+
+        _simulation = simulation;
+        _origin = origin;
+        _motions = motions;
+
+    }
+
+    public AirColumn Air { get; set; }
+
+    public List<ShockFront> Shocks { get; } = new(MaxShocks);
+
+    public ReadOnlySpan<GpuVapor> Volumes => _volumes.AsSpan(0, VolumeCount);
+
+    public int VolumeCount { get; private set; }
+
+    public void Update(double time) {
+
+        VolumeCount = 0;
+        Shocks.Clear();
+
+        foreach (var vessel in _simulation.Vessels) {
+
+            var environment = vessel.Environment;
+
+            if (environment.Air.Density < ThinnestAir || environment.Mach < 0.12 || vessel.IsDebris) {
+
+                continue;
+
+            }
+
+            Airflow.Stations(vessel, _stations);
+
+            var flow = Airflow.Of(vessel);
+            var axis = new double3(0, flow.NoseFirst ? -1 : 1, 0);
+
+            _stretches.Clear();
+            Condense(vessel, flow, axis, time);
+            Follow(vessel, axis);
+
+            if (environment.Mach > 1.01) {
+
+                Shock(vessel, flow);
+
+            }
+
+        }
+
+    }
+
+    // Share of the longest life the exhaust's trail has where a vessel is, longer in moist air; 0 where it does not freeze into one.
+    public double TrailLife(Vessel vessel) {
+
+        var environment = vessel.Environment;
+
+        if (vessel.Thrust <= 0 || environment.Air.IsVacuum) {
+
+            return 0;
+
+        }
+
+        var humidity = Air.HumidityAt(environment.Altitude);
+        var warmest = AirPhysics.TrailTemperature(environment.Air.Pressure, humidity, TrailWater, TrailHeat);
+
+        return environment.Air.Temperature - 273.15 < warmest ? Math.Clamp(0.45 + humidity, 0, 1) : 0;
+
+    }
+
+    // axis runs down the hull the way the air goes, in the vessel's own frame.
+    private void Condense(Vessel vessel, in Airflow flow, double3 axis, double time) {
+
+        var environment = vessel.Environment;
+        var mach = environment.Mach;
+        var celsius = Air.TemperatureAt(environment.Altitude, environment.Air.Temperature - 273.15);
+        var vacuum = Airflow.Vacuum(mach);
+        var up = double3.Normalize(-environment.Gravity);
+
+        foreach (var station in _stations) {
+
+            if (VolumeCount == MaxVolumes || station.Suction <= 0.01) {
+
+                continue;
+
+            }
+
+            // Each part of a long hull is in air of its own, and none of it is steady.
+            var world = vessel.Position + vessel.Rotation * station.Position;
+            var seed = station.Position.Y * 0.137 + station.Outward.X * 0.31 + station.Outward.Z * 0.17;
+            var humidity = Air.HumidityAt(environment.Altitude + double3.Dot(vessel.Rotation * (station.Position - vessel.Mass.CenterOfMass), up));
+            var needed = AirPhysics.CloudingSuction(mach, celsius, humidity);
+            var suction = Math.Min(station.Suction * (1 + 0.10 * Flutter(time * 9 + seed * 50) + 0.07 * Flutter(time * 23 + seed * 90)), 0.92 * vacuum);
+            var excess = suction / Math.Max(needed, 0.01);
+
+            // Gusts of moister air cloud over a little before the rest does.
+            if (excess < 0.85) {
+
+                continue;
+
+            }
+
+            var water = AirPhysics.CloudWater(mach, celsius, Math.Min(humidity * 1.12, 1), environment.Air.Pressure, suction);
+            var droplet = Math.Max(DropletRadius * Math.Cbrt(water * 1000), SmallestDroplet);
+            var extinction = Math.Min(1.5 * water / (1000 * droplet), DensestCloud) * (station.Site == AirflowSite.Wake ? HollowShare : 1);
+
+            if (extinction < FaintestCloud) {
+
+                continue;
+
+            }
+
+            var volume = station.Site switch {
+
+                AirflowSite.Tip => Rope(station, flow, excess),
+                AirflowSite.Fin or AirflowSite.Flap or AirflowSite.Wake => Wake(station, flow, excess, mach),
+                _ => Shell(station, axis, excess, mach),
+
+            };
+
+            if (extinction * station.Radius * Math.Clamp(excess - 1, 0, 1) > FollowedDepth) {
+
+                var place = double3.Dot(station.Position, axis);
+                var aside = (station.Position - axis * place).Length();
+
+                // It thins out well before its end.
+                _stretches.Add(new Stretch(station.Site, place - 0.5 * station.Radius, place + 0.7 * volume.AxisLength.W, aside + 0.8 * volume.RightReach.W));
+
+            }
+
+            var lean = Math.Clamp(Math.Sin(flow.AngleOfAttack) * 2.2, 0, 0.7);
+
+            volume.OriginRadius = new float4(_origin.ToLocal(world), (float)station.Radius);
+            volume.AxisLength = new float4(Turned(vessel, volume.AxisLength), volume.AxisLength.W);
+            volume.RightReach = new float4(Turned(vessel, volume.RightReach), volume.RightReach.W);
+            volume.Look = new float4((float)extinction, volume.Look.Y, (float)(seed - Math.Floor(seed)), (float)(time * environment.AirSpeed / StreakLength % 1));
+            volume.Lee = new float4(Turned(vessel, new float4(SpaceMath.ToFloat(flow.Windward * -lean), 0)), volume.Lee.W);
+
+            _volumes[VolumeCount++] = volume;
+
+        }
+
+    }
+
+    private static GpuVapor Shell(in AirflowStation station, double3 axis, double excess, double mach) {
+
+        // Sideways, a disturbance dies away most slowly at the speed of sound, where it cannot run ahead.
+        var sonic = Math.Exp(-Math.Pow((mach - 1) / 0.09, 2));
+        var fade = double.Lerp(mach > 1 ? 3.4 : 2.6, 1.35, sonic);
+        var lean = Math.Sqrt(Math.Max(mach * mach - 1, 0));
+        var radius = station.Radius;
+
+        // No shock ends a cloud cleanly once the air is well past the speed of sound.
+        var fast = AirPhysics.SmoothStep(1.12, 1.5, mach);
+        var soft = double.Lerp(0.12, 1.6 * radius, fast);
+        var widest = radius + (station.Shock + soft + 0.1 * radius) / ShellSlope;
+        var reach = Math.Min(radius * Math.Clamp(Math.Pow(excess * 1.4, 1 / fade), 1.15, 4.2), widest);
+        var length = station.Shock + (reach - radius) * Math.Min(lean, 2) + soft + 0.3 * radius;
+
+        return new GpuVapor {
+
+            AxisLength = new float4(SpaceMath.ToFloat(axis), (float)Math.Min(length, 11 * radius)),
+            RightReach = new float4(1, 0, 0, (float)reach),
+            Suction = new float4((float)excess, (float)fade, (float)station.Shock, (float)soft),
+            Look = new float4(0, (float)Math.Min(lean, 2), 0, 0),
+            Lee = new float4(0, 0, 0, (float)VaporKind.Shell),
+            Torn = new float4((float)double.Lerp(0.45, 1.0, fast), 1, (float)fast, 0),
+
+        };
+
+    }
+
+    private static GpuVapor Wake(in AirflowStation station, in Airflow flow, double excess, double mach) {
+
+        var hollow = station.Site == AirflowSite.Wake;
+        var fast = hollow ? 1 : AirPhysics.SmoothStep(1.12, 1.5, mach);
+        var full = station.Radius * (hollow ? 5.5 : Math.Clamp(3 + 3 * Math.Log(excess + 1), 4, 13));
+        var length = double.Lerp(station.Shock + 1.5, full, Math.Max(fast, station.Site == AirflowSite.Fin && !flow.NoseFirst ? 0.6 : 0));
+
+        return new GpuVapor {
+
+            AxisLength = new float4(SpaceMath.ToFloat(flow.Downstream), (float)length),
+            RightReach = new float4(Aside(station, flow), (float)(station.Radius * (1.5 + 0.35 * Math.Log(excess + 1)) + 0.12 * length)),
+            Suction = new float4((float)excess, 1.1f, (float)length, 1),
+            Lee = new float4(0, 0, 0, (float)VaporKind.Wake),
+            Torn = new float4(1, (float)Math.Clamp(0.35 + 0.05 * excess, 0, 0.75), 1, 0),
+
+        };
+
+    }
+
+    private static GpuVapor Rope(in AirflowStation station, in Airflow flow, double excess) {
+
+        // A core fills slowly, so the cloud in it ends where it no longer pulls hard enough.
+        var length = Math.Clamp(16 * Math.Log(excess + 0.3), 3, 46);
+
+        return new GpuVapor {
+
+            AxisLength = new float4(SpaceMath.ToFloat(flow.Downstream), (float)length),
+            RightReach = new float4(Aside(station, flow), (float)(station.Radius * 4 + 0.05 * length)),
+            Suction = new float4((float)excess, 0, (float)length, 0),
+            Lee = new float4(0, 0, 0, (float)VaporKind.Rope),
+            Torn = new float4(0.6f, 1, 0, 0),
+
+        };
+
+    }
+
+    // Cones held close round what clouds over, for weather seen through one would be taken to move with the hull.
+    private void Follow(Vessel vessel, double3 axis) {
+
+        _stretches.Sort((a, b) => a.From.CompareTo(b.From));
+
+        var followed = 0;
+
+        for (var i = 0; i < _stretches.Count && followed < MostFollowed; followed++) {
+
+            var stretch = _stretches[i++];
+
+            while (i < _stretches.Count && _stretches[i].From < stretch.To) {
+
+                stretch = stretch with { To = Math.Max(stretch.To, _stretches[i].To), Reach = Math.Max(stretch.Reach, _stretches[i].Reach) };
+                i++;
+
+            }
+
+            var start = vessel.Position + vessel.Rotation * (axis * stretch.From);
+
+            _motions.Track(vessel.Id, MotionSource + (int)stretch.Site, _origin.ToLocal(start), SpaceMath.ToFloat(vessel.Rotation * axis), (float)stretch.Reach, 0, (float)(stretch.To - stretch.From));
+
+        }
+
+    }
+
+    private void Shock(Vessel vessel, in Airflow flow) {
+
+        var environment = vessel.Environment;
+        var mach = environment.Mach;
+        var stages = vessel.Vehicle.Stages;
+        var bottom = vessel.LowestStage;
+        var top = vessel.HighestStage;
+        var downstream = vessel.Rotation * flow.Downstream;
+        var strength = Math.Sqrt(environment.Air.Density / SeaLevelDensity) * AirPhysics.SmoothStep(1.01, 1.15, mach) * Math.Pow(mach, -0.35);
+
+        // Tangent of the Mach angle: what runs out from the hull at the speed of sound while the air goes by faster.
+        var slope = 1 / Math.Sqrt(mach * mach - 1);
+        var radius = stages[bottom].Radius;
+
+        if (flow.NoseFirst) {
+
+            Stand(stages[top].Top, 0.3, 1);
+
+        } else {
+
+            // A flat end pushes its shock ahead of it, wider than the hull.
+            Stand(stages[bottom].Base - 0.35 * radius, radius * 1.25, 1.4);
+            Stand(stages[top].Top, radius, 0.7);
+
+        }
+
+        var last = double.NaN;
+
+        foreach (var station in _stations) {
+
+            // Parts side by side share a cone.
+            if (station.Site is AirflowSite.Shoulder or AirflowSite.Engines or AirflowSite.Wake or AirflowSite.Tip || Math.Abs(station.Position.Y - last) < 1) {
+
+                continue;
+
+            }
+
+            last = station.Position.Y;
+
+            Stand(last, station.Site == AirflowSite.Ring ? radius : radius + station.Radius, station.Site == AirflowSite.Fin ? 0.8 : 0.5);
+
+        }
+
+        void Stand(double y, double from, double share) {
+
+            if (Shocks.Count == MaxShocks) {
+
+                return;
+
+            }
+
+            var place = vessel.Position + vessel.Rotation * new double3(0, y, 0) - downstream * (from / slope);
+
+            Shocks.Add(new ShockFront(_origin.ToLocal(place), SpaceMath.ToFloat(downstream), (float)slope, (float)from, (float)(radius * 11), (float)(strength * share)));
+
+        }
+
+    }
+
+    // Across the air, away from the hull where the part stands off it.
+    private static float3 Aside(in AirflowStation station, in Airflow flow) {
+
+        var across = station.Outward - flow.Downstream * double3.Dot(station.Outward, flow.Downstream);
+
+        across = across.Length() > 0.05 ? across : double3.Cross(flow.Downstream, Math.Abs(flow.Downstream.Y) < 0.9 ? double3.UnitY : double3.UnitX);
+
+        return SpaceMath.ToFloat(double3.Normalize(across));
+
+    }
+
+    private static double Flutter(double t) => 0.5 * (Math.Sin(t) + Math.Sin(t * 1.618 + 1.3));
+
+    private static float3 Turned(Vessel vessel, float4 local) => SpaceMath.ToFloat(vessel.Rotation * new double3(local.X, local.Y, local.Z));
+
+}

@@ -8,6 +8,17 @@ public static class AirPhysics {
 
     private const double HeaviestRain = 60;
 
+    private const double Freezing = 273.15;
+
+    // Of air, and the power of temperature its pressure follows as it expands.
+    private const double HeatRatio = 1.4;
+    private const double Expansion = 3.5;
+
+    // Joules per kilogram and kelvin: of air at constant pressure, and the gas constant of water vapour; and joules a kilogram of vapour gives up.
+    private const double AirHeat = 1005;
+    private const double VaporGas = 461.5;
+    private const double Condensing = 2.5e6;
+
     // Hectopascals over water (Bolton 1980).
     public static double SaturationPressure(double celsius) => 6.112 * Math.Exp(17.67 * celsius / (celsius + 243.5));
 
@@ -21,6 +32,84 @@ public static class AirPhysics {
 
     // Metres air must rise from the ground before it clouds over (Espy).
     public static double CondensationLevel(double celsius, double humidity) => 125 * (celsius - DewPoint(celsius, humidity));
+
+    // Kilograms of water vapour in a cubic metre.
+    public static double VaporDensity(double celsius, double humidity) => humidity * SaturationPressure(celsius) * 100 / (VaporGas * (celsius + Freezing));
+
+    // Fall in pressure, as a share of dynamic pressure, at which air flowing at a Mach number clouds over. It may be more than a vacuum gives.
+    public static double CloudingSuction(double mach, double celsius, double humidity) {
+
+        if (humidity >= 1) {
+
+            return 0;
+
+        }
+
+        var warm = celsius + Freezing;
+        var low = 0.4 * warm;
+        var high = warm;
+        var given = Math.Log(Math.Max(humidity, 1e-4) * SaturationPressure(celsius));
+
+        for (var i = 0; i < 30; i++) {
+
+            var middle = 0.5 * (low + high);
+
+            if (given + Expansion * Math.Log(middle / warm) > Math.Log(SaturationPressure(middle - Freezing))) {
+
+                low = middle;
+
+            } else {
+
+                high = middle;
+
+            }
+
+        }
+
+        return (1 - Math.Pow(low / warm, Expansion)) / (0.5 * HeatRatio * mach * mach);
+
+    }
+
+    // Kilograms of droplets in a cubic metre of air whose pressure, in pascals, has fallen by that share of its dynamic pressure.
+    public static double CloudWater(double mach, double celsius, double humidity, double pressure, double suction) {
+
+        var left = Math.Max(1 - 0.5 * HeatRatio * mach * mach * suction, 0.05);
+        var kelvin = (celsius + Freezing) * Math.Pow(left, 1 / Expansion);
+        var cold = Math.Max(kelvin - Freezing, -120);
+        var excess = VaporDensity(celsius, humidity) * Math.Pow(left, 1 / HeatRatio) - VaporDensity(cold, 1);
+
+        // Condensing warms the air again, which holds back much of it where there is much to condense.
+        var share = 0.622 * SaturationPressure(cold) * 100 / (pressure * left);
+
+        return Math.Max(excess, 0) / (1 + Condensing * Condensing * share / (AirHeat * VaporGas * kelvin * kelvin));
+
+    }
+
+    // The warmest air, in Celsius, in which an exhaust leaves a trail (Schmidt 1941, Appleman 1953, fitted by Schumann 1996): water is its mass share of vapour, heat what a kilogram of it gives the air in joules.
+    public static double TrailTemperature(double pressure, double humidity, double water, double heat) {
+
+        var slope = AirHeat * pressure * water / (0.622 * heat);
+
+        if (slope <= 0.06) {
+
+            return double.NegativeInfinity;
+
+        }
+
+        var x = Math.Log(slope - 0.053);
+        var saturated = -46.46 + 9.43 * x + 0.72 * x * x;
+        var full = SaturationPressure(saturated) * 100;
+        var threshold = saturated;
+
+        for (var i = 0; i < 24; i++) {
+
+            threshold = saturated - (full - humidity * SaturationPressure(threshold) * 100) / slope;
+
+        }
+
+        return threshold;
+
+    }
 
     // Stull 2011, for sea-level pressure.
     public static double WetBulb(double celsius, double humidity) {

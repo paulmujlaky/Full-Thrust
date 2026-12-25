@@ -31,7 +31,7 @@ public sealed partial class PuffSystem {
     private const double Opening = 6.6;
 
     // Opacity a puff is thrown with below which it is mist.
-    private const float Mist = 0.3f;
+    private const float ThinnestBillow = 0.3f;
 
     // Metres a second a hanging cloud goes on widening.
     private const double Spread = 0.45;
@@ -401,7 +401,7 @@ public sealed partial class PuffSystem {
         place = SpaceMath.ToFloat(pad.ToPad(puff.Position));
 
         // Mist is haze, not billows.
-        var share = puff.Opacity < Mist ? 0 : SteamGrid.Share(place, puff.Radius);
+        var share = puff.Opacity < ThinnestBillow ? 0 : SteamGrid.Share(place, puff.Radius);
 
         if (share > 0) {
 

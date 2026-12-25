@@ -17,7 +17,7 @@ public struct StormSpots {
 [InlineArray(Count)]
 public struct WakeVectors {
 
-    public const int Count = 48;
+    public const int Count = 96;
 
     private float4 _element;
 
@@ -87,6 +87,9 @@ public struct WeatherState {
 
     // xyz render-local centre, w radius, negative when a new path starts.
     public WakeVectors Wake;
+
+    // The ice left along it: x radius, y extinction per metre in the middle, 0 for none, z metres along the way.
+    public WakeVectors Trail;
 
     // x brightness, y how far the leader has grown, z metres the glow spreads, w stroke and seed.
     public FlashVectors FlashState;
