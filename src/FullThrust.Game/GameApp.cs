@@ -256,6 +256,7 @@ public sealed class GameApp : IDisposable {
     private ExhaustSystem? _exhaust;
     private AeroSystem? _aero;
     private PuffSystem? _puffs;
+    private PadCloud? _padCloud;
     private PlasmaSystem? _plasma;
     private PlumeRenderer? _plumeRenderer;
     private ExposureController? _exposure;
@@ -578,16 +579,20 @@ public sealed class GameApp : IDisposable {
         _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
         _session.Started += _puffs.Clear;
 
+        _padCloud = new PadCloud(_flight.Simulation, _bodies, _origin);
+        _session.Started += _padCloud.Clear;
+
         var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
-        var padSteam = new SteamRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
+        var padCloud = new PadCloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _padCloud, PlumePresets.Parse(_options.PlumeQuality));
 
-        _renderer.AddPass(padSteam);
+        _renderer.AddPass(padCloud);
         _renderer.AddPass(puffRenderer);
-        _renderer.AddPass(padSteam.BeyondPass);
+        _renderer.AddPass(padCloud.BeyondPass);
         _renderer.AddPass(_plumeRenderer.BroadPass);
         _renderer.AddPass(_plumeRenderer);
-        _renderer.AddPass(padSteam.BeforePass);
+        _renderer.AddPass(padCloud.BeforePass);
+        _renderer.AddPass(padCloud.WaterPass);
         _renderer.AddPass(puffRenderer.FrontPass);
 
         _plasma = new PlasmaSystem(_flight.Simulation, _origin, _flight, _modelLibrary, _lighting.SiteLights, _gasMotions);
@@ -1044,6 +1049,13 @@ public sealed class GameApp : IDisposable {
             _puffs.Wind = _weather?.Wind ?? default;
             _puffs.KeyDirection = _lighting.KeyDirection;
             _puffs.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
+
+        }
+
+        if (_padCloud is not null) {
+
+            _padCloud.Wind = _weather?.Wind ?? default;
+            _padCloud.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
 
         }
 

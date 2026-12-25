@@ -87,7 +87,7 @@
               "halfWidth": 7.7, "halfLength": 48, "cover": 13.9, "rim": 12.1, "deck": 28.5, "deckHalf": [7.9, 7.7],
               "profile": [[0, 13], [2, 11.4], [4, 8.1], [5.9, 5.05], [8.8, 3.1], [13.9, 2.6], [20, 2.35], [24, 3.2], [30, 5.1], [40, 9.2], [46, 11.6], [48, 12.1]]
             },
-            // Shares of the whole flow, which the exhaust boils to steam; not drawn itself.
+            // Shares of the whole flow, which the exhaust boils to steam; the first floods the trench and the last the deck.
             "water": [ { "channel": "water-trench", "share": 0.62, "drain": 7 }, { "channel": "water-deck", "share": 0.38, "drain": 3.5 } ],
             "solids": [
               // The ring the booster rests on, then the deck round it.

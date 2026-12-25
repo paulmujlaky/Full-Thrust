@@ -1,0 +1,90 @@
+#version 450
+
+#include "common.glsl"
+#include "pad_cloud_common.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 1, binding = 2) uniform sampler3D smokeIn;
+
+// Shares of sunlight and skylight that get here, and the most smoke held close about; and the light of fires, exposed.
+layout(set = 1, binding = 9, rgba16f) uniform writeonly image3D shadeOut;
+layout(set = 1, binding = 10, rgba16f) uniform writeonly image3D glowOut;
+
+float Held(vec3 p) {
+
+    vec3 uvw = PadUvw(p);
+
+    return any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0))) ? 0.0 : PadHeld(textureLod(smokeIn, uvw, 0.0).r);
+
+}
+
+// White smoke hands light on many times over, so its depths dim far more slowly than a single ray would.
+float Through(float depth) {
+
+    return 0.68 * exp(-0.055 * depth) + 0.32 * exp(-0.008 * depth);
+
+}
+
+void main() {
+
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    vec3 p = PadCorner + (vec3(cell) + 0.5) * PadCell * 2.0;
+    float most = Held(p);
+
+    for (int i = 0; i < 8; i++) {
+
+        most = max(most, Held(p + (vec3(i & 1, i >> 1 & 1, i >> 2 & 1) * 2.0 - 1.0) * PadCell * 1.6));
+
+    }
+
+    vec3 sunward = QuaternionRotate(vec4(-pad.turn.xyz, pad.turn.w), KeyLightDirection());
+    float depth = 0.0;
+    float reach = 6.0;
+    float stride = 9.0;
+
+    for (int i = 0; i < 12; i++) {
+
+        depth += Held(p + sunward * reach) * stride;
+        reach += stride;
+        stride *= 1.15;
+
+    }
+
+    float above = 0.0;
+
+    for (int i = 0; i < 5; i++) {
+
+        above += Held(p + vec3(0.0, 8.0 + 15.0 * float(i), 0.0)) * 15.0;
+
+    }
+
+    vec3 glow = vec3(0.0);
+
+    if (most > 0.01) {
+
+        vec3 world = PadWorld(p);
+
+        for (int i = 0; i < int(frame.lightCount.x); i++) {
+
+            vec3 toLight = frame.lightPositions[i].xyz - world;
+            vec3 way = PadPlace(frame.lightPositions[i].xyz) - p;
+            float soft = max(frame.lightPositions[i].w, PadCell * 2.0);
+            float between = 0.0;
+
+            for (int n = 0; n < 5; n++) {
+
+                between += Held(p + way * ((float(n) + 0.5) / 5.0));
+
+            }
+
+            glow += frame.lightIntensities[i].rgb / (dot(toLight, toLight) + soft * soft) * Through(between * min(length(way), 300.0) / 5.0);
+
+        }
+
+    }
+
+    imageStore(shadeOut, cell, vec4(Through(depth), 0.25 + 0.75 * exp(-0.03 * above), most, 0.0));
+    imageStore(glowOut, cell, vec4(min(glow * frame.exposure.x, vec3(6.0e4)), 0.0));
+
+}

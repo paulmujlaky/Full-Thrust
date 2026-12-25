@@ -1367,7 +1367,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // Fire turned by the ridge under the mount, leaving along the trench both ways and climbing out of its open ends; what fills the trench is drawn with the pad's steam.
+    // Fire turned by the ridge under the mount, leaving along the trench both ways and climbing out of its open ends; what fills the trench is drawn with the pad's smoke.
     private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, ExhaustEffectDefinition effect, float thinning, int body, double universalTime) {
 
         const float Rise = 0.24f;

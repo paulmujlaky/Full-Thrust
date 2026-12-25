@@ -65,7 +65,6 @@ void main() {
 
     }
 
-    vGlow *= puff.light.z;
     vCorner = corner;
     vAlbedoOpacity = vec4(puff.albedoOpacity.rgb, puff.albedoOpacity.a * cover);
     vLook = puff.look;

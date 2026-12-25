@@ -27,7 +27,7 @@ public struct GpuPuff {
     // rgb light of its own.
     public float4 Glow;
 
-    // Share of the sun's, the sky's and a fire's light that the other puffs let through.
+    // Share of the sun's and the sky's light that the other puffs let through.
     public float4 Light;
 
 }
@@ -35,7 +35,7 @@ public struct GpuPuff {
 // Everything loose around a vessel: dust and steam off the ground, cold vapor along the tanks, ice shaken off them, and propellant vented overboard.
 public sealed partial class PuffSystem {
 
-    public const int Capacity = 6656;
+    public const int Capacity = 3328;
 
     private const int DustCapacity = 700;
     private const int FlakeCapacity = Capacity - 450;
@@ -43,9 +43,11 @@ public sealed partial class PuffSystem {
     // Largest step the motion stays sensible over; warp beyond it clears the air.
     private const double LongestStep = 0.25;
 
-    private const double WhitenTime = 12;
-
     private const double DustRate = 72;
+
+    // Newtons whose exhaust kicks up as much as any.
+    private const double FullExhaust = 5e7;
+
     // Each puff leaves this far round from the last (the golden angle), so a ring of them never bunches up or gaps.
     private const double GoldenAngle = 2.399963;
 
@@ -53,6 +55,10 @@ public sealed partial class PuffSystem {
 
     // Flakes a whole tank's ice breaks into.
     private const double FlakesPerTank = 18_000;
+
+    // Light of burning gas, and how fast it dies away with the age of a puff.
+    private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
+    private const float FireFade = 1.25f;
 
     private static readonly float3 Steam = new(0.88f, 0.89f, 0.91f);
     private static readonly float3 Dust = new(0.50f, 0.42f, 0.33f);
@@ -89,19 +95,12 @@ public sealed partial class PuffSystem {
         public bool Vented;
         public float Spin;
 
-        // The launch pad whose walls and floors it runs along.
-        public LaunchPad? Pad;
-
         // How brightly it burns when thrown, 0 to 1.
         public float Heat;
 
-        // Rate at which a lingering cloud loses its lift, per second; it goes on spreading as it hangs.
-        public float Cooling;
-
-        // Share of the sun's, the sky's and a fire's light that reaches it through the others; 0 until first worked out.
+        // Share of the sun's and the sky's light that reaches it through the others; 0 until first worked out.
         public float Sun;
         public float Sky;
-        public float Fire;
 
         // Out of an engine's bell, which counts against a share of its own.
         public bool Engine;
@@ -164,7 +163,6 @@ public sealed partial class PuffSystem {
         _count = 0;
         _dustCount = 0;
         _motions.Clear();
-        _airs.Clear();
         _simulation.Bursts.Clear();
 
     }
@@ -175,7 +173,6 @@ public sealed partial class PuffSystem {
 
             _count = 0;
             _motions.Clear();
-            _airs.Clear();
 
         } else if (deltaTime > 0) {
 
@@ -183,7 +180,7 @@ public sealed partial class PuffSystem {
             Move(deltaTime, time);
             KickUpGround(deltaTime, time);
             Burst(time);
-            WorkPads(deltaTime, time, camera);
+            VentLines(deltaTime, time, camera);
             ShedSparks(deltaTime);
             ReleaseGas(deltaTime);
 
@@ -255,10 +252,8 @@ public sealed partial class PuffSystem {
     private void Move(double deltaTime, double time) {
 
         var kept = 0;
-        var crowding = Math.Clamp((_padCount - PadCapacity * 0.75) / (PadCapacity * 0.25), 0, 1);
 
         _dustCount = 0;
-        _padCount = 0;
         _engineCount = 0;
         _spurtCount = 0;
         _crystalCount = 0;
@@ -300,25 +295,7 @@ public sealed partial class PuffSystem {
             puff.Radius += (float)(puff.Growth * deltaTime);
             puff.Growth *= (float)Math.Exp(-deltaTime * 0.7);
 
-            if (puff.Cooling > 0) {
-
-                puff.Weight *= (float)Math.Exp(-puff.Cooling * deltaTime);
-                puff.Radius += (float)(Spread * deltaTime);
-
-                // Steam condenses into it as it cools, and whitens it.
-                puff.Albedo += (Steam - puff.Albedo) * (float)(1 - Math.Exp(-deltaTime / WhitenTime));
-
-                // Room for fresh smoke comes from the oldest.
-                puff.Age += (float)(puff.Age > 8 ? 5 * crowding * deltaTime : 0);
-
-            }
-
-            if (puff.Pad is not null) {
-
-                RunAlongPad(ref puff, deltaTime);
-                _padCount++;
-
-            } else if (puff.Vessel is null) {
+            if (puff.Vessel is null) {
 
                 var height = puff.Position.Length();
                 var floor = puff.Floor + puff.Radius * 0.35;
@@ -368,7 +345,7 @@ public sealed partial class PuffSystem {
             var center = toFixed * (strike.Point - _bodies.StateAt(body.Index, time).Position);
             var up = double3.Normalize(center);
 
-            // A pad answers for itself: WorkPads.
+            // A pad answers for itself: PadCloud.
             if (_simulation.PadAt(body.Index, center) is { } pad && pad.SurfaceBelow(pad.ToPad(center + up)) is not null) {
 
                 continue;
@@ -588,11 +565,8 @@ public sealed partial class PuffSystem {
         if (deltaTime > 0) {
 
             LightPuffs(deltaTime, up);
-            LightByFire(deltaTime);
 
         }
-
-        var padEye = PlacePad(time, camera);
 
         for (var i = 0; i < _count; i++) {
 
@@ -602,7 +576,7 @@ public sealed partial class PuffSystem {
             var local = _places[i];
             var distance = (local - eye).Length();
             var age = puff.Age / puff.Life;
-            var opacity = ShareWithSteam(puff, puff.Opacity * Fade(puff), out var padPlace);
+            var opacity = puff.Opacity * Fade(puff);
 
             if (opacity < 0.004f) {
 
@@ -615,9 +589,9 @@ public sealed partial class PuffSystem {
                 PositionRadius = new float4(local, puff.Radius),
                 AlbedoOpacity = new float4(puff.Albedo, opacity),
                 Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground ? 1 : 0),
-                Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / (puff.Pad is null ? 70 : 170), 1)) : Drawn(puff),
-                Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * (puff.Pad is null ? FireFade : SteamFireFade))), 0),
-                Light = ground ? new float4(puff.Sun, puff.Sky, puff.Fire > 0 ? puff.Fire : 1, 0) : float4.One,
+                Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : Drawn(puff),
+                Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * FireFade)), 0),
+                Light = ground ? new float4(puff.Sun, puff.Sky, 0, 0) : float4.One,
 
             };
 
@@ -627,10 +601,7 @@ public sealed partial class PuffSystem {
 
             }
 
-            // Only what stands at the steam's faces is hidden by all of it; mist deep inside goes by the exhaust.
-            var beside = puff.Pad is not null && puff.Pad == PadSteam.Pad && (puff.Opacity >= ThinnestBillow || SteamGrid.Share(padPlace, 0) < 1);
-
-            if (beside ? SteamGrid.Hides(padEye, padPlace) : IsBehind(columns, eye, local, distance)) {
+            if (IsBehind(columns, eye, local, distance)) {
 
                 _behindKeys[BehindCount] = -distance;
                 _behind[BehindCount++] = gpu;
@@ -687,8 +658,7 @@ public sealed partial class PuffSystem {
         }
 
         _puffs[_count++] = puff;
-        _dustCount += puff.Vessel is null && puff.Pad is null ? 1 : 0;
-        _padCount += puff.Pad is not null ? 1 : 0;
+        _dustCount += puff.Vessel is null ? 1 : 0;
 
     }
 

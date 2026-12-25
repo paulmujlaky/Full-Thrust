@@ -1,0 +1,116 @@
+#version 450
+
+#include "common.glsl"
+#include "pad_cloud_common.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+// Keeps air from piling up: smoke has to roll over and round itself, and swells only where water flashes to steam.
+layout(set = 1, binding = 1) uniform sampler3D velocityIn;
+layout(set = 1, binding = 2) uniform sampler3D smokeIn;
+layout(set = 1, binding = 3) uniform sampler3D pressureIn;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image3D velocityOut;
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image3D smokeOut;
+
+// Pressure, and how much too fast the air parts here.
+layout(set = 1, binding = 6, rg16f) uniform writeonly image3D pressureOut;
+
+const float Gather = 0.0;
+const float Relax = 1.0;
+
+layout(push_constant) uniform Push {
+
+    // x which of the three parts of the work this is.
+    vec4 params;
+
+} pc;
+
+const ivec3 Sides[6] = ivec3[6](ivec3(1, 0, 0), ivec3(-1, 0, 0), ivec3(0, 1, 0), ivec3(0, -1, 0), ivec3(0, 0, 1), ivec3(0, 0, -1));
+
+bool Within(ivec3 cell) {
+
+    return all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, PadCells));
+
+}
+
+void main() {
+
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    bool solid = PadSolid(cell);
+
+    if (pc.params.x == Gather) {
+
+        float parting = 0.0;
+
+        if (!solid) {
+
+            vec3 here = texelFetch(velocityIn, cell, 0).xyz;
+
+            for (int i = 0; i < 6; i++) {
+
+                ivec3 next = cell + Sides[i];
+
+                if (!PadSolid(next)) {
+
+                    parting += 0.5 * dot(Within(next) ? texelFetch(velocityIn, next, 0).xyz : here, vec3(Sides[i]));
+
+                }
+
+            }
+
+            vec4 s = texelFetch(smokeIn, cell, 0);
+
+            parting -= min(s.g * 2.6 + max(s.a, 0.0) * 0.12, 4.0) * PadCell;
+
+        }
+
+        imageStore(pressureOut, cell, vec4(pad.step.y > 0.5 ? 0.0 : texelFetch(pressureIn, cell, 0).r * 0.9, parting, 0.0, 0.0));
+
+        return;
+
+    }
+
+    vec2 own = texelFetch(pressureIn, cell, 0).rg;
+    float around[6];
+
+    for (int i = 0; i < 6; i++) {
+
+        ivec3 next = cell + Sides[i];
+
+        around[i] = PadSolid(next) ? own.r : Within(next) ? texelFetch(pressureIn, next, 0).r : 0.0;
+
+    }
+
+    if (pc.params.x == Relax) {
+
+        float sum = around[0] + around[1] + around[2] + around[3] + around[4] + around[5];
+
+        imageStore(pressureOut, cell, vec4(solid ? 0.0 : (sum - own.g) / 6.0, own.g, 0.0, 0.0));
+
+        return;
+
+    }
+
+    vec3 v = vec3(0.0);
+
+    if (!solid) {
+
+        v = texelFetch(velocityIn, cell, 0).xyz - 0.5 * vec3(around[0] - around[1], around[2] - around[3], around[4] - around[5]);
+        v *= min(1.0, 130.0 / max(length(v), 1e-3));
+
+        for (int i = 0; i < 6; i++) {
+
+            if (PadSolid(cell + Sides[i])) {
+
+                v -= vec3(Sides[i]) * max(dot(v, vec3(Sides[i])), 0.0);
+
+            }
+
+        }
+
+    }
+
+    imageStore(velocityOut, cell, vec4(v, 0.0));
+    imageStore(smokeOut, cell, texelFetch(smokeIn, cell, 0));
+
+}

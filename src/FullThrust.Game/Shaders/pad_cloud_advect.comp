@@ -1,0 +1,157 @@
+#version 450
+
+#include "common.glsl"
+#include "pad_cloud_common.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+// Metres a second; and amounts of smoke, fire, dust and lift, which is negative for what is heavy with water.
+layout(set = 1, binding = 1) uniform sampler3D velocityIn;
+layout(set = 1, binding = 2) uniform sampler3D smokeIn;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image3D velocityOut;
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image3D smokeOut;
+
+void Throw(inout vec3 v, inout vec4 s, vec3 speed, vec4 amounts, float strength) {
+
+    float dt = pad.step.x;
+
+    v = mix(v, speed, 1.0 - exp(-dt * 12.0 * strength));
+    s = mix(s, amounts, 1.0 - exp(-dt * 7.0 * strength));
+
+}
+
+// The ridge halves the exhaust, and each half boils the water it meets and rides up its ramp and out.
+void Blast(vec3 p, inout vec3 v, inout vec4 s) {
+
+    float along = abs(p.z);
+    float side = p.z < 0.0 ? -1.0 : 1.0;
+    float time = pad.center.w;
+    vec4 gusts = textureLod(cloudNoise, vec3(p.x * 0.02 + side * 0.31, along * 0.011 - time * 0.9, time * 0.23), 0.0) - 0.47;
+    float boiled = 0.15 + 0.85 * pad.step.w;
+
+    float power = pad.step.z * sqrt(pad.exhaust.w);
+    float mouth = smoothstep(pad.trench.x + 2.5, pad.trench.x - 2.5, abs(p.x)) * smoothstep(2.0, 9.0, along) * smoothstep(pad.trench.y + 8.0, pad.trench.y - 2.0, along) * smoothstep(pad.trench.w + 7.0, pad.trench.w, p.y);
+
+    if (mouth * power > 0.01) {
+
+        float speed = 88.0 * power * (1.0 + 1.9 * gusts.g);
+        float climb = smoothstep(18.0, 30.0, along) * 0.42;
+        float amount = 1.8 * boiled;
+
+        Throw(v, s, vec3(gusts.b * 60.0, climb * speed, side * speed), amount * vec4(1.0, clamp(1.0 + 1.5 * gusts.a, 0.0, 1.2), clamp(0.35 + 2.0 * gusts.b, 0.0, 1.0), 1.0), mouth * min(power, 1.0));
+
+    }
+
+    // What misses the opening sweeps the deck.
+    vec2 away = p.xz - pad.exhaust.xy;
+    float r = max(length(away), 0.1);
+    float spill = pad.step.z * sqrt(1.0 - pad.exhaust.w);
+    float ring = smoothstep(6.0, 10.0, r) * smoothstep(26.0, 14.0, r) * smoothstep(8.0, 3.0, abs(p.y - pad.state.y - 1.0));
+
+    if (ring * spill > 0.01) {
+
+        vec2 out2 = away / r * 58.0 * spill * (1.0 + 1.4 * gusts.g);
+
+        Throw(v, s, vec3(out2.x, -6.0, out2.y), boiled * vec4(0.9, 0.35, 0.3, 0.7), 0.5 * ring * spill);
+
+    }
+
+    // Nothing hangs within the column itself.
+    if (p.y > pad.state.y && p.y < pad.state.z && r < pad.exhaust.z + 2.0) {
+
+        Throw(v, s, vec3(0.0, -70.0, 0.0), vec4(0.0), pad.step.z);
+
+    }
+
+}
+
+// Fine water torn off the jets that pad_water.vert draws.
+void Spray(vec3 p, inout vec3 v, inout vec4 s) {
+
+    vec2 flow = PadFlow(0.0);
+    float along = abs(p.z);
+    float side = p.z < 0.0 ? -1.0 : 1.0;
+    float surge = 0.75 + 1.1 * textureLod(cloudNoise, vec3(p.x * 0.03, side * 0.3, pad.center.w * 0.35), 0.0).g;
+
+    float mouth = smoothstep(pad.trench.x + 2.0, pad.trench.x - 2.0, abs(p.x)) * smoothstep(pad.trench.z - 5.0, pad.trench.z, along) * smoothstep(pad.trench.z + 11.0, pad.trench.z + 5.0, along) * smoothstep(17.0, 13.0, p.y);
+
+    if (mouth * flow.x > 0.01) {
+
+        Throw(v, s, vec3(0.0, 15.0, side * 25.0) * sqrt(flow.x) * surge, vec4(0.5, 0.0, 0.0, -0.5), mouth * flow.x);
+
+    }
+
+    float r = max(length(p.xz), 0.1);
+    float ring = smoothstep(5.0, 8.0, r) * smoothstep(17.0, 12.0, r) * smoothstep(5.0, 2.0, abs(p.y - pad.state.y - 3.0));
+
+    if (ring * flow.y > 0.01) {
+
+        Throw(v, s, vec3(p.x / r * 14.0, 8.0, p.z / r * 14.0) * sqrt(flow.y) * surge, vec4(0.4, 0.0, 0.0, -0.4), ring * flow.y);
+
+    }
+
+}
+
+void main() {
+
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+
+    if (pad.step.y > 0.5 || PadSolid(cell)) {
+
+        imageStore(velocityOut, cell, vec4(0.0));
+        imageStore(smokeOut, cell, vec4(0.0));
+
+        return;
+
+    }
+
+    float dt = pad.step.x;
+    vec3 uvw = (vec3(cell) + 0.5) / vec3(PadCells);
+    vec3 p = PadCorner + uvw * PadSize;
+
+    vec3 here = texelFetch(velocityIn, cell, 0).xyz;
+    vec3 from = uvw - dt * textureLod(velocityIn, uvw - 0.5 * dt * here / PadSize, 0.0).xyz / PadSize;
+
+    from.y = max(from.y, 0.5 / float(PadCells.y));
+
+    bool outside = any(lessThan(from, vec3(0.0))) || any(greaterThan(from, vec3(1.0)));
+    vec3 v = outside ? pad.wind.xyz : textureLod(velocityIn, from, 0.0).xyz;
+    vec4 s = outside ? vec4(0.0) : textureLod(smokeIn, from, 0.0);
+
+    float lift = clamp(s.a / max(s.r, 1e-3), -1.0, 1.0);
+    float cover = s.r / (s.r + 0.2);
+    vec3 stir = textureLod(cloudNoise, p * 0.013 + vec3(0.0, -0.05, 0.03) * pad.center.w, 0.0).gba - 0.47;
+    vec3 heave = textureLod(cloudNoise, p * 0.0042 + vec3(0.02, -0.01, 0.0) * pad.center.w, 0.0).gba - 0.47;
+
+    v.y += dt * cover * lift * (lift > 0.0 ? 2.6 : 9.8);
+    v += (stir * (14.0 + 1.0 * length(v)) + heave * (45.0 + 4.0 * length(v))) * (dt * cover);
+    v = mix(v, pad.wind.xyz, 1.0 - exp(-dt * mix(0.3, 0.03, cover)));
+
+    // Water falls out, the rest slowly dries, and all is gone before it reaches the faces of the box.
+    vec3 inside = min(p - PadCorner, PadCorner + PadSize - p);
+    float edge = smoothstep(50.0, 0.0, min(min(inside.x, inside.z), PadCorner.y + PadSize.y - p.y));
+
+    s *= exp(-dt * vec4(vec3(0.014 + 0.38 * max(-lift, 0.0) + 3.0 * edge * edge)
+        + vec3(0.0, 1.1, 0.03), 0.014 + 3.0 * edge * edge + 0.06));
+    s *= max(s.r - 0.006 * dt, 0.0) / max(s.r, 1e-4);
+
+    Spray(p, v, s);
+
+    float bed = pad.state.x * smoothstep(pad.trench.x + 1.0, pad.trench.x - 2.0, abs(p.x)) * step(abs(p.z), pad.trench.y) * step(p.y, 10.0);
+
+    if (bed > 0.01) {
+
+        Throw(v, s, v + vec3(0.0, 2.0, 0.0), vec4(0.55, 0.0, 0.0, 0.4), 0.12 * bed);
+
+    }
+
+    if (pad.step.z > 0.02) {
+
+        Blast(p, v, s);
+
+    }
+
+    imageStore(velocityOut, cell, vec4(v, 0.0));
+    imageStore(smokeOut, cell, s);
+
+}

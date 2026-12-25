@@ -1,0 +1,281 @@
+#version 450
+
+#include "common.glsl"
+#include "plume_common.glsl"
+#include "pad_cloud_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 1) uniform sampler3D velocityMap;
+layout(set = 1, binding = 2) uniform sampler3D smokeMap;
+layout(set = 1, binding = 7) uniform sampler3D shadeMap;
+layout(set = 1, binding = 8) uniform sampler3D glowMap;
+layout(set = 1, binding = 11) uniform sampler2D sceneDepth;
+
+// The smoke beyond the exhaust and that before it: rgb light, a what is left of what lies behind.
+layout(set = 1, binding = 12, rgba16f) uniform writeonly image2D beyond;
+layout(set = 1, binding = 13, rgba16f) uniform writeonly image2D before;
+
+const int StepLimit = 130;
+const float Leap = 9.0;
+const float Stride = 2.8;
+
+// Extinction per metre of the thickest smoke.
+const float Thickness = 0.32;
+
+// Seconds the folds ride along with the air before they are drawn afresh, and the fastest they do.
+const float Ride = 1.6;
+const float FastestRide = 20.0;
+
+// How far a point stands out of the folds, 0 to 1: x by the broad ones alone, y by all of them. Two copies take turns, each fresh while the other shows.
+vec2 Folds(vec3 p, vec3 flow, bool fine) {
+
+    vec3 ride = flow * (min(1.0, FastestRide / max(length(flow), 1e-3)) * Ride);
+    vec2 sum = vec2(0.0);
+    float squares = 0.0;
+
+    for (int i = 0; i < 2; i++) {
+
+        float phase = fract(pad.center.w / Ride + 0.5 * float(i));
+        float weight = 1.0 - abs(2.0 * phase - 1.0);
+        vec3 q = p - ride * (phase - 0.5) + float(i) * vec3(31.7, 11.3, 57.1);
+        float large = textureLod(cloudNoise, q * 0.0085, 0.0).g - 0.47;
+        vec4 middle = textureLod(cloudNoise, q * 0.023, 0.0) - 0.47;
+        float broad = large * 0.72 + middle.g * 0.40 + middle.b * 0.06;
+        float small = fine ? (textureLod(cloudNoise, q * 0.071 + middle.gba * 0.08, 0.0).g - 0.47) * 0.22 : 0.0;
+
+        sum += vec2(broad, broad + small) * weight;
+        squares += weight * weight;
+
+    }
+
+    return smoothstep(-0.19, 0.19, sum / sqrt(squares));
+
+}
+
+// Share of the thickest smoke at a point: firm heads where there is plenty, wisps where there is little.
+float Shape(float amount, float folds) {
+
+    float held = PadHeld(amount);
+
+    return clamp((held - 0.86 * (1.0 - folds)) / mix(0.50, 0.12, held), 0.0, 1.0);
+
+}
+
+vec3 FireColour(float share) {
+
+    return mix(vec3(1.0, 0.27, 0.05), vec3(1.0, 0.62, 0.22), smoothstep(0.25, 0.95, share));
+
+}
+
+// Metres along a ray at which it passes the exhaust, or far past everything.
+float ExhaustDistance(vec3 eye, vec3 heading) {
+
+    float split = 1e30;
+    float nearest = 2.4;
+
+    for (int i = 0; i < int(frame.plumeCount.x); i++) {
+
+        vec4 origin = frame.plumes[i * 4];
+        vec4 axis = frame.plumes[i * 4 + 1];
+        vec3 offset = origin.xyz - eye;
+        float slant = dot(heading, axis.xyz);
+        float down = clamp((slant * dot(offset, heading) - dot(offset, axis.xyz)) / max(1.0 - slant * slant, 1e-3), 0.0, axis.w);
+        vec3 place = offset + axis.xyz * down;
+        float t = max(dot(place, heading), 0.0);
+        float miss = length(place - heading * t) / (origin.w + frame.plumes[i * 4 + 2].w * down);
+
+        if (miss < nearest) {
+
+            nearest = miss;
+            split = t;
+
+        }
+
+    }
+
+    return split;
+
+}
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(pixel, imageSize(before)))) {
+
+        return;
+
+    }
+
+    ivec2 scene = min(pixel * 2, ivec2(frame.viewport.xy) - 1);
+    vec2 seenAt = vec2(scene) + 0.5;
+    vec2 ndc = seenAt * frame.viewport.zw * 2.0 - 1.0;
+    vec3 view = vec3((ndc.x - frame.jitter.x) / frame.projection[0][0], (ndc.y - frame.jitter.y) / frame.projection[1][1], -1.0);
+    vec3 heading = normalize(transpose(mat3(frame.view)) * view);
+    vec3 eye = frame.cameraPosition.xyz;
+
+    vec4 unturn = vec4(-pad.turn.xyz, pad.turn.w);
+    vec3 from = PadPlace(eye);
+    vec3 way = QuaternionRotate(unturn, heading);
+
+    way = mix(way, vec3(1e-6), lessThan(abs(way), vec3(1e-6)));
+
+    vec3 low = (PadCorner - from) / way;
+    vec3 high = (PadCorner + PadSize - from) / way;
+    vec3 near = min(low, high);
+    vec3 far = max(low, high);
+    float enter = max(max(near.x, near.y), max(near.z, 0.0));
+    float leave = min(far.x, min(far.y, far.z));
+    float depth = texelFetch(sceneDepth, scene, 0).r;
+
+    if (depth > 0.0) {
+
+        leave = min(leave, frame.projection[3][2] / depth * length(view));
+
+    }
+
+    vec4 back = vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 front = back;
+
+    if (leave <= enter) {
+
+        imageStore(beyond, pixel, back);
+        imageStore(before, pixel, front);
+
+        return;
+
+    }
+
+    float split = ExhaustDistance(eye, heading);
+
+    vec3 toSun = KeyLightDirection();
+    vec3 sunward = QuaternionRotate(unturn, toSun);
+    vec3 middle = pad.center.xyz + frame.ambientUp.xyz * 60.0;
+    vec3 sunlight = KeyIlluminanceAt(middle) * CloudShadow(middle) * (1.40 + 1.5 * PlumePhaseHG(dot(heading, toSun), 0.6));
+    vec3 skylight = mix(AmbientIrradiance(middle, -frame.ambientUp.xyz), AmbientIrradiance(middle, frame.ambientUp.xyz), 0.65);
+
+    float dither = FrameDither(vec2(pixel));
+    float t = enter + Leap * dither;
+    float combed = 0.0;
+    bool fine = false;
+    float weight = 0.0;
+    float reached = 0.0;
+    float left = 1.0;
+
+    for (int i = 0; i < StepLimit && t < leave && left > 0.012; i++) {
+
+        vec3 p = from + way * t;
+        vec3 uvw = PadUvw(p);
+        vec4 shade = textureLod(shadeMap, uvw, 0.0);
+
+        if (shade.b < 0.012 && t >= combed) {
+
+            fine = false;
+            t += Leap;
+
+            continue;
+
+        }
+
+        // Back over the leap that landed in smoke, so that its edge is found as closely as the rest.
+        if (!fine) {
+
+            fine = true;
+
+            if (t > enter + Leap) {
+
+                combed = t;
+                t -= Leap - Stride * dither;
+
+                continue;
+
+            }
+
+        }
+
+        float pace = Stride * (1.0 + 0.0022 * t) * (1.0 + 0.8 * (1.0 - left));
+        vec4 smoke = textureLod(smokeMap, uvw, 0.0);
+
+        if (smoke.r < 0.03) {
+
+            t += pace * 1.7;
+
+            continue;
+
+        }
+
+        vec4 shares = clamp(smoke / smoke.r, vec4(0.0, 0.0, 0.0, -1.0), vec4(1.0, 1.2, 1.0, 1.0));
+        vec3 flow = textureLod(velocityMap, uvw, 0.0).xyz;
+        vec2 folds = Folds(p, flow, t < 900.0);
+        float wet = max(-shares.a, 0.0);
+
+        // Water comes down in strands rather than rolling over.
+        if (wet > 0.1) {
+
+            float strands = textureLod(cloudNoise, vec3(p.x * 0.085, (p.y + pad.center.w * 9.0) * 0.024, p.z * 0.085), 0.0).g;
+
+            folds = mix(folds, vec2(smoothstep(0.28, 0.66, strands)), 0.6 * wet);
+
+        }
+
+        float density = Shape(smoke.r, folds.y);
+
+        if (density > 0.004) {
+
+            // The folds' own shade, on top of the shares of the coarse grid.
+            vec3 onward = p + sunward * 5.0;
+            float ahead = left > 0.25 ? Folds(onward, flow, false).x : folds.x;
+            float shadow = Shape(textureLod(smokeMap, PadUvw(onward), 0.0).r, clamp(ahead + folds.y - folds.x, 0.0, 1.0));
+            float open = mix(0.72, 1.12, folds.y);
+            float sun = shade.r * mix(1.0, 0.42, shadow) * mix(0.84, 1.08, folds.y) * PlumeSunShadow(eye + heading * t);
+
+            vec3 albedo = mix(vec3(0.95, 0.955, 0.96), vec3(0.88, 0.72, 0.52), shares.b * (1.0 - 0.5 * folds.y));
+            vec3 glow = textureLod(glowMap, uvw, 0.0).rgb / frame.exposure.x;
+            vec3 light = albedo / PI * (sunlight * sun + skylight * (shade.g * open) + glow * open);
+
+            // Fire shows from between the folds, and through all of it where it is fresh.
+            light += FireColour(shares.g) * (2.4e5 * shares.g * shares.g * mix(1.0, smoothstep(0.85, 0.15, folds.y), smoothstep(0.9, 0.4, shares.g)));
+
+            float through = exp(-density * Thickness * pace);
+            float share = left * (1.0 - through);
+
+            weight += share;
+            reached += share * t;
+            left *= through;
+
+            if (t < split) {
+
+                front.rgb += light * (front.a * (1.0 - through));
+                front.a *= through;
+
+            } else {
+
+                back.rgb += light * (back.a * (1.0 - through));
+                back.a *= through;
+
+            }
+
+        }
+
+        t += pace;
+
+    }
+
+    if (weight > 0.0) {
+
+        float distance = reached / weight;
+        vec3 seen = eye + heading * distance;
+        vec3 clear = ApplyAerialPerspective(vec3(1.0), seen, seenAt, 0.0);
+        vec3 haze = ApplyAerialPerspective(vec3(0.0), seen, seenAt, 1.0);
+        float shows = CloudClear(seenAt, distance);
+
+        front = vec4(Expose(front.rgb * clear + haze * (1.0 - front.a)) * shows, mix(1.0, front.a, shows));
+        back = vec4(Expose(back.rgb * clear + haze * (1.0 - back.a)) * shows, mix(1.0, back.a, shows));
+
+    }
+
+    imageStore(beyond, pixel, back);
+    imageStore(before, pixel, front);
+
+}
