@@ -74,7 +74,7 @@ public sealed class PlasmaSystem {
 
     // How far off the lights hang that stand in for the glow before and behind the body, and their candela for each cd/m2 of it from a girth's distance.
     private const float LightGap = 1.5f;
-    private const float FrontLight = 3.5f;
+    private const float FrontLight = 1.2f;
     private const float BackLight = 0.07f;
 
     // Seconds the maps take to settle when the body holds still in the air; one that turns is followed at once.

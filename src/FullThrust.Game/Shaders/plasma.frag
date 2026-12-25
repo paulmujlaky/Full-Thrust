@@ -12,6 +12,9 @@ layout(location = 0) out vec4 outColor;
 // Metres in front of the lens over which gas fades in: what brushes past it is too blurred to see.
 const float LensFade = 1.5;
 
+// Light left in the layer where it lies over the body, or it would hide the hull from ahead.
+const float OverBody = 0.25;
+
 // Sizes of the body the gas runs before it has cooled: down the body's side, once past its edge, and in the sheets that peel off there.
 const float SideLife = 0.7;
 const float EdgeLife = 0.35;
@@ -120,7 +123,9 @@ Gas GasAt(vec3 q, Plasma plasma, vec2 half2) {
     vec3 thick = squarely * vec3(Dense, 1.0 - Dense, 1.0) * exp(-spent * vec3(DenseSpent, 1.0, 0.4)) * (Falloff + 1.0) / min(layer, LayerDepth * size);
     vec3 thin = vec3(0.0, HotSheet, CoolSheet) * sheet / (LayerDepth * size);
 
-    return Gas(shown * stirred * (thick + thin), shell, smoothstep(0.5, 0.95, outline), max(-depth, 0.0) * 0.4 + max(size * (0.08 + 0.06 * run), 0.6 * metres));
+    float body = smoothstep(0.5, 0.95, outline);
+
+    return Gas(shown * stirred * (thick * mix(1.0, OverBody, body) + thin), shell, body, max(-depth, 0.0) * 0.4 + max(size * (0.08 + 0.06 * run), 0.6 * metres));
 
 }
 
