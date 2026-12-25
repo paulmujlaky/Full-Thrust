@@ -6,7 +6,7 @@ public sealed partial class FlightSimulation {
     // Seconds it runs on once nothing is coming any more.
     private const double WaterAfter = 3;
 
-    // Time at which each pad shuts the water it opened, or null while it has opened none.
+    // Time at which each pad shuts the water it opened; absent while it has opened none.
     private readonly Dictionary<int, double> _waterUntil = [];
 
     private void WaterCatch(int index, double time) {

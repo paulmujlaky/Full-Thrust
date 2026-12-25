@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Flight;
@@ -44,8 +45,7 @@ public struct PartHeat {
 
 }
 
-// Heat between the air and a vessel's skin. Stagnation flux after Sutton and Graves, written as a film between the wall and the air
-// brought to rest, so that the same few lines heat it in an entry and cool it in a breeze.
+// Heat between the air and a vessel's skin: Sutton and Graves' stagnation flux written as a film, so it also cools in a breeze.
 public static class Heating {
 
     public const double Ambient = 290;
@@ -61,10 +61,8 @@ public static class Heating {
 
     // W/m^2/K that still air at sea level carries off.
     private const double StillAir = 9;
-    private const double SeaLevelDensity = 1.225;
 
-    // Share of the full heat that finds its way behind the body, how much more there is where the flow tears off its shoulders,
-    // and how the rest falls off round the side that faces it.
+    // Share of the full heat behind the body, what the torn flow at its shoulders adds, and how the rest falls off round the front.
     public const double Sheltered = 0.035;
     private const double Shoulder = 0.065;
     private const double Falloff = 1.5;
@@ -133,9 +131,7 @@ public static class Heating {
     // Share of the full heat on skin whose normal makes this cosine with the oncoming air. Mirrored in Shaders/heat.glsl.
     public static double Share(double cosine) {
 
-        var near = Math.Clamp(cosine / 0.6 + 1, 0, 1);
-
-        return Sheltered + Shoulder * near * near * (3 - 2 * near) + (1 - Sheltered - Shoulder) * Math.Pow(Math.Clamp(cosine, 0, 1), Falloff);
+        return Sheltered + Shoulder * AirPhysics.SmoothStep(-0.6, 0, cosine) + (1 - Sheltered - Shoulder) * Math.Pow(Math.Clamp(cosine, 0, 1), Falloff);
 
     }
 
@@ -157,7 +153,13 @@ public static class Heating {
 
         }
 
-        return broken ? through ? "burned through at a flap and broke up" : "burned up" : vessel.IsDebris && through ? "burned up" : null;
+        if (broken) {
+
+            return through ? "burned through at a flap and broke up" : "burned up";
+
+        }
+
+        return vessel.IsDebris && through ? "burned up" : null;
 
     }
 
@@ -277,7 +279,7 @@ public static class Heating {
 
         var burning = stream.Burning ? wall.Burning * Math.Clamp((stream.Speed - BurnsFrom) / (BurnsFull - BurnsFrom), 0, 1) * Math.Min(stream.Density * 100, 1) : 0;
         var source = stream.Stagnation + burning;
-        var film = share * 2 * AirHeat * FluxConstant * Math.Sqrt(stream.Density / wall.Radius) * stream.Speed + StillAir * Math.Sqrt(stream.Density / SeaLevelDensity);
+        var film = share * 2 * AirHeat * FluxConstant * Math.Sqrt(stream.Density / wall.Radius) * stream.Speed + StillAir * Math.Sqrt(stream.Density / EngineDefinition.SeaLevelDensity);
         var glow = wall.Emissivity * Radiation;
         var given = film * source + glow * Math.Pow(Surroundings, 4);
 
