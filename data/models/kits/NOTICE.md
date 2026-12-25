@@ -1,6 +1,6 @@
 # Vehicle kits
 
-Pieces that vehicles are assembled from: hull sections, engines, fairings, legs and fins. `data/kits` says how they fit together.
+Pieces that vehicles are assembled from: hull sections, engines, fairings, legs and fins. `data/design/kits` says how they fit together.
 
 ## Falcon (`falcon/`, not in the repository)
 

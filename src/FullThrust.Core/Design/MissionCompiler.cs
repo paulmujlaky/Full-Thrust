@@ -494,6 +494,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         var stage = Top;
         var kit = Kit(stage);
         var last = (PhaseData?)null;
+        var low = 0.0;
 
         void Follow(PhaseData phase) {
 
@@ -520,6 +521,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
                     Target(insertion, step);
                     insertion.Steps = [new SequenceStepData { Name = "SECO", Actions = [new SequenceActionData { Do = "shutdown", Stage = stage.Id }] }];
                     Follow(insertion);
+                    low = step.Perigee;
                     break;
 
                 case "coast":
@@ -532,6 +534,16 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
                 case "change":
                 case "dispose":
                     var away = step.Do == "dispose";
+
+                    // What never got round comes down by itself.
+                    if (away && low < Atmosphere) {
+
+                        break;
+
+                    }
+
+                    low = Math.Min(step.Perigee, step.Apogee);
+
                     var burn = Phase(stage, "burn", away ? "Disposal burn" : "Orbit change", "transfer");
 
                     burn.Engines = burn.Engines.Count > 0 ? burn.Engines : [Count(stage)];

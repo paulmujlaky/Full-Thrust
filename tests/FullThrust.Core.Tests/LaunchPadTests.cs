@@ -36,6 +36,31 @@ public class LaunchPadTests {
 
     }
 
+    // The coast is coarser than the sites, so each brings its own ground.
+    [Fact]
+    public void EverySiteStandsOnLand() {
+
+        var system = TestData.EarthMoon();
+        var simulation = new FlightSimulation(system, new FreeRigidBodyWorld());
+
+        foreach (var pad in simulation.Pads) {
+
+            var earth = system[pad.Body];
+
+            for (var turn = 0; turn < 8; turn++) {
+
+                var (sine, cosine) = Math.SinCos(turn * Math.PI / 4);
+                var around = pad.FromPad(new double3(cosine * 180, 0, sine * 180));
+
+                Assert.True(earth.GroundHeight(around) > 2, $"{pad.Name} at {turn * 45} degrees: {earth.GroundHeight(around):F1} m");
+                Assert.True(earth.SurfaceHeight(around) - earth.GroundHeight(around) < 0.1, $"{pad.Name} is under water at {turn * 45} degrees");
+
+            }
+
+        }
+
+    }
+
     [Fact]
     public void SequenceWorksThePad() {
 

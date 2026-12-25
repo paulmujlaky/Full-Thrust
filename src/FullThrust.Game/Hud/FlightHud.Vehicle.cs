@@ -132,7 +132,13 @@ public sealed partial class FlightHud {
 
         } else if (remove >= 0 && Answered(remove, GlfwKey.Delete, PromptLine)) {
 
-            Remake(v => v.Stages.RemoveAt(stage));
+            Remake(v => {
+
+                v.Stages.RemoveAt(stage);
+                Rename(v);
+
+            });
+
             Shed.Suit();
 
         } else if (Answered(rename, GlfwKey.R, PromptLine)) {
@@ -456,8 +462,25 @@ public sealed partial class FlightHud {
 
     }
 
-    // A new one on top of another, as wide as that.
+    // Stages are named by their place, unless they have a name of their own.
+    private static void Rename(VehicleDesign vehicle) {
+
+        for (var i = 0; i < vehicle.Stages.Count; i++) {
+
+            if (Ordinals.Contains(vehicle.Stages[i].Name)) {
+
+                vehicle.Stages[i].Name = Ordinals[i];
+
+            }
+
+        }
+
+    }
+
+    // A new one on top of another and as wide, or under it if that ends in a nose.
     private void AddStage(int place) {
+
+        place -= place > 1 && Shed.Library.Kit(Shed.Vehicle.Stages[place - 1].Kit).Capped ? 1 : 0;
 
         Remake(v => {
 
@@ -470,19 +493,9 @@ public sealed partial class FlightHud {
 
             }
 
-            stage.Id = $"stage-{n}";
+            (stage.Id, stage.Name, stage.Diameter) = ($"stage-{n}", Ordinals[0], v.Stages[Math.Max(place - 1, 0)].Diameter);
             v.Stages.Insert(place, stage);
-
-            // Named by their place, unless they have a name of their own.
-            for (var i = 0; i < v.Stages.Count; i++) {
-
-                if (v.Stages[i] == stage || Ordinals.Contains(v.Stages[i].Name)) {
-
-                    v.Stages[i].Name = Ordinals[i];
-
-                }
-
-            }
+            Rename(v);
 
         });
 

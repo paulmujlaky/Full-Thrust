@@ -161,7 +161,16 @@ public sealed class Hangar {
     // Another mission, if the vehicle has become one that cannot fly this one.
     public void Suit() {
 
-        if (!MissionChoices.Suits(Vehicle, Mission, Library) && Catalog.Missions.FirstOrDefault(m => MissionChoices.Suits(Vehicle, m, Library)) is { } other) {
+        if (MissionChoices.Suits(Vehicle, Mission, Library)) {
+
+            return;
+
+        }
+
+        bool Stands(MissionDesign mission) => Library.Sites.Find(s => s.Id == mission.Site)?.Fits.Contains(Vehicle.Stages[0].Kit) == true;
+
+        // One that at least leaves from the right pad, if there is more wrong with the vehicle than its mission.
+        if ((Catalog.Missions.FirstOrDefault(m => MissionChoices.Suits(Vehicle, m, Library)) ?? (Stands(Mission) ? null : Catalog.Missions.FirstOrDefault(Stands))) is { } other) {
 
             Choose(other);
 

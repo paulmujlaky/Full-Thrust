@@ -226,13 +226,13 @@ public sealed partial class FlightHud {
 
         }
 
-        if (Slide("Most load", climb.MaxLoad, 2, 8, 0.1, "g", "0.0") is { } load) {
+        if (Slide("Load limit", climb.MaxLoad, 2, 8, 0.1, "g", "0.0") is { } load) {
 
             Replan(m => m.Climb.MaxLoad = load);
 
         }
 
-        if (Slide("Most air pressure", climb.MaxPressure / 1000, 0, 60, 1, "kPa", zero: "Any") is { } pressure) {
+        if (Slide("Pressure limit", climb.MaxPressure / 1000, 0, 60, 1, "kPa", zero: "Any") is { } pressure) {
 
             Replan(m => m.Climb.MaxPressure = pressure * 1000);
 

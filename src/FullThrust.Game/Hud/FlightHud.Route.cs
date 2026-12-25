@@ -68,7 +68,7 @@ public sealed partial class FlightHud {
             _legs[Down] |= phase.Program == "boostback";
             _legs[Ahead] |= phase.Program == "landing" && StageOf(vehicle, phase) is { } stage && !Returns(vehicle, stage) && !Flies(vehicle, stage, "insertion");
             _legs[Round] |= phase.Program == "insertion";
-            _legs[Home] |= phase.Program == "entry" || phase.Program == "transfer" && phase.Get("perigee", 0) < LowestOrbit;
+            _legs[Home] |= phase.Program == "entry" || phase.Program == "transfer" && phase.Get("perigee", 0) < LowestOrbit || phase.Program == "insertion" && phase.Get("other", LowestOrbit) < LowestOrbit;
 
         }
 

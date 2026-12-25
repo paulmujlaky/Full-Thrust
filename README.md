@@ -3,11 +3,16 @@ A spaceflight simulation game in the spirit of Kerbal Space Program, developed o
 
 [![Header](/docs/header.png)](/docs/header.png)
 
-## Planned Features
-- Realistic orbital mechanics and physics simulation
-- Customizable spacecraft design and construction
-- Mission/node planning and execution
+## Features
+- Realistic orbital mechanics, aerodynamics and physics simulation
+- Vehicles designed stage by stage, down to an engine's throat, nozzle, mixture and pumps
+- Missions put together from plain choices: where to land, which orbit, when to let go of the payload, and rules for the autopilot
+- Starship, Falcon 9 and Falcon Heavy to start from
 - High-fidelity graphics and effects
+
+## Planned Features
+- Vehicles from more manufacturers
+- Missions beyond Earth orbit
 
 ## Later Features
 - Multiplayer support
@@ -29,5 +34,15 @@ sh tools/run.sh
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-To launch, press SPACE. F hands over to the assist, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera. 
+The Falcons' models come from mods that may not be passed on. To fetch and convert them once (without them Falcons fly with plain hulls):
+
+```sh
+sh tools/fetch-mods.sh
+```
+
+The game opens on the hangar. Pick a vehicle and a mission with the arrow keys or the mouse and press Enter to launch, or V and M to change them.
+Changing one of the game's own designs makes a copy, which is saved as you go. Every mission is flown through beside the game first, to find what
+it needs and to tell whether it works out.
+
+On the pad, press SPACE to launch. F hands over to the assist, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera.
 The rest of the keys are under Esc, Settings, Keys.
