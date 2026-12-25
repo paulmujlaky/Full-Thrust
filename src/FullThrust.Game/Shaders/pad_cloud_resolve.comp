@@ -1,0 +1,183 @@
+#version 450
+
+#include "common.glsl"
+#include "pad_cloud_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 11) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 21) uniform sampler2D beyondNow;
+layout(set = 1, binding = 22) uniform sampler2D beforeNow;
+layout(set = 1, binding = 23) uniform sampler2D past;
+layout(set = 1, binding = 24) uniform sampler2D beyondPast;
+layout(set = 1, binding = 25) uniform sampler2D beforePast;
+layout(set = 1, binding = 26, rgba16f) uniform writeonly image2D beyondOut;
+layout(set = 1, binding = 27, rgba16f) uniform writeonly image2D beforeOut;
+
+// Weight of a ray that went through this very pixel, and of what those round it make of one they missed.
+const float Own = 0.2;
+const float Others = 0.012;
+
+// How many standard deviations of the rays round it the past may stray by.
+const float Strays = 2.0;
+
+// Bright rims are averaged in a squeezed scale, or one ray through a gap would outshine its neighbours for frames.
+vec4 Squeeze(vec4 c) {
+
+    return vec4(c.rgb / (1.0 + max(c.r, max(c.g, c.b))), c.a);
+
+}
+
+vec4 Unsqueeze(vec4 c) {
+
+    return vec4(c.rgb / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3), c.a);
+
+}
+
+// Metres into the scene, no farther than all of the smoke: what stands behind it cuts none of it.
+float Reach(ivec2 pixel, float limit) {
+
+    float depth = texelFetch(sceneDepth, min(pixel, ivec2(frame.viewport.xy) - 1), 0).r;
+
+    return depth > 0.0 ? min(frame.projection[3][2] / depth, limit) : limit;
+
+}
+
+// The nearest four rays, and how much each has to say of this pixel.
+struct Rays {
+
+    ivec2 taps[4];
+    vec4 weights;
+
+    // The one that went closest, and whether through the pixel itself.
+    ivec2 closest;
+    bool own;
+
+};
+
+// Every pixel keeps what its own rays saw, one in four frames, along the smoke's own way through the air. So smoke marched at half size settles as fine as the scene, and the dither of its march never shows.
+vec4 Gathered(sampler2D now, sampler2D before, Rays rays, vec2 at, bool known) {
+
+    ivec2 last = textureSize(now, 0) - 1;
+    vec4 fresh = vec4(0.0);
+
+    for (int i = 0; i < 4; i++) {
+
+        fresh += Squeeze(texelFetch(now, rays.taps[i], 0)) * rays.weights[i];
+
+    }
+
+    fresh = rays.own ? Squeeze(texelFetch(now, rays.closest, 0)) : fresh;
+
+    if (!known) {
+
+        return fresh;
+
+    }
+
+    vec4 sum = vec4(0.0);
+    vec4 squares = vec4(0.0);
+
+    for (int y = -1; y <= 1; y++) {
+
+        for (int x = -1; x <= 1; x++) {
+
+            vec4 c = Squeeze(texelFetch(now, clamp(rays.closest + ivec2(x, y), ivec2(0), last), 0));
+
+            sum += c;
+            squares += c * c;
+
+        }
+
+    }
+
+    vec4 mean = sum / 9.0;
+    vec4 limit = sqrt(max(squares / 9.0 - mean * mean, vec4(0.0))) * Strays + 0.01;
+
+    // Moving smoke is read between pixels, and a cubic keeps it from blurring a little more every frame.
+    vec2 size = vec2(textureSize(before, 0));
+    vec2 centre = floor(at - 0.5) + 0.5;
+    vec2 f = at - centre;
+    vec2 low = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 high = f * f * (-0.5 + 0.5 * f);
+    vec2 middle = 1.0 - low - high;
+    vec2 inner = (centre + f * (0.5 + f * (2.0 - 1.5 * f)) / middle) / size;
+    vec2 under = (centre - 1.0) / size;
+    vec2 over = (centre + 2.0) / size;
+
+    vec4 held = textureLod(before, inner, 0.0) * (middle.x * middle.y)
+        + textureLod(before, vec2(under.x, inner.y), 0.0) * (low.x * middle.y) + textureLod(before, vec2(over.x, inner.y), 0.0) * (high.x * middle.y)
+        + textureLod(before, vec2(inner.x, under.y), 0.0) * (middle.x * low.y) + textureLod(before, vec2(inner.x, over.y), 0.0) * (middle.x * high.y);
+
+    held = Squeeze(max(held / (middle.x * middle.y + (low.x + high.x) * middle.y + middle.x * (low.y + high.y)), vec4(0.0)));
+
+    vec4 apart = held - mean;
+    vec4 ratio = abs(apart) / limit;
+    float excess = max(max(ratio.x, ratio.y), max(ratio.z, ratio.w));
+
+    held = mean + apart / max(excess, 1.0);
+
+    return mix(held, fresh, mix(rays.own ? Own : Others, 0.22, smoothstep(1.5, 5.0, excess)));
+
+}
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(pixel, imageSize(beforeOut)))) {
+
+        return;
+
+    }
+
+    ivec2 last = textureSize(past, 0) - 1;
+    ivec2 corner = ivec2(floor(vec2(pixel - PadRay()) * 0.5));
+    float limit = length(pad.center.xyz - frame.cameraPosition.xyz) + 0.5 * length(PadSize);
+    float own = Reach(pixel, limit);
+    float nearest = 1e9;
+    Rays rays;
+
+    for (int i = 0; i < 4; i++) {
+
+        ivec2 tap = clamp(corner + ivec2(i & 1, i >> 1), ivec2(0), last);
+        ivec2 at = tap * 2 + PadRay();
+        vec2 away = vec2(at - pixel);
+        vec2 tent = max(1.0 - 0.5 * abs(away), 1e-2);
+        bool alike = abs(Reach(at, limit) - own) < 0.06 * own;
+        float apart = dot(away, away) + (alike ? 0.0 : 100.0);
+
+        rays.taps[i] = tap;
+        rays.weights[i] = tent.x * tent.y * (alike ? 1.0 : 1e-3);
+
+        if (apart < nearest) {
+
+            nearest = apart;
+            rays.closest = tap;
+
+        }
+
+    }
+
+    rays.weights /= dot(rays.weights, vec4(1.0));
+    rays.own = nearest < 0.5;
+
+    // Motion is blended as finely as the light, or edges would step with the size of the rays.
+    vec2 at = vec2(pixel) + 0.5;
+    float shown = 1.0;
+
+    for (int i = 0; i < 4; i++) {
+
+        vec4 seen = texelFetch(past, rays.taps[i], 0);
+
+        at += (seen.xy - vec2(rays.taps[i] * 2 + PadRay()) - 0.5) * rays.weights[i];
+        shown = min(shown, seen.z);
+
+    }
+
+    bool known = shown > 0.5 && pad.folds.w > 0.5 && all(greaterThan(at, vec2(0.5))) && all(lessThan(at, frame.viewport.xy - 0.5));
+
+    imageStore(beyondOut, pixel, Unsqueeze(Gathered(beyondNow, beyondPast, rays, at, known)));
+    imageStore(beforeOut, pixel, Unsqueeze(Gathered(beforeNow, beforePast, rays, at, known)));
+
+}

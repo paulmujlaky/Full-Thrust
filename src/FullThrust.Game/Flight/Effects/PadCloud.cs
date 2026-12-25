@@ -24,6 +24,8 @@ public struct PadHeader {
     public float4 Exhaust;
     public float4 State;
     public float4 Wind;
+    public float4 Folds;
+    public float4 Drift;
     public float4 Trench;
     public PadFlows Flows;
 
@@ -36,7 +38,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     public const int CellsX = 80;
     public const int CellsY = 48;
     public const int CellsZ = 160;
-    public const float CellSize = 5;
+    public const float CellSize = 6;
     public const int FlowSamples = 64;
 
     private const double FlowInterval = 0.1;
@@ -49,7 +51,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     private const double LongestStep = 0.25;
 
     // Seconds the last of the smoke hangs about for.
-    private const double Linger = 150;
+    private const double Linger = 420;
 
     // Newtons that count as a whole exhaust, and the metres over the mount from which one is spent on the way down.
     private const double FullExhaust = 5e7;
@@ -64,6 +66,11 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     private const double HeatTime = 2.5;
     private const double CoolTime = 24;
 
+    // Metres a second that a bank of smoke climbs and runs outwards while exhaust feeds it, and the seconds it takes to come to rest.
+    private const double BankClimb = 9;
+    private const double BankRun = 20;
+    private const double BankRest = 7;
+
     private readonly float2[] _flows = new float2[FlowSamples];
 
     private double _sinceFlow;
@@ -71,6 +78,10 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     private double _warmth;
     private double _pending;
     private bool _clear = true;
+
+    private double2 _foldSpeed;
+    private double2 _foldPlace;
+    private double2 _blown;
 
     private double _blast;
     private double _through;
@@ -127,6 +138,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             _warmth += (_blast - _warmth) * (1 - Math.Exp(-deltaTime / (_blast > _warmth ? HeatTime : CoolTime)));
             _pending += deltaTime;
 
+            DriftFolds(deltaTime);
             RunWater(pad, deltaTime);
 
             _idle = _blast > 0.02 || pad.Flow() > 0.02 ? 0 : _idle + deltaTime;
@@ -251,6 +263,16 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
 
     }
 
+    private void DriftFolds(double deltaTime) {
+
+        var ease = 1 - Math.Exp(-deltaTime / (_blast > 0.1 ? 1 : BankRest));
+
+        _foldSpeed += (new double2(BankClimb, BankRun) * Math.Min(_blast, 1) - _foldSpeed) * ease;
+        _foldPlace += _foldSpeed * deltaTime;
+        _blown += new double2(_header.Wind.X, _header.Wind.Z) * deltaTime;
+
+    }
+
     // The first of the pad's systems floods its trench and the last its deck; exhaust blows away what they throw.
     private void RunWater(LaunchPad pad, double deltaTime) {
 
@@ -293,6 +315,8 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             State = new float4((float)steaming, (float)trench.Deck, (float)_bells, (float)_sinceFlow),
 
             Wind = new float4(wind, 0),
+            Folds = new float4((float)_foldPlace.X, (float)_foldPlace.Y, 0, 0),
+            Drift = new float4((float)_foldSpeed.X, (float)_foldSpeed.Y, (float)_blown.X, (float)_blown.Y),
             Trench = new float4((float)trench.HalfWidth, (float)trench.HalfLength, (float)trench.Cover, (float)trench.Rim),
 
         };

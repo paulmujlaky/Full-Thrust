@@ -6,7 +6,6 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 1) uniform sampler3D velocityMap;
 layout(set = 1, binding = 2) uniform sampler3D smokeMap;
 layout(set = 1, binding = 7) uniform sampler3D shadeMap;
 layout(set = 1, binding = 8) uniform sampler3D glowMap;
@@ -16,6 +15,12 @@ layout(set = 1, binding = 11) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 12, rgba16f) uniform writeonly image2D beyond;
 layout(set = 1, binding = 13, rgba16f) uniform writeonly image2D before;
 
+// For what each ray saw: xy the pixel it was at last frame, z 1 where it was in sight.
+layout(set = 1, binding = 20, rgba16f) uniform writeonly image2D past;
+
+layout(set = 1, binding = 16) uniform sampler3D firstMap;
+layout(set = 1, binding = 17) uniform sampler3D secondMap;
+
 const int StepLimit = 130;
 const float Leap = 9.0;
 const float Stride = 2.8;
@@ -23,42 +28,53 @@ const float Stride = 2.8;
 // Extinction per metre of the thickest smoke.
 const float Thickness = 0.32;
 
-// Seconds the folds ride along with the air before they are drawn afresh, and the fastest they do.
-const float Ride = 1.6;
-const float FastestRide = 20.0;
+// The mip of the noise that shows no more than a texel does: folds too fine for it would only sparkle.
+float Level(float scale, float width) {
 
-// How far a point stands out of the folds, 0 to 1: x by the broad ones alone, y by all of them. Two copies take turns, each fresh while the other shows.
-vec2 Folds(vec3 p, vec3 flow, bool fine) {
-
-    vec3 ride = flow * (min(1.0, FastestRide / max(length(flow), 1e-3)) * Ride);
-    vec2 sum = vec2(0.0);
-    float squares = 0.0;
-
-    for (int i = 0; i < 2; i++) {
-
-        float phase = fract(pad.center.w / Ride + 0.5 * float(i));
-        float weight = 1.0 - abs(2.0 * phase - 1.0);
-        vec3 q = p - ride * (phase - 0.5) + float(i) * vec3(31.7, 11.3, 57.1);
-        float large = textureLod(cloudNoise, q * 0.0085, 0.0).g - 0.47;
-        vec4 middle = textureLod(cloudNoise, q * 0.023, 0.0) - 0.47;
-        float broad = large * 0.72 + middle.g * 0.40 + middle.b * 0.06;
-        float small = fine ? (textureLod(cloudNoise, q * 0.071 + middle.gba * 0.08, 0.0).g - 0.47) * 0.22 : 0.0;
-
-        sum += vec2(broad, broad + small) * weight;
-        squares += weight * weight;
-
-    }
-
-    return smoothstep(-0.19, 0.19, sum / sqrt(squares));
+    return max(log2(width * scale * float(textureSize(cloudNoise, 0).x)), 0.0);
 
 }
 
-// Share of the thickest smoke at a point: firm heads where there is plenty, wisps where there is little.
-float Shape(float amount, float folds) {
+// How far a point stands out of the folds, 0 to 1: x by the broad ones alone, y by all of them. The two banks meet over the ridge.
+vec2 Folds(vec3 p, vec3 first, vec3 second, float width, bool fine) {
 
-    float held = PadHeld(amount);
+    float bank = smoothstep(-18.0, 18.0, p.z);
+    vec2 weights = vec2(bank, 1.0 - bank);
+    vec2 sum = vec2(0.0);
 
-    return clamp((held - 0.86 * (1.0 - folds)) / mix(0.50, 0.12, held), 0.0, 1.0);
+    for (int i = 0; i < 2; i++) {
+
+        if (weights[i] < 0.01) {
+
+            continue;
+
+        }
+
+        vec3 q = p + (i == 0 ? first - PadDrift(1.0) : second - PadDrift(-1.0) + vec3(31.7, 11.3, 57.1));
+        float large = textureLod(cloudNoise, q * 0.0085, Level(0.0085, width)).g - 0.47;
+        vec4 middle = textureLod(cloudNoise, q * 0.023, Level(0.023, width)) - 0.47;
+        float broad = large * 0.72 + middle.g * 0.40 + middle.b * 0.06;
+        vec4 lesser = fine ? textureLod(cloudNoise, q * 0.071 + middle.gba * 0.08, Level(0.071, width)) - 0.47 : vec4(0.0);
+        float grain = fine ? textureLod(cloudNoise, q * 0.21 + lesser.gba * 0.10, Level(0.21, width)).g - 0.47 : 0.0;
+        float small = lesser.g * 0.36 + grain * 0.22;
+
+        sum += vec2(broad, broad + small) * weights[i];
+
+    }
+
+    return smoothstep(-0.21, 0.29, sum / length(weights));
+
+}
+
+// Share of the thickest smoke at a point. Folds bite deep into fresh smoke and leave it firm heads, and hardly into old, which hangs on as a veil rather than crumbling.
+float Shape(vec4 smoke, float folds) {
+
+    float held = PadHeld(smoke.r);
+    float fresh = smoothstep(0.04, 0.40, abs(smoke.a) / max(smoke.r, 1e-3));
+    float firm = clamp((held - 0.86 * (1.0 - folds)) / mix(0.40, 0.08, held), 0.0, 1.0);
+    float veil = clamp((held - 0.55 * held * (1.0 - folds) - 0.02) * 1.3, 0.0, 1.0) * smoothstep(0.0, 0.25, held) * smoothstep(0.05, 0.75, folds + 0.6 * held);
+
+    return mix(veil, firm, fresh);
 
 }
 
@@ -98,6 +114,25 @@ float ExhaustDistance(vec3 eye, vec3 heading) {
 
 }
 
+// How fast the folds at a point drift with the banks.
+vec3 BankSpeed(vec3 p) {
+
+    return mix(PadDriftSpeed(-1.0), PadDriftSpeed(1.0), smoothstep(-18.0, 18.0, p.z));
+
+}
+
+// Where a point that now shows at a pixel stood in last frame's images.
+vec4 PastOf(vec3 world, vec2 seenAt) {
+
+    int body = int(frame.volumeBody.x);
+    vec4 clip = frame.previousViewProjection * vec4(body >= 0 ? PreviousTerrainPosition(body, world) : world, 1.0);
+    vec2 screen = clip.xy / max(clip.w, 1e-6) * 0.5 + 0.5;
+    bool shown = clip.w > 0.0 && all(greaterThan(screen, vec2(0.0))) && all(lessThan(screen, vec2(1.0)));
+
+    return vec4(screen * frame.viewport.xy, shown ? 1.0 : 0.0, 0.0);
+
+}
+
 void main() {
 
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -108,10 +143,10 @@ void main() {
 
     }
 
-    ivec2 scene = min(pixel * 2, ivec2(frame.viewport.xy) - 1);
+    ivec2 scene = min(pixel * 2 + PadRay(), ivec2(frame.viewport.xy) - 1);
     vec2 seenAt = vec2(scene) + 0.5;
     vec2 ndc = seenAt * frame.viewport.zw * 2.0 - 1.0;
-    vec3 view = vec3((ndc.x - frame.jitter.x) / frame.projection[0][0], (ndc.y - frame.jitter.y) / frame.projection[1][1], -1.0);
+    vec3 view = vec3(ndc.x / frame.projection[0][0], ndc.y / frame.projection[1][1], -1.0);
     vec3 heading = normalize(transpose(mat3(frame.view)) * view);
     vec3 eye = frame.cameraPosition.xyz;
 
@@ -142,6 +177,7 @@ void main() {
 
         imageStore(beyond, pixel, back);
         imageStore(before, pixel, front);
+        imageStore(past, pixel, PastOf(eye + heading * min(enter, 1.0e6), seenAt));
 
         return;
 
@@ -162,6 +198,10 @@ void main() {
     float weight = 0.0;
     float reached = 0.0;
     float left = 1.0;
+
+    // Of the folds rather than the air: it is their detail that has to line up with last frame.
+    vec3 drift = vec3(0.0);
+    float texel = 1.0 / (abs(frame.projection[1][1]) * frame.viewport.y);
 
     for (int i = 0; i < StepLimit && t < leave && left > 0.012; i++) {
 
@@ -206,8 +246,9 @@ void main() {
         }
 
         vec4 shares = clamp(smoke / smoke.r, vec4(0.0, 0.0, 0.0, -1.0), vec4(1.0, 1.2, 1.0, 1.0));
-        vec3 flow = textureLod(velocityMap, uvw, 0.0).xyz;
-        vec2 folds = Folds(p, flow, t < 900.0);
+        vec3 first = textureLod(firstMap, uvw, 0.0).xyz;
+        vec3 second = textureLod(secondMap, uvw, 0.0).xyz;
+        vec2 folds = Folds(p, first, second, texel * t, t < 900.0);
         float wet = max(-shares.a, 0.0);
 
         // Water comes down in strands rather than rolling over.
@@ -219,14 +260,14 @@ void main() {
 
         }
 
-        float density = Shape(smoke.r, folds.y);
+        float density = Shape(smoke, folds.y);
 
         if (density > 0.004) {
 
             // The folds' own shade, on top of the shares of the coarse grid.
             vec3 onward = p + sunward * 5.0;
-            float ahead = left > 0.25 ? Folds(onward, flow, false).x : folds.x;
-            float shadow = Shape(textureLod(smokeMap, PadUvw(onward), 0.0).r, clamp(ahead + folds.y - folds.x, 0.0, 1.0));
+            float ahead = left > 0.25 ? Folds(onward, first, second, texel * t, false).x : folds.x;
+            float shadow = Shape(textureLod(smokeMap, PadUvw(onward), 0.0), clamp(ahead + folds.y - folds.x, 0.0, 1.0));
             float open = mix(0.72, 1.12, folds.y);
             float sun = shade.r * mix(1.0, 0.42, shadow) * mix(0.84, 1.08, folds.y) * PlumeSunShadow(eye + heading * t);
 
@@ -242,6 +283,7 @@ void main() {
 
             weight += share;
             reached += share * t;
+            drift += share * BankSpeed(p);
             left *= through;
 
             if (t < split) {
@@ -262,9 +304,13 @@ void main() {
 
     }
 
+    float distance = weight > 0.0 ? reached / weight : 0.5 * (enter + min(leave, enter + 400.0));
+    vec3 moved = (weight > 0.0 ? drift / weight : BankSpeed(from + way * distance)) * pad.step.x;
+
+    imageStore(past, pixel, PastOf(eye + heading * distance - QuaternionRotate(pad.turn, moved), seenAt));
+
     if (weight > 0.0) {
 
-        float distance = reached / weight;
         vec3 seen = eye + heading * distance;
         vec3 clear = ApplyAerialPerspective(vec3(1.0), seen, seenAt, 0.0);
         vec3 haze = ApplyAerialPerspective(vec3(0.0), seen, seenAt, 1.0);

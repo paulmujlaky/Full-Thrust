@@ -12,6 +12,11 @@ layout(set = 1, binding = 3) uniform sampler3D pressureIn;
 layout(set = 1, binding = 4, rgba16f) uniform writeonly image3D velocityOut;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image3D smokeOut;
 
+layout(set = 1, binding = 16) uniform sampler3D firstIn;
+layout(set = 1, binding = 17) uniform sampler3D secondIn;
+layout(set = 1, binding = 18, rgba16f) uniform writeonly image3D firstOut;
+layout(set = 1, binding = 19, rgba16f) uniform writeonly image3D secondOut;
+
 // Pressure, and how much too fast the air parts here.
 layout(set = 1, binding = 6, rg16f) uniform writeonly image3D pressureOut;
 
@@ -60,7 +65,7 @@ void main() {
 
             vec4 s = texelFetch(smokeIn, cell, 0);
 
-            parting -= min(s.g * 2.6 + max(s.a, 0.0) * 0.12, 4.0) * PadCell;
+            parting -= min(s.g * 3.2 + max(s.a, 0.0) * 0.15, 4.5) * PadCell;
 
         }
 
@@ -112,5 +117,7 @@ void main() {
 
     imageStore(velocityOut, cell, vec4(v, 0.0));
     imageStore(smokeOut, cell, texelFetch(smokeIn, cell, 0));
+    imageStore(firstOut, cell, texelFetch(firstIn, cell, 0));
+    imageStore(secondOut, cell, texelFetch(secondIn, cell, 0));
 
 }

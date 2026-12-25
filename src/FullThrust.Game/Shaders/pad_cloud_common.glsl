@@ -2,7 +2,7 @@
 
 // Mirrors PadCloud in Flight/Effects/PadCloud.cs.
 const ivec3 PadCells = ivec3(80, 48, 160);
-const float PadCell = 5.0;
+const float PadCell = 6.0;
 const vec3 PadSize = vec3(PadCells) * PadCell;
 const vec3 PadCorner = vec3(-0.5 * PadSize.x, 0.0, -0.5 * PadSize.z);
 
@@ -28,6 +28,12 @@ layout(std430, set = 1, binding = 0) readonly buffer PadState {
     vec4 state;
 
     vec4 wind;
+
+    // The folds of the smoke drift whole with the bank they are on, one bank out of each end of the trench: x how far they have come up, y outwards; z which pixel of each two by two the rays go through; w 1 when last frame's smoke is at hand.
+    vec4 folds;
+
+    // xy how fast they do; and zw how far the wind has carried both banks, across and along.
+    vec4 drift;
 
     // x half its width, y half its length, z how far the mount covers it, w height of its rim.
     vec4 trench;
@@ -94,5 +100,27 @@ vec3 PadUvw(vec3 place) {
 float PadHeld(float amount) {
 
     return 1.0 - exp(-1.7 * amount);
+
+}
+
+// How far the folds of the bank out of one end of the trench, 1 or -1, have drifted; and how fast they do.
+vec3 PadDrift(float side) {
+
+    return vec3(pad.drift.z, pad.folds.x, pad.drift.w + side * pad.folds.y);
+
+}
+
+vec3 PadDriftSpeed(float side) {
+
+    return vec3(pad.wind.x, pad.drift.x, pad.wind.z + side * pad.drift.y);
+
+}
+
+// The pixel of each two by two that rays go through this frame; in four frames they go through all.
+ivec2 PadRay() {
+
+    int turn = int(pad.folds.z);
+
+    return ivec2((turn + 1) >> 1 & 1, turn & 1);
 
 }

@@ -8,8 +8,17 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 // Metres a second; and amounts of smoke, fire, dust and lift, which is negative for what is heavy with water.
 layout(set = 1, binding = 1) uniform sampler3D velocityIn;
 layout(set = 1, binding = 2) uniform sampler3D smokeIn;
+// How far the air here has lately run ahead of the folds of either bank.
+layout(set = 1, binding = 16) uniform sampler3D firstIn;
+layout(set = 1, binding = 17) uniform sampler3D secondIn;
+layout(set = 1, binding = 18, rgba16f) uniform writeonly image3D firstOut;
+layout(set = 1, binding = 19, rgba16f) uniform writeonly image3D secondOut;
+
 layout(set = 1, binding = 4, rgba16f) uniform writeonly image3D velocityOut;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image3D smokeOut;
+
+// Seconds for which folds follow the air where it leaves their bank: any longer and it would draw them out to threads.
+const float FoldsFollow = 0.35;
 
 void Throw(inout vec3 v, inout vec4 s, vec3 speed, vec4 amounts, float strength) {
 
@@ -81,6 +90,15 @@ void Spray(vec3 p, inout vec3 v, inout vec4 s) {
 
     }
 
+    // Where the jets of the trench come down.
+    float fallen = smoothstep(18.0, 8.0, abs(p.x)) * smoothstep(26.0, 40.0, along) * smoothstep(68.0, 52.0, along) * smoothstep(20.0, 14.0, p.y);
+
+    if (fallen * flow.x > 0.01) {
+
+        Throw(v, s, vec3(p.x * 0.4, 2.0, side * 5.0), vec4(0.36, 0.0, 0.0, -0.3), 0.10 * fallen * flow.x);
+
+    }
+
     float r = max(length(p.xz), 0.1);
     float ring = smoothstep(5.0, 8.0, r) * smoothstep(17.0, 12.0, r) * smoothstep(5.0, 2.0, abs(p.y - pad.state.y - 3.0));
 
@@ -100,6 +118,8 @@ void main() {
 
         imageStore(velocityOut, cell, vec4(0.0));
         imageStore(smokeOut, cell, vec4(0.0));
+        imageStore(firstOut, cell, vec4(0.0));
+        imageStore(secondOut, cell, vec4(0.0));
 
         return;
 
@@ -118,22 +138,31 @@ void main() {
     vec3 v = outside ? pad.wind.xyz : textureLod(velocityIn, from, 0.0).xyz;
     vec4 s = outside ? vec4(0.0) : textureLod(smokeIn, from, 0.0);
 
+    vec3 came = (from - uvw) * PadSize;
+    vec3 within = clamp(from, 0.0, 1.0);
+    float kept = exp(-dt / FoldsFollow);
+    vec3 first = (textureLod(firstIn, within, 0.0).xyz + came + PadDriftSpeed(1.0) * dt) * kept;
+    vec3 second = (textureLod(secondIn, within, 0.0).xyz + came + PadDriftSpeed(-1.0) * dt) * kept;
+
     float lift = clamp(s.a / max(s.r, 1e-3), -1.0, 1.0);
     float cover = s.r / (s.r + 0.2);
+
+    // Smoke calms as it cools: stirred for as long as it lasts, it would soon be thinned to nothing.
+    float lively = mix(0.12, 1.0, smoothstep(0.03, 0.35, abs(lift)));
     vec3 stir = textureLod(cloudNoise, p * 0.013 + vec3(0.0, -0.05, 0.03) * pad.center.w, 0.0).gba - 0.47;
     vec3 heave = textureLod(cloudNoise, p * 0.0042 + vec3(0.02, -0.01, 0.0) * pad.center.w, 0.0).gba - 0.47;
 
-    v.y += dt * cover * lift * (lift > 0.0 ? 2.6 : 9.8);
-    v += (stir * (14.0 + 1.0 * length(v)) + heave * (45.0 + 4.0 * length(v))) * (dt * cover);
-    v = mix(v, pad.wind.xyz, 1.0 - exp(-dt * mix(0.3, 0.03, cover)));
+    v.y += dt * cover * lift * (lift > 0.0 ? 2.0 : 9.8);
+    v += (stir * (14.0 + 1.0 * length(v)) + heave * (45.0 + 4.0 * length(v))) * (dt * cover * lively);
+    v = mix(v, pad.wind.xyz, 1.0 - exp(-dt * mix(0.3, mix(0.14, 0.02, lively), cover)));
 
     // Water falls out, the rest slowly dries, and all is gone before it reaches the faces of the box.
     vec3 inside = min(p - PadCorner, PadCorner + PadSize - p);
     float edge = smoothstep(50.0, 0.0, min(min(inside.x, inside.z), PadCorner.y + PadSize.y - p.y));
 
-    s *= exp(-dt * vec4(vec3(0.014 + 0.38 * max(-lift, 0.0) + 3.0 * edge * edge)
-        + vec3(0.0, 1.1, 0.03), 0.014 + 3.0 * edge * edge + 0.06));
-    s *= max(s.r - 0.006 * dt, 0.0) / max(s.r, 1e-4);
+    s *= exp(-dt * vec4(vec3(0.004 + 0.38 * max(-lift, 0.0) + 3.0 * edge * edge)
+        + vec3(0.0, 1.1, 0.03), 0.004 + 3.0 * edge * edge + 0.05));
+    s *= max(s.r - 0.0015 * dt, 0.0) / max(s.r, 1e-4);
 
     Spray(p, v, s);
 
@@ -151,6 +180,8 @@ void main() {
 
     }
 
+    imageStore(firstOut, cell, vec4(first, 0.0));
+    imageStore(secondOut, cell, vec4(second, 0.0));
     imageStore(velocityOut, cell, vec4(v, 0.0));
     imageStore(smokeOut, cell, s);
 

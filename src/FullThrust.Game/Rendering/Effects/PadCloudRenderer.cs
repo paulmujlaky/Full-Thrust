@@ -9,11 +9,15 @@ using FullThrust.Game.Rendering.Exhaust;
 
 namespace FullThrust.Game.Rendering.Effects;
 
-// The smoke, steam and water of a launch pad: moves the air over it as a fluid, marches that at half size in two parts laid under the exhaust and over it, and draws the gouts of its water.
+// The smoke, steam and water of a launch pad: moves the air over it as a fluid, marches that at half size, gathers it over frames at full size in two parts laid under the exhaust and over it, and draws the sheets of its water.
 public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListener {
 
     private const int CellGroup = 4;
     private const int ScreenGroup = 8;
+
+    // Mirrored in Shaders/pad_water.vert.
+    private const int SheetAcross = 36;
+    private const int SheetAlong = 44;
 
     // Odd, so that the pressure ends where it is read from.
     private const int Relaxations = 9;
@@ -25,13 +29,14 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
 
     private const VkShaderStageFlags Compute = VkShaderStageFlags.ComputeBit;
     private const VkShaderStageFlags Fragment = VkShaderStageFlags.FragmentBit;
+    private const VkShaderStageFlags Drawing = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
     private static readonly int HeaderBytes = Marshal.SizeOf<PadHeader>();
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
     private readonly PadCloud _cloud;
-    private readonly int _gouts;
+    private readonly float4 _sheets;
 
     private readonly FrameStorage _storage;
     private readonly LaunchPad?[] _solidOf = new LaunchPad?[Renderer.FramesInFlight];
@@ -54,15 +59,25 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
     private readonly RenderTexture[] _velocity;
     private readonly RenderTexture[] _smoke;
     private readonly RenderTexture[] _pressure;
+    private readonly RenderTexture[] _first;
+    private readonly RenderTexture[] _second;
     private readonly RenderTexture _shade;
     private readonly RenderTexture _glow;
     private readonly RenderTexture _beyond;
     private readonly RenderTexture _before;
+    private readonly RenderTexture _past;
+
+    // What the frames in flight gathered. They take turns, so each finds in the other what the frame before it saw.
+    private readonly RenderTexture[] _beyondSeen = new RenderTexture[Renderer.FramesInFlight];
+    private readonly RenderTexture[] _beforeSeen = new RenderTexture[Renderer.FramesInFlight];
+    private int _lastShown = -1;
+    private int _ray;
 
     private readonly ComputeKernel _advect;
     private readonly ComputeKernel _project;
     private readonly ComputeKernel _light;
     private readonly ComputeKernel _march;
+    private readonly ComputeKernel _resolve;
 
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _composite;
@@ -73,11 +88,11 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         _device = device;
         _target = target;
         _cloud = cloud;
-        _gouts = quality switch {
+        _sheets = quality switch {
 
-            PlumeQuality.High => 7000,
-            PlumeQuality.Medium => 4500,
-            _ => 2500,
+            PlumeQuality.High => new float4(6, 4, 0, 0),
+            PlumeQuality.Medium => new float4(5, 3, 0, 0),
+            _ => new float4(3, 2, 0, 0),
 
         };
 
@@ -110,6 +125,20 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
             Descriptors.Binding(14, Sampled, Fragment),
             Descriptors.Binding(15, Sampled, Fragment),
 
+            Descriptors.Binding(16, Sampled, Compute),
+            Descriptors.Binding(17, Sampled, Compute),
+            Descriptors.Binding(18, Stored, Compute),
+            Descriptors.Binding(19, Stored, Compute),
+
+            Descriptors.Binding(20, Stored, Compute),
+            Descriptors.Binding(21, Sampled, Compute),
+            Descriptors.Binding(22, Sampled, Compute),
+            Descriptors.Binding(23, Sampled, Compute),
+            Descriptors.Binding(24, Sampled, Compute),
+            Descriptors.Binding(25, Sampled, Compute),
+            Descriptors.Binding(26, Stored, Compute),
+            Descriptors.Binding(27, Stored, Compute),
+
         ]);
 
         const int Sets = 2 * Renderer.FramesInFlight;
@@ -117,18 +146,28 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         _pool = Descriptors.CreatePool(device, Sets, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Sets },
-            new VkDescriptorPoolSize { Type = Sampled, DescriptorCount = 8 * Sets },
-            new VkDescriptorPoolSize { Type = Stored, DescriptorCount = 7 * Sets },
+            new VkDescriptorPoolSize { Type = Sampled, DescriptorCount = 15 * Sets },
+            new VkDescriptorPoolSize { Type = Stored, DescriptorCount = 12 * Sets },
 
         ]);
 
         _velocity = [Cells("PadVelocityA"), Cells("PadVelocityB")];
         _smoke = [Cells("PadSmokeA"), Cells("PadSmokeB")];
         _pressure = [Cells("PadPressureA", VkFormat.R16G16SFloat), Cells("PadPressureB", VkFormat.R16G16SFloat)];
+        _first = [Cells("PadFirstFoldsA"), Cells("PadFirstFoldsB")];
+        _second = [Cells("PadSecondFoldsA"), Cells("PadSecondFoldsB")];
         _shade = Cells("PadShade", shrink: 2);
         _glow = Cells("PadGlow", shrink: 2);
-        _beyond = new RenderTexture(device, "PadCloudBeyond", HdrTarget.ColorFormat, Half(target.Extent.Width), Half(target.Extent.Height));
-        _before = new RenderTexture(device, "PadCloudBefore", HdrTarget.ColorFormat, Half(target.Extent.Width), Half(target.Extent.Height));
+        _beyond = Screen("PadCloudBeyond");
+        _before = Screen("PadCloudBefore");
+        _past = Screen("PadCloudPast");
+
+        for (var i = 0; i < Renderer.FramesInFlight; i++) {
+
+            _beyondSeen[i] = Screen($"PadCloudBeyondSeen{i}", 1);
+            _beforeSeen[i] = Screen($"PadCloudBeforeSeen{i}", 1);
+
+        }
 
         _storage = new FrameStorage(device, "PadCloud", HeaderBytes + PadCloud.CellsX * PadCloud.CellsY * PadCloud.CellsZ / 8);
 
@@ -145,10 +184,11 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         _project = new ComputeKernel(device, shaders, "pad_cloud_project.comp", frames.SetLayout, _setLayout, ByteSize.Of<float4>());
         _light = new ComputeKernel(device, shaders, "pad_cloud_light.comp", frames.SetLayout, _setLayout, ByteSize.Zero);
         _march = new ComputeKernel(device, shaders, "pad_cloud_march.comp", frames.SetLayout, _setLayout, ByteSize.Zero);
+        _resolve = new ComputeKernel(device, shaders, "pad_cloud_resolve.comp", frames.SetLayout, _setLayout, ByteSize.Zero);
 
         _layout = device.CreatePipelineLayout([frames.SetLayout, _setLayout], [
 
-            new VkPushConstantRange { StageFlags = Fragment, Offset = ByteSize.Zero, Size = ByteSize.Of<float4>() },
+            new VkPushConstantRange { StageFlags = Drawing, Offset = ByteSize.Zero, Size = ByteSize.Of<float4>() },
 
         ], null);
 
@@ -167,7 +207,6 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         };
 
         var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &attachment };
-        var strip = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleStrip };
 
         _composite = Pipelines.Create(device, shaders, new PipelineDesc {
 
@@ -187,7 +226,6 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
             Layout = _layout,
             VertexShader = "pad_water.vert",
             FragmentShader = "pad_water.frag",
-            InputAssembly = &strip,
             Cull = VkCullModeFlags.None,
             Depth = DepthMode.None,
             Blend = &blend,
@@ -215,12 +253,15 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
 
     public IRenderPass WaterPass { get; }
 
-    private static int Half(int size) => (size + 1) / 2;
-
     public void OnResize(VkExtent2D extent) {
 
-        _beyond.Resize(Half(extent.Width), Half(extent.Height));
-        _before.Resize(Half(extent.Width), Half(extent.Height));
+        foreach (var (image, shrink) in Screens().Select((s, i) => (s, i < 3 ? 2 : 1))) {
+
+            image.Resize(ComputeKernel.Groups(extent.Width, shrink), ComputeKernel.Groups(extent.Height, shrink));
+
+        }
+
+        _lastShown = -1;
 
         WriteScreen();
 
@@ -233,6 +274,8 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         _moved[index] = _shown[index] = _wet[index] = false;
 
         if (!_cloud.Active || _cloud.Pad is not { } pad) {
+
+            _lastShown = -1;
 
             return;
 
@@ -256,10 +299,14 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
 
         var header = _cloud.Take(out _moved[index]);
 
-        MemoryMarshal.Write(bytes, header);
-
         _shown[index] = Frustum.FromMatrix(frame.View * frame.Projection).Intersects(_cloud.Center, 0.5f * PadCloud.Size.Length() + 0.5f * PadCloud.Size.Y);
         _wet[index] = _shown[index] && _cloud.Wet;
+
+        header.Folds.Z = _ray = (_ray + 1) % 4;
+        header.Folds.W = _lastShown >= 0 && _lastShown != index ? 1 : 0;
+        _lastShown = _shown[index] ? index : -1;
+
+        MemoryMarshal.Write(bytes, header);
 
     }
 
@@ -299,6 +346,8 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         ComputeToReaders(cmd);
         _march.Dispatch(cmd, frame.FrameSet, _forth[index], ComputeKernel.Groups(_before.Width, ScreenGroup), ComputeKernel.Groups(_before.Height, ScreenGroup), 1);
         ComputeToReaders(cmd);
+        _resolve.Dispatch(cmd, frame.FrameSet, _forth[index], ComputeKernel.Groups(_target.Extent.Width, ScreenGroup), ComputeKernel.Groups(_target.Extent.Height, ScreenGroup), 1);
+        ComputeToReaders(cmd);
 
     }
 
@@ -336,7 +385,7 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         }
 
         Bind(frame, _composite);
-        frame.CommandBuffer.PushConstants(_layout, Fragment, ByteSize.Zero, new float4(layer, 0, 0, 0));
+        frame.CommandBuffer.PushConstants(_layout, Drawing, ByteSize.Zero, new float4(layer, 0, 0, 0));
         frame.CommandBuffer.Draw(3, 1, 0, 0);
 
     }
@@ -350,7 +399,8 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         }
 
         Bind(frame, _water);
-        frame.CommandBuffer.Draw(4, _gouts, 0, 0);
+        frame.CommandBuffer.PushConstants(_layout, Drawing, ByteSize.Zero, _sheets);
+        frame.CommandBuffer.Draw(6 * SheetAcross * SheetAlong, (int)(2 * _sheets.X + _sheets.Y), 0, 0);
 
     }
 
@@ -385,7 +435,7 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
 
     }
 
-    private RenderTexture[] Images() => _images ??= [.. _velocity, .. _smoke, .. _pressure, _shade, _glow, _beyond, _before];
+    private RenderTexture[] Images() => _images ??= [.. _velocity, .. _smoke, .. _pressure, .. _first, .. _second, _shade, _glow, .. Screens()];
 
     private RenderTexture[]? _images;
 
@@ -421,23 +471,50 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         Descriptors.WriteStorageImage(_device, set, 9, _shade.View);
         Descriptors.WriteStorageImage(_device, set, 10, _glow.View);
 
+        Descriptors.WriteImage(_device, set, 16, _first[from].View, _linear, VkImageLayout.General);
+        Descriptors.WriteImage(_device, set, 17, _second[from].View, _linear, VkImageLayout.General);
+        Descriptors.WriteStorageImage(_device, set, 18, _first[to].View);
+        Descriptors.WriteStorageImage(_device, set, 19, _second[to].View);
+
         return set;
 
     }
 
     private void WriteScreen() {
 
-        foreach (var set in (ReadOnlySpan<VkDescriptorSet>)[.. _forth, .. _back]) {
+        for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            Descriptors.WriteImage(_device, set, 11, _target.DepthView, _nearest, VkImageLayout.DepthStencilReadOnlyOptimal);
-            Descriptors.WriteStorageImage(_device, set, 12, _beyond.View);
-            Descriptors.WriteStorageImage(_device, set, 13, _before.View);
-            Descriptors.WriteImage(_device, set, 14, _beyond.View, _nearest, VkImageLayout.General);
-            Descriptors.WriteImage(_device, set, 15, _before.View, _nearest, VkImageLayout.General);
+            var last = (i + Renderer.FramesInFlight - 1) % Renderer.FramesInFlight;
+
+            foreach (var set in (ReadOnlySpan<VkDescriptorSet>)[_forth[i], _back[i]]) {
+
+                Descriptors.WriteImage(_device, set, 11, _target.DepthView, _nearest, VkImageLayout.DepthStencilReadOnlyOptimal);
+                Descriptors.WriteStorageImage(_device, set, 12, _beyond.View);
+                Descriptors.WriteStorageImage(_device, set, 13, _before.View);
+                Descriptors.WriteStorageImage(_device, set, 20, _past.View);
+
+                Read(set, 21, _beyond, _nearest);
+                Read(set, 22, _before, _nearest);
+                Read(set, 23, _past, _nearest);
+                Read(set, 24, _beyondSeen[last], _linear);
+                Read(set, 25, _beforeSeen[last], _linear);
+                Descriptors.WriteStorageImage(_device, set, 26, _beyondSeen[i].View);
+                Descriptors.WriteStorageImage(_device, set, 27, _beforeSeen[i].View);
+
+                Read(set, 14, _beyondSeen[i], _nearest);
+                Read(set, 15, _beforeSeen[i], _nearest);
+
+            }
 
         }
 
     }
+
+    private void Read(VkDescriptorSet set, int binding, RenderTexture image, VkSampler sampler) => Descriptors.WriteImage(_device, set, binding, image.View, sampler, VkImageLayout.General);
+
+    private RenderTexture[] Screens() => [_beyond, _before, _past, .. _beyondSeen, .. _beforeSeen];
+
+    private RenderTexture Screen(string name, int shrink = 2) => new(_device, name, HdrTarget.ColorFormat, ComputeKernel.Groups(_target.Extent.Width, shrink), ComputeKernel.Groups(_target.Extent.Height, shrink));
 
     // The renderer disposes the layers with its other passes.
     public void Dispose() {
@@ -450,6 +527,7 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         _project.Dispose();
         _light.Dispose();
         _march.Dispose();
+        _resolve.Dispose();
 
         foreach (var image in Images()) {
 
