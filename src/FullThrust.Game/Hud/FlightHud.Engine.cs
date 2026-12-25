@@ -80,19 +80,19 @@ public sealed partial class FlightHud {
 
         }
 
-        if (Dial(PageX + DialRadius, 430, "Pressure", engine.ChamberPressure / 1e5, new Limits(20, cycle.MaxPressure / 1e5, 1), "bar") is { } pressure) {
+        if (Dial(PageX + DialRadius, 430, "Chamber pressure", engine.ChamberPressure / 1e5, new Limits(20, cycle.MaxPressure / 1e5, 1), "bar") is { } pressure) {
 
             Redesign(e => e with { ChamberPressure = pressure * 1e5 });
 
         }
 
-        if (Dial(PageX + DialRadius + 130, 430, "Least throttle", engine.MinThrottle * 100, new Limits(10, 100, 5), "%") is { } throttle) {
+        if (Dial(PageX + DialRadius + 150, 430, "Minimum throttle", engine.MinThrottle * 100, new Limits(10, 100, 5), "%") is { } throttle) {
 
             Redesign(e => e with { MinThrottle = throttle / 100 });
 
         }
 
-        if (Dial(PageX + DialRadius + 260, 430, "Swivel", engine.GimbalDeg, new Limits(0, 20, 0.5), "°", "0.#", zero: "Fixed") is { } swivel) {
+        if (Dial(PageX + DialRadius + 300, 430, "Gimbal angle", engine.GimbalDeg, new Limits(0, 20, 0.5), "deg", "0.#", zero: "Fixed") is { } swivel) {
 
             Redesign(e => e with { GimbalDeg = swivel });
 
@@ -114,7 +114,7 @@ public sealed partial class FlightHud {
         if (engine.Id != engine.Base) {
 
             reset = _prompts;
-            Prompt("Bksp", $"Back to {standard.Name}");
+            Prompt("Bksp", $"Reset to {Named(standard.Name)}");
 
         }
 
@@ -217,13 +217,13 @@ public sealed partial class FlightHud {
         var least = Math.Sqrt(LeastExpansion);
         var most = Math.Sqrt(MostExpansion);
 
-        if (Width(NozzleX, NozzleY + engine.Throat * NeckShare * scale, engine.Throat * scale / 2, engine.Throat, new Limits(0.06, 0.6, 0.005), $"{engine.Throat * 1000:N0} mm", beside: 96) is { } throat) {
+        if (Width(NozzleX, NozzleY + engine.Throat * NeckShare * scale, engine.Throat * scale / 2, engine.Throat, new Limits(0.06, 0.6, 0.005), Measured(engine.Throat * 1000, "mm", "N0", 3), beside: 96) is { } throat) {
 
             Redesign(e => e with { Throat = throat });
 
         }
 
-        if (Width(NozzleX, NozzleY + now.Length * scale + 22, now.ExitDiameter * scale / 2, now.ExitDiameter, new Limits(engine.Throat * least, engine.Throat * most, 0.01), string.Create(CultureInfo.InvariantCulture, $"{now.ExitDiameter:N2} m")) is { } exit) {
+        if (Width(NozzleX, NozzleY + now.Length * scale + 22, now.ExitDiameter * scale / 2, now.ExitDiameter, new Limits(engine.Throat * least, engine.Throat * most, 0.01), Measured(now.ExitDiameter, "m", "N2", 4)) is { } exit) {
 
             Redesign(e => e with { Expansion = Math.Clamp(exit * exit / (e.Throat * e.Throat), LeastExpansion, MostExpansion) });
 
@@ -282,22 +282,22 @@ public sealed partial class FlightHud {
 
         var y = PromptLine - 192;
 
-        Figure(y, runs ? Write(text, engine.ThrustSeaLevel / 1000, 0) : "−", runs ? "kN at sea level" : "too wide for sea level", !runs && _engineStage <= 0);
+        Figure(y, runs ? Write(text, engine.ThrustSeaLevel / 1000, 0) : "−", runs ? "kN at sea level" : "nozzle too wide for sea level", !runs && _engineStage <= 0);
         Figure(y + 37, Write(text, engine.ThrustVacuum / 1000, 0), "kN in vacuum");
 
         if (runs) {
 
             text.TryWrite(CultureInfo.InvariantCulture, $"{engine.IspSeaLevel:N0} / {engine.IspVacuum:N0}", out var length);
-            Figure(y + 74, text[..length], "s of impulse");
+            Figure(y + 74, text[..length], "s specific impulse");
 
         } else {
 
-            Figure(y + 74, Write(text, engine.IspVacuum, 0), "s of impulse");
+            Figure(y + 74, Write(text, engine.IspVacuum, 0), "s specific impulse");
 
         }
 
         Figure(y + 111, Write(text, engine.Mass, 0), "kg");
-        Figure(y + 148, Write(text, engine.ThrustVacuum / engine.Mass / 9.80665, 0), "thrust to weight");
+        Figure(y + 148, Write(text, engine.ThrustVacuum / engine.Mass / 9.80665, 0), "thrust-to-weight ratio");
 
     }
 

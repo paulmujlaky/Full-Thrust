@@ -105,6 +105,9 @@ public sealed class GameOptions {
 
     ];
 
+    // For the display's numbers.
+    public string NumberFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "JetBrainsMono-SemiBold.ttf");
+
     // Scripted runs: deploy groups switched over at the start, e.g. legs and fins, to capture them deployed.
     public string[] Deploy = [];
 
@@ -379,7 +382,7 @@ public sealed class GameApp : IDisposable {
         VulkanContext.SetRenderScale(options.RenderScale);
         _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting, options.RenderScale, options.RenderScale < 1 && !options.NoTaa);
         _governor = options.GpuTarget > 0 && options.RenderScale < 1 && !options.NoTaa ? new ResolutionGovernor(_renderer, options.GpuTarget) : null;
-        _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain) { Visible = options.Overlay };
+        _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain, options.NumberFont) { Visible = options.Overlay };
         _uploader = new GpuUploader(_vulkan);
 
         _scene = new BodyScene(_bodies);
@@ -752,7 +755,7 @@ public sealed class GameApp : IDisposable {
 
         var file = Array.Find(_options.Fonts, File.Exists) ?? throw new FileNotFoundException("No font for the flight display: put a TrueType one at data/fonts/ui.ttf.");
 
-        _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(file)), InterfaceScale(_window.FramebufferSize));
+        _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(file)), new TrueTypeFont(File.ReadAllBytes(_options.NumberFont)), InterfaceScale(_window.FramebufferSize));
         _hud = new FlightHud(_ui.Canvas, _session, new HudArt(Path.Combine(AppContext.BaseDirectory, _options.HudDirectory)), _bodies, _origin, _camera.Camera, _input);
         _renderer.AddPass(_ui);
 

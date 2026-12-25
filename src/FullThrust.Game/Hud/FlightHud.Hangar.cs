@@ -144,7 +144,7 @@ public sealed partial class FlightHud {
         if (!flawed) {
 
             launch = _prompts;
-            Prompt("Enter", _eager ? "Launching" : "Launch", ready ? -1 : Math.Max(hangar.Progress, 0.02));
+            Prompt("Enter", _eager ? "Launching when ready" : "Launch", ready ? -1 : Math.Max(hangar.Progress, 0.02));
 
         }
 
@@ -158,7 +158,7 @@ public sealed partial class FlightHud {
         if (!hangar.Catalog.IsPreset(hangar.Vehicle.Id) || !hangar.Catalog.IsPreset(hangar.Mission.Id)) {
 
             delete = _prompts;
-            Prompt("Del", _doomed ? "Sure?" : _item == 0 && !hangar.Catalog.IsPreset(hangar.Vehicle.Id) || hangar.Catalog.IsPreset(hangar.Mission.Id) ? "Delete vehicle" : "Delete mission");
+            Prompt("Del", _doomed ? "Confirm delete" : _item == 0 && !hangar.Catalog.IsPreset(hangar.Vehicle.Id) || hangar.Catalog.IsPreset(hangar.Mission.Id) ? "Delete vehicle" : "Delete mission");
 
         }
 
@@ -354,7 +354,7 @@ public sealed partial class FlightHud {
             }
 
             var row = y + (brief ? shown * LineStep : LineOffset(i));
-            var (result, wrong) = Result(line);
+            var (result, wrong) = Result(line, brief ? " t propellant left" : " t left");
 
             if (shown++ > 0 && line.Part != MissionPart.Rule) {
 
@@ -362,7 +362,7 @@ public sealed partial class FlightHud {
 
             }
 
-            if (Place(x, row, 350, line.Title, line.Detail, i == chosen, wrong: wrong)) {
+            if (Place(x, row, line.Part == MissionPart.Rule ? 440 : 350, line.Title, line.Detail, i == chosen, wrong: wrong)) {
 
                 clicked = i;
 
@@ -384,7 +384,7 @@ public sealed partial class FlightHud {
     private double LineOffset(int line) => line * LineStep + (line < Shed.Lines.Count && Shed.Lines[line].Part == MissionPart.Rule ? LineStep * 0.6 : 0);
 
     // What the rehearsal says about a line, and whether that is bad.
-    private (string Text, bool Wrong) Result(OutlineLine line) {
+    private (string Text, bool Wrong) Result(OutlineLine line, string left) {
 
         if (Shed.Plan is not { } plan || line.Part != MissionPart.Ending) {
 
@@ -397,7 +397,7 @@ public sealed partial class FlightHud {
 
         if (how is Endings.Stay or Endings.Expend) {
 
-            return last && plan.Rehearsal.Rest > 0 ? (Tonnes(plan.Rehearsal.Rest) + " left", false) : ("", false);
+            return last && plan.Rehearsal.Rest > 0 ? (Tonnes(plan.Rehearsal.Rest) + left, false) : ("", false);
 
         }
 
@@ -421,11 +421,11 @@ public sealed partial class FlightHud {
 
         }
 
-        return double.IsInfinity(least) ? ("", false) : (Tonnes(least) + " left", false);
+        return double.IsInfinity(least) ? ("", false) : (Tonnes(least) + left, false);
 
     }
 
-    private static string Tonnes(double kilograms) => string.Create(CultureInfo.InvariantCulture, $"{kilograms / 1000:N1} t");
+    private static string Tonnes(double kilograms) => string.Create(CultureInfo.InvariantCulture, $"{kilograms / 1000:N1}");
 
     private void DrawProblems() {
 
@@ -452,14 +452,14 @@ public sealed partial class FlightHud {
 
         var y = PromptLine - 155;
 
-        Figure(y, Write(text, figures.Height, 0), "m");
-        Figure(y + 37, Write(text, figures.Mass / 1000, 0), "t");
+        Figure(y, Write(text, figures.Height, 0), "m tall");
+        Figure(y + 37, Write(text, figures.Mass / 1000, 0), "t at liftoff");
 
         text.TryWrite(CultureInfo.InvariantCulture, $"{figures.Lift:N2}", out var length);
-        Figure(y + 74, text[..length], "thrust to weight", figures.Lift < 1.05);
+        Figure(y + 74, text[..length], "thrust-to-weight ratio", figures.Lift < 1.05);
 
         text.TryWrite(CultureInfo.InvariantCulture, $"{figures.Speed / 1000:N1}", out length);
-        Figure(y + 111, text[..length], "km/s");
+        Figure(y + 111, text[..length], "km/s delta-v");
 
     }
 

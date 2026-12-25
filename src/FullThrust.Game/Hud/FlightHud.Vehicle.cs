@@ -189,8 +189,8 @@ public sealed partial class FlightHud {
 
     private void PromptName() {
 
-        Prompt("Enter", "Done");
-        Prompt("Esc", "Keep the old name");
+        Prompt("Enter", "Save name");
+        Prompt("Esc", "Cancel");
         PlacePrompts(PromptLine);
 
     }
@@ -378,11 +378,13 @@ public sealed partial class FlightHud {
 
         }
 
-        DrawStageFigures(index, y + (kit.Options.Count > 0 ? 46 : 0));
+        DrawStageFigures(index, y + (kit.Options.Count > 0 ? 56 : 10));
 
     }
 
-    private static string Metres(double value) => string.Create(CultureInfo.InvariantCulture, $"{value:N2} m");
+    private static string Metres(double value) => Measured(value, "m", "N2", 5);
+
+    private static string Measured(double value, string unit, string format, int room) => new(Written(stackalloc char[24], value, unit, format, null, room));
 
     // The hull from below with its engines in place, those of the outer kind fainter.
     private void DrawFoot(StageDesign design, int stage, double y, double radius) {
@@ -471,7 +473,7 @@ public sealed partial class FlightHud {
         // A stage with a nose of its own carries everything behind it.
         var bare = !library.Kit(design.Stages[^1].Kit).Capped;
 
-        if (cargo.Payload.Length > 0 && Dial(bare ? PageX + 285 : PageX + DialRadius, bare ? 350 : 250, "Payload", cargo.Mass / 1000, new Limits(0.1, 250, 0.1, Ratio: true), "t", cargo.Mass < 100_000 ? "0.0" : "N0") is { } mass) {
+        if (cargo.Payload.Length > 0 && Dial(bare ? PageX + 285 : PageX + DialRadius, bare ? 350 : 250, "Payload mass", cargo.Mass / 1000, new Limits(0.1, 250, 0.1, Ratio: true), "t", cargo.Mass < 100_000 ? "0.0" : "N0") is { } mass) {
 
             Remake(v => v.Cargo!.Mass = mass * 1000);
 
@@ -562,10 +564,9 @@ public sealed partial class FlightHud {
 
         var stage = figures.Stages[index];
 
-        Span<char> text = stackalloc char[64];
-
-        text.TryWrite(CultureInfo.InvariantCulture, $"{stage.Dry / 1000:N1} t empty    burns {stage.Burn:N0} s    adds {stage.Speed / 1000:N1} km/s", out var length);
-        _ui.Text(PageX, y, 15, text[..length], UiColor.White.Fade(0.5));
+        Reading(PageX, y, "Dry mass", stage.Dry / 1000, "t", 5, "N1");
+        Reading(PageX + 130, y, "Burn time", stage.Burn, "s", 3);
+        Reading(PageX + 260, y, "Delta-v", stage.Speed / 1000, "km/s", 4, "N1");
 
     }
 

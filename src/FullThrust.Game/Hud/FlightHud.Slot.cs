@@ -25,7 +25,12 @@ public sealed partial class FlightHud {
     private const double SideTrue = 120;
     private const double SideRoom = 40;
 
-    private const double ArmScale = 3.4;
+    // Digits there are of an orbit's heights.
+    private const int OrbitRoom = 6;
+
+    // The arms from above, between the keys over them and the clock under them even when they are wide open.
+    private const double ArmY = 782;
+    private const double ArmScale = 3;
     private const double ArmReach = 13.5;
 
     // Pixels to a metre of a pad or a deck seen from above, and the ring to come down in.
@@ -91,31 +96,13 @@ public sealed partial class FlightHud {
         var orbit = _session.Simulation.Orbit(vessel);
         var radius = _system[vessel.Environment.Body].Radius;
 
-        Span<char> text = stackalloc char[40];
-
         if (orbit.Periapsis > radius) {
 
-            _ui.Text(Middle - 178, 834, 16, Distance(text, "Perigee ", orbit.Periapsis - radius), UiColor.White.Fade(0.85), UiAlign.Right);
+            Reading(Middle - 178, 836, "Perigee", (orbit.Periapsis - radius) / 1000, "km", OrbitRoom, align: UiAlign.Right);
 
         }
 
-        _ui.Text(Middle + 178, 834, 16, Distance(text, "Apogee ", orbit.Apoapsis - radius), UiColor.White.Fade(0.85));
-
-    }
-
-    private static ReadOnlySpan<char> Distance(Span<char> buffer, string name, double metres) {
-
-        if (double.IsInfinity(metres)) {
-
-            buffer.TryWrite($"{name}open", out var open);
-
-            return buffer[..open];
-
-        }
-
-        buffer.TryWrite(CultureInfo.InvariantCulture, $"{name}{metres / 1000:N0} km", out var length);
-
-        return buffer[..length];
+        Reading(Middle + 178, 836, "Apogee", (orbit.Apoapsis - radius) / 1000, "km", OrbitRoom);
 
     }
 
@@ -225,40 +212,19 @@ public sealed partial class FlightHud {
 
         }
 
-        Span<char> text = stackalloc char[40];
-        int length;
-
         if (away) {
 
-            var where = pad is LandingDeck ? "Diverted" : "Offshore";
+            _ui.Text(middle + 144, SideGround + 5, 17, pad is LandingDeck ? "Diverted" : "Offshore", UiColor.White);
 
-            where.CopyTo(text);
-            length = where.Length;
+        } else if (!water) {
 
-        } else if (water) {
-
-            // The open sea is as good anywhere.
-            length = 0;
-
-        } else {
-
-            // Short or long along the line to the pad.
+            // Short or long along the line to the pad; the open sea is as good anywhere.
             var along = hit.X * (hit.X - place.X) + hit.Z * (hit.Z - place.Z);
-            var side = off < 15 ? "" : along < 0 ? " short" : " long";
+            var far = off >= 10_000;
 
-            if (off < 10_000) {
-
-                text.TryWrite(CultureInfo.InvariantCulture, $"{off:N0} m{side}", out length);
-
-            } else {
-
-                text.TryWrite(CultureInfo.InvariantCulture, $"{off / 1000:N0} km{side}", out length);
-
-            }
+            Reading(middle + 144, SideGround + 5, off < 15 ? "Off by" : along < 0 ? "Short by" : "Long by", far ? off / 1000 : off, far ? "km" : "m", 5);
 
         }
-
-        _ui.Text(middle + 144, SideGround + 5, 17, text[..length], UiColor.White);
 
     }
 
@@ -272,15 +238,15 @@ public sealed partial class FlightHud {
         var offset = vessel.Fate == VesselFate.Caught ? vessel.HangOffset : vessel.Guide.Offset;
         var off = Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z);
         var turn = art.CloseDeg * LaunchPad.Ease(pad.Value(tower.Close));
-        var place = UiPlace.At(Middle + 18, 800, ArmScale);
+        var place = UiPlace.At(Middle + 18, ArmY, ArmScale);
         var fair = off < FlightSimulation.CatchRadius;
         var shown = off > ArmReach ? ArmReach / off : 1;
         var dot = place.Apply(new float2((float)(offset.X * shown), (float)(offset.Z * shown)));
 
         _ui.Fill(art.Arm, place.Then(art.HingeX, art.HingeY, -turn), UiColor.White);
         _ui.Fill(art.Arm, place.Then(art.HingeX, art.HingeY, -turn, flipped: true), UiColor.White);
-        _ui.Line(place.Apply(new float2((float)art.Back, 0)).X, 800, place.Apply(new float2((float)art.HingeX, 0)).X, 800, 7, UiColor.White);
-        _ui.Line(place.Apply(new float2((float)art.Back, 0)).X, 780, place.Apply(new float2((float)art.Back, 0)).X, 820, 5, UiColor.White);
+        _ui.Line(place.Apply(new float2((float)art.Back, 0)).X, ArmY, place.Apply(new float2((float)art.HingeX, 0)).X, ArmY, 7, UiColor.White);
+        _ui.Line(place.Apply(new float2((float)art.Back, 0)).X, ArmY - 18, place.Apply(new float2((float)art.Back, 0)).X, ArmY + 18, 5, UiColor.White);
 
         _ui.Ring(place.Origin.X, place.Origin.Y, FlightSimulation.CatchRadius * ArmScale + 6, 1.8, UiColor.Accent.Fade(fair ? 1 : 0.6));
 
@@ -297,10 +263,7 @@ public sealed partial class FlightHud {
         _ui.Circle(dot.X, dot.Y, 7.5, UiColor.Black);
         _ui.Circle(dot.X, dot.Y, 6, UiColor.White);
 
-        Span<char> text = stackalloc char[24];
-
-        text.TryWrite(CultureInfo.InvariantCulture, $"{off:N0} m", out var length);
-        _ui.Text(Middle + 76, 806, 17, text[..length], UiColor.White);
+        Reading(Middle + 76, ArmY + 10, "Off by", off, "m", 2);
 
     }
 
@@ -339,10 +302,7 @@ public sealed partial class FlightHud {
         _ui.Circle(dotX, dotY, 6.5, UiColor.Black);
         _ui.Circle(dotX, dotY, 5, UiColor.White);
 
-        Span<char> text = stackalloc char[24];
-
-        text.TryWrite(CultureInfo.InvariantCulture, $"{off:N0} m", out var length);
-        _ui.Text(Middle + 76, 806, 17, text[..length], UiColor.White);
+        Reading(Middle + 76, 810, "Off by", off, "m", 2);
 
     }
 
@@ -407,8 +367,7 @@ public sealed partial class FlightHud {
 
         Arc(Middle, 790, 60, sunk, sunk + side * Math.Min(angle, 170), 1.4, UiColor.White.Fade(0.6));
 
-        text.TryWrite(CultureInfo.InvariantCulture, $"{angle:N0}°", out length);
-        _ui.Text(Middle + 82, 762, 17, text[..length], UiColor.White);
+        _ui.Text(Middle + 72, 762, 17, Written(text, angle, "°", "N0", null, 3), UiColor.White);
 
     }
 

@@ -11,7 +11,8 @@ public sealed class UiPass : IRenderPass {
 
     private readonly DeviceEx _device;
     private readonly GpuUploader _uploader;
-    private readonly TrueTypeFont _font;
+    private readonly TrueTypeFont _text;
+    private readonly TrueTypeFont _numbers;
 
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -25,11 +26,12 @@ public sealed class UiPass : IRenderPass {
 
     private GpuTexture? _texture;
 
-    public UiPass(DeviceEx device, GpuUploader uploader, VkRenderPass renderPass, ShaderLibrary shaders, TrueTypeFont font, double scale) {
+    public UiPass(DeviceEx device, GpuUploader uploader, VkRenderPass renderPass, ShaderLibrary shaders, TrueTypeFont text, TrueTypeFont numbers, double scale) {
 
         _device = device;
         _uploader = uploader;
-        _font = font;
+        _text = text;
+        _numbers = numbers;
 
         for (var i = 0; i < _buffers.Length; i++) {
 
@@ -95,7 +97,7 @@ public sealed class UiPass : IRenderPass {
 
     private GlyphAtlas Fill(double scale) {
 
-        var atlas = new GlyphAtlas(_font, scale);
+        var atlas = new GlyphAtlas(_text, _numbers, scale);
         var texture = new GpuTexture(_uploader, "Glyphs", atlas.Pixels, atlas.Width, atlas.Height, srgb: false);
 
         _uploader.Flush();

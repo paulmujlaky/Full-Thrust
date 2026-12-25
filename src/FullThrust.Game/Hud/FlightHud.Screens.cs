@@ -415,7 +415,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[80];
 
-        text.TryWrite(CultureInfo.InvariantCulture, $"{lost.Name} {(reason.StartsWith("hit") || reason.StartsWith("struck") || reason == "crashed" ? $"{reason} at {speed:N0} m/s" : reason)}", out var length);
+        text.TryWrite(CultureInfo.InvariantCulture, $"{Named(lost.Name)} {(reason.StartsWith("hit") || reason.StartsWith("struck") || reason == "crashed" ? $"{reason} at {speed:N0} m/s" : reason)}", out var length);
 
         _ui.Text(Middle, 420, 26, "Vehicle lost", UiColor.White, UiAlign.Middle);
         _ui.Text(Middle, 452, 16, text[..length], UiColor.White.Fade(0.75), UiAlign.Middle);
@@ -488,7 +488,7 @@ public sealed partial class FlightHud {
 
         }
 
-        _ui.Text(Middle, 230, 26, lost == 0 ? "Mission complete" : home + deliveries.Count > 0 ? "Partly complete" : "Flight over", UiColor.White, UiAlign.Middle);
+        _ui.Text(Middle, 230, 26, lost == 0 ? "Mission complete" : home + deliveries.Count > 0 ? "Mission partly complete" : "Mission failed", UiColor.White, UiAlign.Middle);
 
         Span<char> text = stackalloc char[80];
 
@@ -524,12 +524,12 @@ public sealed partial class FlightHud {
 
             if (record.Miss > 0) {
 
-                text.TryWrite(CultureInfo.InvariantCulture, $"{record.Miss:N1} m off", out var miss);
+                text.TryWrite(CultureInfo.InvariantCulture, $"{record.Miss:N1} m from center", out var miss);
                 _ui.Text(x + 60, y += 24, 16, text[..miss], UiColor.White.Fade(0.75));
 
             }
 
-            text.TryWrite(CultureInfo.InvariantCulture, $"{record.Speed:N1} m/s", out var speed);
+            text.TryWrite(CultureInfo.InvariantCulture, $"{record.Speed:N1} m/s at contact", out var speed);
             _ui.Text(x + 60, y + 24, 16, text[..speed], UiColor.White.Fade(0.75));
 
         }
@@ -613,21 +613,20 @@ public sealed partial class FlightHud {
 
         Mark(vessel.CenterOfMass, center, body.Radius, 5.5, UiColor.White);
 
-        if (orbit.Periapsis > body.Radius && orbit.IsClosed) {
+        if (vessel.Situation != VesselSituation.Held) {
 
-            text.TryWrite(CultureInfo.InvariantCulture, $"{(orbit.Apoapsis - body.Radius) / 1000:N0} × {(orbit.Periapsis - body.Radius) / 1000:N0} km", out var length);
-            _ui.Text(64, 853, 18, text[..length], UiColor.White);
-
-        } else if (vessel.Situation != VesselSituation.Held) {
-
-            _ui.Text(64, 853, 18, Distance(text, "Apogee ", orbit.Apoapsis - body.Radius), UiColor.White);
+            Reading(64, 853, "Apogee", (orbit.Apoapsis - body.Radius) / 1000, "km", OrbitRoom);
 
         }
 
-        var clock = Clock(text, SinceLiftoff(vessel));
-        var width = _ui.Text(_ui.Width - 64, 853, 16, clock, UiColor.White.Fade(0.85), UiAlign.Right);
+        if (orbit.Periapsis > body.Radius && orbit.IsClosed) {
 
-        DrawRate(_ui.Width - 64 - width - 54, 853);
+            Reading(184, 853, "Perigee", (orbit.Periapsis - body.Radius) / 1000, "km", OrbitRoom);
+
+        }
+
+        _ui.Text(_ui.Width - 64, 853, 16, Clock(text, SinceLiftoff(vessel)), UiColor.White.Fade(0.85), UiAlign.Right);
+        DrawRate(_ui.Width - 64 - ClockReach * 2 - 14, 853, UiAlign.Right);
 
         var actions = _session.Actions;
 
@@ -655,7 +654,7 @@ public sealed partial class FlightHud {
 
         if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying) {
 
-            _ui.Text(Middle, 822, 15, "Auto", UiColor.Accent, UiAlign.Middle);
+            _ui.Text(Middle, 822, 15, "Autopilot", UiColor.Accent, UiAlign.Middle);
 
         }
 

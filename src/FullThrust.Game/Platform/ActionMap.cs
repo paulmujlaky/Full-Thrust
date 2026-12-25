@@ -55,7 +55,7 @@ public sealed class ActionMap {
 
         "Nose down", "Nose up", "Nose left", "Nose right", "Roll left", "Roll right",
         "Throttle up", "Throttle down", "Full throttle", "Cut throttle",
-        "Next step", "Assist", "Catch", "Divert", "Switch vehicle",
+        "Next step", "Autopilot", "Catch", "Divert", "Switch vehicle",
         "Fewer engines", "More engines", "Flaps and fins", "Hold attitude", "Thrusters", "Vent",
         "Camera", "Map", "Faster time", "Slower time", "Warp to event", "Hide HUD",
 

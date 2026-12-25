@@ -13,17 +13,28 @@ public sealed class GlyphAtlas {
     // Shifts within a pixel, so letters keep their spacing.
     public const int Shifts = 3;
 
+    // As wide as a digit, to keep the place of one that is not there.
+    public const char Blank = '\u2007';
+
+    // A space within a name, whose numbers are part of it.
+    public const char Joint = '\u00A0';
+
+    // What a number may be written with, in a face of its own that gives each of these the same width.
+    public const string Figures = "0123456789.,:+-−/×%°\u2007";
+
     private const char First = ' ';
     private const char Last = '~';
     private const string Extras = "−×°";
 
-    private const int Characters = Last - First + 1 + 3;
+    private const int Letters = Last - First + 1 + 3;
     private const int Gap = 1;
+
+    private static readonly int Characters = Letters + Figures.Length;
 
     private readonly Glyph[] _glyphs = new Glyph[Sizes.Length * Characters * Shifts];
     private readonly float[] _advances = new float[Sizes.Length * Characters];
 
-    public GlyphAtlas(TrueTypeFont font, double scale) {
+    public GlyphAtlas(TrueTypeFont text, TrueTypeFont numbers, double scale) {
 
         Scale = scale;
         Width = scale > 1.6 ? 2048 : 1024;
@@ -35,11 +46,11 @@ public sealed class GlyphAtlas {
 
         for (var s = 0; s < Sizes.Length; s++) {
 
-            var size = Sizes[s] * scale / font.UnitsPerEm;
-
             for (var c = 0; c < Characters; c++) {
 
-                var glyph = font.Glyph(c < Characters - Extras.Length ? First + c : Extras[c - (Characters - Extras.Length)]);
+                var font = c < Letters ? text : numbers;
+                var size = Sizes[s] * scale / font.UnitsPerEm;
+                var glyph = font.Glyph(c < Letters - Extras.Length ? First + c : c < Letters ? Extras[c - (Letters - Extras.Length)] : Figures[c - Letters] is Blank ? ' ' : Figures[c - Letters]);
 
                 _advances[s * Characters + c] = (float)(font.Advance(glyph) * size);
 
@@ -108,11 +119,23 @@ public sealed class GlyphAtlas {
 
     public static int SizeIndex(int size) => Array.IndexOf(Sizes, size) is >= 0 and var i ? i : throw new ArgumentOutOfRangeException(nameof(size), size, "Text size is not in the atlas.");
 
-    public float Advance(int size, char character) => _advances[size * Characters + Index(character)];
+    public float Advance(int size, char character, bool figure) => _advances[size * Characters + Index(character, figure)];
 
-    public ref readonly Glyph this[int size, char character, int shift] => ref _glyphs[(size * Characters + Index(character)) * Shifts + shift];
+    public ref readonly Glyph this[int size, char character, bool figure, int shift] => ref _glyphs[(size * Characters + Index(character, figure)) * Shifts + shift];
 
-    private static int Index(char character) {
+    private static int Index(char character, bool figure) {
+
+        if (figure) {
+
+            return Letters + Figures.IndexOf(character);
+
+        }
+
+        if (character == Joint) {
+
+            return 0;
+
+        }
 
         if (character is >= First and <= Last) {
 
@@ -122,7 +145,7 @@ public sealed class GlyphAtlas {
 
         var extra = Extras.IndexOf(character);
 
-        return extra < 0 ? '?' - First : Characters - Extras.Length + extra;
+        return extra < 0 ? '?' - First : Letters - Extras.Length + extra;
 
     }
 

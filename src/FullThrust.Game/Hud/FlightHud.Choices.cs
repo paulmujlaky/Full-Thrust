@@ -46,6 +46,9 @@ public sealed partial class FlightHud {
 
         }
 
+        // Characters its longest number takes.
+        public int Room(string format) => Most.ToString(format, CultureInfo.InvariantCulture).Length;
+
         // What it was changed to, or null for as good as nothing.
         public double? From(double now, double next) => Math.Abs(next - now) < Step * 1e-6 ? null : next;
 
@@ -170,7 +173,10 @@ public sealed partial class FlightHud {
 
     private static UiColor Tint(bool chosen) => UiColor.White.Fade(chosen ? 1 : 0.7);
 
-    private void Caption(double x, double y, string text, UiAlign align = UiAlign.Left) => _ui.Text(x, y, 14, text, UiColor.White.Fade(0.5), align);
+    private void Caption(double x, double y, string text, UiAlign align = UiAlign.Left) => _ui.Text(x, y, 14, Named(text), UiColor.White.Fade(0.5), align);
+
+    // Digits in a name stay part of it rather than being set as a number.
+    private static string Named(string name) => name.Replace(' ', GlyphAtlas.Joint);
 
     // One out of a few side by side, or one at a time if they would take up too much. Returns the one it was changed to.
     private int? Tabs(double x, double y, IReadOnlyList<string> names, int now) {
@@ -179,7 +185,7 @@ public sealed partial class FlightHud {
 
         if (names.Count < 2) {
 
-            _ui.Text(x, y, 17, names.Count > 0 ? names[0] : "", Tint(false));
+            _ui.Text(x, y, 17, names.Count > 0 ? Named(names[0]) : "", Tint(false));
 
             return null;
 
@@ -200,7 +206,7 @@ public sealed partial class FlightHud {
 
             var length = _ui.Measure(17, names[i]);
 
-            _ui.Text(x, y, 17, names[i], i == now ? Tint(chosen) : UiColor.White.Fade(chosen ? 0.55 : 0.4));
+            _ui.Text(x, y, 17, Named(names[i]), i == now ? Tint(chosen) : UiColor.White.Fade(chosen ? 0.55 : 0.4));
 
             if (i == now) {
 
@@ -228,7 +234,7 @@ public sealed partial class FlightHud {
     // A word that stands for one out of a few, which come round again.
     private int? Word(ref double x, double y, IReadOnlyList<string> names, int now) {
 
-        var change = Word(ref x, y, now >= 0 && now < names.Count ? names[now] : "");
+        var change = Word(ref x, y, now >= 0 && now < names.Count ? Named(names[now]) : "");
 
         return change == 0 || names.Count < 2 ? null : ((now + Math.Sign(change)) % names.Count + names.Count) % names.Count;
 
@@ -238,7 +244,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[32];
 
-        var change = Word(ref x, y, Written(text, now, unit, format, zero));
+        var change = Word(ref x, y, Written(text, now, unit, format, zero, limits.Room(format)));
 
         return change == 0 ? null : limits.From(now, limits.Next(now, change));
 
@@ -296,7 +302,8 @@ public sealed partial class FlightHud {
 
     }
 
-    private static ReadOnlySpan<char> Written(Span<char> text, double value, string unit, string format, string? zero) {
+    // A number and its unit, which stays where it is as long as there is room for the digits.
+    private static ReadOnlySpan<char> Written(Span<char> text, double value, string unit, string format, string? zero, int room = 0) {
 
         if (value <= 0 && zero is not null) {
 
@@ -305,6 +312,14 @@ public sealed partial class FlightHud {
         }
 
         value.TryFormat(text, out var length, format, CultureInfo.InvariantCulture);
+
+        if (length < room) {
+
+            text[..length].CopyTo(text[(room - length)..]);
+            text[..(room - length)].Fill(GlyphAtlas.Blank);
+            length = room;
+
+        }
 
         if (unit.Length > 0) {
 
@@ -392,7 +407,7 @@ public sealed partial class FlightHud {
 
         if (_typing is not { } typing) {
 
-            _ui.Text(x, y, 26, name, UiColor.White);
+            _ui.Text(x, y, 26, Named(name), UiColor.White);
 
             return null;
 
@@ -407,7 +422,7 @@ public sealed partial class FlightHud {
         typing += _input.Typed;
         _typing = typing = typing.Length > LongestName ? typing[..LongestName] : typing;
 
-        var width = _ui.Text(x, y, 26, typing, UiColor.White);
+        var width = _ui.Text(x, y, 26, Named(typing), UiColor.White);
 
         _ui.Line(x + width + 3, y - 21, x + width + 3, y + 4, 1.6, UiColor.Accent);
 

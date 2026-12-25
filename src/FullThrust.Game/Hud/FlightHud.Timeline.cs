@@ -23,11 +23,14 @@ public sealed partial class FlightHud {
     private const double ClimbHeight = 230;
     private const double ClimbTop = 220;
 
+    // Of the words beside it.
+    private const double OpeningWidth = 210;
+
     private const double EarthRadius = 6_371_000;
 
     private static readonly string[] StepNames = ["Coast", "Change orbit", "Release payload"];
     private static readonly string[] StepIds = ["coast", "change", "release"];
-    private static readonly string[] Sides = ["under", "over"];
+    private static readonly string[] Sides = ["below", "above"];
 
     private void DrawMissionPage() {
 
@@ -54,8 +57,8 @@ public sealed partial class FlightHud {
         }
 
         var foot = TimelineY + LineOffset(lines.Count - 1) + LineStep * 1.6;
-        var step = Place(TimelineX, foot, 160, "Add a step", "", _line == lines.Count, add: true);
-        var rule = Place(TimelineX + 190, foot, 160, "Add a rule", "", _line == lines.Count + 1, add: true);
+        var step = Place(TimelineX, foot, 160, "Add step", "", _line == lines.Count, add: true);
+        var rule = Place(TimelineX + 190, foot, 160, "Add rule", "", _line == lines.Count + 1, add: true);
 
         BeginItems();
 
@@ -172,7 +175,7 @@ public sealed partial class FlightHud {
 
     }
 
-    // How far the rehearsal is, or how it went.
+    // How far the rehearsal is, or that it went well.
     private void DrawRehearsal() {
 
         var hangar = Shed;
@@ -193,12 +196,13 @@ public sealed partial class FlightHud {
 
         }
 
-        "Rehearsing ".CopyTo(text);
+        const string Doing = "Simulating flight ";
 
-        var share = Write(text[11..], hangar.Progress * 100, 0);
+        Doing.CopyTo(text);
 
-        text[11 + share.Length] = '%';
-        _ui.Text(_ui.Width - Margin, PromptLine, 17, text[..(12 + share.Length)], UiColor.White.Fade(0.6), UiAlign.Right);
+        var share = Written(text[Doing.Length..], hangar.Progress * 100, "%", "N0", null, 3);
+
+        _ui.Text(_ui.Width - Margin, PromptLine, 17, text[..(Doing.Length + share.Length)], UiColor.White.Fade(0.6), UiAlign.Right);
 
     }
 
@@ -291,7 +295,7 @@ public sealed partial class FlightHud {
 
         }
 
-        _ui.Text(PageX, foot + 26, 17, $"{styles[now].Name} climb", Tint(chosen));
+        _ui.Text(PageX, foot + 26, 17, $"{styles[now].Name} ascent", Tint(chosen));
 
         if (Shed.Vehicle.Cargo is { Fairing.Length: > 0 }) {
 
@@ -305,13 +309,13 @@ public sealed partial class FlightHud {
 
         }
 
-        if (Dial(PageX + DialRadius, foot + 100, "Load limit", climb.MaxLoad, new Limits(2, 8, 0.1), "g", "0.0") is { } load) {
+        if (Dial(PageX + DialRadius, foot + 100, "Acceleration limit", climb.MaxLoad, new Limits(2, 8, 0.1), "g", "0.0") is { } load) {
 
             Replan(m => m.Climb.MaxLoad = load);
 
         }
 
-        if (Dial(PageX + DialRadius + 130, foot + 100, "Pressure limit", climb.MaxPressure / 1000, new Limits(0, 60, 1), "kPa", zero: "None") is { } pressure) {
+        if (Dial(PageX + DialRadius + 185, foot + 100, "Dynamic pressure limit", climb.MaxPressure / 1000, new Limits(0, 60, 1), "kPa", zero: "None") is { } pressure) {
 
             Replan(m => m.Climb.MaxPressure = pressure * 1000);
 
@@ -336,13 +340,13 @@ public sealed partial class FlightHud {
 
         }
 
-        var (index, chosen) = Item(PageX, y - 12, ClimbWidth + 150, 24);
+        var (index, chosen) = Item(PageX, y - 12, ClimbWidth + OpeningWidth, 24);
 
         _ui.Line(PageX, y, PageX + ClimbWidth, y, 1.2, UiColor.White.Fade(chosen ? 0.8 : 0.35), 5, 5);
         _ui.Circle(PageX + along * ClimbWidth, y, chosen ? 6 : 4.5, chosen ? UiColor.Accent : UiColor.White);
-        _ui.Text(PageX + ClimbWidth + 12, y + 5, 15, string.Create(CultureInfo.InvariantCulture, $"Fairing opens, {kilometres:N0} km"), Tint(chosen));
+        _ui.Text(PageX + ClimbWidth + 12, y + 5, 15, $"Fairing opens at {Measured(kilometres, "km", "N0", limits.Room("N0"))}", Tint(chosen));
 
-        if ((Grab(index, PageX + ClimbWidth, y - 12, 150, 24) || Grab(index, PageX + along * ClimbWidth - 14, y - 12, 28, 24) ? limits.From(kilometres, limits.Settle((foot - Cursor.Y) / ClimbHeight * ClimbTop)) : Nudged(chosen, kilometres, limits)) is { } altitude) {
+        if ((Grab(index, PageX + ClimbWidth, y - 12, OpeningWidth, 24) || Grab(index, PageX + along * ClimbWidth - 14, y - 12, 28, 24) ? limits.From(kilometres, limits.Settle((foot - Cursor.Y) / ClimbHeight * ClimbTop)) : Nudged(chosen, kilometres, limits)) is { } altitude) {
 
             Replan(m => m.Climb.FairingAltitude = altitude * 1000);
 
@@ -418,7 +422,7 @@ public sealed partial class FlightHud {
 
             case "coast":
 
-                if (Dial(PageX + DialRadius, 260, "Wait", step.Minutes, new Limits(0.5, 720, 0.5, Ratio: true), "min", step.Minutes < 10 ? "0.#" : "N0") is { } minutes) {
+                if (Dial(PageX + DialRadius, 260, "Duration", step.Minutes, new Limits(0.5, 720, 0.5, Ratio: true), "min", step.Minutes < 10 ? "0.#" : "N0") is { } minutes) {
 
                     Replan(m => m.Steps[index].Minutes = minutes);
 
@@ -447,7 +451,7 @@ public sealed partial class FlightHud {
         var now = known.ToList().FindIndex(o => Math.Abs(o.Perigee - step.Perigee) < 1 && Math.Abs(o.Apogee - step.Apogee) < 1 && (!first || back || Math.Abs((o.Inclination ?? 0) - mission.Inclination) < 0.05 || o.Inclination is null && mission.Inclination < 45));
         var pen = PageX - ArrowGap;
 
-        if (Word(ref pen, first ? 180 : 226, [.. known.Select(o => o.Name), .. now < 0 ? ["Your own"] : Array.Empty<string>()], now < 0 ? known.Count : now) is { } orbit && orbit < known.Count) {
+        if (Word(ref pen, first ? 180 : 226, [.. known.Select(o => o.Name), .. now < 0 ? ["Custom"] : Array.Empty<string>()], now < 0 ? known.Count : now) is { } orbit && orbit < known.Count) {
 
             Replan(m => {
 
@@ -467,19 +471,19 @@ public sealed partial class FlightHud {
 
         var half = DrawOrbit(step);
 
-        if (Point(OrbitX - half, OrbitY, -1, "Lowest", step.Perigee / 1000, limits) is { } low) {
+        if (Point(OrbitX - half, OrbitY, -1, "Lowest point", step.Perigee / 1000, limits) is { } low) {
 
             Replan(m => (m.Steps[index].Perigee, m.Steps[index].Apogee) = (low * 1000, Math.Max(m.Steps[index].Apogee, low * 1000)));
 
         }
 
-        if (Point(OrbitX + half, OrbitY, 1, "Highest", step.Apogee / 1000, limits with { Least = 100 }) is { } high) {
+        if (Point(OrbitX + half, OrbitY, 1, "Highest point", step.Apogee / 1000, limits with { Least = 100 }) is { } high) {
 
             Replan(m => (m.Steps[index].Perigee, m.Steps[index].Apogee) = (Math.Min(m.Steps[index].Perigee, high * 1000), high * 1000));
 
         }
 
-        if (first && !back && Dial(PageX + DialRadius, 540, "Tilt", mission.Inclination, new Limits(0, 145, 0.5), "°", "0.#", zero: "East") is { } tilt) {
+        if (first && !back && Dial(PageX + DialRadius, 540, "Inclination", mission.Inclination, new Limits(0, 145, 0.5), "deg", "0.#", zero: "East") is { } tilt) {
 
             Replan(m => m.Inclination = tilt);
 
@@ -493,7 +497,7 @@ public sealed partial class FlightHud {
 
         var places = MissionChoices.Places;
 
-        Caption(PageX, 520, "Burn");
+        Caption(PageX, 520, "Start of burn");
 
         if (Tabs(PageX, 546, [.. places.Select(p => p.Name)], IndexOf(places, step.At)) is { } at) {
 

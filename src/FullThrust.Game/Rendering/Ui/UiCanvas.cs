@@ -334,12 +334,15 @@ public sealed class UiCanvas {
         var pen = ((float)x - (align == UiAlign.Middle ? width * 0.5f : align == UiAlign.Right ? width : 0)) * _scale;
         var baseline = MathF.Round((float)y * _scale);
         var blended = color.Blended;
+        var number = 0;
 
-        foreach (var character in text) {
+        for (var i = 0; i < text.Length; i++) {
+
+            number = Math.Max(number, i + Number(text, i));
 
             var shifted = (int)MathF.Floor(pen * GlyphAtlas.Shifts + 0.5f);
             var whole = (int)MathF.Floor(shifted / (float)GlyphAtlas.Shifts);
-            ref readonly var glyph = ref _atlas[index, character, shifted - whole * GlyphAtlas.Shifts];
+            ref readonly var glyph = ref _atlas[index, text[i], i < number, shifted - whole * GlyphAtlas.Shifts];
 
             if (glyph.Width > 0) {
 
@@ -354,7 +357,7 @@ public sealed class UiCanvas {
 
             }
 
-            pen += _atlas.Advance(index, character);
+            pen += _atlas.Advance(index, text[i], i < number);
 
         }
 
@@ -366,14 +369,50 @@ public sealed class UiCanvas {
 
         var width = 0f;
         var index = GlyphAtlas.SizeIndex(size);
+        var number = 0;
 
-        foreach (var character in text) {
+        for (var i = 0; i < text.Length; i++) {
 
-            width += _atlas?.Advance(index, character) ?? 0;
+            number = Math.Max(number, i + Number(text, i));
+            width += _atlas?.Advance(index, text[i], i < number) ?? 0;
 
         }
 
         return width / _scale;
+
+    }
+
+    // How many characters from here on are a number, or 0 if none starts here. Digits within a word, as in SLC-40 or 1D, belong to the word.
+    private static int Number(ReadOnlySpan<char> text, int from) {
+
+        if (from > 0 && text[from - 1] != ' ') {
+
+            return 0;
+
+        }
+
+        var end = from;
+        var digits = false;
+
+        while (end < text.Length && GlyphAtlas.Figures.Contains(text[end])) {
+
+            digits |= char.IsAsciiDigit(text[end++]);
+
+        }
+
+        if (!digits || end < text.Length && text[end] != ' ') {
+
+            return 0;
+
+        }
+
+        while (text[end - 1] is '.' or ',' or ':') {
+
+            end--;
+
+        }
+
+        return end - from;
 
     }
 

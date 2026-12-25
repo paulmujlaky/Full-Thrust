@@ -16,7 +16,12 @@ public sealed partial class FlightHud {
 
     private const double GaugeX = 104;
     private const double GaugeBase = 858;
-    private const double NumbersX = 156;
+
+    // Where speed and height end and their units begin, with room for six digits before it, so that no unit moves.
+    private const double NumbersEnd = 266;
+
+    // From the middle of the clock to the end of the longest one.
+    private const double ClockReach = 40;
 
     // Pixels to a metre of the vehicle's drawing: whole, and for each stage alone, never taller than this.
     private const double GaugeHeight = 280;
@@ -283,9 +288,18 @@ public sealed partial class FlightHud {
 
     private void Number(double y, ReadOnlySpan<char> number, string unit) {
 
-        var width = _ui.Text(NumbersX, y, 30, number, UiColor.White);
+        _ui.Text(NumbersEnd, y, 30, number, UiColor.White, UiAlign.Right);
+        _ui.Text(NumbersEnd + 7, y, 15, unit, UiColor.White.Fade(0.75));
 
-        _ui.Text(NumbersX + width + 7, y, 15, unit, UiColor.White.Fade(0.75));
+    }
+
+    // A number under its name, with room for so many digits, so that neither its unit nor the name moves as it changes.
+    private void Reading(double x, double y, string name, double value, string unit, int room, string format = "N0", UiAlign align = UiAlign.Left) {
+
+        Span<char> text = stackalloc char[24];
+
+        _ui.Text(x, y - 19, 14, name, UiColor.White.Fade(0.6), align);
+        _ui.Text(x, y, 17, double.IsFinite(value) ? Written(text, value, unit, format, null, room) : "Escape", UiColor.White, align);
 
     }
 
@@ -462,24 +476,24 @@ public sealed partial class FlightHud {
         Span<char> text = stackalloc char[24];
 
         var clock = Clock(text, SinceLiftoff(vessel));
-        var auto = vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held;
-        var end = Middle - (_ui.Measure(16, clock) + (auto ? 18 + _ui.Measure(16, "Auto") : 0)) * 0.5;
+        var before = clock[0] == '−' ? 1 : 0;
 
-        end += _ui.Text(end, 867, 16, clock, UiColor.White.Fade(0.85));
+        // The digits stay in the middle when the sign before them goes, and what stands beside them keeps clear of the longest clock.
+        var width = _ui.Text(Middle, 867, 16, clock[before..], UiColor.White.Fade(0.85), UiAlign.Middle);
 
-        if (auto) {
+        _ui.Text(Middle - width / 2, 867, 16, clock[..before], UiColor.White.Fade(0.85), UiAlign.Right);
 
-            _ui.Circle(end + 9, 861.5, 1.8, UiColor.White.Fade(0.6));
+        if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held) {
 
-            end += 18 + _ui.Text(end + 18, 867, 16, "Auto", UiColor.Accent);
+            _ui.Text(Middle - ClockReach - 12, 867, 16, "Autopilot", UiColor.Accent, UiAlign.Right);
 
         }
 
-        DrawRate(end + 10, 867);
+        DrawRate(Middle + ClockReach + 12, 867);
 
     }
 
-    private void DrawRate(double x, double y) {
+    private void DrawRate(double x, double y, UiAlign align = UiAlign.Left) {
 
         if (_session.Rate <= 1) {
 
@@ -491,7 +505,7 @@ public sealed partial class FlightHud {
 
         text[0] = '×';
         ((long)_session.Rate).TryFormat(text[1..], out var length, "N0", CultureInfo.InvariantCulture);
-        _ui.Text(x, y, 16, text[..(length + 1)], UiColor.Accent);
+        _ui.Text(x, y, 16, text[..(length + 1)], UiColor.Accent, align);
 
     }
 
@@ -652,7 +666,7 @@ public sealed partial class FlightHud {
 
         var checks = _session.Simulation.Checks(vessel);
 
-        return !checks.Engines ? "Engine out" : !checks.Propellant ? "Low propellant" : !checks.Tower ? _session.Simulation.Target(vessel) is LaunchPad ? "Tower busy" : "Pad taken" : !checks.Path ? "Off course" : null;
+        return !checks.Engines ? "Engine failed" : !checks.Propellant ? "Low propellant" : !checks.Tower ? _session.Simulation.Target(vessel) is LaunchPad ? "Tower occupied" : "Pad occupied" : !checks.Path ? "Off course" : null;
 
     }
 

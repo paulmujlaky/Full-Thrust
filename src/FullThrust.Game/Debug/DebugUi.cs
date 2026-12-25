@@ -22,13 +22,17 @@ public sealed class DebugUi : IDisposable {
 
     private readonly GlfwBackend _platform;
 
-    public DebugUi(GlfwWindow window, VulkanContext context, Swapchain swapchain) {
+    private const float FontSize = 15;
+
+    public DebugUi(GlfwWindow window, VulkanContext context, Swapchain swapchain, string font) {
 
         ImGui.CreateContext();
 
         var io = ImGui.GetIO();
 
         io.ConfigFlags |= ImGuiConfigFlags.DockingEnable | ImGuiConfigFlags.NavEnableKeyboard;
+
+        io.Fonts.AddFontFromFileTTF(font, FontSize);
 
         ImGui.StyleColorsDark();
 

@@ -39,7 +39,7 @@ public sealed partial class FlightHud {
 
     }
 
-    // Like the throttle's arc in flight, with the value inside.
+    // Like the throttle's arc in flight, with the value inside and its unit under it.
     private double? Dial(double x, double y, string label, double now, in Limits limits, string unit, string format = "N0", string? zero = null) {
 
         var (left, top, wide, high) = (x - DialRadius - 10, y - DialRadius - 8, DialRadius * 2 + 20, DialRadius * 2 + 36);
@@ -58,9 +58,9 @@ public sealed partial class FlightHud {
 
         var word = now <= 0 && zero is not null;
 
-        _ui.Text(x, y + 6, word ? 15 : 18, Written(text, now, unit is "%" or "°" ? unit : "", format, zero), color, UiAlign.Middle);
+        _ui.Text(x, y + 6, word ? 15 : 18, Written(text, now, "", format, zero), color, UiAlign.Middle);
 
-        if (!word && unit is not ("%" or "°")) {
+        if (!word) {
 
             _ui.Text(x, y + 23, 13, unit, UiColor.White.Fade(0.6), UiAlign.Middle);
 
@@ -132,7 +132,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[16];
 
-        _ui.Text(x + width + 24, level + 6, 17, Written(text, now, unit, format, null), Tint(chosen));
+        _ui.Text(x + width + 14, level + 6, 17, Written(text, now, unit, format, null, limits.Room("N0")), Tint(chosen));
 
         return Grab(index, x - 10, y - 10, width + 34, height + 20) ? limits.From(now, limits.At(Math.Clamp((y + height - 4 - Cursor.Y) / (height - 8), 0, 1))) : Nudged(chosen, now, limits);
 
@@ -177,7 +177,7 @@ public sealed partial class FlightHud {
         var align = side < 0 ? UiAlign.Right : UiAlign.Left;
 
         _ui.Text(x + side * 16, y - 3, 14, label, UiColor.White.Fade(chosen ? 0.85 : 0.5), align);
-        _ui.Text(x + side * 16, y + 15, 16, Written(text, now, "km", "N0", null), Tint(chosen), align);
+        _ui.Text(x + side * 16, y + 15, 16, Written(text, now, "km", "N0", null, limits.Room("N0")), Tint(chosen), align);
 
         if (!Grab(index, left, y - 26, Room + 14, 52, Cursor.X, now)) {
 
