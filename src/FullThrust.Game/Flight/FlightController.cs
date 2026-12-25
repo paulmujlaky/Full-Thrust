@@ -34,13 +34,6 @@ public sealed partial class FlightController : IDisposable {
     private const double FocusEase = 0.8;
     private const double FocusEaseRange = 200;
 
-    private const string ShipModel = "site/drone-ship/drone-ship.glb";
-
-    private static readonly HullPieceData ShipSpare = new() { Shape = "deck", Foot = 51, Head = 91, Length = 6, Finish = "steel" };
-
-    // Thrust over throat area and chamber pressure, about the same for any engine; it sizes the nozzle drawn when there is no model of one.
-    private const double ThrustCoefficient = 1.75;
-
     private readonly World _world;
     private readonly CelestialSystem _system;
     private readonly JoltRigidBodyWorld _bodies = new();
@@ -133,38 +126,13 @@ public sealed partial class FlightController : IDisposable {
 
         int Stage(StageData data) => Take(data.Hull.Count > 0 ? _catalog.Register(data.Hull) : string.IsNullOrEmpty(data.Model) ? null : _catalog.Register(data.Model));
 
-        int Engine(EngineData data) {
+        int Engine(EngineData data) => Take(string.IsNullOrEmpty(data.Model) ? null : _catalog.Register(data.Model, scale: new double3(data.Wide, data.Long, data.Wide)));
 
-            if (string.IsNullOrEmpty(data.Model)) {
-
-                return -1;
-
-            }
-
-            var throat = Math.Sqrt(data.ThrustVacuum / (Math.Max(data.ChamberPressure, 1e6) * ThrustCoefficient) * 4 / Math.PI);
-            var spare = new HullPieceData { Shape = "bell", Foot = data.ExitDiameter / data.Wide, Head = throat / data.Wide, Length = data.Length / data.Long };
-
-            return Take(_catalog.Register(data.Model, scale: new double3(data.Wide, data.Long, data.Wide), spare: spare));
-
-        }
-
-        int Part(PartData data) {
-
-            var spare = data.Body is { } body ? new HullPieceData { Shape = body.NoseLength > 0 ? "shell" : "barrel", Foot = body.Diameter / data.Scale, Length = body.Length / data.Scale } : null;
-
-            if (string.IsNullOrEmpty(data.Model)) {
-
-                return spare is null ? -1 : Take(_catalog.Register([spare]));
-
-            }
-
-            return Take(_catalog.Register(data.Model, scale: new double3(data.Scale, data.Scale, data.Scale), spare: spare));
-
-        }
+        int Part(PartData data) => Take(!string.IsNullOrEmpty(data.Model) ? _catalog.Register(data.Model, scale: new double3(data.Scale, data.Scale, data.Scale)) : data.Shape is { } shape ? _catalog.Register([shape]) : null);
 
         if (vehicle.Data.Ships.Exists(s => !s.Empty)) {
 
-            Take(_catalog.Register(ShipModel, spare: ShipSpare));
+            Take(_catalog.Register(ModelList.DroneShip));
 
         }
 
@@ -241,7 +209,7 @@ public sealed partial class FlightController : IDisposable {
 
     private Entity Afloat(LandingDeck deck) {
 
-        var entity = Create(deck.Name, _catalog.Register(ShipModel, spare: ShipSpare).Index);
+        var entity = Create(deck.Name, _catalog.Register(ModelList.DroneShip).Index);
 
         _world.Add(entity, new SurfaceAnchor { Body = deck.Body, Position = deck.Center, Rotation = deck.Frame });
 

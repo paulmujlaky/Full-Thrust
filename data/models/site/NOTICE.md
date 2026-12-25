@@ -4,12 +4,8 @@
 
 Converted from [F3's GSE](https://github.com/f346-KSP/F3s-GSE) v2.1 by F3, with ground from Starship Ground Extensions (Joep,
 BlackDinoShadow), the tower's base by Questin and the arms from Starship Launch Expansion (Sam, Sofie, Anomalia, Joep). All
-rights reserved by their authors: kept for private use, ignored by git, and not to be redistributed. To build them, unpack the
-release into `external/f3s-gse/F3s-GSE` and run:
-
-```sh
-dotnet run --project tools/FullThrust.ModelGen -c Release -- pad-b
-```
+rights reserved by their authors: kept for private use, ignored by git, and not to be redistributed. Fetch and convert them with
+`sh tools/fetch-mods.sh`.
 
 ## Falcon stands and drone ship (`falcon/` and `drone-ship/`, not in the repository)
 

@@ -102,6 +102,16 @@ options.CameraHold = (int)Number("--camera-hold", 1);
 options.WarmupFrames = (int)Number("--warmup-frames", 0);
 options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather-seed"), Value("--weather-hours"));
 
+if (GameApp.MissingModels(options) is [var first, ..] missing) {
+
+    Console.Error.WriteLine($"{missing.Count} models are missing, {first} among them. Fetch the mods they come from with \"sh tools/fetch-mods.sh\", then run the game again with \"sh tools/run.sh\".");
+
+    return 1;
+
+}
+
 using var game = new GameApp(options);
 
 game.Run();
+
+return 0;

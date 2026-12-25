@@ -1,3 +1,4 @@
+using FullThrust.Core.Rendering;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Design;
@@ -244,7 +245,7 @@ public static class VehicleCompiler {
 
                 var seatSize = top.Diameter / 3.66;
 
-                top.Parts.Add(new PartData { Id = "payload-seat", Model = "kits/falcon/payload-adapter.glb", Y = top.Length, Scale = seatSize });
+                top.Parts.Add(new PartData { Id = "payload-seat", Model = ModelList.PayloadSeat, Y = top.Length, Scale = seatSize });
                 top.DryMass += SeatMass * seatSize * seatSize;
 
             }
@@ -254,6 +255,7 @@ public static class VehicleCompiler {
                 Id = "payload",
                 Name = payload.Name,
                 Model = payload.Model,
+                Shape = payload.Model is null ? new HullPieceData { Shape = "barrel", Foot = payload.Width * size, Length = payload.Height * size } : null,
                 PhaseDeg = inside ? 180 : 0,
                 Y = seat,
                 Scale = size,
@@ -288,7 +290,7 @@ public static class VehicleCompiler {
 
             Id = "fairing",
             Name = "Fairing half",
-            Model = cargo.Fairing == "long" ? "kits/falcon/fairing-long.glb" : "kits/falcon/fairing.glb",
+            Model = cargo.Fairing == "long" ? ModelList.LongFairing : ModelList.Fairing,
             Count = 2,
             Y = top.Length,
             Scale = scale,

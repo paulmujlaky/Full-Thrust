@@ -21,7 +21,8 @@ cache/
 # Third-party asset sources kept for private use (see tools/FullThrust.ModelGen)
 external/
 
-# Pad B models converted from F3's GSE, all rights reserved (ModelGen pad-b)
+# Models converted from mods, all rights reserved (see tools/fetch-mods.sh)
+data/models/vehicles/starship-v3/
 data/models/site/pad-b/
 data/models/kits/falcon/
 data/models/site/falcon/

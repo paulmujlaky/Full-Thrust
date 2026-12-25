@@ -47,7 +47,7 @@ public sealed class ModelLibrary : IDisposable {
     // Models worked out off the main thread, waiting to go to the GPU.
     public sealed class Batch {
 
-        internal readonly List<(string File, CookedModel? Model)> Cooked = [];
+        internal readonly List<(string File, CookedModel Model)> Cooked = [];
         internal readonly List<(int Definition, Placement Placement, string File)> Placed = [];
 
     }
@@ -112,7 +112,7 @@ public sealed class ModelLibrary : IDisposable {
 
         var batch = new Batch();
         var files = definitions.Where(d => !_models.ContainsKey(d.File)).GroupBy(d => d.File, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
-        var cooked = new CookedModel?[files.Count];
+        var cooked = new CookedModel[files.Count];
 
         // Cooking a model from scratch holds all its images at once, so only a few go together.
         Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => cooked[i] = ModelCooker.Load(files[i], _root));
@@ -130,7 +130,7 @@ public sealed class ModelLibrary : IDisposable {
             var fresh = files.FindIndex(f => string.Equals(f.File, definitions[i].File, StringComparison.OrdinalIgnoreCase));
             var model = fresh >= 0 ? cooked[fresh] : _models[definitions[i].File].Cooked;
 
-            placed[i] = model is null ? default : Placement.Create(model, definitions[i]);
+            placed[i] = Placement.Create(model, definitions[i]);
 
         });
 
@@ -149,11 +149,7 @@ public sealed class ModelLibrary : IDisposable {
 
         foreach (var (file, cooked) in batch.Cooked) {
 
-            if (cooked is null) {
-
-                Log.Info($"There is no model {file}");
-
-            } else if (!_models.ContainsKey(file)) {
+            if (!_models.ContainsKey(file)) {
 
                 _models[file] = Upload(cooked, file);
 

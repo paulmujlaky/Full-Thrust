@@ -41,9 +41,6 @@ public sealed class ModelDefinition {
 
     public IReadOnlyList<HullPieceData>? Pieces { get; init; }
 
-    // What stands in when there is no such file.
-    public HullPieceData? Spare { get; init; }
-
     public override string ToString() => $"{File} ({Fit})";
 
 }
@@ -68,7 +65,7 @@ public sealed class ModelCatalog {
 
     }
 
-    public ModelDefinition Register(string file, double3 rotationDeg = default, ModelFit fit = ModelFit.None, double3 fitSize = default, double3 offset = default, double3? scale = null, IReadOnlyList<HullPieceData>? pieces = null, HullPieceData? spare = null) {
+    public ModelDefinition Register(string file, double3 rotationDeg = default, ModelFit fit = ModelFit.None, double3 fitSize = default, double3 offset = default, double3? scale = null, IReadOnlyList<HullPieceData>? pieces = null) {
 
         var normalized = file.Replace('\\', '/');
         var size = scale ?? double3.One;
@@ -93,7 +90,6 @@ public sealed class ModelCatalog {
             Offset = offset,
             Scale = size,
             Pieces = pieces,
-            Spare = spare,
 
         };
 

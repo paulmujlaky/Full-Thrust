@@ -3,7 +3,7 @@ using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Assets;
 
-// Puts a stage's hull together as one model: kit models made as wide and as long as it needs, and plain shapes drawn from their measurements.
+// Puts a stage's hull together as one model: kit models made as wide and as long as it needs, and the plain shapes that join them.
 public static class HullBuilder {
 
     private sealed class Heap {
@@ -56,13 +56,11 @@ public static class HullBuilder {
 
         foreach (var piece in pieces) {
 
-            var path = piece.Model is { } model ? Path.Combine(modelsRoot, model) : null;
+            if (piece.Model is { } model) {
 
-            if (path is not null && File.Exists(path)) {
+                Add(heap, ModelCooker.Load(Path.Combine(modelsRoot, model), levels: false), piece, fit: true);
 
-                Add(heap, ModelCooker.Load(path, levels: false), piece, fit: true);
-
-            } else if (piece.Shape is not null) {
+            } else {
 
                 Add(heap, new CookedModel { Model = HullShapes.Build(piece), Textures = [], Parts = [], Levels = [], MeshParts = [] }, piece, fit: false);
 
@@ -150,7 +148,7 @@ public static class HullBuilder {
             var normal = float3.TransformNormal(vertex.Normal, normals) / new float3(wide, steep, wide);
             var tangent = float3.TransformNormal(new float3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z), transform) * new float3(wide, steep, wide);
 
-            vertex.Position = turn * new float3(at.X * wide, height, at.Z * wide) + new float3(0, (float)(fit ? piece.Y : piece.Y + piece.Rise), 0);
+            vertex.Position = turn * new float3(at.X * wide, height, at.Z * wide) + new float3(0, (float)piece.Y, 0);
             vertex.Normal = turn * float3.NormalizeOrZero(normal);
             vertex.Tangent = new float4(turn * float3.NormalizeOrZero(tangent), vertex.Tangent.W);
 

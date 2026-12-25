@@ -1,5 +1,7 @@
+using FullThrust.Core.Bodies;
 using FullThrust.Core.Design;
 using FullThrust.Core.Flight;
+using FullThrust.Core.Rendering;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Tests;
@@ -21,6 +23,52 @@ public class DesignTests {
         foreach (var mission in TestData.Catalog.Missions) {
 
             Assert.Contains(TestData.Catalog.Vehicles, v => VehicleCompiler.Compile(v, mission, Library).Problems.Count == 0);
+
+        }
+
+    }
+
+    // The game looks for these before it starts, so none may be missed.
+    [Fact]
+    public void EveryModelOfAVehicleIsOnTheList() {
+
+        var known = ModelList.All(Library, CelestialSystemLoader.Parse(File.ReadAllText(TestData.EarthMoonPath))).ToHashSet();
+
+        foreach (var design in TestData.Catalog.Vehicles) {
+
+            var data = Compile(design).Data;
+            var models = data.Stages.SelectMany(s => s.Hull.Select(h => h.Model).Append(s.Model).Concat(s.Parts.Select(p => p.Model))).Concat(data.Engines.Select(e => e.Model));
+
+            Assert.All(models.OfType<string>().Where(m => m.Length > 0), m => Assert.Contains(m, known));
+
+        }
+
+    }
+
+    // The player's own designs outlive the game that wrote them, and one bad file must not take the rest along.
+    [Fact]
+    public void ADesignThatCannotBeReadIsLeftOut() {
+
+        var saved = Path.Combine(Path.GetTempPath(), $"fullthrust-{Guid.NewGuid():N}");
+
+        try {
+
+            Directory.CreateDirectory(Path.Combine(saved, "vehicles"));
+            File.WriteAllText(Path.Combine(saved, "vehicles", "broken.json"), "{ \"id\": \"bro");
+            File.WriteAllText(Path.Combine(saved, "vehicles", "mine.json"), "{ \"id\": \"mine\", \"name\": \"Mine\" }");
+
+            var catalog = DesignCatalog.Load(Path.Combine(AppContext.BaseDirectory, "data", "designs"), saved);
+
+            Assert.NotNull(catalog.Vehicle("mine"));
+            Assert.Null(catalog.Vehicle("broken"));
+
+            // Its name is still taken, as the file may be worth mending.
+            Assert.Equal("broken-2", catalog.NewId("Broken"));
+            Assert.True(File.Exists(Path.Combine(saved, "vehicles", "broken.json")));
+
+        } finally {
+
+            Directory.Delete(saved, true);
 
         }
 

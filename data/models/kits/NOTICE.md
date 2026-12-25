@@ -11,8 +11,6 @@ authors: kept for private use, ignored by git, and not to be redistributed. Fetc
 sh tools/fetch-mods.sh
 ```
 
-Without it, Falcons fly with generated hulls.
-
 ## Recovery gear (`recovery/`)
 
 Landing legs and titanium grid fins, converted from [Kerbal Reusability Expansion](https://spacedock.info/mod/841) 2.9.3.

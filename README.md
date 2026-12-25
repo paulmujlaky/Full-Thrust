@@ -28,17 +28,15 @@ The game is currently in the early stages of development.
 Requires the .NET 10 SDK and a Vulkan 1.3 GPU on Windows. Install the LunarG Vulkan SDK to enable validation layers.
 
 ```sh
+sh tools/fetch-mods.sh # once
 sh tools/build.sh
 dotnet test
 sh tools/run.sh
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-The Falcons' models come from mods that may not be passed on. To fetch and convert them once (without them Falcons fly with plain hulls):
-
-```sh
-sh tools/fetch-mods.sh
-```
+The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.3 GB.
+The game does not start without them.
 
 The game opens on the hangar. Pick a vehicle and a mission with the arrow keys or the mouse and press Enter to launch, or V and M to change them.
 Changing one of the game's own designs makes a copy, which is saved as you go. Every mission is flown through beside the game first, to find what

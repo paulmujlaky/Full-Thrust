@@ -25,11 +25,10 @@
     // Propellant 411 t (287.4 LOX and 123.5 RP-1) and dry mass about 25.6 t with legs REP; tank stations EST from propellant volumes. The heights are the model's.
     "id": "falcon-booster", "name": "Falcon booster", "length": 48.12, "diameter": 3.66, "dryMass": 25600, "dryCenter": 16.5,
     "separationSpeed": 1.5, "separationThrottle": 0,
-    // The shapes stand in for models that are not there.
     "hull": [
-      { "model": "kits/falcon/engine-section.glb", "y": 0, "yawDeg": -90, "shape": "skirt", "foot": 3.8, "head": 3.66, "rise": 1.13, "length": 2.65, "finish": "carbon" },
-      { "model": "kits/falcon/tank.glb", "y": 3.773, "yawDeg": -90, "shape": "barrel", "foot": 3.66, "length": 37.92 },
-      { "model": "kits/falcon/interstage.glb", "y": 41.691, "yawDeg": -90, "shape": "interstage", "foot": 3.66, "length": 6.43, "finish": "carbon" }
+      { "model": "kits/falcon/engine-section.glb", "y": 0, "yawDeg": -90 },
+      { "model": "kits/falcon/tank.glb", "y": 3.773, "yawDeg": -90 },
+      { "model": "kits/falcon/interstage.glb", "y": 41.691, "yawDeg": -90 }
     ],
     "tanks": [
       { "propellant": "RP-1", "mass": 123500, "bottom": 3.9, "top": 18.6 },

@@ -374,18 +374,9 @@ public sealed class StageBuilder {
             var y = piece.Y;
 
             piece.Y = Height(y);
-            piece.Length = Height(y + piece.Rise + piece.Length) - Height(y + piece.Rise);
-            piece.Rise = Height(y + piece.Rise) - piece.Y;
-            piece.Foot *= _wide;
-            piece.Head *= _wide;
             piece.Wide = _wide;
-
-            if (piece.Model is not null) {
-
-                piece.From = [.. _heights.Select(h => h.From - y)];
-                piece.To = [.. _heights.Select(h => h.To - piece.Y)];
-
-            }
+            piece.From = [.. _heights.Select(h => h.From - y)];
+            piece.To = [.. _heights.Select(h => h.To - piece.Y)];
 
         }
 

@@ -384,7 +384,7 @@ public sealed class BodyData {
 
 }
 
-// One piece of a stage's hull: a model fitted to the stage, or a plain shape drawn from its measurements.
+// One piece of a stage's hull: a model fitted to the stage, or a plain shape between two of them.
 public sealed class HullPieceData {
 
     // Relative to data/models; origin on the axis.
@@ -403,10 +403,8 @@ public sealed class HullPieceData {
 
     public double[] To { get; set; } = [];
 
-    // Without a model, or while there is none: barrel, skirt, interstage, adapter, nose, bell, shell, deck. Diameters at its foot and head, and its length from `Rise` over the origin up.
+    // Without a model: barrel, adapter or nose, with its diameters at foot and head and its length.
     public string? Shape { get; set; }
-
-    public double Rise { get; set; }
 
     // Of a shape: paint, carbon or steel.
     public string Finish { get; set; } = "paint";
@@ -428,6 +426,9 @@ public sealed class PartData {
 
     // Relative to data/models.
     public string? Model { get; set; }
+
+    // What it is drawn as if it has no model.
+    public HullPieceData? Shape { get; set; }
 
     public int Count { get; set; } = 1;
 

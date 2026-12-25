@@ -3,11 +3,8 @@ using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Assets;
 
-// Plain hull shapes from their measurements: what joins or stands in for a kit's models.
+// The plain shapes that join a kit's models, from their measurements.
 public static class HullShapes {
-
-    // Walls and lips, in metres.
-    private const float Wall = 0.05f;
 
     // Metres of hull around that one face covers.
     private const float Facet = 0.18f;
@@ -28,55 +25,10 @@ public static class HullShapes {
 
         switch (piece.Shape) {
 
-            // Open at the top round the nozzle of the stage above.
-            case "interstage":
-
-                mesh.Lathe([new(foot, 0), new(head, length), new(head - Wall, length), new(foot - Wall, 0)], skin, around);
-                mesh.Lathe(Dome(foot - Wall, 0, 0.35f), bare, around);
-
-                break;
-
-            // Open at the foot round the engines.
-            case "skirt":
-
-                mesh.Lathe([new(foot - Wall, length * 0.35f), new(foot - Wall, 0), new(foot, 0), new(head, length)], skin, around);
-                mesh.Lathe([new(0, length * 0.35f), new(foot - Wall, length * 0.35f)], bare, around);
-
-                break;
-
             case "nose":
 
                 mesh.Lathe(Ogive(foot, length, 28), skin, around);
                 mesh.Lathe([new(0, 0), new(foot, 0)], bare, around);
-
-                break;
-
-            case "bell":
-
-                Bell(mesh, foot, head, length);
-
-                break;
-
-            // Half of a fairing, open towards -X.
-            case "shell":
-
-                around.StartAngle = -MathF.PI / 2;
-                around.EndAngle = MathF.PI / 2;
-
-                var outside = Shell(foot, length);
-
-                mesh.Lathe(outside, skin, around);
-
-                var inside = outside.Select(p => new float2(MathF.Max(p.X - Wall, 0), p.Y)).Reverse().ToArray();
-
-                mesh.Lathe(inside, skin, around);
-
-                break;
-
-            // A barge's hull under its flat top, `Foot` wide and `Head` long.
-            case "deck":
-
-                mesh.Box(new float3(-foot, -length, -head), new float3(foot, 0, head), skin, uvMetres: 4);
 
                 break;
 
@@ -141,45 +93,6 @@ public static class HullShapes {
         var reach = length / points[^1].Y;
 
         return [.. points.Select(p => new float2(p.X, p.Y * reach))];
-
-    }
-
-    private static float2[] Shell(float radius, float length) {
-
-        var nose = length * 0.45f;
-
-        return [new(radius * 0.86f, 0), new(radius, radius * 0.35f), .. Ogive(radius, nose, 20).Select(p => new float2(p.X, p.Y + length - nose))];
-
-    }
-
-    // A nozzle hanging from its gimbal at the origin: exit and throat radius, and its length down to the exit.
-    private static void Bell(MeshBuilder mesh, float exit, float throat, float length) {
-
-        var metal = mesh.AddMaterial(new MaterialData { Name = "KIT_NOZZLE", BaseColor = new float4(0.2f, 0.19f, 0.18f, 1), Metallic = 0.9f, Roughness = 0.45f, DoubleSided = true });
-        var plumbing = mesh.AddMaterial(new MaterialData { Name = "KIT_PLUMBING", BaseColor = new float4(0.45f, 0.44f, 0.42f, 1), Metallic = 0.9f, Roughness = 0.4f });
-        var chamber = throat * 1.75f;
-        var neck = -length * 0.3f;
-        var profile = new List<float2>();
-        var options = LatheOptions.Default;
-
-        options.Segments = 48;
-
-        // A parabola leaving the throat steeply and the exit nearly straight.
-        for (var i = 0; i <= 16; i++) {
-
-            var t = 1 - (1 - i / 16f) * (1 - i / 16f);
-
-            profile.Add(new float2(float.Lerp(exit, throat, 1 - MathF.Sqrt(1 - t)), float.Lerp(-length, neck, t)));
-
-        }
-
-        profile.AddRange([new(chamber, neck + chamber * 1.2f), new(chamber, -chamber * 0.6f), new(chamber * 0.5f, 0)]);
-        mesh.Lathe([.. profile], metal, options);
-
-        // A turbopump beside the chamber and the pipes round it.
-        mesh.Cylinder(chamber * 0.7f, neck, -chamber * 0.4f, plumbing, 20, float4x4.CreateTranslation(chamber * 1.9f, 0, 0));
-        mesh.Strut(new float3(chamber * 1.9f, neck * 0.9f, 0), new float3(throat, neck, 0), chamber * 0.35f, plumbing);
-        mesh.Strut(new float3(chamber * 1.9f, -chamber * 0.6f, 0), new float3(0, -chamber * 0.4f, 0), chamber * 0.35f, plumbing);
 
     }
 

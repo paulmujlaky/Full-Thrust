@@ -44,10 +44,7 @@ public sealed class SiteScene : ISystem {
     // Where structures moved this frame, in world space, and how far.
     public IReadOnlyList<(double3 Position, double Moved)> Moving => _moving;
 
-    // Models that could not be found under `modelsRoot`: those a fresh clone has to build for itself.
-    public IReadOnlyList<string> Populate(World world, ModelCatalog models, IReadOnlyList<LaunchPad> pads, string modelsRoot) {
-
-        var missing = new List<string>();
+    public void Populate(World world, ModelCatalog models, IReadOnlyList<LaunchPad> pads) {
 
         foreach (var body in _system.Bodies) {
 
@@ -67,14 +64,6 @@ public sealed class SiteScene : ISystem {
                 var pad = pads.FirstOrDefault(p => p.Body == body.Index && p.Center == center);
 
                 foreach (var structure in data.Sites[s].Structures) {
-
-                    if (!File.Exists(Path.Combine(modelsRoot, structure.Model))) {
-
-                        missing.Add(structure.Model);
-
-                        continue;
-
-                    }
 
                     for (var copy = 0; copy < structure.Count; copy++) {
 
@@ -104,8 +93,6 @@ public sealed class SiteScene : ISystem {
 
         _shown = new double[_pieces.Count];
         Array.Fill(_shown, -1);
-
-        return missing;
 
     }
 

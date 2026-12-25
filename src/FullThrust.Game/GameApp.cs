@@ -8,6 +8,7 @@ using Brutal.VulkanApi.Abstractions;
 using FullThrust.Assets;
 using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
+using FullThrust.Core.Design;
 using FullThrust.Core.Diagnostics;
 using FullThrust.Core.Ecs;
 using FullThrust.Core.Effects;
@@ -386,12 +387,7 @@ public sealed class GameApp : IDisposable {
 
         _flight = new FlightController(_world, _bodies, _models);
         _sites = new SiteScene(_bodies);
-
-        foreach (var model in _sites.Populate(_world, _models, _flight.Simulation.Pads, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory))) {
-
-            Log.Info($"Missing site model {model}: build it with ModelGen (see data/models/site/NOTICE.md).");
-
-        }
+        _sites.Populate(_world, _models, _flight.Simulation.Pads);
 
         _warp.AddConstraint(_flight.Simulation);
         _flight.FocusLift = options.CameraLift;
@@ -453,6 +449,16 @@ public sealed class GameApp : IDisposable {
         }
 
         _origin.ShiftTo(_camera.Camera.Position);
+
+    }
+
+    // Models the mods have to be fetched for before there is a game to start.
+    public static IReadOnlyList<string> MissingModels(GameOptions options) {
+
+        var library = DesignLibrary.Load(Path.Combine(AppContext.BaseDirectory, "data", "design"));
+        var system = CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, options.SystemFile)));
+
+        return ModelList.Missing(library, system, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory));
 
     }
 

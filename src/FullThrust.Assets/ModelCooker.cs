@@ -52,26 +52,8 @@ public static class ModelCooker {
 
     }
 
-    // A catalog entry's model: its file, the hull its pieces make, or what stands in for a file that is not there. Null when there is nothing to show for it.
-    public static CookedModel? Load(ModelDefinition definition, string modelsRoot) {
-
-        if (definition.Pieces is { } pieces) {
-
-            return HullBuilder.Build(definition.File, pieces, modelsRoot);
-
-        }
-
-        var path = Path.Combine(modelsRoot, definition.File);
-
-        if (File.Exists(path)) {
-
-            return Load(path, levels: true);
-
-        }
-
-        return definition.Spare is { } spare ? HullBuilder.Build(definition.File, [spare], modelsRoot) : null;
-
-    }
+    // A catalog entry's model: its file, or the hull its pieces make.
+    public static CookedModel Load(ModelDefinition definition, string modelsRoot) => definition.Pieces is { } pieces ? HullBuilder.Build(definition.File, pieces, modelsRoot) : Load(Path.Combine(modelsRoot, definition.File), levels: true);
 
     public static CookedModel Cook(ModelData model, bool levels) {
 
