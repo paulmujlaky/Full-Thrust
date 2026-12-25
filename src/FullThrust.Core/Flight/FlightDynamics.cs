@@ -312,8 +312,10 @@ public static class FlightDynamics {
             var wanted = vessel.Mass.Inertia.Multiply(error * (frequency * frequency) - rate * (2 * SasDamping * frequency)) - TrimTorque(vessel);
             var hold = new double3(Share(wanted.X, steady.X), Share(wanted.Y, steady.Y), Share(wanted.Z, steady.Z));
 
-            turn = new double3(!gliding && Math.Abs(command.X) > 0.01 ? turn.X : wanted.X, !gliding && Math.Abs(command.Y) > 0.01 ? turn.Y : wanted.Y, !gliding && Math.Abs(command.Z) > 0.01 ? turn.Z : wanted.Z);
-            command = new double3(!gliding && Math.Abs(command.X) > 0.01 ? command.X : hold.X, !gliding && Math.Abs(command.Y) > 0.01 ? command.Y : hold.Y, !gliding && Math.Abs(command.Z) > 0.01 ? command.Z : hold.Z);
+            double Pick(double stick, double pilot, double held) => !gliding && Math.Abs(stick) > 0.01 ? pilot : held;
+
+            turn = new double3(Pick(command.X, turn.X, wanted.X), Pick(command.Y, turn.Y, wanted.Y), Pick(command.Z, turn.Z, wanted.Z));
+            command = new double3(Pick(command.X, command.X, hold.X), Pick(command.Y, command.Y, hold.Y), Pick(command.Z, command.Z, hold.Z));
 
         } else {
 

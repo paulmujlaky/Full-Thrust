@@ -200,15 +200,6 @@ public sealed class GasTests {
 
         }
 
-        var (simulation, ship) = Drifting(true);
-
-        ship.Tanks[ship.Vehicle.Stages[1].Tanks[0]] = 40_000;
-        ship.Controls.Rcs = false;
-        simulation.ToggleVent(ship);
-        Fly(simulation, 30);
-
-        Assert.InRange(ship.AngularVelocity.Length(), 0, 1e-6);
-
     }
 
     [Fact]

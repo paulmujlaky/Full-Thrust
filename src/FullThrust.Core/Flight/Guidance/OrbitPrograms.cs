@@ -296,9 +296,9 @@ public sealed class EntryProgram : GuideProgram {
             }
 
             // What is left in the main tanks goes overboard just before the air is met: its weight would pull the tail down.
-            if (state.PartStart <= 0 && phase.Get("vent", 0) is > 0 and var ahead && (state.Part == Bank || state.EventTime > 0 && context.Time > state.EventTime - ahead)) {
+            if (!state.Dumped && phase.Get("ventLead", 0) is > 0 and var ahead && (state.Part == Bank || state.EventTime > 0 && context.Time > state.EventTime - ahead)) {
 
-                state.PartStart = context.Time;
+                state.Dumped = true;
                 vessel.Venting = true;
 
             }

@@ -65,6 +65,9 @@ public struct GuideState {
     public double Bank;
     public double BankSign;
 
+    // The main tanks were told to empty for the entry.
+    public bool Dumped;
+
     // Offset from the catch point in the pad's axes, and how the arms stand to it.
     public double3 Offset;
     public bool HasOffset;
