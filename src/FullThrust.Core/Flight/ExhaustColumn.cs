@@ -30,6 +30,10 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
     // Natural logs of flux over which one flow gives way to the other.
     private const double Contest = 0.7;
 
+    // Cosines of how far two exhausts are off blowing straight at each other's bells, from which they start to press on each other and at which they do in full.
+    private const double Glancing = 0.72;
+    private const double HeadOn = 0.95;
+
     private const int RaySamples = 4;
     private const int SearchSteps = 48;
     private const double Sharpness = 4;
@@ -167,6 +171,16 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
         }
 
         return share;
+
+    }
+
+    // How directly two exhausts blow at each other, from 0 to 1: that of a stage still turning only brushes past.
+    public double Facing(in ExhaustColumn rival) {
+
+        var line = double3.NormalizeOrZero(rival.Exit - Exit);
+        var aim = Math.Min(double3.Dot(Axis, line), -double3.Dot(rival.Axis, line));
+
+        return Smooth(Glancing, HeadOn, Math.Min(aim, -double3.Dot(Axis, rival.Axis)));
 
     }
 

@@ -476,6 +476,20 @@ public class FlightTests {
     }
 
     [Fact]
+    public void ExhaustsFaceEachOtherOnlyOnceAStageHasTurnedRound() {
+
+        var ship = new ExhaustColumn(new double3(0, 400, 0), -double3.UnitY, 4, 0.34, 1.6e7);
+
+        double Facing(double degrees) => ship.Facing(new ExhaustColumn(double3.Zero, double3.UnitY * Math.Cos(degrees * Math.PI / 180) + double3.UnitX * Math.Sin(degrees * Math.PI / 180), 4, 0.34, 2.6e7));
+
+        Assert.Equal(0, Facing(180));
+        Assert.Equal(0, Facing(50));
+        Assert.InRange(Facing(30), 0.1, 0.9);
+        Assert.Equal(1, Facing(5));
+
+    }
+
+    [Fact]
     public void FrostSinksDownEachStageAndOutlastsTheBoostersFall() {
 
         var (simulation, stack, _) = OnPad(Load("starship-v3.json"));
