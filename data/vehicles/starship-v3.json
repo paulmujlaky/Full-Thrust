@@ -162,8 +162,8 @@
     {
       "id": "pad", "name": "Launch", "program": "hold", "next": "ascent", "checkpoint": true,
       "steps": [
-        // The water runs before ignition while the ship's arm swings clear, and stops once the vehicle is away.
-        { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water" }, { "do": "pad", "group": "ship-arm" } ] },
+        // The trench floods first while the ship's arm swings clear, the deck comes to full just before ignition, and both stop once the vehicle is away.
+        { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water-trench" }, { "do": "pad", "group": "water-deck", "delay": 9.5 }, { "do": "pad", "group": "ship-arm" } ] },
         { "name": "Engine start", "after": 17, "actions": [ { "do": "ignite", "stage": "booster" } ] },
         {
           "name": "Liftoff", "after": 3,
@@ -171,7 +171,8 @@
             { "do": "pad", "group": "clamps" },
             { "do": "pad", "group": "booster-qd" },
             { "do": "release", "delay": 0.5 },
-            { "do": "pad", "group": "water", "to": 0, "delay": 25 }
+            { "do": "pad", "group": "water-deck", "to": 0, "delay": 19 },
+            { "do": "pad", "group": "water-trench", "to": 0, "delay": 24 }
           ]
         }
       ]

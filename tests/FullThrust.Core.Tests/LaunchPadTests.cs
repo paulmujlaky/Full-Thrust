@@ -45,9 +45,9 @@ public class LaunchPadTests {
 
         Assert.True(simulation.Stage(vessel));
 
-        var time = Run(simulation, 0, 13);
+        var time = Run(simulation, 0, 16);
 
-        Assert.Equal(1, pad.Value(LaunchPad.Water));
+        Assert.Equal(1, pad.Flow(), 6);
         Assert.Equal(1, pad.Value("ship-arm"));
         Assert.Equal(0, pad.Value("clamps"));
         Assert.InRange(pad.Wetness, 0.8, 1);
@@ -67,7 +67,7 @@ public class LaunchPadTests {
 
         // The water is shut off once the vehicle is away, and then drains.
         time = Run(simulation, time, 30);
-        Assert.Equal(0, pad.Value(LaunchPad.Water));
+        Assert.Equal(0, pad.Value("water-trench"));
         Assert.InRange(pad.Runoff, 0.3, 0.99);
 
         Run(simulation, time, 90);
@@ -86,7 +86,11 @@ public class LaunchPadTests {
         var trench = pad.Data.Trench!;
 
         Assert.Equal(trench.Ridge, pad.SurfaceBelow(new double3(0, 60, 0)));
-        Assert.Equal(trench.Floor, pad.SurfaceBelow(new double3(0, 60, 30)));
+        Assert.Equal(5.1, pad.SurfaceBelow(new double3(0, 60, -30))!.Value, 6);
+
+        // Its ramps climb to the platform with no step, at about 22 degrees.
+        Assert.Equal(12.1, pad.SurfaceBelow(new double3(0, 60, 47.99))!.Value, 1);
+        Assert.InRange(Math.Atan((trench.HeightAt(44) - trench.HeightAt(34)) / 10) * 180 / Math.PI, 20, 24);
         Assert.Equal(28.4, pad.SurfaceBelow(new double3(8, 60, 0)));
         Assert.Equal(12.1, pad.SurfaceBelow(new double3(-60, 60, 0)));
         Assert.Null(pad.SurfaceBelow(new double3(400, 60, 0)));

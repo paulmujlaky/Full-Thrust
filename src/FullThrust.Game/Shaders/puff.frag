@@ -13,9 +13,8 @@ layout(location = 5) flat in vec3 vAmbient;
 layout(location = 6) flat in vec3 vGlow;
 layout(location = 7) flat in vec3 vGlowDirection;
 layout(location = 8) flat in vec4 vOwn;
-layout(location = 9) flat in float vStretch;
-layout(location = 10) flat in vec3 vClear;
-layout(location = 11) flat in vec3 vHaze;
+layout(location = 9) flat in vec3 vClear;
+layout(location = 10) flat in vec3 vHaze;
 
 layout(location = 0) out vec4 outColor;
 
@@ -41,7 +40,6 @@ void main() {
     float sceneDistance = depth > 0.0 ? frame.projection[3][2] / depth * length(view) : 1e30;
     bool solid = vLook.z > 0.5;
     bool ground = vLook.w > 0.5;
-    bool water = vOwn.w > 0.5;
 
     // Half the chord through the ball the puff stands for.
     float chord = sqrt(1.0 - squared);
@@ -60,20 +58,6 @@ void main() {
         }
 
         opacity = vAlbedoOpacity.a * smoothstep(1.0, 0.7, squared);
-
-    } else if (water) {
-
-        // A torn sheet of white water: lumps that pull out into strands as it falls, breaking into spray towards its edge.
-        float visible = clamp((sceneDistance - centerDistance) / (radius * 0.8) + 0.5, 0.0, 1.0);
-        vec2 at = vec2(vCorner.x * sqrt(vStretch), vCorner.y);
-        vec4 lumps = texture(cloudNoise, vec3(at * vec2(0.16, 0.24) - vec2(vLook.y * 0.5, 0.0), vLook.x * 9.0));
-        vec4 grain = texture(cloudNoise, vec3(at * vec2(0.95, 1.75) + (lumps.gb - 0.47) * 0.35, vLook.x * 5.0 + vLook.y * 0.6));
-        float torn = lumps.g * 0.52 + grain.g * 0.48;
-        float worn = 0.30 + 0.20 * vLook.y + 0.22 * squared;
-
-        opacity = vAlbedoOpacity.a * visible * smoothstep(1.0, 0.35, squared) * smoothstep(worn, worn + 0.30, torn);
-        crease = mix(0.62, 1.12, smoothstep(0.34, 0.66, torn));
-        relief = (lumps.gba - 0.47) * 1.5 + (grain.gba - 0.47) * 1.1 + frame.ambientUp.xyz * 0.35;
 
     } else {
 

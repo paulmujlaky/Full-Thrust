@@ -1,190 +1,97 @@
 using Brutal.Numerics;
 using FullThrust.Core.Flight;
-using FullThrust.Game.Flight.Exhaust;
+using FullThrust.Core.Space;
 
 namespace FullThrust.Game.Flight.Effects;
 
-// What a launch pad throws about: fire and steam out of both ends of its trench, its water, and the vapour of its lines.
+// What a launch pad throws about: the steam its water boils into, the mist of that water, and the vapour of its lines.
 // Places and speeds are the pad's: x across the trench, y up and z along it.
 public sealed partial class PuffSystem {
 
-    private const int TrenchCapacity = 2700;
-    private const int WaterCapacity = 2700;
+    private const int PadCapacity = 3400;
 
-    // Beyond this the water and vapour are too small to see.
-    private const double PadSight = 6000;
+    // Beyond this the vapour is too small to see.
+    private const double PadSight = 9000;
 
-    private const double TrenchRate = 135;
-    private const double DeckRate = 300;
-    private const double VeilRate = 150;
-    private const double BucketRate = 190;
-    private const double SprayRate = 60;
-    private const double MistRate = 26;
+    private const double TrenchRate = 150;
+    private const double SpillRate = 110;
+    private const double MistRate = 46;
+    private const double WispRate = 16;
     private const double LineVentRate = 11;
 
-    // Share of a trench, from its middle, that gas runs along before its end turns it upwards.
-    private const double TurnStart = 0.45;
-    private const double TurnForce = 95;
+    // Newtons whose exhaust counts as a whole one, and the metres over the mount from which it is spent on the way down.
+    private const double FullExhaust = 5e7;
+    private const double SpentHeight = 150;
 
-    // Separate fans of water the deck throws, all the way round.
-    private const int DeckFans = 10;
+    // How wide a column is as it leaves the bells, and how much it widens each metre.
+    private const double ColumnRadius = 4.6;
+    private const double ColumnSpread = 0.085;
+
+    // Radius of the opening in the mount.
+    private const double Opening = 6.6;
 
     // Metres a second a hanging cloud goes on widening.
     private const double Spread = 0.22;
 
+    // Fire dies away with a puff's age, and sooner in steam.
     private const float FireFade = 1.25f;
+    private const float SteamFireFade = 2.8f;
 
-    // Share of the water that lands which bursts into a splash.
-    private const double SplashShare = 0.30;
+    // Metres of thick steam that take most of a fire's light.
+    private const float FireReach = 26;
 
     private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
-    private static readonly float3 Water = new(0.86f, 0.89f, 0.91f);
-    private static readonly float3 Smoke = new(0.46f, 0.40f, 0.34f);
+    private static readonly float3 Haze = new(0.52f, 0.46f, 0.39f);
+
+    // The air over a pad as exhaust works on it.
+    private sealed class PadAir {
+
+        // How hard exhaust beats on it, 0 to about 1.2, where its column meets it, how wide it is there and how far it has come.
+        public double Blast;
+        public double3 Foot;
+        public double Reach;
+        public double Height;
+
+        // Heat left over the pad, which draws the air round it in and up once the exhaust is gone.
+        public double Warmth;
+
+    }
+
+    private readonly Dictionary<LaunchPad, PadAir> _airs = [];
 
     private int _padCount;
-    private int _waterCount;
 
-    // Keeps a puff inside the trench, over the platform and off the walls; false once water has landed without a splash.
-    private bool RunAlongPad(ref Puff puff, double deltaTime) {
+    // The steam close about the nearest pad, drawn as one volume.
+    public SteamGrid PadSteam { get; } = new();
 
-        var pad = puff.Pad!;
-        var place = pad.ToPad(puff.Position);
+    // Where that pad stands in render-local space and how it is turned there, and the seconds its water and steam are drawn at.
+    public (float3 Center, floatQuat Turn) PadFrame { get; private set; }
 
-        if (Math.Abs(place.X) > 350 || Math.Abs(place.Z) > 550) {
+    public float Seconds { get; private set; }
 
-            puff.Pad = null;
+    public double BlastOn(LaunchPad pad) => _airs.TryGetValue(pad, out var air) ? air.Blast : 0;
 
-            return true;
+    public double BlastHeight(LaunchPad pad) => _airs.TryGetValue(pad, out var air) ? air.Height : 0;
 
-        }
+    private LaunchPad? NearestPad(double time, double3 camera) {
 
-        var speed = doubleQuat.Conjugate(pad.Frame) * puff.Velocity;
-        var floor = pad.SurfaceBelow(place + new double3(0, 1, 0)) ?? 0;
+        LaunchPad? nearest = null;
+        var least = PadSight;
 
-        if (puff.Water) {
+        foreach (var pad in _simulation.Pads) {
 
-            return place.Y > floor || Splash(ref puff, pad, speed);
+            var distance = (_bodies.BodyFixedToWorld(pad.Body, pad.Center, time).Position - camera).Length();
 
-        }
+            if (pad.Data.Trench is not null && distance < least) {
 
-        if (pad.InTrench(place) && place.Y < pad.Data.Trench!.Rim) {
-
-            var trench = pad.Data.Trench;
-            var side = Math.Sign(place.Z);
-            var along = Math.Abs(place.Z) / trench.HalfLength;
-            var wall = Math.Max(trench.HalfWidth - puff.Radius * 0.5, 0.5);
-
-            place.X = Math.Clamp(place.X, -wall, wall);
-            speed.Y += TurnForce * Math.Clamp((along - TurnStart) / (1 - TurnStart), 0, 1) * deltaTime;
-
-            // The end wall stops what is left.
-            if (along > 0.93 && speed.Z * side > 0) {
-
-                speed.Y = Math.Max(speed.Y, speed.Z * side * 0.6);
-                speed.Z *= Math.Exp(-deltaTime * 9);
+                nearest = pad;
+                least = distance;
 
             }
 
         }
 
-        place.Y = Math.Max(place.Y, floor + puff.Radius * 0.35);
-        puff.Position = pad.FromPad(place);
-        puff.Velocity = pad.Frame * speed;
-
-        return true;
-
-    }
-
-    // Water that lands bursts into a low skirt of spray running on the way it fell.
-    private bool Splash(ref Puff puff, LaunchPad pad, double3 speed) {
-
-        if (_random.NextDouble() > SplashShare) {
-
-            return false;
-
-        }
-
-        puff.Water = false;
-        puff.Velocity = pad.Frame * new double3(speed.X * 0.55 + Range(-3, 3), Range(1.5, 4.5), speed.Z * 0.55 + Range(-3, 3));
-        puff.Heading = pad.Frame * double3.NormalizeOrZero(new double3(speed.X, 0, speed.Z));
-        puff.Radius *= 0.8f;
-        puff.Growth = (float)Range(2.4, 4.6);
-        puff.Drag = 1.5f;
-        puff.Weight = 0.35f;
-        puff.Age = 0;
-        puff.Life = (float)Range(0.6, 1.4);
-        puff.Opacity = (float)Range(0.08, 0.20);
-        puff.Albedo = Steam;
-
-        return true;
-
-    }
-
-    private Puff OnPad(LaunchPad pad, double3 place, double3 speed) => new() {
-
-        Pad = pad,
-        Body = pad.Body,
-        Position = pad.FromPad(place),
-        Velocity = pad.Frame * speed,
-        Heading = pad.Frame * double3.NormalizeOrZero(speed),
-        Seed = (float)_random.NextDouble(),
-
-    };
-
-    // The ridge halves the exhaust, and each half boils the water it meets and rolls out of its end of the trench.
-    private void FillTrench(LaunchPad pad, in ExhaustSystem.GroundStrike strike, double deltaTime, double time) {
-
-        var trench = pad.Data.Trench!;
-        var power = strike.Strength * Math.Clamp(Math.Sqrt(strike.Thrust / 5e7), 0.25, 1.2);
-        var room = Math.Clamp((TrenchCapacity - _padCount) / (TrenchCapacity * 0.1), 0, 1);
-
-        for (var n = Births(TrenchRate * power * room * deltaTime); n > 0; n--) {
-
-            var side = _random.NextDouble() < 0.5 ? -1 : 1;
-            // It leaves in surges, and each carries its own share of steam, so the bank grows in towers rather than as one cone.
-            var gust = 1 + 0.26 * Math.Sin(time * 2.1 + side * 1.9) + 0.18 * Math.Sin(time * 3.7 - side * 0.8);
-            var steam = Math.Clamp(0.42 + 0.48 * pad.Runoff + 0.18 * Math.Sin(time * 0.9 + side * 1.3) + Range(-0.12, 0.12), 0, 1);
-            var surge = _random.NextDouble() < 0.4;
-
-            var place = new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.Floor + Range(1, 7), side * Range(trench.Cover * 0.7, trench.HalfLength * 0.8));
-            var speed = new double3(Range(-5, 5), Range(10, 26), side * (surge ? Range(62, 96) : Range(30, 60))) * ((0.35 + 0.65 * power) * gust);
-            var age = (float)(_random.NextDouble() * deltaTime);
-
-            Add(OnPad(pad, place + speed * age, speed) with {
-
-                Age = age,
-                Radius = (float)Range(3.2, 5.4),
-                Growth = (float)(Range(10, 19) * (0.5 + 0.5 * power)),
-                Drag = (float)Range(0.38, 0.62),
-                Weight = (float)double.Lerp(-0.16, -0.30, steam),
-                Life = (float)Range(45, 85),
-                Cooling = 0.11f,
-                Opacity = (float)double.Lerp(0.66, 0.82, steam),
-                Albedo = float3.Lerp(Smoke, Steam, (float)steam) * (float)Range(0.92, 1.06),
-                Heat = (float)(Math.Pow(_random.NextDouble(), 1.4) * power),
-
-            });
-
-        }
-
-        // A little escapes upwards past the vehicle through the mount's opening.
-        for (var n = Births(TrenchRate * 0.10 * power * room * deltaTime); n > 0; n--) {
-
-            var angle = Range(0, Math.Tau);
-
-            Add(OnPad(pad, new double3(Math.Cos(angle) * 7, trench.Deck + 1, Math.Sin(angle) * 7), new double3(Math.Cos(angle) * 9, Range(2, 7), Math.Sin(angle) * 9)) with {
-
-                Radius = (float)Range(1.4, 2.6),
-                Growth = (float)Range(3, 6),
-                Drag = 0.7f,
-                Weight = -0.2f,
-                Life = (float)Range(4, 7),
-                Opacity = 0.5f,
-                Albedo = Steam,
-
-            });
-
-        }
+        return nearest;
 
     }
 
@@ -192,89 +99,179 @@ public sealed partial class PuffSystem {
 
         foreach (var pad in _simulation.Pads) {
 
-            var center = _bodies.BodyFixedToWorld(pad.Body, pad.Center, time).Position;
+            if (!_airs.TryGetValue(pad, out var air)) {
 
-            if (pad.Data.Trench is null || (center - camera).Length() > PadSight) {
+                _airs[pad] = air = new PadAir();
+
+            }
+
+            FeelExhaust(pad, air, deltaTime, time);
+
+        }
+
+        if (NearestPad(time, camera) is not { } near) {
+
+            return;
+
+        }
+
+        var over = _airs[near];
+
+        if (over.Blast > 0.02) {
+
+            Boil(near, over, deltaTime, time);
+
+        }
+
+        Drift(near, over, deltaTime);
+        VentLines(near, deltaTime);
+
+    }
+
+    // The strongest exhaust pointed at the pad from over it.
+    private void FeelExhaust(LaunchPad pad, PadAir air, double deltaTime, double time) {
+
+        var blast = 0.0;
+
+        foreach (var vessel in _simulation.Vessels) {
+
+            if (vessel.Thrust <= 0 || vessel.Environment.Body != pad.Body || vessel.LowestStage < 0) {
 
                 continue;
 
             }
 
-            RunWater(pad, deltaTime, time);
-            VentLines(pad, deltaTime);
+            var bells = vessel.Position + vessel.Rotation * new double3(0, vessel.Vehicle.Stages[vessel.LowestStage].Base, 0);
+            var place = pad.ToPad(_bodies.WorldToBodyFixed(pad.Body, bells, time));
+            var down = doubleQuat.Conjugate(pad.Frame) * (doubleQuat.Conjugate(_bodies[pad.Body].RotationAt(time)) * (vessel.Rotation * -double3.UnitY));
+            var height = place.Y - pad.Data.Height;
+
+            if (down.Y > -0.5 || height < -2 || height > SpentHeight * 3 || Math.Abs(place.X) > 120 || Math.Abs(place.Z) > 120) {
+
+                continue;
+
+            }
+
+            var power = Math.Min(Math.Sqrt(vessel.Thrust / FullExhaust), 1.25) * Math.Exp(-height * height / (SpentHeight * SpentHeight));
+
+            if (power > blast) {
+
+                blast = power;
+                air.Foot = place - down * ((place.Y - pad.Data.Trench!.Deck) / down.Y);
+                air.Height = Math.Max(height, 0);
+                air.Reach = ColumnRadius + ColumnSpread * air.Height;
+
+            }
+
+        }
+
+        air.Blast = blast;
+        air.Warmth += (blast - air.Warmth) * (1 - Math.Exp(-deltaTime / (blast > air.Warmth ? 2.5 : 24)));
+
+    }
+
+    // The ridge halves what goes down the mount's opening, and each half boils the water it meets and rides up its ramp and out; what misses the opening sweeps the deck and the platform.
+    private void Boil(LaunchPad pad, PadAir air, double deltaTime, double time) {
+
+        var trench = pad.Data.Trench!;
+        var off = Math.Sqrt(air.Foot.X * air.Foot.X + air.Foot.Z * air.Foot.Z);
+        var through = Math.Clamp((Opening + air.Reach - off) / (2 * Math.Min(Opening, air.Reach)), 0, 1) * Math.Min(Opening * Opening / (air.Reach * air.Reach), 1);
+        var steam = pad.Boiling();
+        var room = Math.Clamp((PadCapacity - _padCount) / (PadCapacity * 0.1), 0, 1);
+        var share = 0.10 + 0.90 * steam;
+
+        for (var n = Births(TrenchRate * air.Blast * Math.Sqrt(through) * share * room * deltaTime); n > 0; n--) {
+
+            var side = _random.NextDouble() < 0.5 ? -1 : 1;
+            // It leaves in surges, so the bank grows in towers rather than as one cone.
+            var gust = 1 + 0.24 * Math.Sin(time * 2.1 + side * 1.9) + 0.16 * Math.Sin(time * 3.7 - side * 0.8);
+            var along = Range(trench.Cover, trench.HalfLength * 0.94);
+            var speed = (_random.NextDouble() < 0.4 ? Range(66, 104) : Range(34, 64)) * ((0.35 + 0.65 * air.Blast * Math.Sqrt(through)) * gust);
+
+            Add(OnPad(pad, new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.HeightAt(along) + Range(1, 6), side * along), new double3(Range(-5, 5), Range(-2, 8), side * speed), deltaTime) with {
+
+                Radius = (float)Range(3.0, 5.2),
+                Growth = (float)(Range(10, 19) * (0.5 + 0.5 * air.Blast)),
+                Drag = (float)Range(0.36, 0.60),
+                Weight = (float)Range(-0.34, -0.18),
+                Life = (float)Range(65, 120),
+                Cooling = 0.10f,
+                Opacity = (float)double.Lerp(0.22, 0.86, steam),
+                Albedo = float3.Lerp(Haze, Steam, (float)steam) * (float)Range(0.95, 1.05),
+                Heat = (float)(Math.Pow(_random.NextDouble(), 2) * air.Blast),
+
+            });
+
+        }
+
+        var spill = Math.Sqrt(1 - through) + 0.10;
+
+        for (var n = Births(SpillRate * air.Blast * spill * share * room * deltaTime); n > 0; n--) {
+
+            var angle = Range(0, Math.Tau);
+            var away = new double3(Math.Cos(angle), 0, Math.Sin(angle));
+            var speed = Range(26, 74) * (0.3 + 0.7 * air.Blast) * Tongue(angle, time);
+
+            Add(OnPad(pad, air.Foot * new double3(1, 0, 1) + away * Range(8, 13) + new double3(0, Range(trench.Rim + 3, trench.Deck + 2), 0), away * speed + new double3(0, Range(-9, 3), 0), deltaTime) with {
+
+                Radius = (float)Range(2.2, 4.2),
+                Growth = (float)Range(7, 14),
+                Drag = (float)Range(0.6, 0.95),
+                Weight = (float)Range(-0.26, -0.10),
+                Life = (float)Range(45, 95),
+                Cooling = 0.12f,
+                Opacity = (float)double.Lerp(0.16, 0.78, steam),
+                Albedo = float3.Lerp(Haze, Steam, (float)steam) * (float)Range(0.95, 1.05),
+
+            });
 
         }
 
     }
 
-    private void RunWater(LaunchPad pad, double deltaTime, double time) {
+    // The finest of the falling water hangs in the air, and hot, wet steel steams on after a launch.
+    private void Drift(LaunchPad pad, PadAir air, double deltaTime) {
 
         var trench = pad.Data.Trench!;
-        var flow = pad.Value(LaunchPad.Water);
-        var room = Math.Clamp((WaterCapacity - _waterCount) / (WaterCapacity * 0.2), 0, 1);
+        var flow = pad.Flow() * (1 - Math.Min(air.Blast, 0.8));
 
-        for (var n = Births(DeckRate * flow * room * deltaTime); n > 0; n--) {
+        for (var n = Births(MistRate * flow * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
 
-            AddWater(OffFan(pad, flow, time), 0.8, 1.7, 0.80, 5.5, 0.10);
+            var angle = Range(0, Math.Tau);
+            var side = _random.NextDouble() < 0.5 ? -1 : 1;
+            var deck = _random.NextDouble() < 0.6;
+            var aside = Range(12, 30);
+            var place = deck ? new double3(Math.Cos(angle) * aside, Range(trench.Rim + 1, trench.Deck + 4), Math.Sin(angle) * aside) : new double3(Range(-1, 1) * trench.HalfWidth, trench.Rim - 3, side * Range(trench.Cover, trench.HalfLength));
 
-        }
+            Add(OnPad(pad, place, new double3(Math.Cos(angle) * 3, Range(-1, 2), deck ? Math.Sin(angle) * 3 : side * Range(3, 8)), deltaTime) with {
 
-        // Finer water torn off the sheets is held back by the air, and hangs behind them as a veil.
-        for (var n = Births(VeilRate * flow * room * deltaTime); n > 0; n--) {
-
-            AddWater(OffFan(pad, flow, time), 1.6, 2.8, 0.48, 6.5, 0.34);
-
-        }
-
-        // The fans tear into spray that hangs about the mount.
-        for (var n = Births(SprayRate * flow * deltaTime); n > 0 && _padCount < TrenchCapacity; n--) {
-
-            Add(OffFan(pad, flow, time) with {
-
-                Radius = (float)Range(1.2, 2.4),
-                Growth = (float)Range(2.8, 5.0),
-                Drag = 0.75f,
-                Weight = 0.45f,
-                Life = (float)Range(4, 8),
-                Opacity = (float)Range(0.22, 0.40),
+                Radius = (float)Range(2.2, 4),
+                Growth = (float)Range(1.4, 3),
+                Drag = 0.6f,
+                Weight = 0.02f,
+                Life = (float)Range(5, 10),
+                Opacity = (float)Range(0.10, 0.22),
                 Albedo = Steam,
 
             });
 
         }
 
-        // Down either half of the bucket from the ridge.
-        for (var n = Births(BucketRate * flow * room * deltaTime); n > 0; n--) {
+        var wisps = air.Warmth * Math.Min(pad.Runoff * 2, 1) * (1 - Math.Min(air.Blast * 2, 1));
 
-            var side = _random.NextDouble() < 0.5 ? -1 : 1;
-            var down = _random.NextDouble();
-            var place = new double3(Range(-0.95, 0.95) * trench.HalfWidth, double.Lerp(trench.Ridge, trench.Floor + 1.5, down) + 0.5, side * trench.Cover * down);
+        for (var n = Births(WispRate * wisps * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
 
-            AddWater(OnPad(pad, place, new double3(Range(-1, 1), Range(-3, 4), side * Range(13, 24)) * flow), 0.7, 1.3, 0.46, 3.2, 0.28);
+            var along = Range(-trench.HalfLength, trench.HalfLength);
 
-        }
+            Add(OnPad(pad, new double3(Range(-1, 1) * trench.HalfWidth, trench.HeightAt(along) + 2, along), new double3(0, Range(1, 4), Math.Sign(along) * 2), deltaTime) with {
 
-        // With the supply shut, what is left drains off the deck in a few thinning streams.
-        var drain = Math.Max(pad.Runoff - flow, 0);
-
-        for (var n = Births(90 * drain * room * deltaTime); n > 0; n--) {
-
-            AddWater(OffDeck(pad, (_random.Next(5) - 2) * 0.42 + Range(-0.02, 0.02), _random.NextDouble() < 0.5 ? -1 : 1, _random.NextDouble() < 0.5, Range(0.6, 1.4)), 0.16, 0.34, 0.20 + 0.3 * drain, 3.2, 0.28);
-
-        }
-
-        for (var n = Births(MistRate * (flow + 0.3 * drain) * deltaTime); n > 0 && _padCount < TrenchCapacity; n--) {
-
-            var side = _random.NextDouble() < 0.5 ? -1 : 1;
-
-            Add(OnPad(pad, new double3(Range(-1, 1) * trench.HalfWidth, trench.Floor + 3, side * Range(trench.Cover, trench.HalfLength * 0.7)), new double3(0, Range(1, 4), side * Range(3, 9))) with {
-
-                Radius = (float)Range(1.8, 3.2),
-                Growth = (float)Range(1.2, 2.6),
+                Radius = (float)Range(2, 4),
+                Growth = (float)Range(1.6, 3.4),
                 Drag = 0.5f,
-                Weight = -0.02f,
-                Life = (float)Range(4, 7),
-                Opacity = (float)Range(0.14, 0.28),
+                Weight = -0.14f,
+                Life = (float)Range(9, 18),
+                Cooling = 0.14f,
+                Opacity = (float)Range(0.16, 0.36),
                 Albedo = Steam,
 
             });
@@ -283,51 +280,183 @@ public sealed partial class PuffSystem {
 
     }
 
-    private void AddWater(Puff puff, double low, double high, double opacity, double life, double drag) {
+    // Those of one frame left at different moments in it, or a slow frame would show them as a sheet.
+    private Puff OnPad(LaunchPad pad, double3 place, double3 speed, double deltaTime) {
 
-        puff.Water = true;
-        puff.Radius = (float)Range(low, high);
-        puff.Growth = puff.Radius * 0.9f;
-        puff.Drag = (float)drag;
-        puff.Weight = 1;
-        puff.Life = (float)life;
-        puff.Opacity = (float)(opacity * Range(0.7, 1.2));
-        puff.Albedo = Water;
+        var age = _random.NextDouble() * deltaTime;
 
-        Add(puff);
+        return new() {
 
-    }
+            Pad = pad,
+            Body = pad.Body,
+            Position = pad.FromPad(place + speed * age),
+            Velocity = pad.Frame * speed,
+            Heading = pad.Frame * double3.NormalizeOrZero(speed),
+            Seed = (float)_random.NextDouble(),
+            Age = (float)age,
 
-    // Water thrown up and out by one of the deck's fans, as at SpaceX's test of the same deck: high over the mount, and down well clear of it.
-    private Puff OffFan(LaunchPad pad, double flow, double time) {
-
-        var fan = _random.Next(DeckFans);
-        var angle = (fan + 0.5 + Range(-0.42, 0.42)) * Math.Tau / DeckFans;
-        var away = new double3(Math.Cos(angle), 0, Math.Sin(angle));
-
-        // The fans differ and waver, so their crests never line up.
-        var throwing = 1 + 0.13 * Math.Sin(fan * 2.4) + 0.09 * Math.Sin(time * 1.7 + fan * 1.9);
-        var reach = (0.3 + 0.7 * flow) * throwing;
-
-        return OnPad(pad, away * Range(6.6, 7.8) + new double3(0, pad.Data.Trench!.Deck + 0.6, 0), (away * Range(7, 16) + new double3(0, Range(10, 17), 0)) * reach);
+        };
 
     }
 
-    // Water leaving one edge of the deck, `along` from -1 to 1.
-    private Puff OffDeck(LaunchPad pad, double along, int side, bool across, double speed) {
+    // Keeps a puff inside the trench, over the platform and off the walls, and moves it with the air the exhaust drives.
+    private void RunAlongPad(ref Puff puff, double deltaTime) {
 
-        var trench = pad.Data.Trench!;
-        var halfX = trench.DeckHalf[0];
-        var halfZ = trench.DeckHalf[1];
+        var pad = puff.Pad!;
+        var place = pad.ToPad(puff.Position);
 
-        // Clear of the deck's outline, or it would land where it started.
-        return across
-            ? OnPad(pad, new double3(side * (halfX + 2.3), trench.Deck, along * halfZ), new double3(side * speed, Range(-0.5, 0.5), 0))
-            : OnPad(pad, new double3(along * halfX, trench.Deck, side * (halfZ + 3.1)), new double3(0, Range(-0.5, 0.5), side * speed));
+        if (Math.Abs(place.X) > 900 || Math.Abs(place.Z) > 900) {
+
+            puff.Pad = null;
+            puff.Floor = pad.Center.Length();
+
+            return;
+
+        }
+
+        var speed = doubleQuat.Conjugate(pad.Frame) * puff.Velocity;
+        var trench = pad.Data.Trench;
+
+        if (_airs.TryGetValue(pad, out var air)) {
+
+            speed += Draught(air, place) * deltaTime;
+
+        }
+
+        var floor = pad.SurfaceBelow(place + new double3(0, 1, 0)) ?? 0;
+
+        if (trench is not null && pad.InTrench(place) && place.Y < trench.Rim) {
+
+            var wall = Math.Max(trench.HalfWidth - puff.Radius * 0.5, 0.5);
+            var slope = (trench.HeightAt(place.Z + 1) - trench.HeightAt(place.Z - 1)) * 0.5;
+            var normal = double3.Normalize(new double3(0, 1, -slope));
+            var into = double3.Dot(speed, normal);
+
+            place.X = Math.Clamp(place.X, -wall, wall);
+
+            // What runs at the bed is turned along it, and so leaves up the ramps.
+            if (into < 0 && place.Y < floor + Math.Max(puff.Radius * 0.5, 2.5)) {
+
+                speed -= normal * into;
+
+            }
+
+        }
+
+        place.Y = Math.Max(place.Y, floor + Math.Min(puff.Radius * 0.35, 7));
+        puff.Position = pad.FromPad(place);
+        puff.Velocity = pad.Frame * speed;
 
     }
 
-    // Cold lines smoke while they feed a vehicle, until their arm lets go.
+    // Pushed outwards along the ground while exhaust beats on the pad and drawn into its column higher up; once it has gone, in and up after the heat it left. Metres per second squared.
+    private static double3 Draught(PadAir air, double3 place) {
+
+        var offset = place - air.Foot;
+        var aside = Math.Max(Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z), 4);
+        var away = new double3(offset.X, 0, offset.Z) / aside;
+        var push = air.Blast * 26 * Math.Exp(-aside / 55) * Math.Clamp((48 - place.Y) / 24, 0, 1) * Math.Clamp((place.Y - 9) / 4, 0, 1);
+        var draw = air.Blast * Math.Min(150 / aside, 9) * Math.Clamp((place.Y - 34) / 20, 0, 1) * Math.Clamp((air.Height + 24 - place.Y) / 20, 0, 1);
+        var left = air.Warmth * Math.Max(1 - air.Blast * 2.5, 0);
+        var near = Math.Exp(-aside * aside / (75 * 75));
+        var pull = left * 5.5 * near * Math.Min(aside / 25, 1);
+        var lift = left * 5 * Math.Exp(-aside * aside / (48 * 48)) * Math.Clamp((150 - place.Y) / 60, 0, 1);
+
+        return away * (push - draw - pull) + new double3(0, lift, 0);
+
+    }
+
+    // Empties the steam of the pad nearest the camera to be filled again; returns the camera's place in that pad's axes.
+    private float3 PlacePad(double time, double3 camera) {
+
+        PadSteam.Begin(NearestPad(time, camera));
+        Seconds = (float)(time % 3600);
+
+        if (PadSteam.Pad is not { } pad) {
+
+            return float3.Zero;
+
+        }
+
+        PadFrame = (_origin.ToLocal(_bodies.BodyFixedToWorld(pad.Body, pad.Center, time).Position), SpaceMath.ToFloat(doubleQuat.Normalize(_bodies[pad.Body].RotationAt(time) * pad.Frame)));
+
+        return SpaceMath.ToFloat(pad.ToPad(_bodies.WorldToBodyFixed(pad.Body, camera, time)));
+
+    }
+
+    // Lays what a puff near the pad holds into its steam, and leaves the rest to be drawn as it is.
+    private float ShareWithSteam(in Puff puff, float opacity, out float3 place) {
+
+        place = default;
+
+        if (puff.Pad is not { } pad || pad != PadSteam.Pad) {
+
+            return opacity;
+
+        }
+
+        place = SpaceMath.ToFloat(pad.ToPad(puff.Position));
+
+        var share = SteamGrid.Share(place, puff.Radius);
+
+        if (share > 0) {
+
+            var flow = SpaceMath.ToFloat(doubleQuat.Conjugate(pad.Frame) * puff.Velocity);
+
+            PadSteam.Add(place, flow, puff.Radius, opacity * share, puff.Heat * MathF.Exp(-puff.Age * SteamFireFade), puff.Sun, puff.Sky, puff.Fire);
+
+        }
+
+        return opacity * (1 - share);
+
+    }
+
+    // Share of the light of a pad's fires that each puff there gets through the rest, by the steam the grid held last frame.
+    private void LightByFire(double deltaTime) {
+
+        const int Steps = 6;
+
+        if (PadSteam.Pad is not { } pad || !_airs.TryGetValue(pad, out var air) || air.Blast < 0.02) {
+
+            return;
+
+        }
+
+        var ease = (float)(1 - Math.Exp(-deltaTime / LightEase));
+
+        for (var i = 0; i < _count; i++) {
+
+            ref var puff = ref _puffs[i];
+
+            if (puff.Pad != pad) {
+
+                continue;
+
+            }
+
+            var place = SpaceMath.ToFloat(pad.ToPad(puff.Position));
+            var source = new float3(0, 10, MathF.CopySign(30, place.Z));
+            var toPuff = place - source;
+            var step = toPuff.Length() / Steps;
+            var held = 0.0f;
+
+            for (var s = 0; s < Steps; s++) {
+
+                held += Math.Min(PadSteam.DensityAt(source + toPuff * ((s + 0.5f) / Steps)), 1.5f) * step;
+
+            }
+
+            // Steam past the grid is about as thick as at its rim.
+            var depth = held / FireReach + Math.Max(MathF.Abs(place.Z) - 130, 0) * 0.02f;
+            var seen = 0.75f * MathF.Exp(-depth) + 0.25f / (1 + depth * depth);
+
+            puff.Fire = puff.Fire > 0 ? puff.Fire + (seen - puff.Fire) * ease : seen;
+
+        }
+
+    }
+
+    // Cold lines smoke while they feed a vehicle, until their arm lets go, and the water's own gas blows off while it runs.
     private void VentLines(LaunchPad pad, double deltaTime) {
 
         var held = false;
@@ -338,23 +467,20 @@ public sealed partial class PuffSystem {
 
         }
 
-        if (!held) {
+        foreach (var vent in pad.Data.Vents) {
 
-            return;
+            var rate = vent.With is { } water ? pad.Value(water) : held && (vent.Channel is null || pad.Value(vent.Channel) <= 0) ? 1 : 0;
+            var brisk = Math.Sqrt(vent.Rate);
 
-        }
+            for (var n = Births(LineVentRate * vent.Rate * rate * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
 
-        foreach (var vent in pad.Data.Vents.Where(v => v.Channel is null || pad.Value(v.Channel) <= 0)) {
+                Add(OnPad(pad, LaunchPad.Vector(vent.Position), new double3(Range(-1.5, 1.5), vent.With is null ? Range(-1, 1.5) : Range(5, 9), Range(-1.5, 1.5)), deltaTime) with {
 
-            for (var n = Births(LineVentRate * deltaTime); n > 0 && _padCount < TrenchCapacity; n--) {
-
-                Add(OnPad(pad, LaunchPad.Vector(vent.Position), new double3(Range(-1.5, 1.5), Range(-1, 1.5), Range(-1.5, 1.5))) with {
-
-                    Radius = (float)Range(0.4, 0.8),
-                    Growth = (float)Range(0.9, 1.7),
+                    Radius = (float)(Range(0.4, 0.8) * brisk),
+                    Growth = (float)(Range(0.9, 1.7) * brisk),
                     Drag = 0.7f,
-                    Weight = 0.06f,
-                    Life = (float)Range(2.5, 5),
+                    Weight = vent.With is null ? 0.06f : -0.04f,
+                    Life = (float)(Range(2.5, 5) * brisk),
                     Opacity = (float)Range(0.18, 0.32),
                     Albedo = Steam,
 

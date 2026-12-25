@@ -1105,7 +1105,7 @@ public sealed partial class ExhaustSystem {
 
         if (trench is not null && primary) {
 
-            EmitTrenchJets(trench, _strikes[^1], clusterEffect, thinning, meanIgnition, vessel.Environment.Body, universalTime);
+            EmitTrenchJets(trench, _strikes[^1], vessel.Environment.Body, universalTime);
 
         }
 
@@ -1338,60 +1338,18 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // Fire turned by the ridge under the mount, leaving along the trench both ways and climbing out of its open ends.
-    private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, ExhaustEffectDefinition effect, float thinning, float ignition, int body, double universalTime) {
-
-        const float Rise = 0.24f;
+    // Light of the fire the ridge turns out of both ends of the trench; the fire itself is drawn with the pad's steam.
+    private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, int body, double universalTime) {
 
         var trench = pad.Data.Trench!;
-        var strength = strike.Strength;
         var radius = (float)trench.HalfWidth * 0.78f;
-        var length = (float)trench.HalfLength * float.Lerp(0.6f, 1.3f, strength);
         var rotation = doubleQuat.Normalize(_bodies[body].RotationAt(universalTime) * pad.Frame);
         var center = _bodies.BodyFixedToWorld(body, pad.Center, universalTime).Position;
         var flicker = 0.9f + 0.1f * MathF.Sin((float)(universalTime * 31.0));
 
         for (var side = -1; side <= 1; side += 2) {
 
-            var exit = center + rotation * new double3(0, trench.Floor + radius * 0.8, side * trench.Cover * 0.45);
-            var axis = double3.Normalize(rotation * new double3(0, Rise, side));
-
-            _lights.Add(_origin.ToLocal(center + rotation * new double3(0, trench.Rim, side * trench.Cover * 1.9)), 7.0f, new float3(1.0f, 0.58f, 0.28f) * (BaseRadiance * strength * flicker * radius * radius * 2.4f), shadowless: true);
-
-            if (!Debug.ShowImpingementLayer || _volumeCount >= MaxVolumes) {
-
-                continue;
-
-            }
-
-            var firstLayer = _layerCount;
-            var maxLength = length;
-            var maxSpread = 0.0f;
-            var maxRadius = radius;
-            var bounds = float2.Zero;
-            var extinction = false;
-
-            PushEffectLayers(effect, ExhaustLayerScope.Impingement, strength, thinning, 0, ignition, radius, length, 0.10f, 2.4f, ref maxLength, ref maxSpread, ref maxRadius, ref bounds, ref extinction);
-
-            if (_layerCount == firstLayer) {
-
-                continue;
-
-            }
-
-            _volumes[_volumeCount++] = new GpuPlumeVolume {
-
-                OriginRadius = new float4(_origin.ToLocal(exit), maxRadius),
-                AxisLength = new float4(SpaceMath.ToFloat(axis), maxLength),
-                RightSpread = new float4(SpaceMath.ToFloat(rotation * double3.UnitX), maxSpread + 0.03f),
-                Shape = new float4(0.0f, 0.1f, 1.0f, 0.0f),
-                Flow = new float4(strength, thinning, side * 11.3f + 23.0f, ignition),
-                LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.Cluster, ClusterStepCount),
-                HullRange = new int4(0, 0, 1, extinction ? 1 : 0),
-                Bounds = new float4(bounds.X, bounds.Y, 0.0f, 0.0f),
-                Rival = NoRival,
-
-            };
+            _lights.Add(_origin.ToLocal(center + rotation * new double3(0, trench.Rim, side * trench.Cover * 1.9)), 7.0f, new float3(1.0f, 0.62f, 0.34f) * (BaseRadiance * strike.Strength * flicker * radius * radius * 1.6f), shadowless: true);
 
         }
 

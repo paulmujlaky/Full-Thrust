@@ -68,6 +68,7 @@ public sealed partial class FlightSimulation {
         for (var p = 0; p < _pads.Count; p++) {
 
             WorkArms(p, time, deltaTime);
+            WaterCatch(p, time);
 
         }
 
