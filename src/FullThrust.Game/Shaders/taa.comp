@@ -74,11 +74,11 @@ vec3 SampleHistory(vec2 uv) {
 
 }
 
-// Where the exhaust seen along a view ray was last frame, taken where the ray passes closest to a column's axis; `distance` is how far along the ray that is, 1e30 without a column.
+// Where the gas seen along a view ray was last frame, taken where the ray passes closest to a cone's axis; `distance` is how far along the ray that is, 1e30 outside every cone.
 vec3 PreviousPlumePosition(vec3 direction, out float distance) {
 
     int count = int(frame.plumeCount.x);
-    float best = 1e30;
+    float best = 1.0;
     vec3 before = vec3(0.0);
 
     distance = 1e30;
@@ -96,7 +96,7 @@ vec3 PreviousPlumePosition(vec3 direction, out float distance) {
         float reach = max(along * slant - back, 0.1);
 
         vec3 gap = offset + direction * reach - axis.xyz * along;
-        float miss = length(gap) / origin.w;
+        float miss = length(gap) / (origin.w + frame.plumes[i * 4 + 2].w * along);
 
         if (miss < best) {
 

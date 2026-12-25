@@ -608,7 +608,7 @@ public sealed partial class PuffSystem {
         BehindCount = 0;
         FrontCount = 0;
 
-        var columns = _exhaust.ColumnMotions;
+        var columns = _exhaust.Motions.Columns;
         var eye = _origin.ToLocal(camera);
 
         var up = float3.UnitY;

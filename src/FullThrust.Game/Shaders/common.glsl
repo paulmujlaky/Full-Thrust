@@ -111,8 +111,8 @@ layout(set = 0, binding = 0) uniform Frame {
     // x: 1 when clouds were drawn last frame, so pastCloudDistance holds what was seen; y: frames old it may be; z: time warp, simulated seconds per real second.
     vec4 cloudCover;
 
-    // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
-    vec4 plumes[16];
+    // Cones of gas about the vessels, four vectors each: origin and radius, axis and length, last frame's origin and slope, last frame's axis; x of the count.
+    vec4 plumes[32];
     vec4 plumeCount;
 
     // How the maps of ground_map.glsl lie round the eye: the point of the clouded body under it, w the metres over which their spacing holds; east there, w how many e-folds the sky cover map reaches; and north.
@@ -204,6 +204,15 @@ float VolumeScale();
 vec3 CloudSeen(ivec2 texel) {
 
     return texelFetch(cloudDistance, clamp(texel, ivec2(0), textureSize(cloudDistance, 0) - 1), 0).rgb * vec3(1000.0, 1.0, 1000.0);
+
+}
+
+// Share of what glows or hangs at a distance that shows past the clouds before it, for passes drawn over the composited clouds.
+float CloudClear(vec2 pixel, float distance) {
+
+    vec3 seen = CloudSeen(ivec2(pixel / VolumeScale()));
+
+    return mix(1.0, seen.g, smoothstep(seen.b - 200.0, mix(seen.b, seen.r, 0.5) + 300.0, distance));
 
 }
 

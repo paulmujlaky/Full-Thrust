@@ -16,8 +16,7 @@ const float ChannelLuminance = 6.0e6;
 void main() {
 
     float distance = length(vPosition - frame.cameraPosition.xyz);
-    vec3 seen = CloudSeen(ivec2(gl_FragCoord.xy / VolumeScale()));
-    float clouded = mix(1.0, seen.g, smoothstep(seen.b - 200.0, mix(seen.b, seen.r, 0.5) + 300.0, distance));
+    float clouded = CloudClear(gl_FragCoord.xy, distance);
 
     float height = length(PlanetRelative(vPosition)) - BottomRadius();
     float below = 1.0 - smoothstep(weather.overhead.z - 150.0, weather.overhead.z + 500.0, height);

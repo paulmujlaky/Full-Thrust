@@ -244,6 +244,7 @@ public sealed class GameApp : IDisposable {
     private CloudRenderer? _clouds;
     private WeatherSystem? _weather;
     private WeatherRenderer? _weatherRenderer;
+    private readonly GasMotions _gasMotions = new();
     private ExhaustSystem? _exhaust;
     private PuffSystem? _puffs;
     private PlumeRenderer? _plumeRenderer;
@@ -541,7 +542,7 @@ public sealed class GameApp : IDisposable {
 
         var exhaustCatalog = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
-        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _flight.Catalog, exhaustCatalog, _flight, _modelLibrary);
+        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _gasMotions, _flight.Catalog, exhaustCatalog, _flight, _modelLibrary);
 
         if (!string.IsNullOrWhiteSpace(_options.PlumeEffectOverride)) {
 
@@ -1004,6 +1005,7 @@ public sealed class GameApp : IDisposable {
 
         _lighting.SiteLights.Clear();
         _weather?.AddLightningLights(_lighting.SiteLights);
+        _gasMotions.Begin();
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
 
         if (_puffs is not null) {

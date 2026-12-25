@@ -164,7 +164,7 @@
       "steps": [
         // The water runs before ignition while the ship's arm swings clear, and stops once the vehicle is away.
         { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water" }, { "do": "pad", "group": "ship-arm" } ] },
-        { "name": "Engine start", "after": 10, "actions": [ { "do": "ignite", "stage": "booster" } ] },
+        { "name": "Engine start", "after": 17, "actions": [ { "do": "ignite", "stage": "booster" } ] },
         {
           "name": "Liftoff", "after": 3,
           "actions": [

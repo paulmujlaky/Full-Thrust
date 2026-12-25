@@ -127,7 +127,7 @@ public struct FrameUniforms {
     // x: 1 when clouds were drawn last frame, so CloudDistance holds what was seen and passes behind cloud may skip their shading; y: frames old its texels may be; z: time warp.
     public float4 CloudCover;
 
-    // Exhaust columns, four vectors each: origin and radius, axis and length, then last frame's origin and axis; x of the count.
+    // Cones of gas about the vessels, four vectors each: see GasMotions; x of the count.
     public PlumeVectors Plumes;
     public float4 PlumeCount;
 
@@ -146,7 +146,7 @@ public struct FrameUniforms {
 
 }
 
-[InlineArray(ExhaustSystem.MaxColumnMotions * 4)]
+[InlineArray(GasMotions.Capacity * 4)]
 public struct PlumeVectors {
 
     private float4 _element;

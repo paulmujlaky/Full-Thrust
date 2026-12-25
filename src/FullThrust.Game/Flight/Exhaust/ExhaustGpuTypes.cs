@@ -9,6 +9,7 @@ public enum PlumeVolumeScope {
     Cluster = 1,
     WallJet = 2,
     Contact = 3,
+    Jet = 4,
 
 }
 
@@ -28,6 +29,7 @@ public struct GpuPlumeVolume {
     // x merge start distance (m), y merge end distance (m), z Prandtl-Meyer shock cell spacing (m), w shock mismatch strength (0..1).
     // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground).
     // Contact: x width of the plumes where they meet, y natural log of the pressure there, z how many widths the balance has swayed.
+    // Jet: x distance along the axis of the gas's tail, y of where it has faded out.
     public float4 Shape;
 
     // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w ignition transient progress (0..1).
@@ -36,10 +38,10 @@ public struct GpuPlumeVolume {
     // xyz surface strike normal in render-local space, w distance along axis to strike plane (0 if no ground strike).
     public float4 Strike;
 
-    // Engine: xyz throat glow colour. Cluster/WallJet: x reach, y thickness of the pad jet, z its strength (WallJet only). Contact: w radiance per metre.
+    // Engine: xyz throat glow colour. Cluster/WallJet: x reach, y thickness of the pad jet, z its strength (WallJet only). Contact: w radiance per metre. Jet: rgb albedo, w extinction per metre at the port.
     public float4 Surface;
 
-    // x first layer index, y layer count, z scope (0 Engine, 1 Cluster, 2 WallJet, 3 Contact), w march step count.
+    // x first layer index, y layer count, z scope (0 Engine, 1 Cluster, 2 WallJet, 3 Contact, 4 Jet), w march step count.
     public int4 LayerRange;
 
     // x first hull index in hullIndices, y hull count, z engines feeding the column (0 if none), w 1 if any layer scatters/absorbs light.

@@ -845,6 +845,21 @@ vec3 SampleContact(PlumeVolume v, vec3 localPos, vec3 p, float r, float h, float
 
 }
 
+// Cold gas out of a port: it thins as it widens, and only the ice in it shows.
+void SampleGasJet(PlumeVolume v, vec3 localPos, float r, float x, float time, out float extinction, out vec3 albedoSum) {
+
+    float r0 = v.originRadius.w;
+    float width = r0 + v.rightSpread.w * max(x, 0.0);
+    float across = r / width;
+    vec4 streaks = textureLod(cloudNoise, vec3(localPos.xy / width * 0.45, x * 0.035 - time * 2.4) + v.flow.z, 0.0);
+
+    float ends = smoothstep(v.shape.x - r0, v.shape.x + 2.0 * width, x) * (1.0 - smoothstep(0.35, 1.0, x / v.shape.y)) * (1.0 - smoothstep(0.8, 1.0, x / v.axisLength.w));
+
+    extinction = v.surface.w * v.flow.x * (r0 * r0) / (width * width) * exp(-1.8 * across * across) * mix(0.55, 1.45, smoothstep(0.32, 0.64, streaks.g)) * ends;
+    albedoSum = v.surface.rgb * extinction;
+
+}
+
 void main() {
 
     PlumeVolume v = plumeVolumes.items[vVolumeIndex];
@@ -899,8 +914,10 @@ void main() {
     int steps = max(v.layerRange.w, 6);
     float span = tExit - tEnter;
 
+    bool sheet = scope == PlumeScopeWallJet || scope == PlumeScopeContact;
+
     // Sheets take steps of one length, so a ray that only clips one takes fewer.
-    if (scope >= PlumeScopeWallJet) {
+    if (sheet) {
 
         steps = max(int(ceil(float(steps) * min(span / (2.0 * v.bounds.x), 1.0))), 5);
 
@@ -911,7 +928,7 @@ void main() {
     float xStart = dot(rayOrigin + rayDir * tEnter - origin, axis);
     float xEnd = dot(rayOrigin + rayDir * tExit - origin, axis);
     bool nearStart = xStart <= xEnd;
-    float clusterBias = scope >= PlumeScopeWallJet ? 0.0 : clamp(abs(xEnd - xStart) / max(r0 * 5.0, 1.0) * 0.32, 0.0, 0.68);
+    float clusterBias = sheet ? 0.0 : clamp(abs(xEnd - xStart) / max(r0 * 5.0, 1.0) * 0.32, 0.0, 0.68);
 
     // Per-pixel dither breaks up march slicing; offset per volume, or overlapping jets would all err the same way and add up to grain.
     float jitter = fract(FrameDither(gl_FragCoord.xy) + v.flow.z * 0.618034);
@@ -932,6 +949,13 @@ void main() {
         skyLight = (AmbientIrradiance(origin, vec3(0.0, 1.0, 0.0)) + AmbientIrradiance(origin, vec3(0.0, -1.0, 0.0))) / (4.0 * PI);
         phase = PlumePhaseHG(cosTheta, 0.35);
 
+        // A jet is small enough for the hull's shadow to cover it whole.
+        if (scope == PlumeScopeJet) {
+
+            sunLight *= PlumeSunShadow(rayOrigin + rayDir * mix(tEnter, tExit, 0.35)) * PI;
+
+        }
+
     }
 
     float pixelAngle = 2.0 * pc.params.w / (abs(frame.projection[1][1]) * frame.viewport.y);
@@ -950,7 +974,7 @@ void main() {
     bool rivalled = v.rival.y >= 0.0;
     float hullsFrom = -1e30;
 
-    if (scope < PlumeScopeWallJet) {
+    if (!sheet) {
 
         FindNearHulls(v, rayOrigin, rayDir, tEnter, tExit);
 
@@ -983,6 +1007,10 @@ void main() {
         } else if (scope == PlumeScopeContact) {
 
             emission = SampleContact(v, localPos, p, r, x, time);
+
+        } else if (scope == PlumeScopeJet) {
+
+            SampleGasJet(v, localPos, r, x, time, extinction, albedoSum);
 
         } else {
 

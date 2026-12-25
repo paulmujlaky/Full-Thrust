@@ -51,7 +51,7 @@ public sealed class ExhaustDebugSettings {
 // Collects every burning engine across all vessels, dynamically clusters neighbouring bells, evaluates Waterfall
 // controller curves into GPU-ready layers, builds vessel hull SDFs for inter-vessel deflection, traces surface
 // strikes for luminous wall-jets and persistent volumetric smoke, and feeds dynamic point lights.
-public sealed class ExhaustSystem {
+public sealed partial class ExhaustSystem {
 
     public const int MaxVolumes = 160;
     public const int MaxLayers = 512;
@@ -60,7 +60,6 @@ public sealed class ExhaustSystem {
 
     // Past this an exhaust fan is wide and soft enough to be drawn at half size, which Bounds.Z asks for.
     private const float BroadThinning = 0.6f;
-    public const int MaxColumnMotions = 4;
 
     // Mirrors PlumeMaxCurrents in plume_common.glsl.
     public const int MaxCurrents = 8;
@@ -146,17 +145,11 @@ public sealed class ExhaustSystem {
     private readonly GpuHullSdf[] _gpuHulls = new GpuHullSdf[MaxHulls];
     private readonly int[] _hullIndices = new int[MaxHullIndices];
 
-    private readonly float4[] _columnMotions = new float4[MaxColumnMotions * 4];
-
     private readonly List<GroundStrike> _strikes = [];
 
     private readonly GpuPlumeCurrent[] _gpuCurrents = new GpuPlumeCurrent[MaxCurrents];
     private readonly (int Vessel, int Stage, ExhaustColumn Column, float4 Rival)[] _currents = new (int, int, ExhaustColumn, float4)[MaxCurrents];
 
-    private Dictionary<(int Vessel, int Stage, bool Gimbal), (float3 Origin, float3 Axis)> _columns = [];
-    private Dictionary<(int Vessel, int Stage, bool Gimbal), (float3 Origin, float3 Axis)> _previousColumns = [];
-
-    private int _columnMotionCount;
     private int _volumeCount;
     private int _layerCount;
     private int _hullCount;
@@ -171,6 +164,7 @@ public sealed class ExhaustSystem {
         CelestialSystem bodies,
         FloatingOrigin origin,
         PointLights lights,
+        GasMotions motions,
         VehicleCatalog vehicles,
         ExhaustEffectCatalog catalog,
         FlightController? flight = null,
@@ -180,6 +174,7 @@ public sealed class ExhaustSystem {
         _bodies = bodies;
         _origin = origin;
         _lights = lights;
+        Motions = motions;
         _catalog = catalog;
 
         // Validate every vehicle engine's exhaust template and pre-bake accurate mesh-derived hull SDF profiles at startup.
@@ -299,8 +294,7 @@ public sealed class ExhaustSystem {
 
     public ReadOnlySpan<GpuPlumeCurrent> Currents => _gpuCurrents.AsSpan(0, _currentCount);
 
-    // Four vectors per column: origin and radius, axis and length, then last frame's origin and axis.
-    public ReadOnlySpan<float4> ColumnMotions => _columnMotions.AsSpan(0, _columnMotionCount * 4);
+    public GasMotions Motions { get; }
 
     public int ActiveEngineCount => _activeEngineCount;
 
@@ -320,11 +314,7 @@ public sealed class ExhaustSystem {
         _activeEngineCount = 0;
         _strikeCount = 0;
         _currentCount = 0;
-        _columnMotionCount = 0;
         _strikes.Clear();
-
-        (_columns, _previousColumns) = (_previousColumns, _columns);
-        _columns.Clear();
 
         var dt = (float)Math.Clamp(deltaTime, 0.0, 0.1);
         var overrideEffect = Debug.EffectOverride is { Length: > 0 } id ? _catalog.TryFind(id) : null;
@@ -347,6 +337,31 @@ public sealed class ExhaustSystem {
             EmitSplashes();
 
         }
+
+        EmitJets(cameraPosition, cameraFovYRad);
+
+    }
+
+    // A vessel's run of records in Hulls: the slices of its stages from the lowest up, then its parts.
+    public (int First, int Count) HullsOf(Vessel vessel) {
+
+        var first = 0;
+
+        while (first < _hullCount && _hulls[first].VesselId != vessel.Id) {
+
+            first++;
+
+        }
+
+        var end = first;
+
+        while (end < _hullCount && _hulls[end].VesselId == vessel.Id) {
+
+            end++;
+
+        }
+
+        return (first, end - first);
 
     }
 
@@ -1050,7 +1065,7 @@ public sealed class ExhaustSystem {
                 var screenFactor = (float)Math.Clamp(approxPlumePixels / 260.0, 0.58, 1.0);
                 var clusterSteps = Math.Max((int)MathF.Round(ClusterStepCount * screenFactor), 18);
 
-                TrackColumn((vessel.Id, first.StageIndex, first.Slot.Gimbal), clusterStartLocal, clusterAxisF, clusterRadius, boundLength);
+                Motions.Track(vessel.Id, first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), clusterStartLocal, clusterAxisF, clusterBounds.X, clusterBounds.Y, boundLength);
 
                 _volumes[_volumeCount++] = new GpuPlumeVolume {
 
@@ -1487,27 +1502,6 @@ public sealed class ExhaustSystem {
         var reach = fan ? 1.6f : 1.5f;
 
         return new float2(radius * 1.5f + expansion * (1.0f - remaining * (1.0f + touch * rate)), expansion * rate * remaining) * reach;
-
-    }
-
-    // Remembers where a column was last frame, in that frame's local space, so TAA can follow it; plumes write no velocity of their own.
-    private void TrackColumn((int Vessel, int Stage, bool Gimbal) key, float3 origin, float3 axis, float radius, float length) {
-
-        _columns[key] = (origin, axis);
-
-        if (_columnMotionCount >= MaxColumnMotions) {
-
-            return;
-
-        }
-
-        var (previousOrigin, previousAxis) = _previousColumns.TryGetValue(key, out var previous) ? previous : (origin, axis);
-        var slot = _columnMotionCount++ * 4;
-
-        _columnMotions[slot] = new float4(origin, radius);
-        _columnMotions[slot + 1] = new float4(axis, length);
-        _columnMotions[slot + 2] = new float4(previousOrigin, 0.0f);
-        _columnMotions[slot + 3] = new float4(previousAxis, 0.0f);
 
     }
 

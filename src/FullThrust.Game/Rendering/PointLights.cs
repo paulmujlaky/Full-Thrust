@@ -13,25 +13,56 @@ public sealed class PointLights {
 
     public void Clear() => Count = 0;
 
-    // Position is render-local, radius softens the falloff near the source, intensity is in candela; false once full.
+    // Position is render-local, radius softens the falloff near the source, intensity is in candela; once full the dimmest gives way, and false means this one is.
     // A light that skips clouds is one they already carry by other means, as lightning's channel glow.
     // One without shadows also skips clouds; it suits a light far larger than what it shines on.
     public bool Add(float3 position, float radius, float3 intensity, float4 beam = default, bool skipsClouds = false, bool shadowless = false) {
 
-        if (Count >= LightVectors.MaxPointLights) {
+        var slot = Count;
 
-            return false;
+        if (slot == LightVectors.MaxPointLights) {
+
+            slot = Dimmest();
+
+            if (Brightness(_intensities[slot]) >= Brightness(new float4(intensity, 0))) {
+
+                return false;
+
+            }
+
+        } else {
+
+            Count++;
 
         }
 
-        _positions[Count] = new float4(position, radius);
-        _intensities[Count] = new float4(intensity, shadowless ? 2 : skipsClouds ? 1 : 0);
-        _directions[Count] = beam;
-        Count++;
+        _positions[slot] = new float4(position, radius);
+        _intensities[slot] = new float4(intensity, shadowless ? 2 : skipsClouds ? 1 : 0);
+        _directions[slot] = beam;
 
         return true;
 
     }
+
+    private int Dimmest() {
+
+        var dimmest = 0;
+
+        for (var i = 1; i < Count; i++) {
+
+            if (Brightness(_intensities[i]) < Brightness(_intensities[dimmest])) {
+
+                dimmest = i;
+
+            }
+
+        }
+
+        return dimmest;
+
+    }
+
+    private static float Brightness(float4 intensity) => intensity.X + intensity.Y + intensity.Z;
 
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 

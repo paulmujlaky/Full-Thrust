@@ -7,7 +7,7 @@ namespace FullThrust.Game.Rendering;
 // GPU time of each render pass and of the whole frame, from timestamp queries read back once their frame's fence has signalled.
 public sealed class GpuProfiler : IDisposable {
 
-    public const int MaxScopes = 48;
+    public const int MaxScopes = 64;
 
     private const int QueriesPerFrame = MaxScopes * 2 + 2;
     private const int FrameBegin = MaxScopes * 2;

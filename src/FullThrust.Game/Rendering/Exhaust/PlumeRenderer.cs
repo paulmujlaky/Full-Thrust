@@ -231,15 +231,15 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
 
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
-        var motions = _exhaust.ColumnMotions;
+        var columns = _exhaust.Motions.Columns;
 
-        for (var i = 0; i < motions.Length; i++) {
+        for (var i = 0; i < columns.Length; i++) {
 
-            uniforms.Plumes[i] = motions[i];
+            uniforms.Plumes[i] = columns[i];
 
         }
 
-        uniforms.PlumeCount = new float4(enabled ? motions.Length / 4 : 0, 0.0f, 0.0f, 0.0f);
+        uniforms.PlumeCount = new float4(enabled ? _exhaust.Motions.Count : 0, 0.0f, 0.0f, 0.0f);
 
     }
 
