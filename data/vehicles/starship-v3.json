@@ -157,7 +157,7 @@
           { "propellant": "LOX", "diameter": 0.12, "position": [0, 15.57, 4.51], "direction": [0, 0, 1] },
           { "propellant": "LOX", "diameter": 0.12, "position": [0.46, 0.05, 4.59], "direction": [0.77, -0.64, 0] },
           { "propellant": "CH4", "diameter": 0.12, "position": [0.21, 0.05, 4.59], "direction": [-0.77, -0.64, 0] },
-          { "kind": "bleed", "propellant": "LOX", "diameter": 0.08, "position": [-3.126, 21.57, 3.237], "direction": [0.21, 0, 0.98] },
+          { "kind": "bleed", "propellant": "LOX", "diameter": 0.08, "position": [-3.126, 21.57, 3.237], "direction": [0, 0, 1] },
           { "kind": "bleed", "propellant": "CH4", "diameter": 0.08, "position": [0, 33.57, 4.51], "direction": [0, 0, 1] },
           { "kind": "bleed", "propellant": "LOX", "reserve": true, "diameter": 0.02, "position": [-2.24, 49.02, 0], "direction": [-0.5, -0.87, 0], "mirror": false },
           { "kind": "dump", "propellant": "LOX", "diameter": 0.16, "position": [0, 15.57, 4.51], "direction": [0, 0, 1] },
