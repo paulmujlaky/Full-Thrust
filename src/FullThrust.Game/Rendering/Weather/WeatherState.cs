@@ -88,7 +88,7 @@ public struct WeatherState {
     // xyz render-local centre, w radius, negative when a new path starts.
     public WakeVectors Wake;
 
-    // The ice left along it: x radius, y extinction per metre in the middle, 0 for none, z metres along the way.
+    // The ice left along it: x radius, y extinction per metre in the middle, 0 for none, z metres along the way, w of the first 1 if any path has ice.
     public WakeVectors Trail;
 
     // x brightness, y how far the leader has grown, z metres the glow spreads, w stroke and seed.

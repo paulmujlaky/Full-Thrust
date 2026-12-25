@@ -5,8 +5,7 @@ using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Rendering.Clouds;
 
-// The tunnels craft leave through cloud: hot exhaust and the air dragged along dry them out, and turbulence widens them until cloud closes in again.
-// In cold enough air the exhaust freezes, and the same path carries a trail of ice.
+// The tunnels that craft and their hot exhaust dry out through cloud until it closes in again, and the trails of ice they leave along them in cold air.
 public sealed class CloudWake {
 
     private const double Lowest = 150;
@@ -118,11 +117,13 @@ public sealed class CloudWake {
 
             Put(node, i > 0 && !node.Starts && _nodes[i - 1].Craft == node.Craft, ref wake, ref trail);
 
-            var head = _heads.FindIndex(h => h.Craft == node.Craft);
+            foreach (var head in _heads) {
 
-            if (head >= 0 && _nodes.FindLastIndex(n => n.Craft == node.Craft) == i) {
+                if (head.Craft == node.Craft && IsNewest(i)) {
 
-                Put(_heads[head], true, ref wake, ref trail);
+                    Put(head, true, ref wake, ref trail);
+
+                }
 
             }
 
@@ -155,6 +156,23 @@ public sealed class CloudWake {
             count++;
 
         }
+
+    }
+
+    // Whether a node is the last its craft has left.
+    private bool IsNewest(int index) {
+
+        for (var i = index + 1; i < _nodes.Count; i++) {
+
+            if (_nodes[i].Craft == _nodes[index].Craft) {
+
+                return false;
+
+            }
+
+        }
+
+        return true;
 
     }
 

@@ -48,7 +48,7 @@ layout(std430, set = 0, binding = 44) readonly buffer WeatherBlock {
     // Tunnels craft have cut through the clouds, in render-local space: xyz a point of the path and w its radius, negative where a new path starts.
     vec4 wake[WakeNodes];
 
-    // The ice exhaust left along that path: x radius, y extinction per metre in the middle, 0 for none, z metres along the way.
+    // The ice exhaust left along that path: x radius, y extinction per metre in the middle, 0 for none, z metres along the way, w of the first 1 if any path has ice.
     vec4 trail[WakeNodes];
 
     // Each flash: x brightness, y how far its leader has grown, z metres its glow spreads, w stroke and seed; its colour and knots; its bounds; and its channel, a branch's first knot holding -(progress + 1).

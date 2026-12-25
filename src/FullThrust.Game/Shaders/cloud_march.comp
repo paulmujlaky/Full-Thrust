@@ -136,9 +136,8 @@ int wakeCount = 0;
 // Only tunnels the ray passes near need testing at each step.
 void GatherWake(vec3 camera, vec3 direction) {
 
-    int count = int(weather.clock.z + 0.5);
-
-    for (int i = 0; i < count && wakeCount < MostTunnels; i++) {
+    // The newest first: they are cut the clearest, if there are more than fit.
+    for (int i = int(weather.clock.z + 0.5) - 1; i >= 0 && wakeCount < MostTunnels; i--) {
 
         vec4 to = weather.wake[i];
         vec4 from = to.w > 0.0 && i > 0 ? weather.wake[i - 1] : to;
@@ -531,6 +530,9 @@ float TrailMiss(int node, vec3 p, out vec3 offset, out vec4 there) {
 
 }
 
+// Radii of a trail out to which it counts.
+const float TrailReach = 1.35;
+
 Trail TrailAlong(Ray ray, float end, float mu, float peak) {
 
     vec3 camera = frame.cameraPosition.xyz;
@@ -571,14 +573,14 @@ Trail TrailAlong(Ray ray, float end, float mu, float peak) {
         float radius = mix(weather.trail[i - 1].x, weather.trail[i].x, along);
         float miss = length(offset + ray.direction * t - way * along) / radius;
 
-        if (miss > 1.35) {
+        if (miss > TrailReach) {
 
             continue;
 
         }
 
         float ahead = -dot(offset, ray.direction);
-        float width = 1.35 * max(weather.trail[i - 1].x, weather.trail[i].x);
+        float width = TrailReach * max(weather.trail[i - 1].x, weather.trail[i].x);
         float reach = width / sqrt(max(1.0 - across * across / square, 0.003));
         float enters = max(max(t - reach, min(ahead, ahead + across) - width), 0.0);
         float leaves = min(t + reach, max(ahead, ahead + across) + width);
@@ -623,7 +625,7 @@ Trail TrailAlong(Ray ray, float end, float mu, float peak) {
 
     }
 
-    float width = weather.trail[nearest].x * 1.35;
+    float width = weather.trail[nearest].x * TrailReach;
     float clear = 1.0;
     float reached = 0.0;
     float exposed = 0.0;
@@ -760,11 +762,24 @@ void PassSheet(inout Seen seen, float t) {
 
 }
 
+// Takes in both, the nearer first.
+void PassThin(inout Seen seen, float t) {
+
+    if (seen.sheet < seen.trail) {
+
+        PassSheet(seen, t);
+
+    }
+
+    PassTrail(seen, t);
+    PassSheet(seen, t);
+
+}
+
 // Takes in a stretch of the ray whose extinction changes evenly from one end to the other, of which a share gets through clear, and returns the share of the light that comes from it.
 float Gather(inout Seen seen, float from, float to, float depth, float clear) {
 
-    PassTrail(seen, to);
-    PassSheet(seen, to);
+    PassThin(seen, to);
 
     if (depth <= 1e-5) {
 
@@ -1074,8 +1089,7 @@ void main() {
 
         }
 
-        PassTrail(seen, 1e11);
-        PassSheet(seen, 1e11);
+        PassThin(seen, 1e11);
 
     }
 
