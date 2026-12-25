@@ -145,6 +145,11 @@ public sealed class GameOptions {
 
     };
 
+    // Milliseconds of GPU time a frame may take before the render scale gives way, or zero to hold the scale. The default leaves 60 frames a second some room.
+    public const double DefaultGpuTarget = 14;
+
+    public double GpuTarget;
+
     // low, medium or high: rays and steps through the clouds, and the resolution of their shadows.
     public string? CloudQuality;
 
@@ -233,6 +238,7 @@ public sealed class GameApp : IDisposable {
 
     private readonly VulkanContext _vulkan;
     private readonly Renderer _renderer;
+    private readonly ResolutionGovernor? _governor;
     private readonly SceneLighting _lighting = new();
     private readonly DebugUi _debugUi;
     private readonly GpuUploader _uploader;
@@ -363,6 +369,7 @@ public sealed class GameApp : IDisposable {
 
         VulkanContext.SetRenderScale(options.RenderScale);
         _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting, options.RenderScale, options.RenderScale < 1 && !options.NoTaa);
+        _governor = options.GpuTarget > 0 && options.RenderScale < 1 && !options.NoTaa ? new ResolutionGovernor(_renderer, options.GpuTarget) : null;
         _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain) { Visible = options.Overlay };
         _uploader = new GpuUploader(_vulkan);
 
@@ -574,15 +581,12 @@ public sealed class GameApp : IDisposable {
         var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
         var padSteam = new SteamRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
-        var padWater = new WaterRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
         _renderer.AddPass(padSteam);
         _renderer.AddPass(puffRenderer);
         _renderer.AddPass(padSteam.BeyondPass);
-        _renderer.AddPass(padWater);
         _renderer.AddPass(_plumeRenderer.BroadPass);
         _renderer.AddPass(_plumeRenderer);
-        _renderer.AddPass(padWater.FrontPass);
         _renderer.AddPass(padSteam.BeforePass);
         _renderer.AddPass(puffRenderer.FrontPass);
 
@@ -1086,6 +1090,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        _governor?.Update(realDeltaTime);
         _renderer.Render(size, _camera.Camera.ViewMatrix(_origin), _camera.Camera.ProjectionMatrix(aspect));
         _debugUi.EndFrame();
 

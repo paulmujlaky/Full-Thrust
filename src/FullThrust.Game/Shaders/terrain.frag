@@ -70,7 +70,6 @@ float DetailNoise(float wavelength, float offset, float metresPerPixel) {
 }
 
 #include "ground_weather.glsl"
-#include "pad_ground.glsl"
 
 // Ground variation below the mesh resolution, from 128 m down to 4 m where detail textures take over; octaves fade under a pixel. x: soft variation about zero; y: the same octaves creased into ridges, in metres, each as steep as the last, which is what broken rock looks like at any range.
 vec2 Detail(vec3 p) {
@@ -863,12 +862,6 @@ void main() {
     if (weathered) {
 
         ApplyGroundWeather(s, n, vDetail, normalize(vUp), bodyUp, mat3(pc.model), tilt, d, patchy, shore, forestShare, weights[5], weights[3], weights[4], metresPerPixel);
-
-    }
-
-    if (frame.padPlace.w > 0.0) {
-
-        ApplyPadRunoff(s, n, vWorldPosition, normalize(vUp), tilt, d, forestShare, metresPerPixel);
 
     }
 

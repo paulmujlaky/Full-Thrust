@@ -3,7 +3,7 @@ using FullThrust.Core.Flight;
 
 namespace FullThrust.Game.Flight;
 
-// Packs how wet and burnt a launch pad is into the spare integers of a structure's draw, with where the structure stands on it.
+// Packs how burnt a launch pad is into the spare integers of a structure's draw, with where the structure stands on it.
 // Unpacked in Shaders/mesh.frag.
 public static class PadSkin {
 
@@ -15,7 +15,7 @@ public static class PadSkin {
 
     public static int3 Pack(LaunchPad pad, double3 position) {
 
-        var state = Share(pad.Wetness) | (Share(pad.Scorch) << 8) | (Share(pad.Runoff) << 16);
+        var state = Share(pad.Scorch);
 
         if (state == 0) {
 

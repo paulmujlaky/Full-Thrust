@@ -87,40 +87,8 @@
               "halfWidth": 7.7, "halfLength": 48, "cover": 13.9, "rim": 12.1, "deck": 28.5, "deckHalf": [7.9, 7.7],
               "profile": [[0, 13], [2, 11.4], [4, 8.1], [5.9, 5.05], [8.8, 3.1], [13.9, 2.6], [20, 2.35], [24, 3.2], [30, 5.1], [40, 9.2], [46, 11.6], [48, 12.1]]
             },
-            // Nozzle places from the mount model: the ridge's cap and the pipes across the bucket, the deck's edge, and the sprays under the ring.
-            "water": [
-              {
-                "channel": "water-trench", "shape": "Run", "share": 0.62, "drain": 7,
-                "jets": [
-                  { "position": [0, 13.1, 0], "velocity": [0, 0, 7], "halfWidth": 7.5 }, { "position": [0, 13.1, 0], "velocity": [0, 0, -7], "halfWidth": 7.5 },
-                  { "position": [0, 11.7, 1.3], "velocity": [0, 0, 8], "halfWidth": 7.5 }, { "position": [0, 11.8, -1.2], "velocity": [0, 0, -8], "halfWidth": 7.5 },
-                  { "position": [0, 9.8, 1.8], "velocity": [0, 0, 9], "halfWidth": 7.5 }, { "position": [0, 9.8, -2.2], "velocity": [0, 0, -9], "halfWidth": 7.5 },
-                  { "position": [0, 3.9, 5.9], "velocity": [0, 0, 13], "halfWidth": 7.5 }, { "position": [0, 8.9, -2.9], "velocity": [0, 0, -10], "halfWidth": 7.5 },
-                  { "position": [0, 2.2, 11.3], "velocity": [0, 0, 15], "halfWidth": 7.5 }, { "position": [0, 3.2, -8.8], "velocity": [0, 0, -14], "halfWidth": 7.5 }
-                ]
-              },
-              {
-                "channel": "water-deck", "shape": "Fan", "share": 0.33, "drain": 3.5,
-                "jets": [
-                  { "position": [7.3, 28.5, -5.9], "velocity": [7.6, 11.6, -0.6], "halfWidth": 1.9 }, { "position": [7.3, 28.5, 5.5], "velocity": [8.3, 10.8, 0.8], "halfWidth": 2 },
-                  { "position": [-7.9, 28.5, -6.6], "velocity": [-7.4, 11.2, -0.9], "halfWidth": 1.8 }, { "position": [-7.9, 28.5, -3.1], "velocity": [-8.6, 12.1, 0], "halfWidth": 1.8 },
-                  { "position": [-7.9, 28.5, 2.6], "velocity": [-7.9, 11.4, 0.2], "halfWidth": 2.1 }, { "position": [-7.9, 28.5, 6.9], "velocity": [-7.1, 10.5, 1.1], "halfWidth": 1.6 },
-                  { "position": [-6.9, 28.5, 7.7], "velocity": [-1, 11.8, 8.1], "halfWidth": 1.9 }, { "position": [-2.1, 28.5, 7.7], "velocity": [0, 10.7, 8.8], "halfWidth": 2.2 },
-                  { "position": [2.9, 28.5, 7.7], "velocity": [0.3, 12, 7.5], "halfWidth": 2.2 }, { "position": [6.9, 28.5, 7.7], "velocity": [1.2, 11, 7.9], "halfWidth": 1.6 },
-                  { "position": [6.6, 28.5, -7.0], "velocity": [1.4, 11.3, -7.8], "halfWidth": 1.4 }, { "position": [-2.9, 28.5, -7.9], "velocity": [0.2, 11.9, -8.4], "halfWidth": 2.3 },
-                  { "position": [-6.4, 28.5, -7.9], "velocity": [-1.1, 10.9, -7.7], "halfWidth": 1.7 }
-                ]
-              },
-              {
-                "channel": "water-deck", "shape": "Spray", "share": 0.05, "drain": 2,
-                "jets": [
-                  { "position": [5.4, 22.6, -6.1], "velocity": [-4, -6, 4.6] }, { "position": [5.4, 22.6, 6.1], "velocity": [-4, -6, -4.6] },
-                  { "position": [-5.9, 22.6, 5.6], "velocity": [4.6, -6, -4] }, { "position": [5.9, 22.6, -5.6], "velocity": [-4.6, -6, 4] },
-                  { "position": [-5.9, 22.6, -5.6], "velocity": [4.6, -6, 4] }, { "position": [5.9, 22.6, 5.6], "velocity": [-4.6, -6, -4] },
-                  { "position": [-5.4, 22.6, -6.1], "velocity": [4, -6, 4.6] }, { "position": [-5.4, 22.6, 6.1], "velocity": [4, -6, -4.6] }
-                ]
-              }
-            ],
+            // Shares of the whole flow, which the exhaust boils to steam; not drawn itself.
+            "water": [ { "channel": "water-trench", "share": 0.62, "drain": 7 }, { "channel": "water-deck", "share": 0.38, "drain": 3.5 } ],
             "solids": [
               // The ring the booster rests on, then the deck round it.
               { "min": [-7, 21, -7], "max": [-4, 23.6, 7] },
@@ -141,7 +109,7 @@
               { "min": [-290, 0, -470], "max": [-110, 12.1, -100] },
               { "min": [-39.1, 12.1, -6.1], "max": [-26.9, 162, 6.1], "yawDeg": 45 }
             ],
-            // The tower's vent, the ship's connection and the booster's two, the tank farm's stacks, and the gas that drives the water out of its tanks.
+            // The tower's vent, the ship's connection and the booster's two, and the tank farm's stacks.
             "vents": [
               { "position": [-47.5, 87.6, -1.8] },
               { "position": [-6.5, 98, 0.5], "channel": "ship-arm" },
@@ -149,9 +117,7 @@
               { "position": [1.9, 31.4, -5.8], "channel": "booster-qd" },
               { "position": [-147.4, 39.8, -7.6], "rate": 0.8 },
               { "position": [-155.6, 44.7, -151.5], "rate": 1.2 },
-              { "position": [-224.3, 25.9, -153.5], "rate": 1.6 },
-              { "position": [-99.4, 21.6, -24.6], "with": "water-trench", "rate": 5 },
-              { "position": [-100.9, 20.7, -23.6], "with": "water-deck", "rate": 5 }
+              { "position": [-224.3, 25.9, -153.5], "rate": 1.6 }
             ]
           }
         } ],

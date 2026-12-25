@@ -3,6 +3,17 @@
 // How far eddies carry the sheet from the balance, in plume widths.
 const float ContactReach = 0.90;
 
+// How fast the gas between the exhausts flees outwards, in e-foldings a second, and seconds an eddy lives on its way.
+const float Outflow = 0.50;
+const float EddyLife = 2.4;
+
+// Noise carried outwards from an axis, its features growing with the distance as a spreading flow's do. `side` runs round the axis, `travel` out from it.
+vec4 SpreadingNoise(vec2 side, float travel, float across, float seed) {
+
+    return textureLod(cloudNoise, vec3(side + across * vec2(0.31, -0.23), travel + across * 0.17) + vec3(seed * 0.13, seed * 0.29, seed * 0.07), 0.0);
+
+}
+
 // Where the gas at a point was before the eddies turned it, in plume widths; its height over the balance, how fast that changes per metre, and how hard the exhausts press.
 struct SheetPoint {
 
@@ -76,7 +87,7 @@ void RollUp(inout vec3 q, inout vec3 along, float seed, float time) {
 
     for (int i = 0; i < 4; i++) {
 
-        vec3 phase = q.yzx * pitch + vec3(1.0, -0.8, 1.2) * (time * pace) + vec3(1.7, 4.1, 2.9) * (float(i) + seed);
+        vec3 phase = q.yzx * pitch + vec3(0.3, -0.24, 0.36) * (time * pace) + vec3(1.7, 4.1, 2.9) * (float(i) + seed);
 
         // Sine and cosine out of parabolas, at a fraction of the cost.
         vec3 turn = fract(phase / (2.0 * PI)) * 2.0 - 1.0;
@@ -92,6 +103,37 @@ void RollUp(inout vec3 q, inout vec3 along, float seed, float time) {
 
 }
 
+// The eddies as they flee from the middle of the contact, growing as they go: two sets take turns, each unseen while it starts over.
+void Flee(inout vec3 q, inout vec3 along, float seed, float time) {
+
+    vec3 moved = vec3(0.0);
+    vec3 turned = vec3(0.0);
+    float squares = 0.0;
+
+    for (int i = 0; i < 2; i++) {
+
+        float age = time / EddyLife + 0.5 * float(i);
+        float life = fract(age);
+        float share = 1.0 - abs(2.0 * life - 1.0);
+        vec3 shrink = vec3(vec2(exp(-Outflow * EddyLife * (life - 0.5))), 1.0);
+        vec3 from = q * shrink;
+        vec3 way = along * shrink;
+        vec3 rolled = from;
+        vec3 bent = way;
+
+        RollUp(rolled, bent, seed + mod(floor(age), 64.0) * 1.7 + 0.9 * float(i), life * EddyLife);
+
+        moved += (rolled - from) * share;
+        turned += (bent - way) * share;
+        squares += share * share;
+
+    }
+
+    q += moved * inversesqrt(squares);
+    along += turned * inversesqrt(squares);
+
+}
+
 SheetPoint SheetAt(PlumeVolume v, mat3 basis, vec3 p, vec3 rayDir, float time) {
 
     float width = v.shape.x;
@@ -100,7 +142,7 @@ SheetPoint SheetAt(PlumeVolume v, mat3 basis, vec3 p, vec3 rayDir, float time) {
     float edge = length(q.xy) * width / v.originRadius.w;
     float end = abs(q.z) * width / v.axisLength.w;
 
-    RollUp(q, along, v.flow.z, time);
+    Flee(q, along, v.flow.z, time);
 
     vec3 normal;
     float pressed;
@@ -162,8 +204,11 @@ float SheetCrossed(SheetPoint a, SheetPoint b, float gap, float thin, out float 
 // Colour of the sheet at a point of it, and how much of it is there: torn open in places, and red where it burns out along a tear.
 vec3 SheetColor(vec3 at, float seed, float time) {
 
-    vec4 broad = textureLod(cloudNoise, at * vec3(0.24, 0.24, 0.10) + vec3(0.05, -0.04, 0.03) * time + seed * 0.31, 0.0);
-    vec4 fine = textureLod(cloudNoise, at * vec3(0.62, 0.62, 0.25) + (broad.gba - 0.47) * 0.5 + vec3(-0.12, 0.10, 0.07) * time + seed * 0.57, 0.0);
+    float r = length(at.xy) + 0.4;
+    vec2 side = at.xy / r;
+    float travel = log(r);
+    vec4 broad = SpreadingNoise(side * 0.30, travel * 0.36 - time * 0.36 * Outflow, at.z * 0.10, seed);
+    vec4 fine = SpreadingNoise(side * 0.78 + (broad.gb - 0.47) * 0.5, travel * 0.92 - time * 0.92 * Outflow, at.z * 0.25, seed + 3.7);
 
     float cover = smoothstep(0.40, 0.54, broad.g * 0.65 + fine.g * 0.35);
     vec3 color = mix(vec3(0.64, 0.25, 0.92), vec3(1.0, 0.24, 0.62), smoothstep(0.34, 0.50, fine.b * 0.4 + broad.b * 0.6));

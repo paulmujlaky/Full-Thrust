@@ -128,10 +128,6 @@ layout(set = 0, binding = 0) uniform Frame {
     // The patterns of cloud_patterns.glsl: x share of the second of the two states they are kept in, yz how much of each of a pair shows, w the age of the first as a share of its life.
     vec4 cloudPatterns;
 
-    // The nearest launch pad: its middle, render-local, with the metres its water has spread to in w, 0 for none; x how wet it is, y how much still runs off.
-    vec4 padPlace;
-    vec4 padWater;
-
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;

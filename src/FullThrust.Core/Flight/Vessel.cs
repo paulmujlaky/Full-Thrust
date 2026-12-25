@@ -340,6 +340,9 @@ public sealed class Vessel {
 
     public double Thrust;
 
+    // From the start command until the last chamber has emptied.
+    public bool UnderPower => Thrust > 0 || Array.Exists(Engines, e => e.Phase != EnginePhase.Off);
+
     public double3 CenterOfMass => Position + Rotation * Mass.CenterOfMass;
 
     public bool IsDebris => LowestStage < 0;

@@ -233,24 +233,28 @@ public sealed class OceanSurface : IRenderPass, IFrameUniformsWriter, IFrameUplo
 
         // The old ones go only once the new exist, so a failure here leaves nothing freed twice.
         var framebuffer = _framebuffer;
-        var indices = _indices;
 
         CreateFramebuffer();
         _device.DestroyFramebuffer(framebuffer, null);
 
-        CreateGrid(_target.OutputExtent);
-        indices.Dispose();
+        if (GridFor(_target.OutputExtent) != (_across, _down)) {
+
+            var indices = _indices;
+
+            CreateGrid(_target.OutputExtent);
+            indices.Dispose();
+
+        }
 
         WriteDescriptors();
 
     }
 
+    private (int Across, int Down) GridFor(VkExtent2D extent) => ((int)Math.Ceiling(extent.Width * (1 + Margin) / CellPixels) + 1, (int)Math.Ceiling(extent.Height * (1 + Margin) / CellPixels) + 1);
+
     private void CreateGrid(VkExtent2D extent) {
 
-        var cells = CellPixels;
-
-        _across = (int)Math.Ceiling(extent.Width * (1 + Margin) / cells) + 1;
-        _down = (int)Math.Ceiling(extent.Height * (1 + Margin) / cells) + 1;
+        (_across, _down) = GridFor(extent);
 
         var count = (_across - 1) * (_down - 1) * 6;
 

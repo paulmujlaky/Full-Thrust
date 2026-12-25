@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Brutal.Numerics;
 using FullThrust.Core.Scatter;
 
@@ -205,9 +204,6 @@ public sealed class PadVentData {
     // The moving part whose leaving shuts it, if any.
     public string? Channel { get; set; }
 
-    // The water it blows for, when it is no vehicle's: the gas that drives the deluge.
-    public string? With { get; set; }
-
     // Times the vapour of a common vent.
     public double Rate { get; set; } = 1;
 
@@ -271,46 +267,16 @@ public sealed class FlameTrenchData {
 
 }
 
-public enum PadWaterShape {
-
-    // Thrown clear in flat sheets.
-    Fan,
-
-    // Runs down the trench's bed.
-    Run,
-
-    // Drops alone.
-    Spray,
-
-}
-
 // One of the pad's water systems, fed through its own channel.
 public sealed class PadWaterData {
 
     public string Channel { get; set; } = "";
-
-    [JsonConverter(typeof(JsonStringEnumConverter))]
-    public PadWaterShape Shape { get; set; }
 
     // Share of the pad's whole supply that it throws.
     public double Share { get; set; }
 
     // Seconds over which it drains once shut.
     public double Drain { get; set; } = 3;
-
-    public List<PadJetData> Jets { get; set; } = [];
-
-}
-
-public sealed class PadJetData {
-
-    public double[] Position { get; set; } = [0, 0, 0];
-
-    // Metres a second it leaves at.
-    public double[] Velocity { get; set; } = [0, 0, 0];
-
-    // Metres it is wide to either side, level and square to its way.
-    public double HalfWidth { get; set; }
 
 }
 

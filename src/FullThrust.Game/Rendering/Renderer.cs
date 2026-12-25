@@ -96,7 +96,7 @@ public sealed class Renderer : IDisposable {
     public Swapchain Swapchain { get; }
 
     // Share of the output's width and height the scene renders at; temporal anti-aliasing upscales the rest.
-    public float RenderScale { get; }
+    public float RenderScale { get; private set; }
 
     public HdrTarget Hdr { get; }
 
@@ -185,6 +185,35 @@ public sealed class Renderer : IDisposable {
     }
 
     public void RequestRecreate() => _recreateRequested = true;
+
+    // Waits for the GPU and builds the scene's images anew, so not for every frame.
+    public void Rescale(float scale) {
+
+        RenderScale = Math.Clamp(scale, MinimumRenderScale, 1.0f);
+
+        _context.Device.WaitIdle();
+
+        ResizeScene();
+
+    }
+
+    private void ResizeScene() {
+
+        var output = Swapchain.Extent;
+
+        Hdr.Resize(Scaled(output), output);
+
+        for (var i = 0; i < _passes.Count; i++) {
+
+            if (_passes[i] is IResizeListener listener) {
+
+                listener.OnResize(Hdr.Extent);
+
+            }
+
+        }
+
+    }
 
     public bool Render(int2 framebufferSize, float4x4 view, float4x4 projection) {
 
@@ -553,17 +582,7 @@ public sealed class Renderer : IDisposable {
 
         if (output.Width != Hdr.OutputExtent.Width || output.Height != Hdr.OutputExtent.Height) {
 
-            Hdr.Resize(Scaled(output), output);
-
-            for (var i = 0; i < _passes.Count; i++) {
-
-                if (_passes[i] is IResizeListener listener) {
-
-                    listener.OnResize(Hdr.Extent);
-
-                }
-
-            }
+            ResizeScene();
 
         }
 

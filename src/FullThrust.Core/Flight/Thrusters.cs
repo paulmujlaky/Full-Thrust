@@ -136,7 +136,8 @@ public static class Thrusters {
 
     }
 
-    private static bool Ready(Vessel vessel) => vessel.Controls.Rcs && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
+    // Never while engines burn: they steer by themselves.
+    private static bool Ready(Vessel vessel) => vessel.Controls.Rcs && !vessel.UnderPower && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
 
     // In a stack only the lowest stage steers.
     private static bool Steers(Vessel vessel, int port) => vessel.Vehicle.Ports[port].Kind == PortKind.Steer && vessel.Vehicle.Ports[port].Stage == vessel.LowestStage;

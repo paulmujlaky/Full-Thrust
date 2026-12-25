@@ -241,7 +241,14 @@ void main() {
     }
 
     // Visible cloud nearer than the surface behind it moves as cloud, riding the turning planet with its own parallax: over sky as soon as it shows, since thin cloud moved as sky stood still while the eye flew at it and smeared into streaks; over ground only once it hides the ground's own detail.
-    float cloudShare = nearest > 0.0 ? smoothstep(0.05, 0.5, cover) : smoothstep(0.005, 0.08, cover);
+    float cloudShare = smoothstep(0.005, 0.08, cover);
+
+    // A craft's trail hangs far nearer than the ground beyond, whose motion would smear it as the eye swings round.
+    if (nearest > 0.0) {
+
+        cloudShare = mix(cloudShare, smoothstep(0.05, 0.5, cover), smoothstep(0.1, 0.4, cloud / seenAt));
+
+    }
 
     // Motion blur knows clouds by the turning of the eye alone: their own speeds differ from texel to texel, and would draw combs along their edges.
     vec2 blurred = velocity;
@@ -254,7 +261,11 @@ void main() {
         seenAt = cloudShare > 0.5 ? cloud : seenAt;
 
         vec4 turned = frame.previousViewProjection * vec4(direction, 0.0);
-        blurred = turned.w > 0.0 ? mix(blurred, (ndc - turned.xy / turned.w) * 0.5, cloudShare) : vec2(2.0);
+
+        vec2 swung = (ndc - turned.xy / turned.w) * 0.5;
+
+        // An eye that circles a craft all but holds still what hangs close to it.
+        blurred = turned.w > 0.0 ? mix(blurred, before.w > 0.0 && dot(velocity, velocity) < dot(swung, swung) ? velocity : swung, cloudShare) : vec2(2.0);
 
     }
 

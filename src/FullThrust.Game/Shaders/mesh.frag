@@ -116,42 +116,12 @@ float FilteredRoughness(vec3 n, float roughness) {
 // Mirrors PadSkin.
 const int PAD_MARKER = 1 << 30;
 
-// Seconds a patch of running water is followed before it is drawn afresh; two half a cycle apart hide each other's start.
-const float FLOW_CYCLE = 1.6;
-
-// Broken water carried along at flow metres a second: x how much it foams, yzw which way its surface leans.
-vec4 RunningWater(vec3 p, vec3 flow) {
-
-    float cycle = frame.exposure.w / FLOW_CYCLE;
-    vec4 water = vec4(0.0);
-
-    for (int i = 0; i < 2; i++) {
-
-        float phase = fract(cycle + 0.5 * float(i));
-        vec3 q = p - flow * ((phase - 0.5) * FLOW_CYCLE) + float(i) * vec3(3.7, 1.3, 8.1);
-        vec4 broad = texture(cloudNoise, q * 0.075);
-        vec4 fine = texture(cloudNoise, q * 0.31 + (broad.gba - 0.47) * 0.3);
-
-        // Foam gathers in patches and is drawn out into lace between them.
-        float lace = 1.0 - smoothstep(0.02, 0.13, abs(fine.g - 0.48));
-        float foam = broad.g * 0.55 + fine.b * 0.30 + lace * 0.15;
-
-        water += vec4(foam, fine.gba - 0.47) * (1.0 - abs(2.0 * phase - 1.0));
-
-    }
-
-    return water;
-
-}
-
-// A launch pad after its water and fire: soot where the exhaust passed, a sheet of water running off while it flows, damp concrete after.
+// Soot where exhaust passed over a launch pad.
 // Positions are the pad's, x and z across it from the mount and y up; the trench runs along z.
-void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 geometric) {
+void ApplyPad(inout Surface s) {
 
     vec3 p = vLocal.xyz + vec3(Unpack(vSkin.x, 0, 8191), Unpack(vSkin.y, 0, 8191), Unpack(vSkin.x, 13, 8191)) / 8.0 - 512.0;
-    float wetness = Unpack(vSkin.z, 0, 255) / 255.0;
-    float scorch = Unpack(vSkin.z, 8, 255) / 255.0;
-    float runoff = Unpack(vSkin.z, 16, 255) / 255.0;
+    float scorch = Unpack(vSkin.z, 0, 255) / 255.0;
 
     vec4 broad = texture(cloudNoise, p * 0.021);
     vec4 fine = texture(cloudNoise, p * 0.17 + broad.gba * 0.2);
@@ -175,68 +145,6 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
         s.metallic *= 1.0 - 0.7 * burnt;
 
     }
-
-    // Spray reaches some way up the tower, and what falls runs out over the platform in tongues.
-    float spread = max(frame.padPlace.w, 1.0);
-    float reach = max(smoothstep(spread * 1.05, spread * 0.80, outside + (blotch - 0.5) * (12.0 + 0.45 * spread)), trench ? 1.0 : 0.0) * smoothstep(48.0, 30.0, p.y);
-    // The platform's own outer walls stay dry.
-    reach *= trench ? 1.0 : smoothstep(11.0, 11.9, p.y);
-
-    float damp = reach * smoothstep(1.0 - wetness - 0.25, 1.0 - wetness + 0.25, 1.0 - blotch * 0.7);
-
-    if (damp <= 0.005) {
-
-        return;
-
-    }
-
-    bool level = upward > 0.6;
-    float along = abs(p.z);
-
-    // The trench runs full from the bucket outwards; the platform holds a sheet that thins away from the mount.
-    float film = damp * smoothstep(0.0, 0.5, runoff) * (trench ? 1.0 : level ? smoothstep(max(52.0, spread * 0.8), 26.0, outside) * mix(smoothstep(0.62, 0.40, blotch), 1.0, runoff) : 0.8 * smoothstep(42.0, 14.0, outside));
-
-    // Soaked concrete is about half as bright as dry, whatever the weather.
-    s.albedo *= mix(1.0, mix(0.50, 0.88, s.metallic), damp);
-    s.roughness = mix(s.roughness, min(s.roughness, 0.42), damp);
-
-    float white = 0.0;
-
-    if (film > 0.01) {
-
-        vec3 flow = !level ? vec3(0.0, -6.0, 0.0) : trench ? vec3(0.0, 0.0, sign(p.z) * 11.0) : vec3(p.x, 0.0, p.z) / max(round, 1.0) * 3.0;
-        vec4 water = RunningWater(p * (level ? vec3(1.0) : vec3(1.0, 0.25, 1.0)), flow);
-
-        // White where the deck's fans land and where the bucket throws it out, clearer as it runs on.
-        float churn = trench ? mix(1.0, 0.62, smoothstep(12.0, 46.0, along)) : level ? 0.35 + 0.60 * smoothstep(9.0, 15.0, round) * smoothstep(46.0, 28.0, round) : 0.45;
-        float amount = churn * smoothstep(0.1, 0.8, runoff);
-
-        white = film * smoothstep(0.74 - 0.42 * amount, 0.92 - 0.42 * amount, water.x) * smoothstep(0.0, 0.15, amount);
-        n = normalize(mix(n, normalize(geometric + water.yzw * (trench ? 0.55 : 0.30)), film));
-
-        // Clear water over the concrete swallows some light on the way down and back.
-        s.albedo *= 1.0 - 0.35 * film;
-        s.albedo = mix(s.albedo, vec3(0.74, 0.78, 0.80), white * 0.9);
-        s.metallic *= 1.0 - white;
-        s.roughness = mix(s.roughness, 0.55, white);
-
-    }
-
-    // Pools stand in the platform's hollows and along the trench's low bed, and dry last.
-    float hollow = texture(cloudNoise, p * 0.0083 + 0.37).g * 0.35 + broad.r * 0.20 + broad.b * 0.23 + fine.b * 0.22;
-    float line = mix(0.30, 0.50, clamp(wetness + 0.3 * runoff, 0.0, 1.0)) - 0.10 * smoothstep(20.0, 70.0, outside);
-    float pool = trench ? smoothstep(0.0, 0.1, 2.3 + 0.9 * wetness - p.y) : smoothstep(line + 0.025, line - 0.03, hollow);
-
-    pool *= (level ? damp : 0.0) * (1.0 - film);
-
-    s.albedo *= 1.0 - 0.32 * pool;
-    s.roughness = mix(s.roughness, 0.06, pool);
-    n = normalize(mix(n, geometric, pool));
-
-    float gloss = max(max(damp * 0.35, film) * (1.0 - 0.8 * white), pool);
-
-    layers.clearCoat = max(layers.clearCoat, gloss);
-    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, mix(0.40, 0.06, max(film, pool)), gloss);
 
 }
 
@@ -320,7 +228,7 @@ void main() {
 
     if (onPad) {
 
-        ApplyPad(s, layers, n, geometric);
+        ApplyPad(s);
 
     }
 

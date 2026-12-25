@@ -1147,7 +1147,10 @@ void main() {
     light = ApplyAerialPerspective(light, camera + direction * middle, pixel, min(weights + veil, 1.0), false);
     front = veil > 0.0 ? min(front, sheet.distance) : front;
 
+    // Where a trail shows, last frame is looked up at its own distance: one between it and the cloud behind would smear both.
+    float followed = seen.trailShare > 0.0 ? exp(mix(log(max(middle, 1.0)), log(max(trail.distance, 1.0)), smoothstep(0.10, 0.35, seen.trailShare / (seen.weight + seen.veil)))) : middle;
+
     // A flash close by would overflow the target, and the resolve would make a hole of it.
-    Store(texel, direction, vec4(min(Expose(light), vec3(1000.0)), transmittance), middle, front);
+    Store(texel, direction, vec4(min(Expose(light), vec3(1000.0)), transmittance), followed, front);
 
 }

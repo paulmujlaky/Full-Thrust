@@ -225,6 +225,39 @@ public class MissionTests {
 
     }
 
+    [Fact]
+    public void ThrustersRestWhileEnginesBurn() {
+
+        var simulation = Launch();
+        var burning = new HashSet<int>();
+        var fired = new HashSet<int>();
+
+        Fly(simulation, 9000, () => simulation.Records.Count >= 2, () => {
+
+            Commit(simulation);
+
+            foreach (var vessel in simulation.Vessels) {
+
+                var pushes = vessel.RcsForce != double3.Zero;
+
+                Assert.False(pushes && vessel.UnderPower && burning.Contains(vessel.Id), $"Thrusters of {vessel.Id} fired under power at {simulation.Time:F1} s.");
+
+                if (pushes) {
+
+                    fired.Add(vessel.LowestStage);
+
+                }
+
+            }
+
+            burning = [.. simulation.Vessels.Where(v => v.UnderPower).Select(v => v.Id)];
+
+        });
+
+        Assert.Superset(new HashSet<int> { 0, 1 }, fired);
+
+    }
+
     // With real contacts, so the arms are there to be hit.
     [Fact]
     public void BothLandingsGoStraightIntoTheArms() {

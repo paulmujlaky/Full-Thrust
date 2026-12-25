@@ -76,9 +76,8 @@ public sealed partial class ExhaustSystem {
     private const float CollectiveCell = 2.2f;
     private const float SingleCell = 0.55f;
 
-    // Cosine of the angle between swinging and fixed bells up to which they feed one column, or one fan where the air is this thin.
+    // Cosine of the angle between swinging and fixed bells up to which they feed one column, and how thin the air is where all feed one fan.
     private const double OneColumn = 0.99996;
-    private const double OneFan = 0.9994;
     private const double OneFanThinning = 0.7;
 
     // Length of an ignition or cutoff flash in exit radii, and its light next to a full burn's.
@@ -824,9 +823,9 @@ public sealed partial class ExhaustSystem {
             // High up all jets open into one wide fan, whatever bells they left by.
             ref readonly var main = ref _engines[column.Dominant];
             var fan = main.Slot.Engine.Thinning(ResolveAmbientPressure(main.Vessel), column.Throttle) > OneFanThinning;
-            var alike = fan || _engines[still.Dominant].Effect == _engines[swinging.Dominant].Effect;
+            var alike = _engines[still.Dominant].Effect == _engines[swinging.Dominant].Effect;
 
-            if (alike && double3.Dot(still.Axis, swinging.Axis) > (fan ? OneFan : OneColumn)) {
+            if (fan || alike && double3.Dot(still.Axis, swinging.Axis) > OneColumn) {
 
                 EmitCluster(members[..memberCount], column, column, true, universalTime, cameraPosition, cameraFovYRad);
 
@@ -1138,7 +1137,7 @@ public sealed partial class ExhaustSystem {
 
         if (trench is not null && primary) {
 
-            EmitTrenchJets(trench, _strikes[^1], vessel.Environment.Body, universalTime);
+            EmitTrenchJets(trench, _strikes[^1], clusterEffect, thinning, vessel.Environment.Body, universalTime);
 
         }
 
@@ -1335,8 +1334,8 @@ public sealed partial class ExhaustSystem {
 
         }
 
-        // Dynamic plume illumination: flickers subtly with high-frequency acoustic rumble and lights the rocket, tower, and launch steam.
-        var flicker = 0.94f + 0.06f * MathF.Sin((float)(universalTime * 47.0 + vessel.Id * 3.1)) * MathF.Cos((float)(universalTime * 29.0));
+        // Lights the rocket, tower and launch steam, trembling with the roar of the air: in vacuum it burns steadily.
+        var flicker = 0.94f + 0.06f * (1.0f - thinning) * MathF.Sin((float)(universalTime * 47.0 + vessel.Id * 3.1)) * MathF.Cos((float)(universalTime * 29.0));
         var altitudeFade = float.Lerp(1.0f, Math.Max(clusterEffect.SmokeSoot * 0.7f, 0.10f), thinning);
         var glow = meanLevel + column.Flare * FlareLight;
         var lightAnchor = hasStrike
@@ -1368,18 +1367,61 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // Light of the fire the ridge turns out of both ends of the trench; the fire itself is drawn with the pad's steam.
-    private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, int body, double universalTime) {
+    // Fire turned by the ridge under the mount, leaving along the trench both ways and climbing out of its open ends; what fills the trench is drawn with the pad's steam.
+    private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, ExhaustEffectDefinition effect, float thinning, int body, double universalTime) {
+
+        const float Rise = 0.24f;
 
         var trench = pad.Data.Trench!;
+        var strength = strike.Strength;
         var radius = (float)trench.HalfWidth * 0.78f;
+        var length = (float)trench.HalfLength * float.Lerp(0.6f, 1.3f, strength);
         var rotation = doubleQuat.Normalize(_bodies[body].RotationAt(universalTime) * pad.Frame);
         var center = _bodies.BodyFixedToWorld(body, pad.Center, universalTime).Position;
         var flicker = 0.9f + 0.1f * MathF.Sin((float)(universalTime * 31.0));
 
         for (var side = -1; side <= 1; side += 2) {
 
-            _lights.Add(_origin.ToLocal(center + rotation * new double3(0, trench.Rim, side * trench.Cover * 1.9)), 7.0f, new float3(1.0f, 0.62f, 0.34f) * (BaseRadiance * strike.Strength * flicker * radius * radius * 1.6f), shadowless: true);
+            var from = trench.Cover * 0.45;
+            var exit = center + rotation * new double3(0, trench.HeightAt(trench.Cover) + radius * 0.8, side * from);
+            var axis = double3.Normalize(rotation * new double3(0, Rise, side));
+
+            _lights.Add(_origin.ToLocal(center + rotation * new double3(0, trench.Rim, side * trench.Cover * 1.9)), 7.0f, new float3(1.0f, 0.58f, 0.28f) * (BaseRadiance * strength * flicker * radius * radius * 2.4f), shadowless: true);
+
+            if (!Debug.ShowImpingementLayer || _volumeCount >= MaxVolumes) {
+
+                continue;
+
+            }
+
+            var firstLayer = _layerCount;
+            var maxLength = length;
+            var maxSpread = 0.0f;
+            var maxRadius = radius;
+            var bounds = float2.Zero;
+            var extinction = false;
+
+            PushEffectLayers(effect, ExhaustLayerScope.Impingement, strength, thinning, 0, 1.0f, radius, length, 0.10f, 2.4f, ref maxLength, ref maxSpread, ref maxRadius, ref bounds, ref extinction);
+
+            if (_layerCount == firstLayer) {
+
+                continue;
+
+            }
+
+            _volumes[_volumeCount++] = new GpuPlumeVolume {
+
+                OriginRadius = new float4(_origin.ToLocal(exit), maxRadius),
+                AxisLength = new float4(SpaceMath.ToFloat(axis), maxLength),
+                RightSpread = new float4(SpaceMath.ToFloat(rotation * double3.UnitX), maxSpread + 0.03f),
+                Shape = new float4(0.0f, 0.1f, 1.0f, 0.0f),
+                Flow = new float4(strength, thinning, side * 11.3f + 23.0f, 0.0f),
+                LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.Cluster, ClusterStepCount),
+                HullRange = new int4(0, 0, 1, extinction ? 1 : 0),
+                Bounds = new float4(bounds.X, bounds.Y, 0.0f, 0.0f),
+                Rival = NoRival,
+
+            };
 
         }
 
@@ -1517,7 +1559,7 @@ public sealed partial class ExhaustSystem {
 
             ExhaustLayerKind.Diamonds => Debug.ShowDiamondsLayer,
             ExhaustLayerKind.Sheath => Debug.ShowSheathLayer,
-            ExhaustLayerKind.VacuumFan or ExhaustLayerKind.Streaks => Debug.ShowVacuumLayer,
+            ExhaustLayerKind.VacuumFan => Debug.ShowVacuumLayer,
             ExhaustLayerKind.Transient => Debug.ShowTransients,
             _ => true,
 

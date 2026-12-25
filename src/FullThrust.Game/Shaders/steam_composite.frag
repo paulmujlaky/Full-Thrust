@@ -35,6 +35,11 @@ void main() {
     ivec2 last = textureSize(before, 0) - 1;
     float depth = texelFetch(sceneDepth, pixel, 0).r;
 
+    // What stands behind all of the steam cuts none of it, however uneven it is.
+    vec3 forward = -transpose(mat3(frame.view))[2];
+    vec3 through = abs(QuaternionRotate(vec4(-steam.header.turn.xyz, steam.header.turn.w), forward));
+    float behind = frame.projection[3][2] / max(dot(steam.header.center.xyz - frame.cameraPosition.xyz, forward) + dot(through, SteamSize) * 0.5, 1.0);
+
     // Quadratic spline weights: they blur every pixel alike, so the march's dither leaves no grid.
     vec2 weights[3] = vec2[3](0.5 * (0.5 - offset) * (0.5 - offset), 0.75 - offset * offset, 0.5 * (0.5 + offset) * (0.5 + offset));
     vec4 sum = vec4(0.0);
@@ -46,7 +51,7 @@ void main() {
 
             ivec2 texel = clamp(nearest + ivec2(x, y) - 1, ivec2(0), last);
             float other = texelFetch(sceneDepth, min(texel * 2 + place, ivec2(frame.viewport.xy) - 1), 0).r;
-            float apart = abs(other - depth) / max(max(other, depth), 1e-12);
+            float apart = max(other, depth) < behind ? 0.0 : abs(other - depth) / max(max(other, depth), 1e-12);
             float weight = weights[x].x * weights[y].y * (apart < 0.05 ? 1.0 : 1e-3);
 
             sum += (pc.params.x > 0.5 ? texelFetch(before, texel, 0) : texelFetch(beyond, texel, 0)) * weight;

@@ -89,6 +89,9 @@ options.PlumeEffectOverride = Value("--plume-effect");
 options.PlumeThinningOverride = Number("--plume-thinning", double.NaN);
 options.RenderScale = (float)Number("--render-scale", GameOptions.RenderScaleFor(quality));
 
+// A scale asked for by name is kept, and so is that of a scripted run, which has to repeat exactly.
+options.GpuTarget = Number("--gpu-target", options.SmokeFrames > 0 || Value("--render-scale") is not null ? 0 : GameOptions.DefaultGpuTarget);
+
 options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
 options.CameraSpeed = Number("--camera-speed", 0);

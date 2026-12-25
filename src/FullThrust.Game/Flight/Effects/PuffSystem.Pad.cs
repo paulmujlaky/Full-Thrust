@@ -10,9 +10,8 @@ public sealed partial class PuffSystem {
 
     private const int PadCapacity = 3400;
 
-    // Beyond the first the vapour is too small to see, and beyond the second the wet ground.
+    // Beyond it the vapour is too small to see.
     private const double PadSight = 9000;
-    private const double WetSight = 100_000;
 
     private const double TrenchRate = 125;
     private const double SpillRate = 170;
@@ -72,10 +71,7 @@ public sealed partial class PuffSystem {
     // The steam close about the nearest pad, drawn as one volume.
     public SteamGrid PadSteam { get; } = new();
 
-    // The nearest pad out to where its wet ground can still be seen.
-    public LaunchPad? WetPad { get; private set; }
-
-    // Where that pad stands in render-local space and how it is turned there, and the seconds its water and steam are drawn at.
+    // Where the nearest pad stands in render-local space and how it is turned there, and the seconds its steam is drawn at.
     public (float3 Center, floatQuat Turn) PadFrame { get; private set; }
 
     public float Seconds { get; private set; }
@@ -195,7 +191,7 @@ public sealed partial class PuffSystem {
             var side = _random.NextDouble() < 0.5 ? -1 : 1;
             // It leaves in surges, so the bank grows in towers rather than as one cone.
             var gust = 1 + 0.24 * Math.Sin(time * 2.1 + side * 1.9) + 0.16 * Math.Sin(time * 3.7 - side * 0.8);
-            var along = Range(trench.Cover, trench.HalfLength * 0.94);
+            var along = Range(trench.Cover * 0.7, trench.HalfLength * 0.94);
             var speed = (24 + 58 * Math.Pow(_random.NextDouble(), 1.6)) * ((0.35 + 0.65 * air.Blast * Math.Sqrt(through)) * gust);
 
             Add(OnPad(pad, new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.HeightAt(along) + Range(1, 6), side * along), new double3(Range(-0.28, 0.28) * speed, Range(-0.12, 0.10) * speed, side * speed), deltaTime) with {
@@ -209,7 +205,7 @@ public sealed partial class PuffSystem {
                 Cooling = 0.10f,
                 Opacity = (float)double.Lerp(0.22, 0.86, steam),
                 Albedo = float3.Lerp(Haze, Steam, (float)steam) * (float)Range(0.95, 1.05),
-                Heat = (float)(Math.Pow(_random.NextDouble(), 2) * air.Blast),
+                Heat = (float)(Math.Pow(_random.NextDouble(), 1.4) * air.Blast),
 
             });
 
@@ -240,13 +236,13 @@ public sealed partial class PuffSystem {
 
     }
 
-    // The finest of the falling water hangs in the air, and hot, wet steel steams on after a launch.
+    // Once there is heat to raise it, mist hangs over the falling water, and hot, wet steel steams on after a launch.
     private void Drift(LaunchPad pad, PadAir air, double deltaTime) {
 
         var trench = pad.Data.Trench!;
         var flow = pad.Flow() * (1 - Math.Min(air.Blast, 0.8));
 
-        for (var n = Births(MistRate * flow * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
+        for (var n = Births(MistRate * flow * Math.Min(air.Warmth * 2, 1) * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
 
             var angle = Range(0, Math.Tau);
             var side = _random.NextDouble() < 0.5 ? -1 : 1;
@@ -381,10 +377,9 @@ public sealed partial class PuffSystem {
     private float3 PlacePad(double time, double3 camera) {
 
         PadSteam.Begin(NearestPad(time, camera, PadSight));
-        WetPad = NearestPad(time, camera, WetSight);
         Seconds = (float)(time % 3600);
 
-        if (WetPad is not { } pad) {
+        if (PadSteam.Pad is not { } pad) {
 
             return float3.Zero;
 
@@ -469,7 +464,7 @@ public sealed partial class PuffSystem {
 
     }
 
-    // Cold lines smoke while they feed a vehicle, until their arm lets go, and the water's own gas blows off while it runs.
+    // Cold lines smoke while they feed a vehicle, until their arm lets go.
     private void VentLines(LaunchPad pad, double deltaTime) {
 
         var held = false;
@@ -486,20 +481,14 @@ public sealed partial class PuffSystem {
             var rate = feeding ? 1.0 : 0.0;
             var brisk = Math.Sqrt(vent.Rate);
 
-            if (vent.With is { } water) {
-
-                rate = pad.Value(water);
-
-            }
-
             for (var n = Births(LineVentRate * vent.Rate * rate * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
 
-                Add(OnPad(pad, LaunchPad.Vector(vent.Position), new double3(Range(-1.5, 1.5), vent.With is null ? Range(-1, 1.5) : Range(5, 9), Range(-1.5, 1.5)), deltaTime) with {
+                Add(OnPad(pad, LaunchPad.Vector(vent.Position), new double3(Range(-1.5, 1.5), Range(-1, 1.5), Range(-1.5, 1.5)), deltaTime) with {
 
                     Radius = (float)(Range(0.4, 0.8) * brisk),
                     Growth = (float)(Range(0.9, 1.7) * brisk),
                     Drag = 0.7f,
-                    Weight = vent.With is null ? 0.06f : -0.04f,
+                    Weight = 0.06f,
                     Life = (float)(Range(2.5, 5) * brisk),
                     // Below ThinnestBillow, or the steam's cells would swallow it.
                     Opacity = (float)Range(0.18, 0.29),

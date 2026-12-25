@@ -47,6 +47,7 @@ void main() {
 
     float nearDistance = 1e9;
     float farDistance = 0.0;
+    float thickest = 1.0;
 
     for (int y = 0; y <= 1; y++) {
 
@@ -69,6 +70,7 @@ void main() {
 
             nearDistance = colour.a < 0.97 ? min(nearDistance, seen.r) : nearDistance;
             farDistance = max(farDistance, seen.r);
+            thickest = min(thickest, colour.a);
 
             if (squared < closest) {
 
@@ -148,6 +150,10 @@ void main() {
             vec4 held = SampleHistory(past.uv);
             vec4 before = textureLod(pastSeen, past.uv, 0.0);
 
+            // On the move, cloud that none of the rays round here meets was dragged along from where it stood: the edge of a craft's trail peeled off with the sky behind it.
+            float swept = max(speed, length(first.uv * vec2(size) - vec2(texel) - 0.5));
+
+            kin *= 1.0 - smoothstep(0.02, 0.08, thickest - held.a) * smoothstep(0.3, 1.0, swept);
             gathered = before.a * kin;
 
             float moving = smoothstep(0.3, 3.0, speed);

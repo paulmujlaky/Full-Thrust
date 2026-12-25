@@ -142,8 +142,11 @@ public sealed class EngineCycleTests {
     public void MethaneEnginesShowLightOffEvenInVacuum(string id) {
 
         var effect = ExhaustEffectCatalog.LoadFile(Data("effects", "exhaust.json")).Find(id);
-        var flash = effect.Layers.First(l => l.Name == "light-off");
+        var flash = effect.Layers.First(l => l.Name == "methane-ignition");
         var cutoff = effect.Layers.First(l => l.Name == "fuel-rich-cutoff");
+
+        // Raptors light from spark torches: green would be copper burning.
+        Assert.DoesNotContain(effect.Layers, l => l.HasIgnitionEnvelope && l.InnerColor.Y > l.InnerColor.X);
 
         Assert.True(flash.HasIgnitionEnvelope && flash.AtmosphereIntensity.Evaluate(1) > 0.2f);
         Assert.True(cutoff.HasShutdownEnvelope && cutoff.AtmosphereIntensity.Evaluate(1) == 0);

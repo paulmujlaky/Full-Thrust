@@ -5,7 +5,7 @@
 [
   {
     "id": "methalox-staged",
-    "description": "CH4/LOX full-flow staged combustion (Raptor 3, BE-4). Near-zero soot: clear violet-blue jets with sharp Mach diamonds below each nozzle, their spare methane burning pink to orange at the edges and in the tail; many engines merge into one bright column. Opens into a wide ghostly lavender bell in vacuum. Lights green, then orange, and dies in a fuel-rich orange puff.",
+    "description": "CH4/LOX full-flow staged combustion (Raptor 3, BE-4). Near-zero soot: clear violet-blue jets with sharp Mach diamonds below each nozzle, their spare methane burning pink to orange at the edges and in the tail; many engines merge into one bright column. Opens into a wide ghostly lavender bell in vacuum. Lights orange from its spark torches, never green, and dies in a fuel-rich orange puff.",
     "lightColor": [1.0, 0.70, 0.70],
     "lightPower": 1.05,
     "smokeSoot": 0.04,
@@ -68,26 +68,6 @@
         "machStretch": [[0.0, 1.0], [3.0, 1.10]]
       },
       {
-        "name": "light-off",
-        "scope": "Engine",
-        "kind": "Transient",
-        "innerColor": [0.82, 1.0, 0.46],
-        "outerColor": [0.40, 0.84, 0.24],
-        "tailColor": [0.76, 0.62, 0.14],
-        "intensity": 0.70,
-        "lengthScale": 0.45,
-        "radiusScale": 1.0,
-        "spreadScale": 1.20,
-        "axialFalloff": 1.5,
-        "radialPower": 1.8,
-        "noiseAmplitude": 0.45,
-        "noiseFrequency": 1.7,
-        "scrollSpeed": 14.0,
-        "turbulenceStart": 0.05,
-        "atmosphereIntensity": [[0.0, 1.0], [0.5, 0.60], [1.0, 0.45]],
-        "ignitionEnvelope": [[0.0, 0.0], [0.05, 1.0], [0.20, 0.55], [0.36, 0.0], [1.0, 0.0]]
-      },
-      {
         "name": "methane-ignition",
         "scope": "Engine",
         "kind": "Transient",
@@ -105,7 +85,7 @@
         "scrollSpeed": 18.0,
         "turbulenceStart": 0.05,
         "atmosphereIntensity": [[0.0, 1.0], [0.5, 0.45], [1.0, 0.25]],
-        "ignitionEnvelope": [[0.0, 0.0], [0.12, 0.0], [0.30, 1.0], [0.55, 0.55], [0.85, 0.10], [1.0, 0.0]]
+        "ignitionEnvelope": [[0.0, 0.0], [0.05, 0.40], [0.30, 1.0], [0.55, 0.55], [0.85, 0.10], [1.0, 0.0]]
       },
       {
         "name": "fuel-rich-cutoff",
@@ -184,8 +164,8 @@
         "name": "vacuum-fan",
         "scope": "Cluster",
         "kind": "VacuumFan",
-        "innerColor": [0.92, 0.84, 1.0],
-        "outerColor": [0.90, 0.54, 0.80],
+        "innerColor": [0.80, 0.84, 1.0],
+        "outerColor": [0.90, 0.56, 0.78],
         "tailColor": [0.62, 0.50, 0.90],
         "intensity": 0.62,
         "extinction": 0.0,
@@ -201,28 +181,10 @@
         "turbulenceStart": 0.20,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.16, 0.18], [0.35, 0.72], [0.60, 0.90], [0.80, 0.34], [1.0, 0.06]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.16, 0.18], [0.35, 0.72], [0.60, 0.90], [0.80, 0.42], [1.0, 0.09]],
         "atmosphereSpread": [[0.0, 0.45], [0.30, 0.95], [0.65, 1.45], [1.0, 1.80]],
         "atmosphereLength": [[0.0, 0.85], [0.55, 1.15], [1.0, 1.35]],
         "machStretch": [[0.0, 1.0], [4.0, 1.1]]
-      },
-      {
-        "name": "methane-streaks",
-        "scope": "Cluster",
-        "kind": "Streaks",
-        "innerColor": [0.10, 0.80, 0.78],
-        "outerColor": [0.80, 0.34, 0.66],
-        "tailColor": [1.0, 0.36, 0.16],
-        "intensity": 0.13,
-        "lengthScale": 0.20,
-        "spreadScale": 2.2,
-        "axialFalloff": 1.1,
-        "diamondCount": 20.0,
-        "noiseAmplitude": 0.20,
-        "noiseFrequency": 0.85,
-        "scrollSpeed": 26.0,
-        "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.45, 0.0], [0.65, 0.60], [0.85, 1.0], [0.96, 0.60], [1.0, 0.12]]
       },
       {
         "name": "impingement-flare",
@@ -260,26 +222,6 @@
     "shutdownDuration": 1.5,
     "layers": [
       {
-        "name": "light-off",
-        "scope": "Engine",
-        "kind": "Transient",
-        "innerColor": [0.82, 1.0, 0.50],
-        "outerColor": [0.40, 0.82, 0.28],
-        "tailColor": [0.72, 0.60, 0.18],
-        "intensity": 0.60,
-        "lengthScale": 0.40,
-        "radiusScale": 0.92,
-        "spreadScale": 1.10,
-        "axialFalloff": 1.6,
-        "radialPower": 1.8,
-        "noiseAmplitude": 0.40,
-        "noiseFrequency": 1.5,
-        "scrollSpeed": 16.0,
-        "turbulenceStart": 0.05,
-        "atmosphereIntensity": [[0.0, 1.0], [0.5, 0.60], [1.0, 0.45]],
-        "ignitionEnvelope": [[0.0, 0.0], [0.05, 1.0], [0.20, 0.55], [0.36, 0.0], [1.0, 0.0]]
-      },
-      {
         "name": "methane-ignition",
         "scope": "Engine",
         "kind": "Transient",
@@ -297,7 +239,7 @@
         "scrollSpeed": 18.0,
         "turbulenceStart": 0.05,
         "atmosphereIntensity": [[0.0, 1.0], [0.5, 0.45], [1.0, 0.28]],
-        "ignitionEnvelope": [[0.0, 0.0], [0.12, 0.0], [0.30, 1.0], [0.55, 0.50], [0.85, 0.08], [1.0, 0.0]]
+        "ignitionEnvelope": [[0.0, 0.0], [0.05, 0.40], [0.30, 1.0], [0.55, 0.50], [0.85, 0.08], [1.0, 0.0]]
       },
       {
         "name": "fuel-rich-cutoff",

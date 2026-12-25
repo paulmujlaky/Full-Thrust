@@ -883,7 +883,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         foreach (var vessel in _vessels) {
 
-            if (vessel.Thrust > 0 || vessel.Settle > 0 || Array.Exists(vessel.Engines, e => e.Phase == EnginePhase.Starting)) {
+            if (vessel.UnderPower || vessel.Settle > 0) {
 
                 reason = "A vessel is under thrust.";
 

@@ -149,10 +149,12 @@ public sealed class TemporalAntiAliasing : IRenderPass, IResizeListener, IProjec
 
     public void OnResize(VkExtent2D extent) {
 
+        // The history is as large as the output, so it outlives a change of render scale.
+        _historyValid &= _history.Width == _target.OutputExtent.Width && _history.Height == _target.OutputExtent.Height;
+
         _resolved.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
         _history.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
         _motion.Resize(_target.OutputExtent.Width, _target.OutputExtent.Height);
-        _historyValid = false;
 
         WriteDescriptors();
 

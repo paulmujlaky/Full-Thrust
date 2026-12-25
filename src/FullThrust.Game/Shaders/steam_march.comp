@@ -36,7 +36,10 @@ const vec3 BillowScale = vec3(0.024, 0.027, 0.024);
 const float FaintestBlast = 0.03;
 
 // Metres along the trench that the strongest fire runs.
-const float LongestFire = 38.0;
+const float LongestFire = 48.0;
+
+// Extinction per metre of the fire: a few metres of it hide the trench behind.
+const float FireThickness = 0.32;
 
 // Seconds the billows are carried along before they are drawn afresh, and the fastest they are carried.
 const float Cycle = 1.1;
@@ -85,7 +88,7 @@ vec4 TrenchFire(vec3 p) {
 
     float power = steam.header.state.x;
     float along = abs(p.z);
-    float reach = mix(15.0, LongestFire, clamp(power, 0.0, 1.0)) * (1.0 - 0.30 * steam.header.state.y);
+    float reach = mix(20.0, LongestFire, clamp(power, 0.0, 1.0)) * (1.0 - 0.10 * steam.header.state.y);
 
     if (power < FaintestBlast || abs(p.x) > steam.header.bed[0].w || along < 1.0 || along > reach) {
 
@@ -93,11 +96,14 @@ vec4 TrenchFire(vec3 p) {
 
     }
 
-    float height = p.y - SteamBed(steam.header, p.z);
+    float bed = SteamBed(steam.header, p.z);
+    float height = p.y - bed;
     float spent = along / reach;
     vec4 noise = textureLod(cloudNoise, vec3(p.x * 0.055, height * 0.09 + p.z * 0.004, along * 0.022 - steam.header.center.w * 3.1), 0.0);
-    float top = (2.0 + 0.11 * along) * (0.55 + 1.1 * noise.g);
-    float held = smoothstep(top, top * 0.35, height) * smoothstep(-0.6, 0.2, height) * smoothstep(1.0, 0.55, spent + 0.55 * (noise.b - 0.47));
+    // Full to the rim, which is where the bed ends, and licking over it.
+    float aside = p.x / steam.header.bed[0].w;
+    float top = (max(steam.header.bed[BedKnots - 1].y - bed, 0.0) + 3.5 * (1.0 - aside * aside)) * mix(0.5, 1.0, clamp(power, 0.0, 1.0)) * (0.70 + 0.80 * noise.g);
+    float held = smoothstep(top, top * 0.6, height) * smoothstep(-0.6, 0.2, height) * smoothstep(1.0, 0.65, spent + 0.45 * (noise.b - 0.47));
 
     vec3 colour = mix(vec3(1.0, 0.76, 0.62), vec3(1.0, 0.46, 0.15), smoothstep(0.1, 0.75, spent + 0.5 * (noise.a - 0.47)));
 
@@ -182,7 +188,7 @@ void main() {
     float ahead = PlumePhaseHG(dot(heading, toSun), 0.55) * 1.4;
 
     // A little wider than the fire, so that the steps are already fine where it starts.
-    vec3 fireBox = vec3(steam.header.bed[0].w + 0.8, 16.0, LongestFire + 4.0);
+    vec3 fireBox = vec3(steam.header.bed[0].w + 0.8, 20.0, LongestFire + 4.0);
     float t = enter + WideStep * FrameDither(vec2(pixel));
     bool fine = false;
     float weight = 0.0;
@@ -229,12 +235,12 @@ void main() {
 
         }
 
-        float extinction = density * Thickness + fire.a * 0.10;
+        float extinction = density * Thickness + fire.a * FireThickness;
 
         if (extinction > 1e-4) {
 
             vec3 world = eye + heading * t;
-            vec3 light = fire.rgb * fire.a * 0.10;
+            vec3 light = fire.rgb * fire.a * FireThickness;
 
             if (density > 0.0) {
 

@@ -315,7 +315,7 @@ void SampleJetLayers(
         }
 
         // Apply dynamic Engine <-> Cluster handoff weight early so faded layers skip all 3D noise fetches.
-        float handoff = (kind == LayerKindTransient || kind == LayerKindVacuumFan || kind == LayerKindStreaks)
+        float handoff = (kind == LayerKindTransient || kind == LayerKindVacuumFan)
             ? 1.0
             : (kind == LayerKindSheath ? sheathMergeWeight : coreMergeWeight);
 
@@ -372,21 +372,31 @@ void SampleJetLayers(
 
             float noiseScale = max(radius * 0.88 / max(noiseFreq, 0.1), 0.22);
 
-            if (scope == PlumeScopeEngine || kind == LayerKindVacuumFan || kind == LayerKindStreaks) {
+            if (scope == PlumeScopeEngine || kind == LayerKindVacuumFan) {
 
                 float invS = 1.0 / noiseScale;
                 float lod = clamp(log2(max(filterSize * invS * 0.25 * 16.0, 1.0)), 0.0, 3.0);
                 float advectedX = max(localPos.z, 0.0) * 0.36 * invS - time * scrollSpeed * 0.28;
                 vec3 coordA = vec3(localPos.xy * invS, advectedX) * 0.26;
+                vec3 shift = vec3(seed * 0.13, seed * 0.29, seed * 0.07);
+                float freed = kind == LayerKindVacuumFan ? smoothstep(0.35, 0.60, thinning) : 0.0;
+                vec4 nA = vec4(0.0);
 
-                // Nothing holds the gas back in vacuum, so it keeps the shape it left with: broad lobes, each running straight out.
-                if (kind == LayerKindVacuumFan || kind == LayerKindStreaks) {
+                // Blends two noises, not the places they are read at: one runs with the clock, and the least change of pressure would throw it about.
+                if (freed < 1.0) {
 
-                    coordA = mix(coordA, normalize(vec3(localPos.xy, x + exitR * 6.0)) * 0.27 + vec3(0.16, -0.12, 0.10) * (length(localPos) / layerLen) + vec3(0.05, -0.04, 0.03) * time, smoothstep(0.50, 0.90, thinning));
+                    nA += textureLod(cloudNoise, coordA + shift, lod) * (1.0 - freed);
 
                 }
 
-                vec4 nA = textureLod(cloudNoise, coordA + vec3(seed * 0.13, seed * 0.29, seed * 0.07), lod);
+                // Nothing holds the gas back in vacuum, so it keeps the shape it left with: broad lobes, each running straight out.
+                if (freed > 0.0) {
+
+                    vec3 lobes = normalize(vec3(localPos.xy, x + exitR * 6.0)) * 0.27 + vec3(0.16, -0.12, 0.10) * (length(localPos) / layerLen) + vec3(0.010, -0.008, 0.006) * time;
+
+                    nA += textureLod(cloudNoise, lobes + shift, lod) * freed;
+
+                }
 
                 lobe = nA.g;
                 eddy = nA.r;
@@ -499,11 +509,11 @@ void SampleJetLayers(
             float cosTheta = clamp(zEff / max(R, 1e-4), 0.0, 1.0);
             float angular = pow(cosTheta, mix(2.4, 3.2, vacuum));
 
-            // Each lobe is even to its own rounded end.
-            float distNorm = R / max(layerLen * mix(1.0, mix(0.45, 1.0, smoothstep(0.32, 0.60, lobe)), vacuum), 1.0);
+            // Lobes reach a little less far than each other: any more, and a dark gap splits the plume in two.
+            float distNorm = R / max(layerLen * mix(1.0, mix(0.82, 1.0, smoothstep(0.25, 0.70, lobe)), vacuum), 1.0);
             float expFade = exp(-pow(distNorm * mix(2.45, 2.15, vacuum), mix(1.75, 3.0, vacuum)));
             float endFade = pow(clamp(1.0 - distNorm / 0.96, 0.0, 1.0), mix(2.5, 1.0, vacuum));
-            float smoothStart = smoothstep(0.0, max(exitR * mix(0.14, 4.50, vacuum), 0.08), x);
+            float smoothStart = smoothstep(0.0, max(exitR * mix(0.14, 2.60, vacuum), 0.08), x);
 
             float canopy = (barrelShock * 0.72 + interior) * areaDilution * angular * expFade * endFade * smoothStart * (0.86 + 0.28 * wisp);
 
@@ -558,19 +568,6 @@ void SampleJetLayers(
             float chaos = 0.40 + 1.35 * (eddy * 0.45 + wisp * 0.30 + filament * 0.35);
 
             density = puffProfile * pow(dilution, 0.45) * axial * chaos;
-
-        } else if (kind == LayerKindStreaks) {
-
-            // Spare fuel squeezed out between the outer bells of a crowded cluster: it needs most of them lit, and burns through three colours on its way out.
-            float outward = clamp((r - exitR * 0.75) / max(radius - exitR * 0.75, 0.5), 0.0, 1.5);
-            float far = max(t, 0.65 * outward * smoothstep(0.0, 0.25, t)) - (lobe - 0.47) * 1.2 * t;
-            float streak = 0.5 + 0.5 * cos(angle * diamondCount + (lobe - 0.47) * 9.0);
-
-            color = mix(layer.innerColorIntensity.rgb, layer.outerColorExtinction.rgb, smoothstep(0.26, 0.50, far));
-            color = mix(color, layer.tailColorFalloff.rgb, smoothstep(0.50, 0.80, far + (eddy - 0.5) * 0.8));
-
-            streak = mix(streak * streak * streak * 1.8, 0.7 * streak + 0.3, smoothstep(0.15, 0.60, far));
-            density = exp(-pow((rn - 0.80) / 0.34, 2.0)) * streak * (0.25 + 1.5 * smoothstep(0.32, 0.62, lobe)) * pow(max(1.0 - far, 0.0), axialFalloff) * lipFade * smoothstep(12.0, 28.0, float(v.hullRange.z));
 
         } else {
 
@@ -651,13 +648,6 @@ void AddStruckLayers(PlumeVolume v, float field, float stagnation, float rn, ino
         weightedAlbedo += layer.albedoHollow.rgb * ext;
 
     }
-
-}
-
-// Noise carried outwards from an axis, its features growing with the distance as a spreading flow's do. `side` runs round the axis, `travel` out from it.
-vec4 SpreadingNoise(vec2 side, float travel, float across, float seed) {
-
-    return textureLod(cloudNoise, vec3(side + across * vec2(0.31, -0.23), travel + across * 0.17) + vec3(seed * 0.13, seed * 0.29, seed * 0.07), 0.0);
 
 }
 
@@ -820,8 +810,8 @@ void SampleHaze(PlumeVolume v, vec3 localPos, float r, float x, float time, out 
     float wide = v.shape.x;
     float width = v.originRadius.w + wide * (1.0 - exp(-0.65 * x / wide)) + 0.10 * x;
     float across = r / width;
-    vec4 streaks = textureLod(cloudNoise, vec3(localPos.xy / width * 0.30, x / wide * 0.08 - time * 0.12) + v.flow.z, 0.0);
-    vec4 fine = textureLod(cloudNoise, vec3(localPos.xy / width * 1.0, x / wide * 0.16 - time * 0.24) + v.flow.z * 1.7, 0.0);
+    vec4 streaks = textureLod(cloudNoise, vec3(localPos.xy / width * 0.30, x / wide * 0.08 - time * 0.012) + v.flow.z, 0.0);
+    vec4 fine = textureLod(cloudNoise, vec3(localPos.xy / width * 1.0, x / wide * 0.16 - time * 0.020) + v.flow.z * 1.7, 0.0);
     float edge = (across - 0.66 - (streaks.r - 0.5) * 0.6) / 0.30;
     float body = 0.45 * exp(-3.0 * across * across) + 0.45 * exp(-edge * edge);
     float along = x / v.axisLength.w;

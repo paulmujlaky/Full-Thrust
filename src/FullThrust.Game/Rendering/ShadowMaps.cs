@@ -23,10 +23,14 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     private readonly ImageViewEx _horizonView;
     private readonly VkFramebuffer _horizonFramebuffer;
 
+    // Draws over part of the horizon map and keeps the rest.
+    private readonly VkRenderPass _patchPass;
+
     private float4x4 _horizonViewProjection;
     private float _horizonTexel;
     private bool _horizonValid;
     private bool _horizonCleared;
+    private int _horizonPatch;
 
     private readonly ImageEx _image;
     private readonly ImageViewEx _arrayView;
@@ -90,6 +94,17 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
             Load = VkAttachmentLoadOp.Clear,
             Store = VkAttachmentStoreOp.Store,
             Initial = VkImageLayout.Undefined,
+            Subpass = VkImageLayout.DepthStencilAttachmentOptimal,
+            Final = VkImageLayout.ShaderReadOnlyOptimal,
+
+        });
+
+        _patchPass = RenderPasses.Create(device, null, new AttachmentDesc {
+
+            Format = Format,
+            Load = VkAttachmentLoadOp.Load,
+            Store = VkAttachmentStoreOp.Store,
+            Initial = VkImageLayout.ShaderReadOnlyOptimal,
             Subpass = VkImageLayout.DepthStencilAttachmentOptimal,
             Final = VkImageLayout.ShaderReadOnlyOptimal,
 
@@ -227,7 +242,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     public bool ShowCascades { get; set; }
 
-    // Cascades from this one on are drawn every other frame in turn and kept in between; the horizon map every eighth.
+    // Cascades from this one on are drawn every other frame in turn and kept in between.
     public int FirstCachedCascade { get; set; } = 2;
 
     // A kept map is drawn this much wider than its slice, so it still covers the slice after the camera has moved a little.
@@ -235,7 +250,10 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     public int CachedCascadePeriod { get; set; } = 2;
 
-    public int HorizonPeriod { get; set; } = 8;
+    // Patches along each side of the horizon map, one of which is redrawn every few frames: all at once they made one frame in eight late.
+    private const int HorizonPatches = 4;
+
+    public int HorizonPeriod { get; set; } = 3;
 
     public int DrawCount { get; private set; }
 
@@ -301,7 +319,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         var center = eye + new float3(body.X, body.Y, body.Z) + up * (body.W * cosine);
 
-        _horizonViewProjection = Place(HorizonIndex, center, need, radius, light, HorizonResolution, HorizonPeriod, _anchor);
+        _horizonViewProjection = Place(HorizonIndex, center, need, radius, light, HorizonResolution, int.MaxValue, _anchor);
         _horizonTexel = 2 * _cached[HorizonIndex].Radius / HorizonResolution;
 
     }
@@ -334,7 +352,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         ref var map = ref _cached[index];
 
-        var due = period <= 1 || (_frame + index) % period == 0;
+        var due = (_frame + index) % period == 0;
         var same = map.Valid && float3.Cross(map.Light, light).Length() < 8e-4f && MathF.Abs(map.Radius - radius) <= radius * 1e-3f;
         var covered = (center - map.Center).Length() <= map.Radius - need;
 
@@ -530,34 +548,52 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
         }
 
         // Cleared once while unused, so its layout stays valid for the shaders that bind it.
-        var drawHorizon = _horizonValid && _render[HorizonIndex];
+        var whole = _horizonValid && _render[HorizonIndex];
+        var patch = _horizonValid && !whole && _frame % HorizonPeriod == 0;
 
-        if (!drawHorizon && (_horizonValid || _horizonCleared)) {
+        if (!whole && !patch && (_horizonValid || _horizonCleared)) {
 
             return;
 
         }
 
-        _horizonCleared = !drawHorizon;
-        _cached[HorizonIndex].Valid = drawHorizon;
+        _horizonCleared = !_horizonValid;
+        _cached[HorizonIndex].Valid = _horizonValid;
+
+        var area = new VkRect2D(new VkExtent2D { Width = HorizonResolution, Height = HorizonResolution });
+        var seen = _horizonViewProjection;
+
+        if (patch) {
+
+            const int Size = HorizonResolution / HorizonPatches;
+
+            var x = _horizonPatch % HorizonPatches;
+            var y = _horizonPatch / HorizonPatches;
+
+            _horizonPatch = (_horizonPatch + 1) % (HorizonPatches * HorizonPatches);
+
+            area = new VkRect2D { Offset = new VkOffset2D { X = x * Size, Y = y * Size }, Extent = new VkExtent2D { Width = Size, Height = Size } };
+            seen = _horizonViewProjection * float4x4.CreateScale(new float3(HorizonPatches, HorizonPatches, 1)) * float4x4.CreateTranslation(new float3(HorizonPatches - 1 - 2 * x, HorizonPatches - 1 - 2 * y, 0));
+
+        }
 
         cmd.BeginRenderPass(new VkRenderPassBeginInfo {
 
-            RenderPass = RenderPass,
+            RenderPass = patch ? _patchPass : RenderPass,
             Framebuffer = _horizonFramebuffer,
-            RenderArea = new VkRect2D(new VkExtent2D { Width = HorizonResolution, Height = HorizonResolution }),
+            RenderArea = area,
             ClearValueCount = 1,
             ClearValues = &clear,
 
         }, VkSubpassContents.Inline);
 
-        if (drawHorizon) {
+        if (_horizonValid) {
 
             cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = HorizonResolution, Height = HorizonResolution, MinDepth = 0, MaxDepth = 1 }]);
-            cmd.SetScissor(0, [new VkRect2D(new VkExtent2D { Width = HorizonResolution, Height = HorizonResolution })]);
+            cmd.SetScissor(0, [area]);
             cmd.SetDepthBias(-ConstantBias, 0.0f, -SlopeBias);
 
-            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Horizon, HorizonIndex, Frustum.FromMatrix(_horizonViewProjection, includeNear: false), ViewDetail.ForTexel(_horizonTexel));
+            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Horizon, HorizonIndex, Frustum.FromMatrix(seen, includeNear: false), ViewDetail.ForTexel(_horizonTexel));
 
             foreach (var caster in _casters) {
 
@@ -593,6 +629,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
         _horizonImage.Dispose();
 
         _device.DestroyRenderPass(RenderPass, null);
+        _device.DestroyRenderPass(_patchPass, null);
         _arrayView.Dispose();
         _image.Dispose();
 
