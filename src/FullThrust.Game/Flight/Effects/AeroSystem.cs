@@ -62,7 +62,7 @@ public sealed class AeroSystem {
     private const double SeaLevelDensity = 1.225;
     private const double ThinnestAir = 0.015;
 
-    // Metres across half a droplet where a gram of water condenses in a cubic metre: they come in like numbers, so less water makes them smaller. Then the smallest that still scatter, and the densest their cloud is drawn.
+    // Radius in metres at a gram of water a cubic metre, less where there is less; the smallest that scatters; the densest cloud drawn.
     private const double DropletRadius = 0.9e-6;
     private const double SmallestDroplet = 0.22e-6;
     private const double DensestCloud = 0.9;
