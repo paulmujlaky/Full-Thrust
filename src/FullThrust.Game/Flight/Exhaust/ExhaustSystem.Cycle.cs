@@ -112,7 +112,7 @@ public sealed partial class ExhaustSystem {
 
         if (state.Cause == CutCause.Failed) {
 
-            return 0.4 * Math.Clamp(state.Clock - 0.8, 0, 1) * Math.Exp(-state.Clock / LeakSeconds * 2.5) * Math.Clamp((LeakSeconds - state.Clock) / 10, 0, 1);
+            return 0.7 * Math.Clamp(state.Clock - 0.8, 0, 1) * Math.Exp(-state.Clock / LeakSeconds * 2.5) * Math.Clamp((LeakSeconds - state.Clock) / 10, 0, 1);
 
         }
 
@@ -143,7 +143,7 @@ public sealed partial class ExhaustSystem {
             // Thin, and drawn out by the air it is left in.
             var wind = -vessel.Environment.AirVelocity * Math.Min(vessel.Environment.Air.Density * 4, 1) + axis * 60;
 
-            AddJet(new GasJet(exit, wind, (float)data.ExitDiameter * 0.16f) { Length = 55, Spread = 0.05f, Strength = strength, Seed = seed });
+            AddJet(new GasJet(exit, wind, (float)data.ExitDiameter * 0.22f) { Length = 70, Spread = 0.05f, Strength = strength, Seed = seed });
 
             return;
 
