@@ -44,11 +44,11 @@ public sealed partial class PuffSystem {
                     Add(FromPort(vessel, port, port.Kind == PortKind.Steer ? 58 : 24, 0.16) with {
 
                         Radius = (float)(port.Radius * 2.5),
-                        Growth = (float)Range(3.5, 6),
+                        Growth = (float)Range(3, 5),
                         Drag = 3.4f,
                         Weight = 0.1f,
-                        Life = (float)Range(0.45, 0.9),
-                        Opacity = (float)(Range(0.24, 0.38) * thickness),
+                        Life = (float)Range(0.16, 0.34),
+                        Opacity = (float)(Range(0.1, 0.17) * thickness),
                         Albedo = Steam,
 
                     });

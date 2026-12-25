@@ -647,7 +647,7 @@ public sealed partial class PuffSystem {
 
         var age = puff.Age / puff.Life;
 
-        return puff.Solid ? Math.Min((1 - age) * 5, 1) : Math.Min(puff.Age / 0.25f, 1) * (1 - age) * (puff.Vessel is null ? 1 + age : 1 - age * 0.5f);
+        return puff.Solid ? Math.Min((1 - age) * 5, 1) : Math.Min(puff.Age / (puff.Vented ? 0.02f : 0.25f), 1) * (1 - age) * (puff.Vessel is null ? 1 + age : 1 - age * 0.5f);
 
     }
 
