@@ -6,14 +6,21 @@ using FullThrust.Game.Rendering.Ui;
 
 namespace FullThrust.Game.Hud;
 
-// The hangar's page for an engine: what it burns, how it is fed, and the sizes that settle the rest.
+// The hangar's page for an engine: its nozzle to pull into shape, what it burns, and how hard it is driven.
 public sealed partial class FlightHud {
 
     // Of the nozzle's drawing: its middle, the top of the chamber, and the most it may take up.
-    private const double NozzleX = 250;
-    private const double NozzleY = 200;
-    private const double NozzleHeight = 420;
+    private const double NozzleX = 230;
+    private const double NozzleY = 180;
+    private const double NozzleHeight = 440;
     private const double NozzleWidth = 300;
+
+    // How far under the top of the chamber its throat is, by the throat's width.
+    private const double NeckShare = 2.4;
+
+    // Exit area over throat area.
+    private const double LeastExpansion = 6;
+    private const double MostExpansion = 200;
 
     // Whose engine it is: the stage's place, -1 for the side boosters, and which of its kinds.
     private int _engineStage;
@@ -43,15 +50,16 @@ public sealed partial class FlightHud {
 
         }
 
-        _inRows = true;
-        BeginRows(PageX, 170);
+        _inside = true;
+        BeginItems();
+        DrawNozzle(engine, standard);
 
         var mixtures = library.Mixtures;
         var mixture = library.Mixture(engine.Mixture);
         var cycles = library.Cycles.FindAll(c => c.Runs(engine.Mixture));
         var cycle = library.Cycle(engine.Cycle);
 
-        if (Choose("Fuel", [.. mixtures.Select(m => m.Name)], mixtures.IndexOf(mixture)) is { } fuel) {
+        if (Tabs(PageX, 190, [.. mixtures.Select(m => m.Name)], mixtures.IndexOf(mixture)) is { } fuel) {
 
             var next = mixtures[fuel];
 
@@ -60,49 +68,36 @@ public sealed partial class FlightHud {
 
         }
 
-        if (Slide("Mixture", engine.MixtureRatio, mixture.LeastRatio, mixture.MostRatio, 0.05, "", "0.00") is { } ratio) {
+        if (Split(PageX, 222, 320, mixture.Oxidizer, mixture.Fuel, engine.MixtureRatio, new Limits(mixture.LeastRatio, mixture.MostRatio, 0.05)) is { } ratio) {
 
             Redesign(e => e with { MixtureRatio = ratio });
 
         }
 
-        if (Choose("Pumps", [.. cycles.Select(c => c.Name)], cycles.IndexOf(cycle)) is { } pumps) {
+        if (Tabs(PageX, 330, [.. cycles.Select(c => c.Name)], cycles.IndexOf(cycle)) is { } pumps) {
 
             Redesign(e => Within(e with { Cycle = cycles[pumps].Id }, library));
 
         }
 
-        if (Slide("Pressure", engine.ChamberPressure / 1e5, 20, cycle.MaxPressure / 1e5, 1, "bar") is { } pressure) {
+        if (Dial(PageX + DialRadius, 430, "Pressure", engine.ChamberPressure / 1e5, new Limits(20, cycle.MaxPressure / 1e5, 1), "bar") is { } pressure) {
 
             Redesign(e => e with { ChamberPressure = pressure * 1e5 });
 
         }
 
-        if (Slide("Throat", engine.Throat * 1000, 60, 600, 5, "mm") is { } throat) {
-
-            Redesign(e => e with { Throat = throat / 1000 });
-
-        }
-
-        if (Slide("Nozzle", engine.Expansion, 6, 200, 1, ": 1", engine.Expansion < 100 ? "0.#" : "N0", ratio: true) is { } expansion) {
-
-            Redesign(e => e with { Expansion = expansion });
-
-        }
-
-        if (Slide("Least throttle", engine.MinThrottle * 100, 10, 100, 5, "%") is { } throttle) {
+        if (Dial(PageX + DialRadius + 130, 430, "Least throttle", engine.MinThrottle * 100, new Limits(10, 100, 5), "%") is { } throttle) {
 
             Redesign(e => e with { MinThrottle = throttle / 100 });
 
         }
 
-        if (Slide("Swivel", engine.GimbalDeg, 0, 20, 0.5, "°", "0.#", zero: "Fixed") is { } swivel) {
+        if (Dial(PageX + DialRadius + 260, 430, "Swivel", engine.GimbalDeg, new Limits(0, 20, 0.5), "°", "0.#", zero: "Fixed") is { } swivel) {
 
             Redesign(e => e with { GimbalDeg = swivel });
 
         }
 
-        DrawNozzle(engine, standard);
         DrawEngineFigures(engine);
         DrawProblems();
 
@@ -140,7 +135,6 @@ public sealed partial class FlightHud {
         } else if (Answered(rename + 1, GlfwKey.Escape, PromptLine)) {
 
             Turn(HangarPage.Vehicle);
-            _inRows = true;
 
         }
 
@@ -220,18 +214,20 @@ public sealed partial class FlightHud {
 
         Nozzle(engine.Throat, now.ExitDiameter, now.Length, scale, UiColor.White, 1.6);
 
-        // Its width under it.
-        var foot = NozzleY + now.Length * scale + 20;
-        var half = now.ExitDiameter * scale / 2;
+        var least = Math.Sqrt(LeastExpansion);
+        var most = Math.Sqrt(MostExpansion);
 
-        _ui.Line(NozzleX - half, foot, NozzleX + half, foot, 1.1, UiColor.White.Fade(0.5));
-        _ui.Line(NozzleX - half, foot - 5, NozzleX - half, foot + 5, 1.1, UiColor.White.Fade(0.5));
-        _ui.Line(NozzleX + half, foot - 5, NozzleX + half, foot + 5, 1.1, UiColor.White.Fade(0.5));
+        if (Width(NozzleX, NozzleY + engine.Throat * NeckShare * scale, engine.Throat * scale / 2, engine.Throat, new Limits(0.06, 0.6, 0.005), $"{engine.Throat * 1000:N0} mm", beside: 96) is { } throat) {
 
-        Span<char> text = stackalloc char[16];
+            Redesign(e => e with { Throat = throat });
 
-        text.TryWrite(CultureInfo.InvariantCulture, $"{now.ExitDiameter:N2} m", out var length);
-        _ui.Text(NozzleX, foot + 24, 16, text[..length], UiColor.White.Fade(0.75), UiAlign.Middle);
+        }
+
+        if (Width(NozzleX, NozzleY + now.Length * scale + 22, now.ExitDiameter * scale / 2, now.ExitDiameter, new Limits(engine.Throat * least, engine.Throat * most, 0.01), string.Create(CultureInfo.InvariantCulture, $"{now.ExitDiameter:N2} m")) is { } exit) {
+
+            Redesign(e => e with { Expansion = Math.Clamp(exit * exit / (e.Throat * e.Throat), LeastExpansion, MostExpansion) });
+
+        }
 
     }
 
@@ -239,7 +235,7 @@ public sealed partial class FlightHud {
 
         const int Steps = 18;
 
-        var neck = throat * 2.4;
+        var neck = throat * NeckShare;
         var count = 0;
 
         void Add(double half, double down) => _points[count++] = new float2((float)half, (float)down);

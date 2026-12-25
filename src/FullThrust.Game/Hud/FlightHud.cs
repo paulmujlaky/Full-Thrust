@@ -29,9 +29,11 @@ public sealed partial class FlightHud {
     // Pixels to a metre from which a drawing has room for its finer lines.
     private const double DetailScale = 2;
 
-    private const double RosetteScale = 8.8;
-    private const double RosetteRadius = 42;
-    private const double ArcRadius = 53;
+    // The engines from below fill the throttle's arc, whatever the vehicle, but no nozzle grows past its share; three boosters abreast get more room.
+    private const double RosetteRadius = 43;
+    private const double RosetteNozzle = 21;
+    private const double ArcGap = 11;
+    private const double Abreast = 1.3;
 
     // Height over the ground under which a returning stage is flown in metres.
     private const double CloseHeight = 1500;
@@ -48,8 +50,9 @@ public sealed partial class FlightHud {
 
     private double _time;
 
-    // The engines shown at the right, with whose and which stages' they are.
+    // The engines shown at the right and how wide each is drawn in metres, with whose and which stages' they are.
     private int[] _burning = [];
+    private double[] _nozzles = [];
     private long _burningOf;
     private VehicleDefinition? _burningVehicle;
 
@@ -306,30 +309,25 @@ public sealed partial class FlightHud {
 
         }
 
-        var x = _ui.Width - 100;
-        var y = 801.0;
         var vehicle = vessel.Vehicle;
         var engines = Burning(vessel, stage);
-        var reach = 0.1;
-        var lit = 0.0;
-
-        foreach (var e in engines) {
-
-            reach = Math.Max(reach, Math.Sqrt(vehicle.Engines[e].Position.X * vehicle.Engines[e].Position.X + vehicle.Engines[e].Position.Z * vehicle.Engines[e].Position.Z));
-
-        }
-
-        var scale = Math.Min(RosetteScale, RosetteRadius / reach);
 
         // Seen from below: boosters at the sides stay there, and one stage alone is turned a quarter so that its belly is on top.
         var flat = vehicle.Stages[0].Side;
+        var rosette = Array.Exists(engines, e => vehicle.Engines[e].Stage != stage) ? RosetteRadius * Abreast : RosetteRadius;
+        var arc = rosette + ArcGap;
+        var x = _ui.Width - 47 - arc;
+        var y = 801.0;
+        var lit = 0.0;
+        var (center, scale) = Rosette(vehicle, engines, rosette, RosetteNozzle);
 
-        foreach (var e in engines) {
+        for (var i = 0; i < engines.Length; i++) {
 
-            var position = vehicle.Engines[e].Position;
+            var e = engines[i];
+            var position = vehicle.Engines[e].Position - center;
             var (across, down) = flat ? (position.X, position.Z) : (position.Z, -position.X);
             var state = vessel.Engines[e];
-            var radius = Math.Min(vehicle.Engines[e].Engine.Data.ExitDiameter * 0.5, Spacing(vehicle, engines, e) * 0.38) * scale;
+            var radius = _nozzles[i] * scale;
             var level = state.Failed ? 0 : Math.Clamp(state.Level, 0, 1);
 
             _ui.Ring(x + across * scale, y + down * scale, radius, 1.2, UiColor.White.Fade(0.5 + 0.5 * level));
@@ -349,15 +347,15 @@ public sealed partial class FlightHud {
 
         }
 
-        Arc(x, y, ArcRadius, 135, 405, 2.4, UiColor.White.Fade(0.25));
-        Arc(x, y, ArcRadius, 135, 135 + 270 * vessel.Controls.Throttle, 2.4, UiColor.White.Fade(lit > 0 ? 1 : 0.5));
+        Arc(x, y, arc, 135, 405, 2.4, UiColor.White.Fade(0.25));
+        Arc(x, y, arc, 135, 135 + 270 * vessel.Controls.Throttle, 2.4, UiColor.White.Fade(lit > 0 ? 1 : 0.5));
 
         // What the assist would set.
         if (!vessel.Guide.Engaged && vessel.Situation == VesselSituation.Flying && vessel.Guide.Throttle > 0) {
 
             var mark = (135 + 270 * vessel.Guide.Throttle) * Math.PI / 180;
 
-            _ui.Line(x + Math.Cos(mark) * (ArcRadius - 4), y + Math.Sin(mark) * (ArcRadius - 4), x + Math.Cos(mark) * (ArcRadius + 4), y + Math.Sin(mark) * (ArcRadius + 4), 2.4, UiColor.Accent);
+            _ui.Line(x + Math.Cos(mark) * (arc - 4), y + Math.Sin(mark) * (arc - 4), x + Math.Cos(mark) * (arc + 4), y + Math.Sin(mark) * (arc + 4), 2.4, UiColor.Accent);
 
         }
 
@@ -379,9 +377,44 @@ public sealed partial class FlightHud {
             (_burningOf, _burningVehicle) = (key, vessel.Vehicle);
             _burning = [.. vessel.Vehicle.Stages.Where(s => (key >> s.Index & 1) != 0).SelectMany(s => s.Engines)];
 
+            // All of a kind alike, and none into its neighbour.
+            _nozzles = [.. _burning.Select(e => Math.Min(vessel.Vehicle.Engines[e].Engine.Data.ExitDiameter * 0.5, _burning.Where(o => vessel.Vehicle.Engines[o].Engine == vessel.Vehicle.Engines[e].Engine).Min(o => Spacing(vessel.Vehicle, _burning, o)) * 0.38))];
+
         }
 
         return _burning;
+
+    }
+
+    // The middle of a few engines, and the pixels to a metre at which all of them fit a radius.
+    private static (double3 Center, double Scale) Rosette(VehicleDefinition vehicle, int[] engines, double radius, double nozzle) {
+
+        var least = new double3(double.MaxValue, 0, double.MaxValue);
+        var most = -least;
+        var widest = 0.1;
+
+        foreach (var e in engines) {
+
+            var position = vehicle.Engines[e].Position;
+
+            least = new double3(Math.Min(least.X, position.X), 0, Math.Min(least.Z, position.Z));
+            most = new double3(Math.Max(most.X, position.X), 0, Math.Max(most.Z, position.Z));
+            widest = Math.Max(widest, vehicle.Engines[e].Engine.Data.ExitDiameter / 2);
+
+        }
+
+        var center = (least + most) * 0.5;
+        var reach = widest;
+
+        foreach (var e in engines) {
+
+            var off = vehicle.Engines[e].Position - center;
+
+            reach = Math.Max(reach, Math.Sqrt(off.X * off.X + off.Z * off.Z) + vehicle.Engines[e].Engine.Data.ExitDiameter / 2);
+
+        }
+
+        return (center, Math.Min(radius / reach, nozzle / widest));
 
     }
 

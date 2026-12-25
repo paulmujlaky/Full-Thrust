@@ -27,6 +27,7 @@ public sealed class Hangar {
     private readonly CelestialSystem _system;
     private readonly GameSettings _settings;
     private readonly PlanCache _plans;
+    private readonly Dictionary<string, VehicleDefinition?> _sketches = [];
 
     private Dressing? _dressing;
     private Rehearsing? _rehearsing;
@@ -43,23 +44,22 @@ public sealed class Hangar {
         Catalog = DesignCatalog.Load(Path.Combine(data, "designs"), Path.Combine(GameSettings.Folder, "designs"));
         _plans = new PlanCache(Path.Combine(GameSettings.Folder, "plans"), Library, [.. Directory.GetFiles(designs, "*.json", SearchOption.AllDirectories), systemFile]);
 
-        Vehicle = Catalog.Vehicle(settings.Vehicle) ?? Catalog.Vehicles[0];
-        Mission = Catalog.Mission(settings.Mission) ?? Usual(Vehicle);
+        // Designs from an older game may not hold together any more.
+        foreach (var mission in Catalog.Missions.Where(m => !Holds(Catalog.Vehicles[0], m)).ToList()) {
 
-        // A design from an older game may not hold together any more.
-        try {
-
-            Reckon();
-
-        } catch (Exception error) when (error is InvalidDataException or KeyNotFoundException) {
-
-            Log.Info($"{Vehicle.Name} cannot be put together: {error.Message}");
-
-            Vehicle = Catalog.Vehicles[0];
-            Mission = Usual(Vehicle);
-            Reckon();
+            Catalog.Forget(mission.Id);
 
         }
+
+        foreach (var vehicle in Catalog.Vehicles.Where(v => !Holds(v, Usual(v))).ToList()) {
+
+            Catalog.Forget(vehicle.Id);
+
+        }
+
+        Vehicle = Catalog.Vehicle(settings.Vehicle) ?? Catalog.Vehicles[0];
+        Mission = Catalog.Mission(settings.Mission) ?? Usual(Vehicle);
+        Reckon();
 
     }
 
@@ -178,12 +178,52 @@ public sealed class Hangar {
 
     }
 
+    // A vehicle of the catalog to draw beside the others, or null if it cannot be put together.
+    public VehicleDefinition? Sketch(VehicleDesign vehicle) {
+
+        if (ReferenceEquals(vehicle, Vehicle)) {
+
+            return Drawn;
+
+        }
+
+        if (!_sketches.TryGetValue(vehicle.Id, out var sketch)) {
+
+            _sketches[vehicle.Id] = sketch = Build(VehicleCompiler.Compile(vehicle, Usual(vehicle), Library));
+
+        }
+
+        return sketch;
+
+    }
+
+    // Whether everything a design names is still there; what else is wrong with it the player can put right.
+    private bool Holds(VehicleDesign vehicle, MissionDesign mission) {
+
+        try {
+
+            MissionOutline.Read(vehicle, mission, Library);
+            VehicleCompiler.Compile(vehicle, mission, Library);
+
+            return true;
+
+        } catch (Exception error) when (error is InvalidDataException or KeyNotFoundException or InvalidOperationException or ArgumentException) {
+
+            Log.Info($"{vehicle.Name} on {mission.Name} cannot be put together: {error.Message}");
+
+            return false;
+
+        }
+
+    }
+
     private void Reckon() {
 
+        _sketches.Remove(Vehicle.Id);
         Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
         Lines = MissionOutline.Read(Vehicle, Mission, Library);
         Missions = [.. Catalog.Missions.Where(m => m.Id == Mission.Id || MissionChoices.Suits(Vehicle, m, Library))];
-        Drawn = Build();
+        Drawn = Build(Made);
         Figures = Drawn is { } vehicle ? VehicleFigures.Of(vehicle) : null;
 
     }
@@ -258,12 +298,12 @@ public sealed class Hangar {
 
     }
 
-    // The vehicle as designed, or null while it cannot be put together.
-    public VehicleDefinition? Build() {
+    // A vehicle as designed, or null while it cannot be put together.
+    private static VehicleDefinition? Build(CompiledVehicle made) {
 
         try {
 
-            return VehicleDefinition.Build(Made.Data);
+            return VehicleDefinition.Build(made.Data);
 
         } catch (InvalidDataException) {
 

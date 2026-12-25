@@ -18,6 +18,13 @@ float RoundedBox(vec2 p, vec2 halfSize, float radius) {
 
 }
 
+// Interleaved gradient noise about zero, off the pattern the picture below is dithered with.
+float Dither(vec2 pixel) {
+
+    return fract(52.9829189 * fract(dot(pixel + vec2(31.0, 17.0), vec2(0.06711056, 0.00583715)))) - 0.5;
+
+}
+
 void main() {
 
     float cover = 1.0;
@@ -38,6 +45,15 @@ void main() {
 
     }
 
-    outColor = vec4(vColor.rgb, vColor.a * cover);
+    float alpha = vColor.a * cover;
+
+    // A shade over the picture would show its 8-bit steps: about one of them of noise, none where it is clear or solid.
+    if (vKind < 0.5) {
+
+        alpha += Dither(gl_FragCoord.xy) * 0.02 * (1.0 - alpha) * smoothstep(0.0, 0.03, alpha);
+
+    }
+
+    outColor = vec4(vColor.rgb, alpha);
 
 }

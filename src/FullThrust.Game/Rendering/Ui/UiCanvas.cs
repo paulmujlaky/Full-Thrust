@@ -87,6 +87,8 @@ public sealed class UiCanvas {
 
     private const float SharpestMitre = 0.35f;
 
+    private const int ShadeSteps = 24;
+
     private const float Solid = 0;
     private const float Stroked = 1;
     private const float Box = 2;
@@ -289,20 +291,31 @@ public sealed class UiCanvas {
 
     }
 
-    // From nothing at the top to the colour at the bottom, or from the colour at the left to nothing at the right.
+    // From nothing at the top to the colour at the bottom, or from the colour at the left to nothing at the right, without a kink where it starts or ends.
     public void Shade(double x, double y, double width, double height, UiColor color, bool across = false) {
 
-        var a = new float2((float)x, (float)y) * _scale;
-        var b = a + new float2((float)width, (float)height) * _scale;
-        var full = color.Blended;
-        var none = new float4(full.X, full.Y, full.Z, 0);
+        var before = color.Fade(across ? 1 : 0).Blended;
 
-        Add(a, default, default, across ? full : none, Solid);
-        Add(new float2(b.X, a.Y), default, default, none, Solid);
-        Add(b, default, default, across ? none : full, Solid);
-        Add(a, default, default, across ? full : none, Solid);
-        Add(b, default, default, across ? none : full, Solid);
-        Add(new float2(a.X, b.Y), default, default, full, Solid);
+        for (var i = 1; i <= ShadeSteps; i++) {
+
+            var (from, to) = ((i - 1.0) / ShadeSteps, i / (double)ShadeSteps);
+
+            // The foot of the one down the screen is at its edge, where nobody sees it end.
+            var eased = across ? to * to * to * (to * (to * 6 - 15) + 10) : to * to * (2 - to);
+            var after = color.Fade(across ? 1 - eased : eased).Blended;
+            var a = new float2((float)(across ? x + width * from : x), (float)(across ? y : y + height * from)) * _scale;
+            var b = new float2((float)(across ? x + width * to : x + width), (float)(across ? y + height : y + height * to)) * _scale;
+
+            Add(a, default, default, before, Solid);
+            Add(new float2(b.X, a.Y), default, default, across ? after : before, Solid);
+            Add(b, default, default, after, Solid);
+            Add(a, default, default, before, Solid);
+            Add(b, default, default, after, Solid);
+            Add(new float2(a.X, b.Y), default, default, across ? before : after, Solid);
+
+            before = after;
+
+        }
 
     }
 
