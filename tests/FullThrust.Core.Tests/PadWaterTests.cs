@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using FullThrust.Core.Flight;
 
 namespace FullThrust.Core.Tests;
@@ -33,6 +34,29 @@ public class PadWaterTests {
 
         Assert.Equal(1, pad.Flow(), 6);
         Assert.All(simulation.Vessels[0].Engines, e => Assert.Equal(0, e.Level));
+
+    }
+
+    [Fact]
+    public void WaterStopsThoughTheLastVesselIsLost() {
+
+        var simulation = MissionTests.Launch();
+        var pad = simulation.Pads[0];
+
+        MissionTests.Fly(simulation, 24, () => false);
+
+        var vessel = simulation.Vessels[0];
+
+        vessel.Position -= double3.Normalize(vessel.Position - TestData.EarthMoon().StateAt(pad.Body, simulation.Time).Position) * 5_000;
+        vessel.StateDirty = true;
+        MissionTests.Fly(simulation, 25, () => false);
+
+        Assert.Empty(simulation.Vessels);
+        Assert.True(pad.Flow() > 0.5);
+
+        MissionTests.Fly(simulation, 85, () => false);
+
+        Assert.InRange(pad.Flow(), 0, 0.01);
 
     }
 

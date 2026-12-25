@@ -266,7 +266,7 @@ public sealed partial class FlightSimulation {
         vessel.FateTime = time;
         vessel.Controls.Throttle = 0;
         vessel.Controls.Input = double3.Zero;
-        vessel.Pending.Clear();
+        FinishPad(vessel);
         vessel.Venting = false;
         Array.Fill(vessel.StageLit, false);
         Record(vessel, fate, reason, time);
@@ -287,8 +287,26 @@ public sealed partial class FlightSimulation {
         // A fireball's width grows with the cube root of what burns.
         _bursts.Add(new Burst(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time), vessel.Environment.AirVelocity, (vessel.IsDebris ? 2 : 12) + 2.2 * Math.Cbrt(fuel), time));
         vessel.Fate = VesselFate.Lost;
+        FinishPad(vessel);
         Record(vessel, VesselFate.Lost, reason, time);
         Remove(vessel);
+
+    }
+
+    // A vessel whose flight is over takes its plans with it, but its pad still does what they had left for it, or water would run on for good.
+    private void FinishPad(Vessel vessel) {
+
+        foreach (var (_, action) in vessel.Pending.OrderBy(p => p.Time)) {
+
+            if (action.Do == "pad") {
+
+                Run(vessel, action);
+
+            }
+
+        }
+
+        vessel.Pending.Clear();
 
     }
 

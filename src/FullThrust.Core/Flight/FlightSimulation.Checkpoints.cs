@@ -19,6 +19,8 @@ public sealed class Checkpoint {
 
     public required bool ArmsWorked { get; init; }
 
+    public required Dictionary<int, double> WaterUntil { get; init; }
+
 }
 
 public sealed partial class FlightSimulation {
@@ -63,6 +65,7 @@ public sealed partial class FlightSimulation {
             Records = [.. _records],
             Luck = Failures.State,
             ArmsWorked = _armsWorked,
+            WaterUntil = new(_waterUntil),
 
         });
 
@@ -75,6 +78,7 @@ public sealed partial class FlightSimulation {
         _checkpoints.Clear();
         _checkpointsDue.Clear();
         _bursts.Clear();
+        _waterUntil.Clear();
         _armsWorked = false;
 
     }
@@ -110,6 +114,14 @@ public sealed partial class FlightSimulation {
         for (var i = 0; i < _pads.Count; i++) {
 
             _pads[i].Restore(checkpoint.Pads[i]);
+
+        }
+
+        _waterUntil.Clear();
+
+        foreach (var (pad, until) in checkpoint.WaterUntil) {
+
+            _waterUntil[pad] = until;
 
         }
 

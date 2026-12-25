@@ -199,6 +199,14 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         if (focus is null) {
 
+            // The pads finish what the last vessel left them doing.
+            foreach (var pad in _pads) {
+
+                pad.Update(deltaTime);
+
+            }
+
+            Recover(time, deltaTime);
             Time = time;
 
             return;
