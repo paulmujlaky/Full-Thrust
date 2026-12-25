@@ -77,6 +77,53 @@ if (args.Length >= 1 && args[0] == "pad-b") {
 
 }
 
+if (args.Length >= 1 && args[0] == "falcon") {
+
+    // Converts the Falcon kit from Tundra Exploration unpacked in external/tundra (https://spacedock.info/mod/223).
+    TundraFalcon.Build(Path.Combine(repository, "external", "tundra", "GameData", "TundraExploration", "Parts", "Ghidorah9"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "recovery") {
+
+    // Converts legs and grid fins from Kerbal Reusability Expansion unpacked in external/kre (https://github.com/EmbersArc/KerbalReusabilityExpansion).
+    RecoveryGear.Build(Path.Combine(repository, "external", "kre", "KerbalReusabilityExpansion"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "falcon-pads") {
+
+    // Falcon's launch stands, drone ship and landing zones, each from its own mod under external/; those not there are left out.
+    var parts = Path.Combine(repository, "external");
+
+    foreach (var (folder, convert) in new (string, Action<string, string>)[] {
+
+        (Path.Combine(parts, "tundra", "GameData", "TundraExploration", "Parts", "FALCON_CLAMP"), FalconPads.Stands),
+        (Path.Combine(parts, "kk", "GameData", "Launchers Pack", "Rockets", "SpaceX_ASDS"), FalconPads.DroneShip),
+        (Path.Combine(parts, "landing-zones", "GameData", "Fossil Industries", "SpaceX Landing Pads"), FalconPads.LandingZones),
+
+    }) {
+
+        if (Directory.Exists(folder)) {
+
+            convert(folder, modelsRoot);
+
+        } else {
+
+            Console.WriteLine($"{folder} is missing.");
+
+        }
+
+    }
+
+    return;
+
+}
+
 if (args.Length >= 2 && args[0] == "inspect") {
 
     Inspect(args[1]);

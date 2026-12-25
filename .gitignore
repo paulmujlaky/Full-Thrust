@@ -23,3 +23,6 @@ external/
 
 # Pad B models converted from F3's GSE, all rights reserved (ModelGen pad-b)
 data/models/site/pad-b/
+data/models/kits/falcon/
+data/models/site/falcon/
+data/models/site/drone-ship/

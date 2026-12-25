@@ -368,7 +368,7 @@ public sealed class MuFile {
 
         if (Version < 4) {
 
-            throw new InvalidDataException("Only version 4+ .mu materials are supported.");
+            return ReadNumberedMaterial(r);
 
         }
 
@@ -396,6 +396,74 @@ public sealed class MuFile {
                     throw new InvalidDataException($"Unknown material property type in '{material.Name}'.");
 
             }
+
+        }
+
+        return material;
+
+    }
+
+    // Before version 4 a material named one of KSP's own shaders by number, and each shader's fields came in a set order.
+    private static MuMaterial ReadNumberedMaterial(BinaryReader r) {
+
+        var material = new MuMaterial { Name = r.ReadString() };
+        var shader = r.ReadInt32();
+
+        void Texture(string name) => material.Textures[name] = new MuTextureSlot(r.ReadInt32(), new float2(r.ReadSingle(), r.ReadSingle()), new float2(r.ReadSingle(), r.ReadSingle()));
+        void Color(string name) => material.Colors[name] = new float4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+        void Float(string name) => material.Floats[name] = r.ReadSingle();
+
+        void Shine() {
+
+            Color("_SpecColor");
+            Float("_Shininess");
+
+        }
+
+        void Glow() {
+
+            Texture("_Emissive");
+            Color("_EmissiveColor");
+
+        }
+
+        material.Shader = shader switch { 8 or 9 => "KSP/Alpha/Cutoff", 10 or 11 => "KSP/Alpha/Translucent", 12 => "KSP/Alpha/Unlit Transparent", 13 => "KSP/Unlit", _ => "KSP/Diffuse" };
+
+        Texture("_MainTex");
+
+        if (shader is 3 or 4 or 7 or 9) {
+
+            Texture("_BumpMap");
+
+        }
+
+        if (shader is 11) {
+
+            Float("_Gloss");
+
+        }
+
+        if (shader is 2 or 4 or 6 or 7 or 11) {
+
+            Shine();
+
+        }
+
+        if (shader is 5 or 6 or 7) {
+
+            Glow();
+
+        }
+
+        if (shader is 8 or 9) {
+
+            Float("_Cutoff");
+
+        }
+
+        if (shader is 12 or 13) {
+
+            Color("_Color");
 
         }
 
