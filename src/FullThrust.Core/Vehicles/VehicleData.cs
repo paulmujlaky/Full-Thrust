@@ -83,10 +83,7 @@ public sealed class EngineData {
     // Oxidizer to fuel by mass.
     public double MixtureRatio { get; set; } = 1;
 
-    // Seconds from ignition to full thrust and from cutoff to none.
-    public double SpoolUp { get; set; } = 1.5;
-
-    public double SpoolDown { get; set; } = 0.5;
+    public EngineCycleData Cycle { get; set; } = new();
 
     // 0 for unlimited.
     public int Ignitions { get; set; }
@@ -99,6 +96,75 @@ public sealed class EngineData {
 
     // An exhaust profile from data/effects/exhaust.json.
     public string Exhaust { get; set; } = "";
+
+}
+
+// How an engine comes up to full thrust and runs down again. Times in seconds, levels as shares of full thrust.
+public sealed class EngineCycleData {
+
+    // Propellant bled through to cool the pumps, then the turbines spun up on stored gas.
+    public double Chill { get; set; } = 0.3;
+
+    public double Spin { get; set; } = 0.4;
+
+    // The preburners burning alone, and what they push with.
+    public double Preburn { get; set; } = 0.3;
+
+    public double PreburnLevel { get; set; } = 0.05;
+
+    // The main chamber coming up past full thrust, then settling back to it.
+    public double Rise { get; set; } = 0.7;
+
+    public double Overshoot { get; set; } = 0.04;
+
+    public double Settle { get; set; } = 0.3;
+
+    // Time constant with which the thrust follows the throttle.
+    public double ThrottleLag { get; set; } = 0.12;
+
+    // From the valves shutting to an empty chamber.
+    public double TailOff { get; set; } = 1;
+
+    // The most one engine starts later than another.
+    public double Scatter { get; set; } = 0.05;
+
+    public double LightAt => Chill + Spin;
+
+    public double MainAt => LightAt + Preburn;
+
+    public double FullAt => MainAt + Rise;
+
+    // Seconds of full thrust still to come at the moment of cutoff.
+    public double TailPush => TailOff / 4;
+
+    // Share of full thrust some seconds after the start command.
+    public double StartLevel(double seconds) {
+
+        if (seconds <= LightAt) {
+
+            return 0;
+
+        }
+
+        var lit = Smooth((seconds - LightAt) / Math.Max(Preburn, 1e-3)) * PreburnLevel;
+
+        if (seconds < FullAt) {
+
+            return lit + (1 + Overshoot - PreburnLevel) * Smooth((seconds - MainAt) / Math.Max(Rise, 1e-3));
+
+        }
+
+        return 1 + Overshoot * Math.Exp((FullAt - seconds) / Math.Max(Settle, 1e-3));
+
+    }
+
+    private static double Smooth(double share) {
+
+        share = Math.Clamp(share, 0, 1);
+
+        return share * share * (3 - 2 * share);
+
+    }
 
 }
 

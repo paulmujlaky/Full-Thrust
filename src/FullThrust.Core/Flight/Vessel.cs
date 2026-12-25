@@ -8,11 +8,23 @@ namespace FullThrust.Core.Flight;
 
 public struct EngineState {
 
-    // 0 to 1 through start-up and shutdown.
+    // Share of the throttle's thrust it makes: 0 to 1, and a little over for a moment as it comes up.
     public double Level;
 
     // Newtons this step.
     public double Thrust;
+
+    // Of the engine itself, which follows the lever a moment late and keeps its last value once cut.
+    public double Throttle;
+
+    public EnginePhase Phase;
+
+    // Seconds since the start command while it starts or runs, and since cutoff after that.
+    public double Clock;
+
+    // Level at the last cutoff, and why it came.
+    public double Cut;
+    public CutCause Cause;
 
     // Small rotation of the thrust line, in the vehicle frame.
     public double3 Gimbal;

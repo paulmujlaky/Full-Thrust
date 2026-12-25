@@ -78,7 +78,7 @@ public static class FlightDynamics {
 
     }
 
-    // Spools the engines, burns propellant and records each engine's thrust.
+    // Starts, throttles and stops the engines, burns propellant and records each engine's thrust.
     public static void UpdateEngines(Vessel vessel, double deltaTime) {
 
         var vehicle = vessel.Vehicle;
@@ -92,8 +92,7 @@ public static class FlightDynamics {
 
             if (!vessel.Stages[slot.Stage]) {
 
-                state.Level = 0;
-                state.Thrust = 0;
+                state = default;
 
                 continue;
 
@@ -105,25 +104,51 @@ public static class FlightDynamics {
             var throttle = vessel.Controls.Throttle < 0.005 ? 0 : Math.Max(vessel.Controls.Throttle, engine.Data.MinThrottle);
             var wanted = vessel.StageLit[slot.Stage] && vessel.EngineOn[e] && !state.Failed && !state.Starved && throttle > 0;
 
-            state.Level = Vessel.Approach(state.Level, wanted ? 1 : 0, deltaTime / Math.Max(wanted ? engine.Data.SpoolUp : engine.Data.SpoolDown, 0.05));
+            if (wanted && state.Level <= 0 && !Fed(vessel, slot.Stage, engine.Data)) {
 
-            var burned = state.Level * throttle * engine.MassFlow * deltaTime;
+                state.Starved = true;
+                wanted = false;
+
+            }
+
+            EngineCycle.Step(ref state, slot, wanted, throttle, deltaTime);
+
+            var burned = state.Level * state.Throttle * engine.MassFlow * deltaTime;
 
             var share = burned > 0 ? OxidizerShare(vessel, slot.Stage, engine) : 0;
 
             if (burned > 0 && !(Draw(vessel, slot.Stage, engine.Data.Oxidizer, burned * share) & Draw(vessel, slot.Stage, engine.Data.Fuel, burned * (1 - share)))) {
 
                 state.Starved = true;
-                state.Level = 0;
 
             }
 
-            state.Thrust = state.Level * throttle * engine.ThrustAt(pressure);
+            state.Thrust = state.Level * state.Throttle * engine.ThrustAt(pressure);
             total += state.Thrust;
 
         }
 
         vessel.Thrust = total;
+
+    }
+
+    // Whether anything is left to start an engine on.
+    private static bool Fed(Vessel vessel, int stage, EngineData engine) {
+
+        var oxidizer = false;
+        var fuel = false;
+
+        foreach (var t in vessel.Vehicle.Stages[stage].Tanks) {
+
+            var tank = vessel.Vehicle.Tanks[t];
+            var open = vessel.Tanks[t] > 0 && (!tank.Reserve || vessel.ReserveOpen[stage]);
+
+            oxidizer |= open && tank.Propellant == engine.Oxidizer;
+            fuel |= open && tank.Propellant == engine.Fuel;
+
+        }
+
+        return oxidizer && fuel;
 
     }
 

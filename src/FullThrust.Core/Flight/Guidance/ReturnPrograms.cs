@@ -169,7 +169,7 @@ public sealed class BoostbackProgram : GuideProgram {
         state.PartStart = context.Time;
         state.Throttle = state.ToGo < 15 ? 0.01 : context.Limited(phase.Get("maxG", 4));
 
-        var tail = context.Vessel.Thrust / context.Mass * 0.25;
+        var tail = context.Vessel.Thrust / context.Mass * context.Vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.Cycle.TailPush;
 
         return state.ToGo < tail || double3.Dot(needed, context.Nose) < 0 && state.ToGo < 60;
 

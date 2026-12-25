@@ -204,7 +204,7 @@ public sealed class InsertionProgram : GuideProgram {
         var speed = context.Velocity.Length();
         var energy = speed * speed / 2 - mu / context.Position.Length();
         var wanted = -mu / (2 * (context.Body.Radius + context.Phase.Get("altitude", 200_000)));
-        var tail = vessel.Thrust / context.Mass * vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.SpoolDown * 0.5;
+        var tail = vessel.Thrust / context.Mass * vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.Cycle.TailPush;
 
         return (wanted - energy) / speed <= tail;
 
