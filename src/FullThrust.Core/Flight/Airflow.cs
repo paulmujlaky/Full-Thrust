@@ -108,11 +108,20 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
             if (flow.NoseFirst) {
 
-                var nose = stages[top].Data.NoseLength;
+                var crown = vessel.Crown;
+                var nose = crown?.NoseLength ?? stages[top].Data.NoseLength;
+                var wide = crown?.Radius ?? stages[top].Radius;
                 var turned = 0.9 * nose;
-                var fall = Math.Max(0.55 * nose, 0.5 * stages[top].Radius);
+                var fall = Math.Max(0.55 * nose, 0.5 * wide);
 
-                Around(AirflowSite.Shoulder, stages[top].Top - turned, stages[top], ShoulderCurve, even, new AirflowStation { Fall = fall, Recovery = 1.5 * stages[top].Radius, Nose = turned });
+                Around(AirflowSite.Shoulder, (crown?.Top ?? stages[top].Top) - turned, stages[top].Axis, wide, ShoulderCurve, even, new AirflowStation { Fall = fall, Recovery = 1.5 * wide, Nose = turned });
+
+                // The air follows a wide fairing's boat tail in to the stage under it.
+                if (crown is { NoseLength: > 0 } && wide > stages[top].Radius * 1.05) {
+
+                    Around(AirflowSite.Ring, crown.Value.Foot, stages[top].Axis, stages[top].Radius, RingCurve, even, new AirflowStation { Fall = 0.7 * wide, Recovery = 1.6 * wide });
+
+                }
 
                 for (var s = 0; s < stages.Length; s++) {
 
@@ -120,7 +129,7 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
                         var tip = stages[s].Data.NoseLength;
 
-                        Around(AirflowSite.Shoulder, stages[s].Top - 0.9 * tip, stages[s], ShoulderCurve, even, new AirflowStation { Fall = Math.Max(0.55 * tip, 0.5 * stages[s].Radius), Recovery = 1.5 * stages[s].Radius, Nose = 0.9 * tip });
+                        Around(AirflowSite.Shoulder, stages[s].Top - 0.9 * tip, stages[s].Axis, stages[s].Radius, ShoulderCurve, even, new AirflowStation { Fall = Math.Max(0.55 * tip, 0.5 * stages[s].Radius), Recovery = 1.5 * stages[s].Radius, Nose = 0.9 * tip });
 
                     }
 
@@ -130,7 +139,7 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
                     var radius = stages[s].Radius;
 
-                    Around(AirflowSite.Ring, stages[s].Top - 0.6 * radius, stages[s], RingCurve, even, new AirflowStation { Fall = 0.7 * radius, Recovery = 1.6 * radius });
+                    Around(AirflowSite.Ring, stages[s].Top - 0.6 * radius, stages[s].Axis, radius, RingCurve, even, new AirflowStation { Fall = 0.7 * radius, Recovery = 1.6 * radius });
 
                 }
 
@@ -141,8 +150,8 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
                 var blown = vessel.Thrust / Math.Max(vessel.Environment.DynamicPressure * area, 1);
                 var radius = stages[bottom].Radius;
 
-                Around(AirflowSite.Engines, stages[bottom].Base + 0.2 * radius, stages[bottom], EdgeCurve, Math.Sqrt(even) * Math.Exp(-blown / 0.8), new AirflowStation { Fall = 0.3 * radius, Recovery = 1.6 * radius });
-                Around(AirflowSite.Wake, stages[top].Top, stages[top], WakeCurve, Math.Sqrt(even), default);
+                Around(AirflowSite.Engines, stages[bottom].Base + 0.2 * radius, stages[bottom].Axis, radius, EdgeCurve, Math.Sqrt(even) * Math.Exp(-blown / 0.8), new AirflowStation { Fall = 0.3 * radius, Recovery = 1.6 * radius });
+                Around(AirflowSite.Wake, stages[top].Top, stages[top].Axis, stages[top].Radius, WakeCurve, Math.Sqrt(even), default);
 
             }
 
@@ -158,9 +167,9 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
         }
 
-        void Around(AirflowSite site, double y, StageDefinition stage, double[] curve, double share, AirflowStation shape) {
+        void Around(AirflowSite site, double y, double3 axis, double radius, double[] curve, double share, AirflowStation shape) {
 
-            stations.Add(shape with { Site = site, Position = stage.Axis + new double3(0, y, 0), Radius = stage.Radius, Suction = Read(curve, mach) * share, Shock = Read(ShockCurve, mach) * stage.Radius });
+            stations.Add(shape with { Site = site, Position = axis + new double3(0, y, 0), Radius = radius, Suction = Read(curve, mach) * share, Shock = Read(ShockCurve, mach) * radius });
 
         }
 

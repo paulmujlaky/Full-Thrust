@@ -231,7 +231,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
 
             }
 
-            var bells = pad.ToPad(bodies.WorldToBodyFixed(pad.Body, vessel.Position + vessel.Rotation * new double3(0, vessel.Vehicle.Stages[vessel.LowestStage].Base, 0), time));
+            var bells = pad.ToPad(bodies.WorldToBodyFixed(pad.Body, vessel.Position + vessel.Rotation * vessel.Vehicle.Stages[vessel.LowestStage].Origin, time));
             var down = unturn * (vessel.Rotation * -double3.UnitY);
             var height = Math.Max(bells.Y - pad.Data.Height, 0);
 

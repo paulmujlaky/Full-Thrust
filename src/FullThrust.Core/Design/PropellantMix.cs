@@ -31,8 +31,10 @@ public sealed class MixtureData {
 
     public double TurbineIsp { get; set; }
 
-    // Exhaust profiles for a nozzle that works in thick air, and for a wide one.
+    // Exhaust profiles for a nozzle that works in thick air, of engines that lose the turbine's gas and of those that burn it, and for a wide one.
     public string Exhaust { get; set; } = "";
+
+    public string ExhaustClosed { get; set; } = "";
 
     public string ExhaustVacuum { get; set; } = "";
 

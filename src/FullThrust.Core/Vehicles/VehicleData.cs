@@ -2,7 +2,7 @@ using FullThrust.Core.Atmosphere.Weather;
 
 namespace FullThrust.Core.Vehicles;
 
-// Serialized vehicle definitions, one file per vehicle in data/vehicles. SI units throughout; angles in degrees.
+// What a vehicle is made of and how it flies, as Design.VehicleCompiler puts it together. SI units throughout; angles in degrees.
 // The vehicle frame has +Y along the stack towards the nose and y = 0 at the base of the lowest stage. Azimuth runs from +X towards -Z,
 // so a ring entry at azimuth a sits at (r cos a, y, -r sin a) with its own +X pointing outwards.
 
@@ -19,6 +19,9 @@ public sealed class PropellantData {
     public double HeatRatio { get; set; } = 1.4;
 
     public double BoilingHeat { get; set; } = 300_000;
+
+    // Whether ice grows on a tank of it.
+    public bool Cold { get; set; } = true;
 
 }
 
@@ -400,8 +403,13 @@ public sealed class HullPieceData {
 
     public double[] To { get; set; } = [];
 
-    // Without a model: barrel, skirt, interstage, adapter, nose. Diameters at its foot and head, and its length from Y up.
+    // Without a model, or while there is none: barrel, skirt, interstage, adapter, nose, bell, shell, deck. Diameters at its foot and head, and its length from `Rise` over the origin up.
     public string? Shape { get; set; }
+
+    public double Rise { get; set; }
+
+    // Of a shape: paint, carbon or steel.
+    public string Finish { get; set; } = "paint";
 
     public double Foot { get; set; }
 

@@ -103,7 +103,7 @@ public sealed class HeatSkins {
 
             var pose = vessel.PartPoses[p];
 
-            record.Hinges[hinge * 2] = new float4(SpaceMath.ToFloat(pose.Position + pose.Rotation * line.Middle - new double3(0, definition.Base, 0)), (float)vessel.PartHeat[p].Hinge);
+            record.Hinges[hinge * 2] = new float4(SpaceMath.ToFloat(pose.Position + pose.Rotation * line.Middle - definition.Origin), (float)vessel.PartHeat[p].Hinge);
             record.Hinges[hinge * 2 + 1] = new float4(SpaceMath.ToFloat(pose.Rotation * line.Axis), (float)line.Half);
             hinge++;
 

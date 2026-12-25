@@ -71,7 +71,7 @@ public sealed partial class ExhaustSystem {
             if (cover > 0) {
 
                 var stage = vessel.Vehicle.Stages[vessel.LowestStage];
-                var foot = vessel.Position + vessel.Rotation * new double3(0, stage.Base, 0);
+                var foot = vessel.Position + vessel.Rotation * stage.Origin;
 
                 Motions.Track(vessel.Id, GasMotions.PortSource, _origin.ToLocal(foot), SpaceMath.ToFloat(vessel.Rotation * double3.UnitY), (float)stage.Radius + cover, 0, (float)stage.Data.Length);
 

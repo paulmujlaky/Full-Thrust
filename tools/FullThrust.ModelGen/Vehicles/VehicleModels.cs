@@ -1,10 +1,11 @@
 using FullThrust.Assets;
+using FullThrust.Core.Design;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.ModelGen.Vehicles;
 
 // Builds the models a vehicle's definition names, from that definition's own dimensions, so the shape drawn and the shape flown agree.
-// A new vehicle adds its file to data/vehicles and a builder here.
+// A vehicle of its own shape adds its kits to data/design/kits and a builder here.
 public static class VehicleModels {
 
     // Each builder returns its models by file name, written to data/models/vehicles/<id>/.
@@ -14,27 +15,24 @@ public static class VehicleModels {
 
     };
 
-    public static void Build(string vehiclesDirectory, string modelsRoot, string? only) {
+    public static void Build(string data, string modelsRoot, string? only) {
 
         // Third-party part models live outside the tracked tree, beside data/.
-        SepStarship.Assets = Path.GetFullPath(Path.Combine(vehiclesDirectory, "..", "..", "external", "sep", "GameData", "StarshipExpansionProject", "Assets", "BL3"));
+        SepStarship.Assets = Path.GetFullPath(Path.Combine(data, "..", "external", "sep", "GameData", "StarshipExpansionProject", "Assets", "BL3"));
 
-        foreach (var vehicle in VehicleCatalog.LoadDirectory(vehiclesDirectory).Vehicles) {
+        var library = DesignLibrary.Load(Path.Combine(data, "design"));
+        var catalog = DesignCatalog.Load(Path.Combine(data, "designs"), "");
 
-            if (only is not null && !string.Equals(only, vehicle.Id, StringComparison.OrdinalIgnoreCase)) {
+        foreach (var (id, builder) in Builders) {
 
-                continue;
-
-            }
-
-            if (!Builders.TryGetValue(vehicle.Id, out var builder)) {
-
-                Console.WriteLine($"{vehicle.Id}: no model builder registered.");
+            if (only is not null && !string.Equals(only, id, StringComparison.OrdinalIgnoreCase)) {
 
                 continue;
 
             }
 
+            var design = catalog.Vehicle(id) ?? throw new InvalidDataException($"There is no vehicle '{id}'.");
+            var vehicle = VehicleDefinition.Build(VehicleCompiler.Compile(design, catalog.Mission(design.Mission)!, library).Data);
             var models = builder(vehicle);
             var folder = $"vehicles/{vehicle.Id}/";
 

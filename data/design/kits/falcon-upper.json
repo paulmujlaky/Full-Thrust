@@ -10,11 +10,11 @@
     // Propellant 107.5 t (75.2 LOX and 32.3 RP-1) and dry mass 4 t REP; tank stations EST from propellant volumes.
     "id": "upper", "name": "Upper stage", "length": 9.25, "diameter": 3.66, "dryMass": 4000, "dryCenter": 3.2,
     "separationSpeed": 1.0,
-    "hull": [ { "model": "kits/falcon/upper-tank.glb", "y": 0, "yawDeg": -90 } ],
+    "hull": [ { "model": "kits/falcon/upper-tank.glb", "y": 0, "yawDeg": -90, "shape": "barrel", "foot": 3.66, "length": 9.25 } ],
     "tanks": [
-      { "propellant": "RP-1", "mass": 32300, "bottom": 0.2, "top": 3.9 },
-      { "propellant": "LOX", "mass": 75200, "bottom": 3.9, "top": 9.2 },
-      { "propellant": "N2", "mass": 180, "bottom": 0, "top": 0.8, "diameter": 0.6, "bottle": true }
+      { "propellant": "RP-1", "mass": 32300, "bottom": -0.3, "top": 3.4 },
+      { "propellant": "LOX", "mass": 75200, "bottom": 3.4, "top": 9.2 },
+      { "propellant": "N2", "mass": 180, "bottom": 0, "top": 0.8, "diameter": 1.05, "bottle": true }
     ],
     // Its nozzle hangs down into the interstage.
     "engines": [ { "engine": "merlin-vac", "group": "main", "count": 1, "ringRadius": 0, "y": -0.45 } ],

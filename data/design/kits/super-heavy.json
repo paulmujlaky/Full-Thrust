@@ -1,6 +1,6 @@
 {
   // Starship Version 3, from data the Starship Expansion Project models give (SEP), SpaceX figures (PUB), press (REP) and estimates (EST).
-  "id": "super-heavy", "name": "Super Heavy", "role": "booster",
+  "id": "super-heavy", "name": "Super Heavy", "role": "booster", "finish": "steel",
   // The hot-stage truss leaves room for a nozzle over the methane dome.
   "depth": 3.6, "endings": [ "expend", "sea", "tower" ],
   // How it is flown; the numbers are EST, set by flying them.

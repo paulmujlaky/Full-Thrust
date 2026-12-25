@@ -64,6 +64,13 @@ public struct EndState {
 }
 
 // Ice on the skin of one tank.
+// A round body on top of a vessel, from its foot up; heights in the vehicle frame.
+public readonly record struct Crown(double Foot, double Length, double Radius, double NoseLength, double NoseFineness) {
+
+    public double Top => Foot + Length;
+
+}
+
 public struct FrostState {
 
     // 0 bare to 1 fully crusted.
@@ -418,6 +425,35 @@ public sealed class Vessel {
         }
 
     }
+
+    // What stands on the top stage and meets the air in its place: the fairing, or the bare payload once that has gone.
+    public Crown? Crown {
+
+        get {
+
+            var found = (Crown?)null;
+            var top = HighestStage;
+
+            foreach (var p in Vehicle.Crowns) {
+
+                var slot = Vehicle.Parts[p];
+
+                if (Parts[p] && slot.Stage == top && slot.Data.Body is { } body && (found is not { } other || body.Diameter / 2 > other.Radius)) {
+
+                    found = new Crown(slot.Position.Y, body.Length, body.Diameter / 2, body.NoseLength, body.NoseFineness);
+
+                }
+
+            }
+
+            return found;
+
+        }
+
+    }
+
+    // Metres from its foot to its top, fairing and all.
+    public double Reach => LowestStage < 0 ? 0 : (Crown?.Top ?? Vehicle.Stages[HighestStage].Top) - Vehicle.Stages[LowestStage].Base;
 
     // Strapped to the side of the stack rather than part of it.
     public bool Aside(int stage) => Stages[stage] && Vehicle.Stages[stage].Side && stage != LowestStage;

@@ -125,7 +125,7 @@
           "clearings": [ { "points": [[0, 0]], "radius": 130, "blend": 40 } ],
           // Converted from KSP pads by ModelGen (models/site/falcon), standing on a mound with its trench along z. The strongback leans about its foot, a little at first and all the way as the vehicle leaves.
           "structures": [
-            { "name": "Launch Platform", "model": "site/falcon/platform.glb" },
+            { "name": "Launch Platform", "model": "site/launch-platform.glb" },
             { "name": "Launch Mount", "model": "site/falcon/slc-40-stand.glb" },
             { "name": "Strongback", "model": "site/falcon/slc-40-tower.glb", "position": [0, 10.756, 4.485], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30 } ] },
             { "name": "Left Clamp Arm", "model": "site/falcon/slc-40-arm-left.glb", "position": [1.963, 48.613, 2.374], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30, "pivot": [0, 10.756, 4.485] }, { "channel": "arms", "axis": [0, 1, 0], "degrees": 40 } ] },
@@ -160,7 +160,7 @@
           "clearings": [ { "points": [[0, 0]], "radius": 130, "blend": 40 } ],
           // Converted from KSP pads by ModelGen (models/site/falcon), standing on a mound with its trench along z. The strongback leans about its foot, a little at first and all the way as the vehicle leaves.
           "structures": [
-            { "name": "Launch Platform", "model": "site/falcon/platform.glb" },
+            { "name": "Launch Platform", "model": "site/launch-platform.glb" },
             { "name": "Launch Mount", "model": "site/falcon/lc-39a-stand.glb" },
             { "name": "Strongback", "model": "site/falcon/lc-39a-tower.glb", "position": [-8.689, 10.402, 3.789], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30 } ] },
             { "name": "Left Clamp Arm", "model": "site/falcon/lc-39a-arm-left.glb", "position": [1.245, 64.201, 1.982], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30, "pivot": [-8.689, 10.402, 3.789] }, { "channel": "arms", "axis": [0, 1, 0], "degrees": 30 } ] },

@@ -6,7 +6,7 @@ namespace FullThrust.Core.Tests;
 // Engines worked out from their sizes, against the figures their makers publish.
 public class EngineDesignTests {
 
-    private static readonly DesignLibrary Library = DesignLibrary.Load(Path.Combine(AppContext.BaseDirectory, "data", "design"));
+    private static DesignLibrary Library => TestData.Library;
 
     [Theory]
     [InlineData("merlin-1d")]

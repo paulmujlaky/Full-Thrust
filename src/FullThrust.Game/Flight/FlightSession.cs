@@ -14,6 +14,7 @@ public enum GameScreen {
 
     Flight,
     Map,
+    Hangar,
     Pause,
     Settings,
     Keys,
@@ -55,9 +56,10 @@ public sealed class FlightSession {
 
     private (double Distance, double Yaw, double Pitch) _chase;
 
-    public FlightSession(FlightController flight, CelestialSystem system, CelestialBody home, SimulationClock clock, TimeWarpController warp, CameraController camera, int vesselTarget, ActionMap actions, GameSettings settings) {
+    public FlightSession(FlightController flight, Hangar hangar, CelestialSystem system, CelestialBody home, SimulationClock clock, TimeWarpController warp, CameraController camera, int vesselTarget, ActionMap actions, GameSettings settings) {
 
         Flight = flight;
+        Hangar = hangar;
         Actions = actions;
         Settings = settings;
         Views = new FlightCameras(flight.Simulation, system);
@@ -74,6 +76,8 @@ public sealed class FlightSession {
     }
 
     public FlightController Flight { get; }
+
+    public Hangar Hangar { get; }
 
     public FlightSimulation Simulation => Flight.Simulation;
 
@@ -296,6 +300,14 @@ public sealed class FlightSession {
 
         Watch(realSeconds);
 
+        if (_screen == GameScreen.Hangar) {
+
+            Hangar.Update(realSeconds);
+
+            return;
+
+        }
+
         if (_screen == GameScreen.Map && MapClose) {
 
             FollowPath();
@@ -402,21 +414,57 @@ public sealed class FlightSession {
 
     }
 
+    // Back on the pad with the same vehicle and flight plan.
     public void NewFlight() {
 
         if (Flight.Vehicle is { } vehicle) {
 
-            Launch(vehicle);
+            Flight.Spawn(vehicle, Flight.Register(vehicle), _home, _clock.UniversalTime);
+            Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
+            Begin();
 
         }
 
     }
 
-    public void Launch(VehicleDefinition vehicle) {
+    // Flies the hangar's mission; its vehicle stands on the pad already and only takes over the rehearsed plan.
+    public void Launch() {
 
-        Flight.Spawn(vehicle, _home, _clock.UniversalTime);
-        Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
-        Begin();
+        if (Hangar.Plan is { } plan) {
+
+            var vehicle = VehicleDefinition.Build(plan.Data);
+
+            Flight.Spawn(vehicle, Flight.Register(vehicle), _home, _clock.UniversalTime);
+            Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
+            Settings.Save(Actions);
+            Begin();
+
+        }
+
+    }
+
+    // A vehicle for the hangar to look at.
+    public void Stand(VehicleDefinition vehicle, VehicleModels models) {
+
+        Flight.Spawn(vehicle, models, _home, _clock.UniversalTime);
+        Simulation.Engage(Simulation.Focus!, false);
+        Started?.Invoke();
+        _records = Simulation.Records.Count;
+
+    }
+
+    public void OpenHangar() {
+
+        _warp.Cancel();
+
+        if (Flight.Vehicle is { } vehicle) {
+
+            Stand(vehicle, Flight.Register(vehicle));
+
+        }
+
+        Hangar.Open();
+        Screen = GameScreen.Hangar;
 
     }
 

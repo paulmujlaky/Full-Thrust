@@ -22,6 +22,11 @@ public sealed class GameSettings {
 
     public double MouseSpeed { get; set; } = 1;
 
+    // What stood in the hangar last.
+    public string Vehicle { get; set; } = "starship-v3";
+
+    public string Mission { get; set; } = "";
+
     // Only the keys moved from where they start out.
     public Dictionary<GameAction, GlfwKey> Keys { get; set; } = [];
 
@@ -29,7 +34,10 @@ public sealed class GameSettings {
     [JsonIgnore]
     public bool Scripted { get; init; }
 
-    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Full Thrust", "settings.json");
+    // Where everything of the player's is kept.
+    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Full Thrust");
+
+    private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static GameSettings Load() {
 

@@ -29,7 +29,7 @@
       "data": {
         "id": "merlin-1d", "name": "Merlin 1D", "thrustVacuum": 914000, "thrustSeaLevel": 845000, "ispVacuum": 311, "ispSeaLevel": 282,
         "minThrottle": 0.4, "gimbalDeg": 5, "gimbalRateDeg": 25, "mass": 470, "exitDiameter": 0.93, "length": 2.031,
-        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.36, "chamberPressure": 1.08e7, "exhaust": "kerolox",
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.36, "chamberPressure": 1.08e7, "exhaust": "kerolox-gas-generator",
         "cycle": { "chill": 0.2, "spin": 0.5, "preburn": 0.25, "preburnLevel": 0.04, "rise": 0.55, "overshoot": 0.03, "settle": 0.25, "throttleLag": 0.15, "tailOff": 0.6, "scatter": 0.06 },
         "model": "kits/falcon/merlin-1d.glb"
       }

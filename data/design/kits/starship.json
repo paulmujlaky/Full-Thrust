@@ -1,6 +1,6 @@
 {
   // Starship Version 3, from data the Starship Expansion Project models give (SEP), SpaceX figures (PUB), press (REP) and estimates (EST).
-  "id": "starship", "name": "Starship", "role": "upper",
+  "id": "starship", "name": "Starship", "role": "upper", "finish": "steel",
   "endings": [ "stay", "expend", "sea", "tower" ],
   // How it is flown; the numbers are EST, set by flying them.
   "flight": {

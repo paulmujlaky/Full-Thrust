@@ -84,13 +84,15 @@ public static class VehicleCompiler {
 
             if (above is not null) {
 
-                if (library.Kit(design.Stages[i].Kit).Capped) {
+                var kit = library.Kit(design.Stages[i].Kit);
+
+                if (kit.Capped) {
 
                     problems.Add($"{stage.Name} ends in a nose; nothing can stand on it.");
 
                 }
 
-                Adapt(stage, above.Diameter);
+                Adapt(stage, above.Diameter, kit.Finish);
 
             }
 
@@ -129,7 +131,7 @@ public static class VehicleCompiler {
     }
 
     // A cone from one hull's width to the next, carried by the lower stage.
-    private static void Adapt(StageData stage, double diameter) {
+    private static void Adapt(StageData stage, double diameter, string finish) {
 
         if (Math.Abs(stage.Diameter - diameter) < 0.02) {
 
@@ -146,7 +148,7 @@ public static class VehicleCompiler {
 
         }
 
-        stage.Hull.Add(new HullPieceData { Shape = "adapter", Y = stage.Length, Foot = stage.Diameter, Head = diameter, Length = length });
+        stage.Hull.Add(new HullPieceData { Shape = "adapter", Finish = finish, Y = stage.Length, Foot = stage.Diameter, Head = diameter, Length = length });
         stage.Length += length;
         stage.DryMass += Math.PI * (stage.Diameter + diameter) / 2 * length * AdapterMass;
 
@@ -163,7 +165,7 @@ public static class VehicleCompiler {
 
             stage.Hull = stage.Model is { } model ? [new HullPieceData { Model = model }] : stage.Hull;
             stage.Model = null;
-            stage.Hull.Add(new HullPieceData { Shape = "nose", Y = stage.Length, Foot = stage.Diameter, Length = length });
+            stage.Hull.Add(new HullPieceData { Shape = "nose", Finish = kit.Finish, Y = stage.Length, Foot = stage.Diameter, Length = length });
             stage.Length += length;
             stage.NoseLength = length;
             stage.NoseFineness = 0.7;

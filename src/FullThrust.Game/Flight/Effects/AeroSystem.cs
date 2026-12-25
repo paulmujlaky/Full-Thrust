@@ -365,10 +365,23 @@ public sealed class AeroSystem {
         // Tangent of the Mach angle: what runs out from the hull at the speed of sound while the air goes by faster.
         var slope = 1 / Math.Sqrt(mach * mach - 1);
         var radius = stages[bottom].Radius;
+        var axis = stages[bottom].Axis;
 
         if (flow.NoseFirst) {
 
-            Stand(stages[top].Top, 0.3, 1);
+            Stand(vessel.Crown?.Top ?? stages[top].Top, 0.3, 1);
+
+            for (var s = 0; s < stages.Length; s++) {
+
+                if (vessel.Aside(s)) {
+
+                    axis = stages[s].Axis;
+                    Stand(stages[s].Top, 0.3, 0.8);
+                    axis = stages[bottom].Axis;
+
+                }
+
+            }
 
         } else {
 
@@ -403,7 +416,7 @@ public sealed class AeroSystem {
 
             }
 
-            var place = vessel.Position + vessel.Rotation * new double3(0, y, 0) - downstream * (from / slope);
+            var place = vessel.Position + vessel.Rotation * (axis + new double3(0, y, 0)) - downstream * (from / slope);
 
             Shocks.Add(new ShockFront(_origin.ToLocal(place), SpaceMath.ToFloat(downstream), (float)slope, (float)from, (float)(radius * 11), (float)(strength * share)));
 

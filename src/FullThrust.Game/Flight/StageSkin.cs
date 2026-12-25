@@ -20,7 +20,7 @@ public static class StageSkin {
 
             var tank = vessel.Vehicle.Tanks[t];
 
-            if (tank.Reserve || used == 2) {
+            if (tank.Reserve || !tank.Contents.Cold || used == 2) {
 
                 continue;
 

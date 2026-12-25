@@ -14,10 +14,10 @@ public class FlightTests {
     // Every engine leaves its nozzle at a believable pressure: near an atmosphere for
     // sea-level bells, a few kilopascals for vacuum ones.
     [Theory]
-    [MemberData(nameof(VehicleFiles))]
-    public void EnginesHaveValidNozzleFlow(string file) {
+    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    public void EnginesHaveValidNozzleFlow(string id) {
 
-        var vehicle = Load(file);
+        var vehicle = TestData.Vehicle(id);
         var exhausts = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
         foreach (var slot in vehicle.Engines) {
@@ -42,10 +42,6 @@ public class FlightTests {
 
     }
 
-    public static IEnumerable<object[]> VehicleFiles() => Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "data", "vehicles"), "*.json").Select(f => new object[] { Path.GetFileName(f) });
-
-    private static VehicleDefinition Load(string file) => VehicleCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", file));
-
     private static (FlightSimulation Simulation, Vessel Vessel, Bodies.CelestialSystem System) OnPad(VehicleDefinition vehicle) {
 
         var system = TestData.EarthMoon();
@@ -59,16 +55,15 @@ public class FlightTests {
     }
 
     [Theory]
-    [MemberData(nameof(VehicleFiles))]
-    public void VehicleLoadsAndLiftsItself(string file) {
+    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    public void VehicleLoadsAndLiftsItself(string id) {
 
-        var vehicle = Load(file);
+        var vehicle = TestData.Vehicle(id);
 
         Assert.NotEmpty(vehicle.Stages);
         Assert.NotEmpty(vehicle.Data.Phases);
 
-        var first = vehicle.Stages[0];
-        var thrust = first.Engines.Sum(e => vehicle.Engines[e].Engine.ThrustAt(EngineDefinition.SeaLevelPressure));
+        var thrust = vehicle.Stages.Where(s => s.Base == 0).SelectMany(s => s.Engines).Sum(e => vehicle.Engines[e].Engine.ThrustAt(EngineDefinition.SeaLevelPressure));
         var ratio = thrust / (vehicle.LiftoffMass * EngineDefinition.StandardGravity);
 
         Assert.InRange(ratio, 1.1, 1.7);
@@ -91,10 +86,10 @@ public class FlightTests {
     }
 
     [Theory]
-    [MemberData(nameof(VehicleFiles))]
-    public void FliesItsSequenceToStaging(string file) {
+    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    public void FliesItsSequenceToStaging(string id) {
 
-        var (simulation, vessel, system) = OnPad(Load(file));
+        var (simulation, vessel, system) = OnPad(TestData.Vehicle(id));
         var earth = system.Find("Earth")!;
         var time = 0.0;
 
@@ -148,8 +143,13 @@ public class FlightTests {
 
         var count = simulation.Vessels.Count;
 
-        Assert.True(simulation.Stage(vessel));
-        Run(3);
+        // Side boosters go first where there are any.
+        for (var step = 0; step < 3 && vessel.Stages[first]; step++) {
+
+            Assert.True(simulation.Stage(vessel));
+            Run(6);
+
+        }
 
         Assert.True(simulation.Vessels.Count > count);
         Assert.False(vessel.Stages[first]);
@@ -161,10 +161,10 @@ public class FlightTests {
     }
 
     [Theory]
-    [MemberData(nameof(VehicleFiles))]
-    public void StagingWithoutThrottleArmsWithoutRunningEngines(string file) {
+    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    public void StagingWithoutThrottleArmsWithoutRunningEngines(string id) {
 
-        var (simulation, vessel, _) = OnPad(Load(file));
+        var (simulation, vessel, _) = OnPad(TestData.Vehicle(id));
         var time = 0.0;
 
         void Run(double seconds) {
@@ -208,7 +208,7 @@ public class FlightTests {
     // The ship alone, tanks down to its landing reserve, falling belly first at `angle` between nose and flight path.
     private static (FlightSimulation Simulation, Vessel Ship, double3 Up) Falling(double angle) {
 
-        var vehicle = Load("starship-v3.json");
+        var vehicle = TestData.Vehicle("starship-v3");
         var (simulation, vessel, system) = OnPad(vehicle);
 
         simulation.Release(vessel);
@@ -383,7 +383,7 @@ public class FlightTests {
     [Fact]
     public void FrostSinksDownEachStageAndOutlastsTheBoostersFall() {
 
-        var (simulation, stack, _) = OnPad(Load("starship-v3.json"));
+        var (simulation, stack, _) = OnPad(TestData.Vehicle("starship-v3"));
         var boosterTank = Array.FindIndex(stack.Vehicle.Tanks, t => t.Stage == 0);
         var shipTank = Array.FindIndex(stack.Vehicle.Tanks, t => t.Stage == 1);
 
@@ -465,7 +465,7 @@ public class FlightTests {
     [Fact]
     public void HotStagingTipsTheBoosterAwayAndKeepsThePilotOnIt() {
 
-        var (simulation, stack, _) = OnPad(Load("starship-v3.json"));
+        var (simulation, stack, _) = OnPad(TestData.Vehicle("starship-v3"));
 
         stack.Controls.Throttle = 1;
         Assert.True(simulation.Stage(stack));

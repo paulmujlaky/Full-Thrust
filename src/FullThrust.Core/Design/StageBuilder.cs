@@ -300,7 +300,10 @@ public sealed class StageBuilder {
 
         }
 
-        if (reach > _design.Diameter / 2 * EngineLayout.Overhang) {
+        // A kit whose own engines stand out past its hull may keep them there.
+        var own = _kinds.Max(k => _kit.Stage.Engines.Where(m => m.Engine == k.Before.Id).Max(m => m.RingRadius) + k.Before.ExitDiameter / 2) / (_kit.Stage.Diameter / 2);
+
+        if (reach > _design.Diameter / 2 * Math.Max(EngineLayout.Overhang, own) + 1e-6) {
 
             _problems.Add($"{_design.Name}'s engines are wider than its hull.");
 
@@ -336,15 +339,21 @@ public sealed class StageBuilder {
 
         foreach (var tank in _stage.Tanks) {
 
-            tank.Diameter *= _wide;
+            if (!tank.Reserve && !tank.Bottle) {
 
-            if (tank.Reserve || tank.Bottle) {
+                tank.Diameter *= _wide;
 
-                tank.Mass *= _stage.DryMass / _kit.Stage.DryMass;
-                tank.Bottom = Height(tank.Bottom);
-                tank.Top = Height(tank.Top);
+                continue;
 
             }
+
+            // As much for each kilogram it turns or lands, in a tank as wide as that takes.
+            var more = _stage.DryMass / _kit.Stage.DryMass;
+            var (bottom, top) = (Height(tank.Bottom), Height(tank.Top));
+
+            tank.Mass *= more;
+            tank.Diameter *= Math.Sqrt(more * (tank.Top - tank.Bottom) / (top - bottom));
+            (tank.Bottom, tank.Top) = (bottom, top);
 
         }
 
@@ -364,7 +373,8 @@ public sealed class StageBuilder {
             var y = piece.Y;
 
             piece.Y = Height(y);
-            piece.Length = Height(y + piece.Length) - piece.Y;
+            piece.Length = Height(y + piece.Rise + piece.Length) - Height(y + piece.Rise);
+            piece.Rise = Height(y + piece.Rise) - piece.Y;
             piece.Foot *= _wide;
             piece.Head *= _wide;
             piece.Wide = _wide;

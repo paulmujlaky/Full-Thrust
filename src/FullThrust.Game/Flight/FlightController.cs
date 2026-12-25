@@ -6,11 +6,26 @@ using FullThrust.Core.Orbits;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
+using FullThrust.Core.Terrain;
 using FullThrust.Core.Vehicles;
 using FullThrust.Game.Flight.Entry;
 using FullThrust.Physics.Jolt;
 
 namespace FullThrust.Game.Flight;
+
+// What a vehicle is drawn with: catalog indices by stage, engine and part, -1 where there is nothing to draw.
+public sealed class VehicleModels {
+
+    public required int[] Stages { get; init; }
+
+    public required int[] Engines { get; init; }
+
+    public required int[] Parts { get; init; }
+
+    // Each of them once, and the ships it lands on.
+    public required IReadOnlyList<ModelDefinition> All { get; init; }
+
+}
 
 // Puts vehicles on the pad, flies them from the keyboard and keeps one entity per stage, engine and part where the simulation has it.
 public sealed partial class FlightController : IDisposable {
@@ -19,20 +34,20 @@ public sealed partial class FlightController : IDisposable {
     private const double FocusEase = 0.8;
     private const double FocusEaseRange = 200;
 
-    private sealed class VehicleModels {
+    private const string ShipModel = "site/drone-ship/drone-ship.glb";
 
-        public required int[] Stages;
-        public required int[] Engines;
-        public required int[] Parts;
+    private static readonly HullPieceData ShipSpare = new() { Shape = "deck", Foot = 51, Head = 91, Length = 6, Finish = "steel" };
 
-    }
+    // Thrust over throat area and chamber pressure, about the same for any engine; it sizes the nozzle drawn when there is no model of one.
+    private const double ThrustCoefficient = 1.75;
 
     private readonly World _world;
     private readonly CelestialSystem _system;
     private readonly JoltRigidBodyWorld _bodies = new();
 
-    private readonly Dictionary<VehicleDefinition, VehicleModels> _models = [];
+    private readonly ModelCatalog _catalog;
 
+    private VehicleModels? _models;
     private VehicleDefinition? _vehicle;
     private int _spawn = -1;
 
@@ -49,29 +64,15 @@ public sealed partial class FlightController : IDisposable {
     private Entity[] _stages = [];
     private Entity[] _engines = [];
     private Entity[] _parts = [];
+    private Entity[] _ships = [];
 
-    // Models must be registered before the model library snapshots the catalog, so every vehicle's are registered here.
-    public FlightController(World world, CelestialSystem system, ModelCatalog models, string vehiclesDirectory) {
+    public FlightController(World world, CelestialSystem system, ModelCatalog models) {
 
         _world = world;
         _system = system;
+        _catalog = models;
 
-        Catalog = VehicleCatalog.LoadDirectory(vehiclesDirectory);
         Simulation = new FlightSimulation(system, _bodies) { Autopilot = true };
-
-        int Register(string? file) => string.IsNullOrEmpty(file) ? -1 : models.Register(file).Index;
-
-        foreach (var vehicle in Catalog.Vehicles) {
-
-            _models[vehicle] = new VehicleModels {
-
-                Stages = [.. vehicle.Stages.Select(s => Register(s.Data.Model))],
-                Engines = [.. vehicle.Engines.Select(e => Register(e.Engine.Data.Model))],
-                Parts = [.. vehicle.Parts.Select(p => Register(p.Data.Model))],
-
-            };
-
-        }
 
         FocusEntity = world.Create();
         world.Add(FocusEntity, new Name("Vessel"));
@@ -82,8 +83,6 @@ public sealed partial class FlightController : IDisposable {
         LateSystem = new Syncer(this);
 
     }
-
-    public VehicleCatalog Catalog { get; }
 
     public FlightSimulation Simulation { get; }
 
@@ -100,6 +99,8 @@ public sealed partial class FlightController : IDisposable {
 
     public VehicleDefinition? Vehicle => _vehicle;
 
+    public VehicleModels? Models => _models;
+
     // Metres along the vessel's axis from its centre of mass to where the camera looks.
     public double FocusLift { get; set; }
 
@@ -107,12 +108,79 @@ public sealed partial class FlightController : IDisposable {
     public Vessel? Lost { get; private set; }
 
     // Catalog index for a stage's or part's visual mesh (-1 if none), used to extract accurate hull SDF profiles.
-    public int StageModel(VehicleDefinition vehicle, int stage) => _models.TryGetValue(vehicle, out var models) && (uint)stage < (uint)models.Stages.Length ? models.Stages[stage] : -1;
+    public int StageModel(VehicleDefinition vehicle, int stage) => vehicle == _vehicle ? _models!.Stages[stage] : -1;
 
-    public int PartModel(VehicleDefinition vehicle, int part) => _models.TryGetValue(vehicle, out var models) && (uint)part < (uint)models.Parts.Length ? models.Parts[part] : -1;
+    public int PartModel(VehicleDefinition vehicle, int part) => vehicle == _vehicle ? _models!.Parts[part] : -1;
 
-    // Replaces whatever is flying with a fresh vehicle on the body's first launch site.
-    public bool Spawn(VehicleDefinition vehicle, CelestialBody body, double time) {
+    // Lists the models a vehicle is drawn with, for the model library to load before it is spawned.
+    public VehicleModels Register(VehicleDefinition vehicle) {
+
+        var all = new Dictionary<int, ModelDefinition>();
+
+        int Take(ModelDefinition? model) {
+
+            if (model is null) {
+
+                return -1;
+
+            }
+
+            all[model.Index] = model;
+
+            return model.Index;
+
+        }
+
+        int Stage(StageData data) => Take(data.Hull.Count > 0 ? _catalog.Register(data.Hull) : string.IsNullOrEmpty(data.Model) ? null : _catalog.Register(data.Model));
+
+        int Engine(EngineData data) {
+
+            if (string.IsNullOrEmpty(data.Model)) {
+
+                return -1;
+
+            }
+
+            var throat = Math.Sqrt(data.ThrustVacuum / (Math.Max(data.ChamberPressure, 1e6) * ThrustCoefficient) * 4 / Math.PI);
+            var spare = new HullPieceData { Shape = "bell", Foot = data.ExitDiameter / data.Wide, Head = throat / data.Wide, Length = data.Length / data.Long };
+
+            return Take(_catalog.Register(data.Model, scale: new double3(data.Wide, data.Long, data.Wide), spare: spare));
+
+        }
+
+        int Part(PartData data) {
+
+            var spare = data.Body is { } body ? new HullPieceData { Shape = body.NoseLength > 0 ? "shell" : "barrel", Foot = body.Diameter / data.Scale, Length = body.Length / data.Scale } : null;
+
+            if (string.IsNullOrEmpty(data.Model)) {
+
+                return spare is null ? -1 : Take(_catalog.Register([spare]));
+
+            }
+
+            return Take(_catalog.Register(data.Model, scale: new double3(data.Scale, data.Scale, data.Scale), spare: spare));
+
+        }
+
+        if (vehicle.Data.Ships.Exists(s => !s.Empty)) {
+
+            Take(_catalog.Register(ShipModel, spare: ShipSpare));
+
+        }
+
+        return new VehicleModels {
+
+            Stages = [.. vehicle.Stages.Select(s => Stage(s.Data))],
+            Engines = [.. vehicle.Engines.Select(e => Engine(e.Engine.Data))],
+            Parts = [.. vehicle.Parts.Select(p => Part(p.Data))],
+            All = [.. all.Values],
+
+        };
+
+    }
+
+    // Replaces whatever is flying with a fresh vehicle on its launch site.
+    public bool Spawn(VehicleDefinition vehicle, VehicleModels models, CelestialBody body, double time) {
 
         if (body.Terrain is not { Sites.Count: > 0 } terrain) {
 
@@ -122,16 +190,16 @@ public sealed partial class FlightController : IDisposable {
 
         Clear();
 
-        var site = terrain.Sites[0];
+        var site = terrain.Sites[Math.Max(terrain.Sites.ToList().FindIndex(s => s.Name == vehicle.Data.Site), 0)];
         var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
         var ground = site.Direction * (body.Radius + site.Height);
         var yaw = doubleQuat.CreateFromAxisAngle(double3.UnitY, vehicle.Data.Pad.YawDeg * Math.PI / 180);
         var rotation = doubleQuat.Normalize(frame * yaw);
-        var models = _models[vehicle];
 
         var vessel = Simulation.Spawn(vehicle, body.Index, Simulation.PadAt(body.Index, ground)?.Mount ?? ground, rotation, time);
 
         _vehicle = vehicle;
+        _models = models;
         _spawn = vessel.Spawn;
         Simulation.Focus = vessel;
 
@@ -160,19 +228,30 @@ public sealed partial class FlightController : IDisposable {
     // One entity for each stage, engine and part some vessel still carries.
     private void Dress(VehicleDefinition vehicle) {
 
-        var models = _models[vehicle];
+        var models = _models!;
 
         Entity Carried(Func<Vessel, bool> carries, string name, int model) => Simulation.Vessels.Any(v => v.Spawn == _spawn && carries(v)) ? Create(name, model) : Entity.Null;
 
         _stages = [.. vehicle.Stages.Select((s, i) => Carried(v => v.Stages[i], $"{vehicle.Name} {s.Data.Name}", models.Stages[i]))];
         _engines = [.. vehicle.Engines.Select((e, i) => Carried(v => v.Stages[e.Stage], $"{e.Engine.Data.Name} {i}", models.Engines[i]))];
         _parts = [.. vehicle.Parts.Select((p, i) => Carried(v => v.Parts[i], p.Name, models.Parts[i]))];
+        _ships = [.. Simulation.Spots.OfType<LandingDeck>().Where(d => d.Kind == DeckKind.Ship).Select(Afloat)];
+
+    }
+
+    private Entity Afloat(LandingDeck deck) {
+
+        var entity = Create(deck.Name, _catalog.Register(ShipModel, spare: ShipSpare).Index);
+
+        _world.Add(entity, new SurfaceAnchor { Body = deck.Body, Position = deck.Center, Rotation = deck.Frame });
+
+        return entity;
 
     }
 
     private void Undress() {
 
-        foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts]) {
+        foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts, _ships]) {
 
             foreach (var entity in list) {
 
@@ -182,7 +261,7 @@ public sealed partial class FlightController : IDisposable {
 
         }
 
-        _stages = _engines = _parts = [];
+        _stages = _engines = _parts = _ships = [];
 
     }
 
@@ -297,7 +376,7 @@ public sealed partial class FlightController : IDisposable {
 
                 }
 
-                Place(transforms, _stages[s], vessel, new double3(0, vehicle.Stages[s].Base, 0), doubleQuat.Identity);
+                Place(transforms, _stages[s], vessel, vehicle.Stages[s].Origin, doubleQuat.Identity);
 
                 if (!_stages[s].IsNull) {
 

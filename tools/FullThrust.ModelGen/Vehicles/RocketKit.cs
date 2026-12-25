@@ -3,7 +3,7 @@ using FullThrust.Assets;
 
 namespace FullThrust.ModelGen.Vehicles;
 
-// Shapes every launcher is made of. Parts are built in the frames data/vehicles describes: stages from their base on the axis,
+// Shapes every launcher is made of. Parts are built in the frames data/design/kits describes: stages from their base on the axis,
 // engines from their gimbal pivot with the nozzle towards -Y, ring-mounted parts with +X pointing away from the axis.
 public static class RocketKit {
 

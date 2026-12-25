@@ -63,6 +63,7 @@ options.TimeScale = Number("--time-scale", 1);
 options.StartTime = Number("--ut", 0);
 options.DebugView = Value("--debug-view");
 options.Vehicle = Value("--vehicle") ?? options.Vehicle;
+options.Mission = Value("--mission") ?? options.Mission;
 options.FlyTo = Number("--fly-to", 0);
 options.FlyWith = Value("--fly-with");
 options.Presses = Value("--press")?.Split(',').Select(p => p.Split(':')).Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), Enum.Parse<Brutal.GlfwApi.GlfwKey>(p[1], true))).ToArray() ?? [];

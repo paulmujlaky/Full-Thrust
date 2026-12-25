@@ -29,6 +29,9 @@ public sealed class KitData {
     // Whether its top is closed by a nose, so that nothing can stand on it.
     public bool Capped { get; set; }
 
+    // Of whatever is added to its hull: paint, carbon or steel.
+    public string Finish { get; set; } = "paint";
+
     // What can become of it once it is spent; see MissionDesign.
     public List<string> Endings { get; set; } = [];
 

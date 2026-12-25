@@ -161,7 +161,7 @@ public class MissionTests {
 
     private const double Step = 0.02;
 
-    internal static VehicleDefinition Vehicle() => VehicleCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", "starship-v3.json"));
+    internal static VehicleDefinition Vehicle() => TestData.Vehicle("starship-v3");
 
     internal static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1, IRigidBodyWorld? bodies = null) {
 

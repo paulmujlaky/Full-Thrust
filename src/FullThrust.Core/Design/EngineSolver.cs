@@ -162,9 +162,9 @@ public static class EngineSolver {
 
         }
 
-        if (design.Mixture != reference.Design.Mixture || design.Expansion > Wide != reference.Expansion > Wide) {
+        if (design.Mixture != reference.Design.Mixture || design.Cycle != reference.Design.Cycle || design.Expansion > Wide != reference.Expansion > Wide) {
 
-            data.Exhaust = design.Expansion > Wide ? mixture.ExhaustVacuum : mixture.Exhaust;
+            data.Exhaust = design.Expansion > Wide ? mixture.ExhaustVacuum : cycle.Closed ? mixture.ExhaustClosed : mixture.Exhaust;
 
         }
 

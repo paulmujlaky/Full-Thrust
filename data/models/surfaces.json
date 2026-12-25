@@ -3,6 +3,6 @@
   // Later entries override earlier ones field by field. clearCoat, soot, weathering and frost run 0 to 1; anisotropy -1 to 1 along the surface tangent.
   // tiles counts the hexagons painted across a heat shield's texture, so that an entry marks them one by one.
   "finishes": [
-    { "model": "vehicles/starship-v3/*", "material": "B3_SHIP_TILES", "tiles": 80.14 }
+    { "model": "*", "material": "B3_SHIP_TILES", "tiles": 80.14 }
   ]
 }

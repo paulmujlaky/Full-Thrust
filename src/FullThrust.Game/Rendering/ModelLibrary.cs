@@ -34,7 +34,7 @@ public struct MaterialUniforms {
 
 }
 
-// GPU copies of every model in a ModelCatalog, plus each definition's placement (orientation and fit).
+// GPU copies of the models a ModelCatalog lists, plus each definition's placement (orientation and fit). Those of a vehicle come and go with it.
 public sealed class ModelLibrary : IDisposable {
 
     public const int MaterialTextureCount = 5;
@@ -44,16 +44,27 @@ public sealed class ModelLibrary : IDisposable {
 
     private static readonly LogCategory Log = LogCategory.Make("Models");
 
+    // Models worked out off the main thread, waiting to go to the GPU.
+    public sealed class Batch {
+
+        internal readonly List<(string File, CookedModel? Model)> Cooked = [];
+        internal readonly List<(int Definition, Placement Placement, string File)> Placed = [];
+
+    }
+
     private readonly DeviceEx _device;
+    private readonly GpuUploader _uploader;
+    private readonly ModelCatalog _catalog;
+    private readonly string _root;
+    private readonly SurfaceFinishes _finishes;
 
-    private readonly List<GpuModel> _models = [];
-    private readonly Dictionary<string, GpuTexture> _textures = [];
+    private readonly Dictionary<string, GpuModel> _models = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SharedTexture> _textures = [];
 
-    private readonly Placement[] _placements;
+    // By definition; empty where a model is not loaded or there is nothing to show for it.
+    private Placement[] _placements = [];
 
     private readonly VkSampler _sampler;
-    private readonly VkDescriptorPool _pool;
-    private readonly BufferEx _materials;
 
     private readonly GpuTexture _white;
     private readonly GpuTexture _whiteSrgb;
@@ -62,6 +73,10 @@ public sealed class ModelLibrary : IDisposable {
     public ModelLibrary(VulkanContext context, GpuUploader uploader, ModelCatalog catalog, string modelsRoot) {
 
         _device = context.Device;
+        _uploader = uploader;
+        _catalog = catalog;
+        _root = modelsRoot;
+        _finishes = SurfaceFinishes.Load(Path.Combine(modelsRoot, "surfaces.json"));
 
         MaterialLayout = Descriptors.CreateLayout(_device, [
 
@@ -80,66 +95,7 @@ public sealed class ModelLibrary : IDisposable {
         _whiteSrgb = new GpuTexture(uploader, "WhiteSrgb", [255, 255, 255, 255], 1, 1, srgb: true);
         _flatNormal = new GpuTexture(uploader, "FlatNormal", [128, 128, 255, 255], 1, 1, srgb: false);
 
-        var files = catalog.Models.Select(m => m.File).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var data = new CookedModel[files.Count];
-        var finishes = SurfaceFinishes.Load(Path.Combine(modelsRoot, "surfaces.json"));
-
-        // Cooking a model from scratch holds all its images at once, so only a few go together.
-        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => data[i] = ModelCooker.Load(Path.Combine(modelsRoot, files[i]), levels: true));
-
-        _placements = new Placement[catalog.Count];
-
-        Parallel.For(0, catalog.Count, i => {
-
-            var index = files.FindIndex(f => string.Equals(f, catalog[i].File, StringComparison.OrdinalIgnoreCase));
-
-            _placements[i] = Placement.Create(data[index], catalog[i], index);
-
-        });
-
-        var materialCount = 0;
-
-        for (var i = 0; i < data.Length; i++) {
-
-            var model = data[i].Model;
-
-            materialCount += model.Materials.Length;
-
-            Log.Info($"Loaded {files[i]}: {model.TriangleCount} triangles, {model.Materials.Length} materials, {data[i].Textures.Length} textures, {data[i].Parts.Length} parts");
-
-        }
-
-        _pool = Descriptors.CreatePool(_device, Math.Max(1, materialCount), [
-
-            new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = Math.Max(1, materialCount) },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Math.Max(1, materialCount * MaterialTextureCount) },
-
-        ]);
-
-        _materials = _device.CreateBuffer(new BufferEx.CreateInfo {
-
-            Name = "Materials",
-            BufferSize = new ByteSize((nuint)(Math.Max(1, materialCount) * MaterialStride)),
-            BufferUsage = VkBufferUsageFlags.UniformBufferBit,
-            AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-
-        });
-
-        var materialBase = 0;
-
-        using (var mapped = _materials.Map()) {
-
-            var bytes = mapped.AsSpan<byte>();
-
-            for (var i = 0; i < data.Length; i++) {
-
-                _models.Add(Upload(uploader, data[i], finishes, files[i].Replace('\\', '/'), bytes, ref materialBase));
-
-            }
-
-        }
-
-        uploader.Flush();
+        Load(Prepare([.. catalog.Models]));
 
     }
 
@@ -150,6 +106,113 @@ public sealed class ModelLibrary : IDisposable {
     public int DrawCalls { get; private set; }
 
     public long Triangles { get; private set; }
+
+    // Reads and fits whichever of these definitions' models are not loaded yet; safe off the main thread while nothing else loads.
+    public Batch Prepare(IReadOnlyList<ModelDefinition> definitions) {
+
+        var batch = new Batch();
+        var files = definitions.Where(d => !_models.ContainsKey(d.File)).GroupBy(d => d.File, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        var cooked = new CookedModel?[files.Count];
+
+        // Cooking a model from scratch holds all its images at once, so only a few go together.
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => cooked[i] = ModelCooker.Load(files[i], _root));
+
+        for (var i = 0; i < files.Count; i++) {
+
+            batch.Cooked.Add((files[i].File, cooked[i]));
+
+        }
+
+        var placed = new Placement[definitions.Count];
+
+        Parallel.For(0, definitions.Count, i => {
+
+            var fresh = files.FindIndex(f => string.Equals(f.File, definitions[i].File, StringComparison.OrdinalIgnoreCase));
+            var model = fresh >= 0 ? cooked[fresh] : _models[definitions[i].File].Cooked;
+
+            placed[i] = model is null ? default : Placement.Create(model, definitions[i]);
+
+        });
+
+        for (var i = 0; i < definitions.Count; i++) {
+
+            batch.Placed.Add((definitions[i].Index, placed[i], definitions[i].File));
+
+        }
+
+        return batch;
+
+    }
+
+    // Sends a batch to the GPU; between frames, as it waits for the copies.
+    public void Load(Batch batch) {
+
+        foreach (var (file, cooked) in batch.Cooked) {
+
+            if (cooked is null) {
+
+                Log.Info($"There is no model {file}");
+
+            } else if (!_models.ContainsKey(file)) {
+
+                _models[file] = Upload(cooked, file);
+
+                Log.Info($"Loaded {file}: {cooked.Model.TriangleCount} triangles, {cooked.Model.Materials.Length} materials, {cooked.Textures.Length} textures, {cooked.Parts.Length} parts");
+
+            }
+
+        }
+
+        _uploader.Flush();
+
+        if (_placements.Length < _catalog.Count) {
+
+            Array.Resize(ref _placements, _catalog.Count);
+
+        }
+
+        foreach (var (definition, placement, file) in batch.Placed) {
+
+            _placements[definition] = placement with { Model = _models.GetValueOrDefault(file) };
+
+        }
+
+    }
+
+    // Frees what these definitions alone needed; the caller makes sure that nothing draws them any more and that the GPU is idle.
+    public void Unload(IReadOnlyList<ModelDefinition> definitions) {
+
+        foreach (var definition in definitions) {
+
+            if (definition.Index < _placements.Length) {
+
+                _placements[definition.Index] = default;
+
+            }
+
+        }
+
+        var used = _placements.Where(p => p.Model is not null).Select(p => p.Model!).ToHashSet();
+
+        foreach (var (file, model) in _models.Where(m => !used.Contains(m.Value)).ToList()) {
+
+            foreach (var texture in model.Cooked.Textures) {
+
+                if (--_textures[texture.Key].Users == 0) {
+
+                    _textures[texture.Key].Texture.Dispose();
+                    _textures.Remove(texture.Key);
+
+                }
+
+            }
+
+            model.Dispose();
+            _models.Remove(file);
+
+        }
+
+    }
 
     public void ResetStats() {
 
@@ -164,7 +227,7 @@ public sealed class ModelLibrary : IDisposable {
     // Returns the placed model-space bounding box of a registered catalog entry (e.g. flaps, grid fins, legs).
     public bool TryGetBounds(int catalogIndex, out float3 min, out float3 max) {
 
-        if ((uint)catalogIndex >= (uint)_placements.Length) {
+        if ((uint)catalogIndex >= (uint)_placements.Length || _placements[catalogIndex].Model is null) {
 
             min = float3.Zero;
             max = float3.Zero;
@@ -186,14 +249,14 @@ public sealed class ModelLibrary : IDisposable {
     // (capturing curved ogive nosecones, interstage tapers, skirts, and hot-stage rings automatically for any vehicle).
     public HullSlice[] BuildAxisProfile(int catalogIndex, int maxSegments = 7) {
 
-        if ((uint)catalogIndex >= (uint)_placements.Length) {
+        if ((uint)catalogIndex >= (uint)_placements.Length || _placements[catalogIndex].Model is null) {
 
             return [];
 
         }
 
         ref readonly var placement = ref _placements[catalogIndex];
-        var model = _models[placement.Model].Data;
+        var model = placement.Model!.Data;
         var minY = placement.Min.Y;
         var maxY = placement.Max.Y;
         var spanY = maxY - minY;
@@ -425,9 +488,27 @@ public sealed class ModelLibrary : IDisposable {
 
     }
 
-    private GpuModel Upload(GpuUploader uploader, CookedModel cooked, SurfaceFinishes finishes, string file, Span<byte> materialBytes, ref int materialBase) {
+    private GpuModel Upload(CookedModel cooked, string file) {
 
         var model = cooked.Model;
+        var count = Math.Max(1, model.Materials.Length);
+
+        var pool = Descriptors.CreatePool(_device, count, [
+
+            new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = count },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = count * MaterialTextureCount },
+
+        ]);
+
+        var materials = _device.CreateBuffer(new BufferEx.CreateInfo {
+
+            Name = model.Name + ".Materials",
+            BufferSize = new ByteSize((nuint)(count * MaterialStride)),
+            BufferUsage = VkBufferUsageFlags.UniformBufferBit,
+            AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+
+        });
+
         var textures = new GpuTexture[cooked.Textures.Length];
 
         for (var i = 0; i < textures.Length; i++) {
@@ -436,24 +517,29 @@ public sealed class ModelLibrary : IDisposable {
 
             if (!_textures.TryGetValue(texture.Key, out var shared)) {
 
-                _textures[texture.Key] = shared = new GpuTexture(uploader, texture);
+                _textures[texture.Key] = shared = new SharedTexture(new GpuTexture(_uploader, texture));
 
             }
 
-            textures[i] = shared;
+            shared.Users++;
+            textures[i] = shared.Texture;
 
         }
 
         var sets = new VkDescriptorSet[model.Materials.Length];
         var doubleSided = new bool[model.Materials.Length];
 
+        using var mapped = materials.Map();
+
+        var bytes = mapped.AsSpan<byte>();
+
         for (var i = 0; i < model.Materials.Length; i++) {
 
             var material = model.Materials[i];
-            var offset = (materialBase + i) * MaterialStride;
-            var (layers, wear) = finishes.For(file, material.Name);
+            var offset = i * MaterialStride;
+            var (layers, wear) = _finishes.For(file, material.Name);
 
-            MemoryMarshal.Write(materialBytes[offset..], new MaterialUniforms {
+            MemoryMarshal.Write(bytes[offset..], new MaterialUniforms {
 
                 BaseColor = material.BaseColor,
                 Emissive = new float4(material.Emissive, material.NormalScale),
@@ -464,9 +550,9 @@ public sealed class ModelLibrary : IDisposable {
 
             });
 
-            var set = Descriptors.Allocate(_device, _pool, MaterialLayout);
+            var set = Descriptors.Allocate(_device, pool, MaterialLayout);
 
-            WriteMaterialBuffer(set, offset);
+            WriteMaterialBuffer(set, materials, offset);
 
             Descriptors.WriteImage(_device, set, 1, Pick(textures, material.BaseColorTexture, _whiteSrgb), _sampler);
             Descriptors.WriteImage(_device, set, 2, Pick(textures, material.MetallicRoughnessTexture, _white), _sampler);
@@ -479,20 +565,18 @@ public sealed class ModelLibrary : IDisposable {
 
         }
 
-        materialBase += model.Materials.Length;
+        var vertices = _uploader.CreateDeviceBuffer(model.Name + ".Vertices", model.Vertices.AsSpan(), VkBufferUsageFlags.VertexBufferBit);
+        var indices = _uploader.CreateDeviceBuffer(model.Name + ".Indices", model.Indices.AsSpan(), VkBufferUsageFlags.IndexBufferBit);
 
-        var vertices = uploader.CreateDeviceBuffer(model.Name + ".Vertices", model.Vertices.AsSpan(), VkBufferUsageFlags.VertexBufferBit);
-        var indices = uploader.CreateDeviceBuffer(model.Name + ".Indices", model.Indices.AsSpan(), VkBufferUsageFlags.IndexBufferBit);
-
-        return new GpuModel(cooked, vertices, indices, sets, doubleSided);
+        return new GpuModel(_device, cooked, vertices, indices, materials, pool, sets, doubleSided);
 
     }
 
     private static VkImageView Pick(GpuTexture[] textures, int index, GpuTexture fallback) => index >= 0 ? textures[index].View : fallback.View;
 
-    private unsafe void WriteMaterialBuffer(VkDescriptorSet set, int offset) {
+    private unsafe void WriteMaterialBuffer(VkDescriptorSet set, BufferEx materials, int offset) {
 
-        var info = new VkDescriptorBufferInfo { Buffer = _materials.VkBuffer, Offset = new ByteSize64((ulong)offset), Range = ByteSize.Of<MaterialUniforms>() };
+        var info = new VkDescriptorBufferInfo { Buffer = materials.VkBuffer, Offset = new ByteSize64((ulong)offset), Range = ByteSize.Of<MaterialUniforms>() };
 
         _device.UpdateDescriptorSets([
 
@@ -536,13 +620,20 @@ public sealed class ModelLibrary : IDisposable {
 
         ref readonly var placement = ref _placements[definition];
 
-        return frustum.Intersects(float3.Transform(placement.Center, entity), placement.Radius);
+        return placement.Model is not null && frustum.Intersects(float3.Transform(placement.Center, entity), placement.Radius);
 
     }
 
     public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, int3 skin, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, in ViewDetail detail, bool depthOnly, int cascade) {
 
         ref readonly var placement = ref _placements[definition];
+
+        if (placement.Model is not { } model) {
+
+            return;
+
+        }
+
         var middle = float3.Transform(placement.Center, entity);
 
         if (!frustum.Intersects(middle, placement.Radius) || placement.Radius * 2 < detail.Allowance(middle, placement.Radius)) {
@@ -551,7 +642,6 @@ public sealed class ModelLibrary : IDisposable {
 
         }
 
-        var model = _models[placement.Model];
         var source = model.Data;
 
         model.Bind(cmd);
@@ -685,36 +775,47 @@ public sealed class ModelLibrary : IDisposable {
 
     public void Dispose() {
 
-        foreach (var model in _models) {
+        foreach (var model in _models.Values) {
 
             model.Dispose();
 
         }
 
-        foreach (var texture in _textures.Values) {
+        foreach (var shared in _textures.Values) {
 
-            texture.Dispose();
+            shared.Texture.Dispose();
 
         }
 
         _white.Dispose();
         _whiteSrgb.Dispose();
         _flatNormal.Dispose();
-        _materials.Dispose();
 
-        _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(MaterialLayout, null);
         _device.DestroySampler(_sampler, null);
 
     }
 
-    private sealed class GpuModel : IDisposable {
+    // A texture and how many models draw with it.
+    private sealed class SharedTexture(GpuTexture texture) {
 
+        public GpuTexture Texture => texture;
+
+        public int Users;
+
+    }
+
+    internal sealed class GpuModel : IDisposable {
+
+        private readonly DeviceEx _device;
         private readonly BufferEx _vertices;
         private readonly BufferEx _indices;
+        private readonly BufferEx _materials;
+        private readonly VkDescriptorPool _pool;
 
-        public GpuModel(CookedModel cooked, BufferEx vertices, BufferEx indices, VkDescriptorSet[] sets, bool[] doubleSided) {
+        public GpuModel(DeviceEx device, CookedModel cooked, BufferEx vertices, BufferEx indices, BufferEx materials, VkDescriptorPool pool, VkDescriptorSet[] sets, bool[] doubleSided) {
 
+            Cooked = cooked;
             Data = cooked.Model;
             Parts = cooked.Parts;
             Levels = cooked.Levels;
@@ -722,10 +823,15 @@ public sealed class ModelLibrary : IDisposable {
             Sets = sets;
             DoubleSided = doubleSided;
 
+            _device = device;
             _vertices = vertices;
             _indices = indices;
+            _materials = materials;
+            _pool = pool;
 
         }
+
+        public CookedModel Cooked { get; }
 
         public ModelData Data { get; }
 
@@ -748,15 +854,18 @@ public sealed class ModelLibrary : IDisposable {
 
             _vertices.Dispose();
             _indices.Dispose();
+            _materials.Dispose();
+            _device.DestroyDescriptorPool(_pool, null);
 
         }
 
     }
 
     // Per-instance model-space matrices with the definition's orientation and fit baked in.
-    private readonly struct Placement {
+    internal readonly struct Placement {
 
-        public readonly int Model;
+        public GpuModel? Model { get; init; }
+
         public readonly float3 Min;
         public readonly float3 Max;
         public readonly float3 Center;
@@ -770,9 +879,8 @@ public sealed class ModelLibrary : IDisposable {
         // Bounding sphere of each instance's parts, in draw order.
         public readonly float4[] Parts;
 
-        private Placement(int model, float4x4[] locals, float[] scales, float4[] parts, float3 min, float3 max) {
+        private Placement(float4x4[] locals, float[] scales, float4[] parts, float3 min, float3 max) {
 
-            Model = model;
             Min = min;
             Max = max;
             Center = (min + max) * 0.5f;
@@ -783,7 +891,7 @@ public sealed class ModelLibrary : IDisposable {
 
         }
 
-        public static Placement Create(CookedModel cooked, ModelDefinition definition, int index) {
+        public static Placement Create(CookedModel cooked, ModelDefinition definition) {
 
             var model = cooked.Model;
             var radians = definition.RotationDeg * (Math.PI / 180);
@@ -814,7 +922,7 @@ public sealed class ModelLibrary : IDisposable {
 
             }
 
-            var placement = FitMatrix(definition, min, max) * float4x4.CreateTranslation(SpaceMath.ToFloat(definition.Offset));
+            var placement = FitMatrix(definition, min, max) * float4x4.CreateScale(SpaceMath.ToFloat(definition.Scale)) * float4x4.CreateTranslation(SpaceMath.ToFloat(definition.Offset));
             var fit = rotation * placement;
             var locals = new float4x4[model.Instances.Length];
             var scales = new float[model.Instances.Length];
@@ -836,7 +944,7 @@ public sealed class ModelLibrary : IDisposable {
 
             }
 
-            return new Placement(index, locals, scales, [.. parts], float3.Transform(min, placement), float3.Transform(max, placement));
+            return new Placement(locals, scales, [.. parts], float3.Transform(min, placement), float3.Transform(max, placement));
 
         }
 

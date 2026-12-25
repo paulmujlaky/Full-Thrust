@@ -79,7 +79,7 @@ public sealed class FlightCameras {
         if (View == FlightView.Onboard && !lost && Mounted() is { } mount) {
 
             var stage = vessel.Vehicle.Stages[vessel.LowestStage];
-            var foot = new double3(0, stage.Base, 0);
+            var foot = stage.Origin;
             var from = VehicleDefinition.Vector(mount.Position, "camera position") + foot;
             var to = VehicleDefinition.Vector(mount.Target, "camera target") + foot;
 
@@ -120,7 +120,7 @@ public sealed class FlightCameras {
 
     private void Fit(OrbitCameraRig rig, Vessel vessel, double seconds) {
 
-        var size = vessel.IsDebris ? _size : vessel.Vehicle.Stages[vessel.HighestStage].Top - vessel.Vehicle.Stages[vessel.LowestStage].Base;
+        var size = vessel.IsDebris ? _size : vessel.Reach;
 
         if (_size <= 0) {
 

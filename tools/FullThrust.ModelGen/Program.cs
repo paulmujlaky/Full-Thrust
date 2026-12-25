@@ -62,7 +62,7 @@ if (args.Length >= 2 && args[0] == "mu-nodes") {
 
 if (args.Length >= 1 && args[0] == "vehicles") {
 
-    VehicleModels.Build(Path.Combine(repository, "data", "vehicles"), modelsRoot, args.Length >= 2 ? args[1] : null);
+    VehicleModels.Build(Path.Combine(repository, "data"), modelsRoot, args.Length >= 2 ? args[1] : null);
 
     return;
 

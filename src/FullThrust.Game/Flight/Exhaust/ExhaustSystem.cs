@@ -156,8 +156,13 @@ public sealed partial class ExhaustSystem {
     private readonly FloatingOrigin _origin;
     private readonly PointLights _lights;
     private readonly ExhaustEffectCatalog _catalog;
+    private readonly FlightController _flight;
+    private readonly ModelLibrary _models;
     private readonly Dictionary<EngineData, ExhaustEffectDefinition> _engineEffects = [];
-    private readonly Dictionary<VehicleDefinition, VehicleHullCache> _vehicleHulls = [];
+
+    // Of the vehicle that is flying, worked out when it is first seen.
+    private VehicleDefinition? _known;
+    private VehicleHullCache? _knownHull;
 
     private readonly ActiveEngine[] _engines = new ActiveEngine[128];
     private readonly HullRecord[] _hulls = new HullRecord[MaxHulls];
@@ -167,6 +172,9 @@ public sealed partial class ExhaustSystem {
     private readonly int[] _hullIndices = new int[MaxHullIndices];
 
     private readonly List<GroundStrike> _strikes = [];
+
+    // The strongest fire in a pad's trench this frame.
+    private (LaunchPad Pad, GroundStrike Strike, ExhaustEffectDefinition Effect, float Thinning, int Body)? _trenched;
 
     private readonly GpuPlumeCurrent[] _gpuCurrents = new GpuPlumeCurrent[MaxCurrents];
     private readonly (int Vessel, int Stage, ExhaustColumn Column, float4 Rival)[] _currents = new (int, int, ExhaustColumn, float4)[MaxCurrents];
@@ -186,10 +194,9 @@ public sealed partial class ExhaustSystem {
         FloatingOrigin origin,
         PointLights lights,
         GasMotions motions,
-        VehicleCatalog vehicles,
         ExhaustEffectCatalog catalog,
-        FlightController? flight = null,
-        ModelLibrary? models = null) {
+        FlightController flight,
+        ModelLibrary models) {
 
         _simulation = simulation;
         _bodies = bodies;
@@ -197,33 +204,44 @@ public sealed partial class ExhaustSystem {
         _lights = lights;
         Motions = motions;
         _catalog = catalog;
+        _flight = flight;
+        _models = models;
 
-        // Validate every vehicle engine's exhaust template and pre-bake accurate mesh-derived hull SDF profiles at startup.
-        foreach (var vehicle in vehicles.Vehicles) {
+    }
+
+    // Picks each engine's exhaust template and takes the hull's profile off the vehicle's meshes.
+    private VehicleHullCache Know(VehicleDefinition vehicle) {
+
+        if (vehicle != _known) {
+
+            _known = vehicle;
+            _engineEffects.Clear();
 
             foreach (var slot in vehicle.Engines) {
 
-                _engineEffects[slot.Engine.Data] = catalog.Find(slot.Engine.Data.Exhaust);
+                _engineEffects[slot.Engine.Data] = _catalog.Find(slot.Engine.Data.Exhaust);
 
             }
 
-            _vehicleHulls[vehicle] = BuildVehicleHullCache(vehicle, flight, models);
+            _knownHull = BuildVehicleHullCache(vehicle, _flight, _models);
 
         }
+
+        return _knownHull!;
 
     }
 
     // Extracts exact tapered frustum slices from each stage's loaded .glb mesh and exact local OBBs from each part mesh,
     // falling back to a smooth parametric cylinder/ogive approximation if no model is bound.
-    private static VehicleHullCache BuildVehicleHullCache(VehicleDefinition vehicle, FlightController? flight, ModelLibrary? models) {
+    private static VehicleHullCache BuildVehicleHullCache(VehicleDefinition vehicle, FlightController flight, ModelLibrary models) {
 
         var stageSlices = new ModelLibrary.HullSlice[vehicle.Stages.Length][];
 
         for (var s = 0; s < vehicle.Stages.Length; s++) {
 
             var stage = vehicle.Stages[s];
-            var modelIndex = flight?.StageModel(vehicle, s) ?? -1;
-            var extracted = models is not null && modelIndex >= 0 ? models.BuildAxisProfile(modelIndex, maxSegments: 7) : [];
+            var modelIndex = flight.StageModel(vehicle, s);
+            var extracted = modelIndex >= 0 ? models.BuildAxisProfile(modelIndex, maxSegments: 7) : [];
 
             if (extracted.Length > 0) {
 
@@ -241,9 +259,9 @@ public sealed partial class ExhaustSystem {
 
         for (var p = 0; p < vehicle.Parts.Length; p++) {
 
-            var modelIndex = flight?.PartModel(vehicle, p) ?? -1;
+            var modelIndex = flight.PartModel(vehicle, p);
 
-            if (models is not null && modelIndex >= 0 && models.TryGetBounds(modelIndex, out var min, out var max)) {
+            if (modelIndex >= 0 && models.TryGetBounds(modelIndex, out var min, out var max)) {
 
                 var half = (max - min) * 0.5f;
                 var maxDim = MathF.Max(half.X, MathF.Max(half.Y, half.Z)) * 2.0f;
@@ -335,6 +353,7 @@ public sealed partial class ExhaustSystem {
         _activeEngineCount = 0;
         _strikeCount = 0;
         _currentCount = 0;
+        _trenched = null;
         _strikes.Clear();
 
         var overrideEffect = Debug.EffectOverride is { Length: > 0 } id ? _catalog.TryFind(id) : null;
@@ -347,6 +366,13 @@ public sealed partial class ExhaustSystem {
             CollectCurrents();
             EmitContacts();
             BuildClustersAndVolumes(universalTime, cameraPosition, cameraFovYRad);
+
+            if (_trenched is { } fire) {
+
+                EmitTrenchJets(fire.Pad, fire.Strike, fire.Effect, fire.Thinning, fire.Body, universalTime);
+
+            }
+
             EmitSplashes();
 
         }
@@ -390,11 +416,7 @@ public sealed partial class ExhaustSystem {
             var vessel = vessels[v];
             var vehicle = vessel.Vehicle;
 
-            if (!_vehicleHulls.TryGetValue(vehicle, out var cache)) {
-
-                continue;
-
-            }
+            var cache = Know(vehicle);
 
             // Stage fuselage / ogive / interstage frustum slices extracted from each stage's visual mesh.
             for (var s = 0; s < vessel.Stages.Length && _hullCount < MaxHulls; s++) {
@@ -412,8 +434,8 @@ public sealed partial class ExhaustSystem {
                 for (var k = 0; k < slices.Length && _hullCount < MaxHulls; k++) {
 
                     var slice = slices[k];
-                    var aftLocal = new double3(0, stage.Base + slice.Y0, 0);
-                    var foreLocal = new double3(0, stage.Base + slice.Y1, 0);
+                    var aftLocal = stage.Origin + new double3(0, slice.Y0, 0);
+                    var foreLocal = stage.Origin + new double3(0, slice.Y1, 0);
                     var aftWorld = vessel.Position + vessel.Rotation * aftLocal;
                     var foreWorld = vessel.Position + vessel.Rotation * foreLocal;
                     var maxR = MathF.Max(slice.R0, slice.R1);
@@ -1135,9 +1157,10 @@ public sealed partial class ExhaustSystem {
 
         }
 
-        if (trench is not null && primary) {
+        // Columns side by side go down one trench together.
+        if (trench is not null && primary && (_trenched is not { } other || _strikes[^1].Strength > other.Strike.Strength)) {
 
-            EmitTrenchJets(trench, _strikes[^1], clusterEffect, thinning, vessel.Environment.Body, universalTime);
+            _trenched = (trench, _strikes[^1], clusterEffect, thinning, vessel.Environment.Body);
 
         }
 
@@ -1587,8 +1610,8 @@ public sealed partial class ExhaustSystem {
                 }
 
                 var stage = other.Vehicle.Stages[s];
-                var fore = other.Position + other.Rotation * new double3(0, StruckHeight(other.Vehicle, s), 0);
-                var aft = other.Position + other.Rotation * new double3(0, stage.Base, 0);
+                var fore = other.Position + other.Rotation * (stage.Axis + new double3(0, StruckHeight(other.Vehicle, s), 0));
+                var aft = other.Position + other.Rotation * stage.Origin;
                 var foreDepth = double3.Dot(fore - exit, axis);
                 var aftDepth = double3.Dot(aft - exit, axis);
                 var foreLeads = foreDepth < aftDepth;
@@ -1655,11 +1678,11 @@ public sealed partial class ExhaustSystem {
 
                 if (stage.Data.NoseLength <= 0) {
 
-                    EmitSplash(vessel, s, vessel.Position + up * StruckHeight(vessel.Vehicle, s), up, vessel.Wash[s].Fore);
+                    EmitSplash(vessel, s, vessel.Position + vessel.Rotation * stage.Axis + up * StruckHeight(vessel.Vehicle, s), up, vessel.Wash[s].Fore);
 
                 }
 
-                EmitSplash(vessel, s, vessel.Position + up * stage.Base, -up, vessel.Wash[s].Aft);
+                EmitSplash(vessel, s, vessel.Position + vessel.Rotation * stage.Origin, -up, vessel.Wash[s].Aft);
 
             }
 

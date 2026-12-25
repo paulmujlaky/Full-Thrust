@@ -241,6 +241,9 @@ public sealed class StageDefinition {
 
     public double Base => Data.Base;
 
+    // The middle of its foot in the vehicle frame.
+    public double3 Origin => new(Axis.X, Data.Base, Axis.Z);
+
     public double Top => Data.Base + Data.Length;
 
     public double Radius => Data.Diameter / 2;
@@ -261,6 +264,7 @@ public sealed class VehicleDefinition {
 
     private VehicleDefinition(VehicleData data, StageDefinition[] stages, EngineSlot[] engines, PartSlot[] parts, TankDefinition[] tanks, PortSlot[] ports) {
 
+        Crowns = [.. parts.Where(p => p.Data.Body is not null).Select(p => p.Index)];
         Groups = [.. parts.SelectMany(p => p.Data.Motions.SelectMany(m => new[] { m.Group, m.Requires }).Append(p.Data.Surface?.Requires).Append(p.Data.Foot?.Requires)).Where(g => !string.IsNullOrEmpty(g)).Select(g => g!).Distinct()];
         Data = data;
         Stages = stages;
@@ -318,6 +322,9 @@ public sealed class VehicleDefinition {
     public EngineSlot[] Engines { get; }
 
     public PartSlot[] Parts { get; }
+
+    // Those of them that stand on top of a stage.
+    public int[] Crowns { get; }
 
     public TankDefinition[] Tanks { get; }
 

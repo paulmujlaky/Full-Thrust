@@ -141,7 +141,8 @@ public sealed class SiteScene : ISystem {
 
             _shown[i] = pose;
 
-            var position = piece.Position;
+            var carried = piece.Position;
+            var carrier = doubleQuat.Identity;
             var rotation = piece.Rotation;
             var stretch = 0.0;
 
@@ -151,18 +152,33 @@ public sealed class SiteScene : ISystem {
                 var share = pad.Value(motion.Channel);
 
                 share = share * share * (3 - 2 * share);
-                position += LaunchPad.Vector(motion.Travel) * share;
-                rotation *= doubleQuat.CreateFromAxisAngle(double3.Normalize(LaunchPad.Vector(motion.Axis)), motion.Degrees * share * Math.PI / 180);
+
+                var turn = doubleQuat.CreateFromAxisAngle(double3.Normalize(LaunchPad.Vector(motion.Axis)), motion.Degrees * share * Math.PI / 180);
+
+                if (motion.Pivot is { } pivot) {
+
+                    // Carried by something else: what comes after it in the list still turns about the model's own origin.
+                    carried += LaunchPad.Vector(motion.Travel) * share;
+                    carried = LaunchPad.Vector(pivot) + turn * (carried - LaunchPad.Vector(pivot));
+                    carrier = turn * carrier;
+
+                } else {
+
+                    carried += carrier * (LaunchPad.Vector(motion.Travel) * share);
+                    rotation *= turn;
+
+                }
+
                 stretch += motion.Stretch * share;
 
             }
 
             ref var anchor = ref anchors.Get(piece.Entity);
-            var target = pad.Center + piece.Ring * position;
+            var target = pad.Center + piece.Ring * carried;
             var moved = (target - anchor.Position).Length() + (piece.Motions.Length > 0 ? 0.05 : 0);
 
             anchor.Position = target;
-            anchor.Rotation = doubleQuat.Normalize(piece.Ring * rotation);
+            anchor.Rotation = doubleQuat.Normalize(piece.Ring * carrier * rotation);
             models.Get(piece.Entity).Stretch = (float)stretch;
 
             if (moved > Still) {

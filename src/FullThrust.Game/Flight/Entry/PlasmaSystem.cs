@@ -344,7 +344,7 @@ public sealed class PlasmaSystem {
 
             if (vessel.Stages[s]) {
 
-                Enclose(vessel, _flight.StageModel(vessel.Vehicle, s), new double3(0, vessel.Vehicle.Stages[s].Base, 0), doubleQuat.Identity);
+                Enclose(vessel, _flight.StageModel(vessel.Vehicle, s), vessel.Vehicle.Stages[s].Origin, doubleQuat.Identity);
 
             }
 

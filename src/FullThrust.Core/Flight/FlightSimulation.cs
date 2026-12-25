@@ -167,7 +167,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             vessel.Tanks[t] = vehicle.Tanks[t].Bottle ? 0 : vehicle.Tanks[t].Capacity;
 
             // Loading took long enough for ice to build up.
-            vessel.Frost[t] = new FrostState { Amount = vehicle.Tanks[t].Reserve ? 0 : 1, Line = vessel.LiquidTop(t) };
+            vessel.Frost[t] = new FrostState { Amount = vehicle.Tanks[t].Reserve || !vehicle.Tanks[t].Contents.Cold ? 0 : 1, Line = vessel.LiquidTop(t) };
 
         }
 
@@ -550,6 +550,12 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 shape[count++] = ShapeElement.Cylinder(stage.Axis + new double3(0, stage.Base + stage.Data.Length * 0.5, 0), stage.Radius, stage.Data.Length * 0.5);
 
             }
+
+        }
+
+        if (vessel.Crown is { } crown) {
+
+            shape[count++] = ShapeElement.Cylinder(vehicle.Stages[vessel.HighestStage].Axis + new double3(0, crown.Foot + crown.Length * 0.5, 0), crown.Radius, crown.Length * 0.5);
 
         }
 

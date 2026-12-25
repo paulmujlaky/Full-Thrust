@@ -8,7 +8,7 @@ public sealed class EngineCycleTests {
 
     private const double Step = 0.02;
 
-    private static readonly VehicleDefinition Vehicle = VehicleCatalog.LoadFile(Data("vehicles", "starship-v3.json"));
+    private static readonly VehicleDefinition Vehicle = TestData.Vehicle("starship-v3");
 
     private static string Data(string folder, string file) => Path.Combine(AppContext.BaseDirectory, "data", folder, file);
 

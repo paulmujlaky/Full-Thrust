@@ -50,7 +50,7 @@ public class ExhaustEffectTests {
         Assert.Contains(methalox.Layers, l => l.Scope == ExhaustLayerScope.Impingement);
 
         // RP-1 gas generator includes its iconic emerald TEA-TEB ignition flash and opaque soot column.
-        var teaTeb = Assert.Single(keroloxGg.Layers, l => l.Kind == ExhaustLayerKind.Transient);
+        var teaTeb = Assert.Single(keroloxGg.Layers, l => l.Name == "tea-teb-flash");
 
         Assert.True(teaTeb.InnerColor.Y > teaTeb.InnerColor.X && teaTeb.InnerColor.Y > teaTeb.InnerColor.Z);
         Assert.Contains(keroloxGg.Layers, l => l.Kind == ExhaustLayerKind.Soot && l.Extinction > 0.3f);
@@ -58,10 +58,10 @@ public class ExhaustEffectTests {
     }
 
     [Theory]
-    [MemberData(nameof(FlightTests.VehicleFiles), MemberType = typeof(FlightTests))]
-    public void VehicleEnginesResolveExhaustAndShockSpacing(string file) {
+    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    public void VehicleEnginesResolveExhaustAndShockSpacing(string id) {
 
-        var vehicle = VehicleCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", file));
+        var vehicle = TestData.Vehicle(id);
         var catalog = ExhaustEffectCatalog.LoadFile(ExhaustPath);
 
         foreach (var slot in vehicle.Engines) {

@@ -14,6 +14,7 @@ public static class Generators {
             "plant" => Botanical.Build(recipe),
             "scanned-tree" => TreeScan.Build(recipe, modelsRoot),
             "tower" => Structures.Tower(recipe, modelsRoot),
+            "platform" => Structures.Platform(recipe, modelsRoot),
             _ => throw new InvalidDataException($"{recipe.Output}: unknown recipe type '{recipe.Type}'."),
 
         };

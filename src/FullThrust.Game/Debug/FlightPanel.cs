@@ -58,12 +58,11 @@ public sealed class FlightPanel : IDebugPanel {
 
     }
 
-    // One vehicle for now: the panel only puts it back on the pad.
     private void DrawVehicles() {
 
-        if (_flight.Vehicle is { } vehicle && ImGui.Button($"Reset {vehicle.Name} to pad")) {
+        if (_flight.Vehicle is { } vehicle && _flight.Models is { } models && ImGui.Button($"Reset {vehicle.Name} to pad")) {
 
-            _flight.Spawn(vehicle, _home, _clock.UniversalTime);
+            _flight.Spawn(vehicle, models, _home, _clock.UniversalTime);
 
         }
 

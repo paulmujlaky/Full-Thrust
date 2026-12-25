@@ -100,6 +100,9 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
     }
 
+    // Flights it may have under way at once.
+    public int Threads { get; init; } = Environment.ProcessorCount;
+
     public MissionPlan Plan(VehicleDesign design, MissionDesign mission, MissionTuning? start = null, IProgress<double>? progress = null, CancellationToken cancel = default) {
 
         var tuning = start ?? new MissionTuning();
@@ -170,7 +173,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         void Try(params double[] pitches) {
 
-            Parallel.ForEach(pitches.Where(p => !scores.ContainsKey(p)), pitch => {
+            Parallel.ForEach(pitches.Where(p => !scores.ContainsKey(p)), new ParallelOptions { MaxDegreeOfParallelism = Threads }, pitch => {
 
                 if (pitch < least || pitch > most) {
 

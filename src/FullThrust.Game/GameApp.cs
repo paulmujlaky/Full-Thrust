@@ -3,6 +3,8 @@ using System.Globalization;
 using Brutal.GlfwApi;
 using Brutal.Logging;
 using Brutal.Numerics;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Abstractions;
 using FullThrust.Assets;
 using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Bodies;
@@ -15,6 +17,7 @@ using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
+using FullThrust.Core.Vehicles;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Flight;
@@ -58,10 +61,10 @@ public sealed class GameOptions {
 
     public string ModelsDirectory = Path.Combine("data", "models");
 
-    public string VehiclesDirectory = Path.Combine("data", "vehicles");
+    // Ids of the vehicle and mission to start with, in place of the last ones flown; "none" leaves the pad empty.
+    public string? Vehicle;
 
-    // Id of the vehicle standing on the pad at start; "none" leaves the pad empty.
-    public string Vehicle = "starship-v3";
+    public string? Mission;
 
     // Scripted runs: seconds after the start at which each step of the vehicle's sequence fires, at full throttle.
     public double[] StageTimes = [];
@@ -242,7 +245,7 @@ public sealed class GameApp : IDisposable {
     private readonly SceneLighting _lighting = new();
     private readonly DebugUi _debugUi;
     private readonly GpuUploader _uploader;
-    private ModelLibrary? _modelLibrary;
+    private readonly ModelLibrary _modelLibrary;
     private TerrainRenderer? _terrain;
     private MeshPass? _meshPass;
     private ScatterRenderer? _scatter;
@@ -276,6 +279,7 @@ public sealed class GameApp : IDisposable {
     private readonly BodyScene _scene;
     private readonly CameraController _camera;
     private readonly FlightController _flight;
+    private readonly Hangar _hangar;
 
     private readonly GameSettings _settings;
     private readonly ActionMap _actions;
@@ -377,7 +381,7 @@ public sealed class GameApp : IDisposable {
         _scene = new BodyScene(_bodies);
         _scene.Populate(_world, _clock.UniversalTime);
 
-        _flight = new FlightController(_world, _bodies, _models, Path.Combine(AppContext.BaseDirectory, options.VehiclesDirectory));
+        _flight = new FlightController(_world, _bodies, _models);
         _sites = new SiteScene(_bodies);
 
         foreach (var model in _sites.Populate(_world, _models, _flight.Simulation.Pads, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory))) {
@@ -389,9 +393,14 @@ public sealed class GameApp : IDisposable {
         _warp.AddConstraint(_flight.Simulation);
         _flight.FocusLift = options.CameraLift;
 
-        if (_flight.Catalog.Find(options.Vehicle) is { } vehicle) {
+        _hangar = OpenHangar(Path.Combine(AppContext.BaseDirectory, "data"), Path.Combine(AppContext.BaseDirectory, options.SystemFile));
 
-            _flight.Spawn(vehicle, _scene.Home, _clock.UniversalTime);
+        // A scripted run flies from the start; a player begins in the hangar, and the vehicle's plan can wait.
+        if (options.Vehicle != "none") {
+
+            var vehicle = options.SmokeFrames > 0 && _hangar.Made.Problems.Count == 0 ? _hangar.Ripen() : VehicleDefinition.Build(_hangar.Made.Data);
+
+            _flight.Spawn(vehicle, _flight.Register(vehicle), _scene.Home, _clock.UniversalTime);
 
             foreach (var group in options.Deploy) {
 
@@ -401,11 +410,13 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        _modelLibrary = new ModelLibrary(_vulkan, _uploader, _models, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory));
+
         _camera = new CameraController(_input, new Camera(), _bodies);
 
         AddCameraTargets();
 
-        _session = new FlightSession(_flight, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
+        _session = new FlightSession(_flight, _hangar, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
 
         if (options.SmokeFrames == 0) {
 
@@ -433,6 +444,32 @@ public sealed class GameApp : IDisposable {
         _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
 
         _origin.ShiftTo(_camera.Camera.Position);
+
+    }
+
+    private Hangar OpenHangar(string data, string systemFile) {
+
+        (_settings.Vehicle, _settings.Mission) = (_options.Vehicle ?? _settings.Vehicle, _options.Mission ?? (_options.Vehicle is null ? _settings.Mission : ""));
+
+        return new Hangar(_bodies, _settings, data, systemFile) {
+
+            Register = _flight.Register,
+            Prepare = models => _modelLibrary.Prepare(models.All),
+            Stand = Stand,
+
+        };
+
+    }
+
+    // Swaps the vehicle on the pad, and the models of the last one for its own.
+    private void Stand(VehicleDefinition vehicle, VehicleModels models, ModelLibrary.Batch batch) {
+
+        var before = _flight.Models?.All ?? [];
+
+        _vulkan.Device.WaitIdle();
+        _modelLibrary.Load(batch);
+        _session.Stand(vehicle, models);
+        _modelLibrary.Unload([.. before.Except(models.All)]);
 
     }
 
@@ -516,8 +553,6 @@ public sealed class GameApp : IDisposable {
 
         var shapes = new DebugShapePass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin);
 
-        _modelLibrary = new ModelLibrary(_vulkan, _uploader, _models, Path.Combine(AppContext.BaseDirectory, _options.ModelsDirectory));
-
         _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.Hdr, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _options.RenderScale < 1 ? Math.Min(_vulkan.SamplerAnisotropy, 4) : _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"));
 
         _terrain.ShowLevels = _options.DebugView == "levels";
@@ -554,7 +589,7 @@ public sealed class GameApp : IDisposable {
 
         var exhaustCatalog = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
-        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _gasMotions, _flight.Catalog, exhaustCatalog, _flight, _modelLibrary) { Lighting = _lighting };
+        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _gasMotions, exhaustCatalog, _flight, _modelLibrary) { Lighting = _lighting };
 
         if (!string.IsNullOrWhiteSpace(_options.PlumeEffectOverride)) {
 
@@ -1379,7 +1414,7 @@ public sealed class GameApp : IDisposable {
 
         _renderer.Dispose();
         _flight.Dispose();
-        _modelLibrary?.Dispose();
+        _modelLibrary.Dispose();
         _uploader.Dispose();
         _debugUi.Dispose();
         _vulkan.Dispose();

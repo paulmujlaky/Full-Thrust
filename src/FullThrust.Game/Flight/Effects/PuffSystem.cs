@@ -458,7 +458,7 @@ public sealed partial class PuffSystem {
 
             motion.Frost[t] = frost.Amount;
 
-            if (!vessel.Stages[tank.Stage] || tank.Reserve) {
+            if (!vessel.Stages[tank.Stage] || tank.Reserve || !tank.Contents.Cold) {
 
                 continue;
 
@@ -510,7 +510,7 @@ public sealed partial class PuffSystem {
         // A stage that glides on its belly is tiled there, facing +X, and those tiles stay dry.
         var tiled = stage.Data.GlideGroup is not null;
         var azimuth = tiled ? Math.PI + (_random.NextDouble() - 0.5) * Math.PI : _random.NextDouble() * Math.Tau;
-        var place = VehicleDefinition.OnRing(stage.Radius + gap, azimuth, tank.Bottom + height * _random.NextDouble());
+        var place = stage.Axis + VehicleDefinition.OnRing(stage.Radius + gap, azimuth, tank.Bottom + height * _random.NextDouble());
         var outward = vessel.Rotation * VehicleDefinition.OnRing(1, azimuth, 0);
 
         return new Puff {

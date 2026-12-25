@@ -219,7 +219,7 @@ public class AirflowTests {
     // A vessel at 5 km, turned by an angle in degrees from flying straight; falling, it is the lone booster.
     private static List<AirflowStation> Read(bool NoseFirst, double mach, double angle, out Vessel vessel, out Airflow flow) {
 
-        var vehicle = VehicleCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", "starship-v3.json"));
+        var vehicle = TestData.Vehicle("starship-v3");
         var air = TestData.EarthMoon().Find("Earth")!.SampleAtmosphere(5000);
 
         vessel = new Vessel(vehicle, 0, 0, "test");

@@ -759,7 +759,7 @@ public static class FlightDynamics {
 
             if (vessel.Aside(s)) {
 
-                Ends(stage, stage, stage.Radius, ref force, ref torque);
+                Ends(stage, stage.Top, stage.Data.NoseLength, stage.Data.NoseFineness, stage.Radius, ref force, ref torque);
 
             } else {
 
@@ -772,22 +772,40 @@ public static class FlightDynamics {
             // Broadside drag on each slice of the body, with the air's speed where that slice is, so tumbling is damped.
             for (var i = 0; i < BodySlices; i++) {
 
-                var middle = stage.Axis + new double3(0, stage.Base + slice * (i + 0.5), 0);
-                var there = flow + double3.Cross(spin, middle - center);
-                var across = new double3(there.X, 0, there.Z);
-                var push = across * (-0.5 * density * CrossflowDrag * stage.WidthAt(middle.Y) * slice * across.Length());
-
-                force += push;
-                torque += double3.Cross(middle - center, push);
+                Broadside(stage.Axis + new double3(0, stage.Base + slice * (i + 0.5), 0), stage.WidthAt(stage.Base + slice * (i + 0.5)) * slice, ref force, ref torque);
 
             }
 
         }
 
-        Ends(vehicle.Stages[bottom], vehicle.Stages[top], radius, ref force, ref torque);
+        var last = vehicle.Stages[top];
+
+        if (vessel.Crown is { } crown) {
+
+            radius = Math.Max(radius, crown.Radius);
+
+            Broadside(last.Axis + new double3(0, crown.Foot + crown.Length * 0.45, 0), crown.Radius * 1.7 * crown.Length, ref force, ref torque);
+            Ends(vehicle.Stages[bottom], crown.Top, crown.NoseLength, crown.NoseFineness, radius, ref force, ref torque);
+
+        } else {
+
+            Ends(vehicle.Stages[bottom], last.Top, last.Data.NoseLength, last.Data.NoseFineness, radius, ref force, ref torque);
+
+        }
+
+        void Broadside(double3 middle, double area, ref double3 force, ref double3 torque) {
+
+            var there = flow + double3.Cross(spin, middle - center);
+            var across = new double3(there.X, 0, there.Z);
+            var push = across * (-0.5 * density * CrossflowDrag * area * across.Length());
+
+            force += push;
+            torque += double3.Cross(middle - center, push);
+
+        }
 
         // What the air does to the two ends of a column of stages.
-        void Ends(StageDefinition lowest, StageDefinition highest, double wide, ref double3 force, ref double3 torque) {
+        void Ends(StageDefinition lowest, double end, double nose, double slender, double wide, ref double3 force, ref double3 torque) {
 
             var direction = flow / speed;
             var area = Math.PI * wide * wide;
@@ -795,15 +813,15 @@ public static class FlightDynamics {
 
             // `flow` is the vessel's own velocity through the air, so +Y is nose first.
             var noseFirst = direction.Y > 0;
-            var fineness = noseFirst ? highest.Data.NoseFineness : 0;
+            var fineness = noseFirst ? slender : 0;
             var drag = double3.UnitY * (-pressure * area * AxialDrag(mach, fineness) * direction.Y * Math.Abs(direction.Y));
 
             force += drag;
             torque += double3.Cross(lowest.Axis - Aside(center), drag);
 
             // Slender-body lift acts on whichever end leads, and fades as the body turns broadside (Jorgensen).
-            var taper = Math.Max(highest.Data.NoseLength * 0.5, wide);
-            var lead = lowest.Axis + new double3(0, noseFirst ? highest.Top - taper : lowest.Base + wide, 0);
+            var taper = Math.Max(nose * 0.5, wide);
+            var lead = lowest.Axis + new double3(0, noseFirst ? end - taper : lowest.Base + wide, 0);
             var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * 2 * Math.Abs(direction.Y) * Math.Sqrt(0.5 * (1 + Math.Abs(direction.Y))));
 
             force += lift;
@@ -864,7 +882,7 @@ public static class FlightDynamics {
 
         for (var t = 0; t < tanks.Length; t++) {
 
-            if (tanks[t].Reserve || !vessel.Stages[tanks[t].Stage]) {
+            if (tanks[t].Reserve || !tanks[t].Contents.Cold || !vessel.Stages[tanks[t].Stage]) {
 
                 continue;
 

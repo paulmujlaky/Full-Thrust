@@ -63,7 +63,13 @@ public sealed class DesignCatalog {
 
         foreach (var kind in new[] { "vehicles", "missions" }) {
 
-            File.Delete(Path.Combine(_saved, kind, id + ".json"));
+            var file = Path.Combine(_saved, kind, id + ".json");
+
+            if (File.Exists(file)) {
+
+                File.Delete(file);
+
+            }
 
         }
 

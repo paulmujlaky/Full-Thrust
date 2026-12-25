@@ -5,8 +5,8 @@ using static FullThrust.ModelGen.Vehicles.RocketKit;
 
 namespace FullThrust.ModelGen.Vehicles;
 
-// Starship V3: Super Heavy and Ship. Overall sizes come from data/vehicles/starship-v3.json; chine, truss, flap and tile-line
-// stations are community photo measurements (see that file's sources), as SpaceX publishes none.
+// Starship V3: Super Heavy and Ship. Overall sizes come from data/design/kits; chine, truss, flap and tile-line
+// stations are community photo measurements (see those files' sources), as SpaceX publishes none.
 public static class StarshipModel {
 
     private const float RingHeight = 1.83f;

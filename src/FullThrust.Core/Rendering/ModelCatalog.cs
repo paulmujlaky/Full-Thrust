@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Brutal.Numerics;
+using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Rendering;
 
@@ -18,7 +21,7 @@ public enum ModelFit {
 
 }
 
-// A model file plus how to place it in its owner's space (Y up, metres). File paths are relative to data/models.
+// A model file plus how to place it in its owner's space (Y up, metres). File paths are relative to data/models; a hull has no file but the pieces it is put together from.
 public sealed class ModelDefinition {
 
     public required int Index { get; init; }
@@ -32,6 +35,14 @@ public sealed class ModelDefinition {
     public double3 FitSize { get; init; }
 
     public double3 Offset { get; init; }
+
+    // Times its own size, about its origin.
+    public double3 Scale { get; init; } = double3.One;
+
+    public IReadOnlyList<HullPieceData>? Pieces { get; init; }
+
+    // What stands in when there is no such file.
+    public HullPieceData? Spare { get; init; }
 
     public override string ToString() => $"{File} ({Fit})";
 
@@ -48,13 +59,23 @@ public sealed class ModelCatalog {
 
     public IReadOnlyList<ModelDefinition> Models => _models;
 
-    public ModelDefinition Register(string file, double3 rotationDeg = default, ModelFit fit = ModelFit.None, double3 fitSize = default, double3 offset = default) {
+    // A hull of these pieces, the same one for the same pieces.
+    public ModelDefinition Register(IReadOnlyList<HullPieceData> pieces) {
+
+        var name = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(pieces)).AsSpan(0, 8));
+
+        return Register($"hulls/{name.ToLowerInvariant()}", pieces: pieces);
+
+    }
+
+    public ModelDefinition Register(string file, double3 rotationDeg = default, ModelFit fit = ModelFit.None, double3 fitSize = default, double3 offset = default, double3? scale = null, IReadOnlyList<HullPieceData>? pieces = null, HullPieceData? spare = null) {
 
         var normalized = file.Replace('\\', '/');
+        var size = scale ?? double3.One;
 
         foreach (var existing in _models) {
 
-            if (string.Equals(existing.File, normalized, StringComparison.OrdinalIgnoreCase) && existing.RotationDeg == rotationDeg && existing.Fit == fit && existing.FitSize == fitSize && existing.Offset == offset) {
+            if (string.Equals(existing.File, normalized, StringComparison.OrdinalIgnoreCase) && existing.RotationDeg == rotationDeg && existing.Fit == fit && existing.FitSize == fitSize && existing.Offset == offset && existing.Scale == size) {
 
                 return existing;
 
@@ -70,6 +91,9 @@ public sealed class ModelCatalog {
             Fit = fit,
             FitSize = fitSize,
             Offset = offset,
+            Scale = size,
+            Pieces = pieces,
+            Spare = spare,
 
         };
 
