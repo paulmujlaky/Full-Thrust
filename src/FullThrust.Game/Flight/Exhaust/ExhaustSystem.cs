@@ -1517,7 +1517,7 @@ public sealed partial class ExhaustSystem {
 
             ExhaustLayerKind.Diamonds => Debug.ShowDiamondsLayer,
             ExhaustLayerKind.Sheath => Debug.ShowSheathLayer,
-            ExhaustLayerKind.VacuumFan => Debug.ShowVacuumLayer,
+            ExhaustLayerKind.VacuumFan or ExhaustLayerKind.Streaks => Debug.ShowVacuumLayer,
             ExhaustLayerKind.Transient => Debug.ShowTransients,
             _ => true,
 

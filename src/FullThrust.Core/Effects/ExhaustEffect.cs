@@ -20,6 +20,7 @@ public enum ExhaustLayerKind {
     Soot,
     VacuumFan,
     Transient,
+    Streaks,
 
 }
 
@@ -182,7 +183,7 @@ public sealed class ExhaustLayerData {
 
     public double Hollowness { get; set; }
 
-    // Shock-diamond sharpness and maximum visible diamond cells (used by Diamonds and Core layers).
+    // Shock-diamond sharpness and maximum visible diamond cells (used by Diamonds and Core layers); Streaks layers have as many streaks.
     public double DiamondSharpness { get; set; } = 2.4;
 
     public double DiamondCount { get; set; } = 6.0;

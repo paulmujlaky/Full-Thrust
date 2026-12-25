@@ -15,7 +15,7 @@ const float ShieldShare = 0.87;
 const vec2 TileOrigin = vec2(0.00762, 0.01437);
 
 // Kelvins that exhaust at its fiercest brings the end of a stage to.
-const float WashHeat = 1150.0;
+const float WashHeat = 1650.0;
 
 // Two random numbers for the hexagonal tile at a place in the shield's texture.
 vec2 TileMark(vec2 uv) {

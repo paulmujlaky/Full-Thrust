@@ -207,6 +207,24 @@
         "machStretch": [[0.0, 1.0], [4.0, 1.1]]
       },
       {
+        "name": "methane-streaks",
+        "scope": "Cluster",
+        "kind": "Streaks",
+        "innerColor": [0.10, 0.80, 0.78],
+        "outerColor": [0.80, 0.34, 0.66],
+        "tailColor": [1.0, 0.36, 0.16],
+        "intensity": 0.13,
+        "lengthScale": 0.20,
+        "spreadScale": 2.2,
+        "axialFalloff": 1.1,
+        "diamondCount": 20.0,
+        "noiseAmplitude": 0.20,
+        "noiseFrequency": 0.85,
+        "scrollSpeed": 26.0,
+        "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.45, 0.0], [0.65, 0.60], [0.85, 1.0], [1.0, 0.70]]
+      },
+      {
         "name": "impingement-flare",
         "scope": "Impingement",
         "kind": "Core",

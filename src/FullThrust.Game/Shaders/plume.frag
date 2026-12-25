@@ -315,7 +315,7 @@ void SampleJetLayers(
         }
 
         // Apply dynamic Engine <-> Cluster handoff weight early so faded layers skip all 3D noise fetches.
-        float handoff = (kind == LayerKindTransient || kind == LayerKindVacuumFan)
+        float handoff = (kind == LayerKindTransient || kind == LayerKindVacuumFan || kind == LayerKindStreaks)
             ? 1.0
             : (kind == LayerKindSheath ? sheathMergeWeight : coreMergeWeight);
 
@@ -372,7 +372,7 @@ void SampleJetLayers(
 
             float noiseScale = max(radius * 0.88 / max(noiseFreq, 0.1), 0.22);
 
-            if (scope == PlumeScopeEngine || kind == LayerKindVacuumFan) {
+            if (scope == PlumeScopeEngine || kind == LayerKindVacuumFan || kind == LayerKindStreaks) {
 
                 float invS = 1.0 / noiseScale;
                 float lod = clamp(log2(max(filterSize * invS * 0.25 * 16.0, 1.0)), 0.0, 3.0);
@@ -380,7 +380,7 @@ void SampleJetLayers(
                 vec3 coordA = vec3(localPos.xy * invS, advectedX) * 0.26;
 
                 // Nothing holds the gas back in vacuum, so it keeps the shape it left with: broad lobes, each running straight out.
-                if (kind == LayerKindVacuumFan) {
+                if (kind == LayerKindVacuumFan || kind == LayerKindStreaks) {
 
                     coordA = mix(coordA, normalize(vec3(localPos.xy, x + exitR * 6.0)) * 0.27 + vec3(0.16, -0.12, 0.10) * (length(localPos) / layerLen) + vec3(0.05, -0.04, 0.03) * time, smoothstep(0.50, 0.90, thinning));
 
@@ -561,6 +561,19 @@ void SampleJetLayers(
 
             density = puffProfile * pow(dilution, 0.45) * axial * chaos;
 
+        } else if (kind == LayerKindStreaks) {
+
+            // Spare fuel squeezed out between the outer bells of a crowded cluster: it needs most of them lit, and burns through three colours on its way out.
+            float outward = clamp((r - exitR * 0.75) / max(radius - exitR * 0.75, 0.5), 0.0, 1.5);
+            float far = max(t, 0.65 * outward * smoothstep(0.0, 0.25, t)) - (lobe - 0.47) * 1.2 * t;
+            float streak = 0.5 + 0.5 * cos(angle * diamondCount + (lobe - 0.47) * 9.0);
+
+            color = mix(layer.innerColorIntensity.rgb, layer.outerColorExtinction.rgb, smoothstep(0.26, 0.50, far));
+            color = mix(color, layer.tailColorFalloff.rgb, smoothstep(0.50, 0.80, far + (eddy - 0.5) * 0.8));
+
+            streak = mix(streak * streak * streak * 1.8, 0.7 * streak + 0.3, smoothstep(0.15, 0.60, far));
+            density = exp(-pow((rn - 0.80) / 0.34, 2.0)) * streak * (0.25 + 1.5 * smoothstep(0.32, 0.62, lobe)) * pow(max(1.0 - far, 0.0), axialFalloff) * lipFade * smoothstep(12.0, 28.0, float(v.hullRange.z));
+
         } else {
 
             // LayerKindCore: blazing inner nozzle jet or Super Heavy's collective braided mega-plume core.
@@ -709,8 +722,8 @@ void SampleShedSheet(PlumeVolume v, vec3 localPos, float r, float h, float time,
 
     AddStruckLayers(v, field, stagnation, r / reach, totalEmission, totalExtinction, weightedAlbedo);
 
-    // Pale teal where it leaves the ring, then pink, then orange at the tips.
-    vec3 tint = mix(mix(vec3(0.50, 0.96, 0.98), vec3(1.0, 0.66, 0.84), smoothstep(0.12, 0.42, gone)), vec3(1.0, 0.62, 0.40), smoothstep(0.40, 0.75, gone + (broad.a - 0.47) * 1.2));
+    // White-hot where it leaves the ring, then pink, then orange at the tips.
+    vec3 tint = mix(mix(vec3(1.0, 0.86, 0.74), vec3(1.0, 0.64, 0.54), smoothstep(0.12, 0.42, gone)), vec3(1.0, 0.54, 0.30), smoothstep(0.40, 0.75, gone + (broad.a - 0.47) * 1.2));
 
     totalEmission = mix(totalEmission, tint * dot(totalEmission, vec3(0.3, 0.6, 0.1)) / dot(tint, vec3(0.3, 0.6, 0.1)), free * smoothstep(0.0, 0.10, gone));
 

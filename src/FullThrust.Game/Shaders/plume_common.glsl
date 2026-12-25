@@ -16,6 +16,7 @@ const int LayerKindSheath = 2;
 const int LayerKindSoot = 3;
 const int LayerKindVacuumFan = 4;
 const int LayerKindTransient = 5;
+const int LayerKindStreaks = 6;
 
 // Mirrors GpuPlumeVolume in Flight/Exhaust/ExhaustGpuTypes.cs.
 struct PlumeVolume {
