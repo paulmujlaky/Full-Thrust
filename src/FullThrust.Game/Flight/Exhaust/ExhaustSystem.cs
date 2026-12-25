@@ -89,11 +89,12 @@ public sealed partial class ExhaustSystem {
     private const double VisibleSpread = 1.5;
 
     // Pascals two plumes build up between them where their contact is at its reference brightness, and below which it cannot be seen.
-    private const double ContactPressure = 2_000;
-    private const double FaintestContact = 25;
+    private const double ContactPressure = 160;
+    private const double FaintestContact = 2;
 
-    // Its radiance there, in cd/m2.
-    private const double ContactRadiance = 1.15e4;
+    // Radiance there of its sheets seen face on, in cd/m2, and half their thickness next to the plumes' width.
+    private const double ContactRadiance = 900;
+    private const double ContactSheet = 0.016;
 
     private static readonly float4 NoRival = new(-1.0f, -1.0f, 0.0f, 0.0f);
 
@@ -343,7 +344,7 @@ public sealed partial class ExhaustSystem {
         if (_activeEngineCount > 0) {
 
             CollectCurrents();
-            EmitContacts(universalTime);
+            EmitContacts();
             BuildClustersAndVolumes(universalTime, cameraPosition, cameraFovYRad);
             EmitSplashes();
 
@@ -616,8 +617,8 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // The burning layer between plumes of different vessels that blow against each other. Each plume gives way to whichever other presses on it hardest.
-    private void EmitContacts(double universalTime) {
+    // The glowing sheets between plumes of different vessels that blow against each other. Each plume gives way to whichever other presses on it hardest.
+    private void EmitContacts() {
 
         Span<double> hardest = stackalloc double[MaxCurrents];
 
@@ -660,7 +661,7 @@ public sealed partial class ExhaustSystem {
 
                 if (Debug.ShowImpingementLayer && _volumeCount < MaxVolumes) {
 
-                    EmitContact(a, b, point, pressure, universalTime);
+                    EmitContact(a, b, point, pressure);
 
                 }
 
@@ -680,7 +681,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    private void EmitContact(int a, int b, double3 point, double pressure, double universalTime) {
+    private void EmitContact(int a, int b, double3 point, double pressure) {
 
         var first = _currents[a].Column;
         var second = _currents[b].Column;
@@ -689,10 +690,7 @@ public sealed partial class ExhaustSystem {
         second.LogFlux(point, out var against);
 
         var width = (float)Math.Min(WidthAt(first, point), WidthAt(second, point));
-
-        // One exhaust blowing across the other's bells only meets it in a patch too small to burn.
-        var breadth = Math.Clamp((width / (first.Exit - second.Exit).Length() - 0.08) / 0.22, 0, 1);
-        var brightness = Math.Min(Math.Pow(pressure / ContactPressure, 0.75), 1.6) * Math.Clamp(pressure / FaintestContact - 1, 0, 1) * breadth * breadth * (3 - 2 * breadth);
+        var brightness = Math.Min(Math.Pow(pressure / ContactPressure, 0.6), 1.5) * Math.Clamp(pressure / FaintestContact - 1, 0, 1) * first.Facing(second);
 
         if (brightness <= 1e-3) {
 
@@ -703,27 +701,23 @@ public sealed partial class ExhaustSystem {
         var normal = double3.Normalize(flow - against);
         var right = double3.Normalize(double3.Cross(normal, Math.Abs(normal.Y) < 0.9 ? double3.UnitY : double3.UnitX));
         var reach = width * 2.4f;
-        var time = universalTime % 3600;
-        var sway = 0.034 * Math.Sin(time * 2.3 + a) + 0.02 * Math.Sin(time * 5.9 + b);
-
-        // The layer is some two fifths as thick as the plumes are wide.
-        var radiance = ContactRadiance * brightness * Debug.RadianceScale / (0.4 * width);
+        var luminance = ContactRadiance * brightness * Debug.RadianceScale;
 
         _volumes[_volumeCount++] = new GpuPlumeVolume {
 
             OriginRadius = new float4(_origin.ToLocal(point), reach),
             AxisLength = new float4(SpaceMath.ToFloat(normal), width * 1.6f),
             RightSpread = new float4(SpaceMath.ToFloat(right), 0.0f),
-            Shape = new float4(width, (float)Math.Log(pressure), (float)sway, 0.0f),
+            Shape = new float4(width, (float)Math.Log(pressure), (float)ContactSheet, 0.0f),
             Flow = new float4(1.0f, 1.0f, (a * 13 + b * 7) * 0.31f, 1.0f),
-            Surface = new float4(0.0f, 0.0f, 0.0f, (float)radiance),
+            Surface = new float4(0.0f, 0.0f, 0.0f, (float)(luminance / (2 * ContactSheet * width))),
             LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Contact, ContactStepCount),
             Bounds = new float4(reach, 0.0f, 1.0f, 0.0f),
             Rival = new float4(a, b, 0.0f, 0.0f),
 
         };
 
-        _lights.Add(_origin.ToLocal(point), width * 0.5f, new float3(1.0f, 0.66f, 0.40f) * (float)(ContactRadiance * brightness * width * width * 0.5), shadowless: true);
+        _lights.Add(_origin.ToLocal(point), width * 0.5f, new float3(1.0f, 0.24f, 0.72f) * (float)(luminance * width * width), shadowless: true);
 
     }
 
@@ -1091,6 +1085,10 @@ public sealed partial class ExhaustSystem {
 
                 // Scale cluster raymarch steps smoothly with screen footprint: full quality up close, leaner far away.
                 var screenFactor = (float)Math.Clamp(approxPlumePixels / 260.0, 0.58, 1.0);
+
+                // In vacuum only a smooth fan is left, which fewer steps draw as well.
+                screenFactor *= float.Lerp(1.0f, 0.7f, Math.Clamp((thinning - 0.8f) / 0.1f, 0.0f, 1.0f));
+
                 var clusterSteps = Math.Max((int)MathF.Round(ClusterStepCount * screenFactor), 18);
 
                 Motions.Track(vessel.Id, first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), clusterStartLocal, clusterAxisF, clusterBounds.X, clusterBounds.Y, boundLength);

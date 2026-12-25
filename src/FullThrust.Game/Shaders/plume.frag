@@ -38,6 +38,8 @@ layout(push_constant) uniform Push {
 
 layout(location = 0) out vec4 outColor;
 
+#include "plume_contact.glsl"
+
 // Which of the volume's first 64 hulls this pixel's ray passes close enough to for the march to feel, the stretch of it over which it does, and from how far off.
 uvec2 nearHulls = uvec2(0u);
 vec2 nearHullSpan = vec2(1e30, -1e30);
@@ -363,6 +365,7 @@ void SampleJetLayers(
         float eddy = 0.5;
         float wisp = 0.5;
         float filament = 0.5;
+        float lobe = 0.5;
 
         // Evaluate turbulence: 1 fast fetch for smooth VacuumFan / Engine jets, 3-octave domain warp for dense turbulent Cluster plumes.
         if (noiseAmp > 0.04 && kind != LayerKindDiamonds) {
@@ -374,9 +377,18 @@ void SampleJetLayers(
                 float invS = 1.0 / noiseScale;
                 float lod = clamp(log2(max(filterSize * invS * 0.25 * 16.0, 1.0)), 0.0, 3.0);
                 float advectedX = max(localPos.z, 0.0) * 0.36 * invS - time * scrollSpeed * 0.28;
-                vec3 coordA = vec3(localPos.xy * invS, advectedX) * 0.26 + vec3(seed * 0.13, seed * 0.29, seed * 0.07);
-                vec4 nA = textureLod(cloudNoise, coordA, lod);
+                vec3 coordA = vec3(localPos.xy * invS, advectedX) * 0.26;
 
+                // Nothing holds the gas back in vacuum, so it keeps the shape it left with: broad lobes, each running straight out.
+                if (kind == LayerKindVacuumFan) {
+
+                    coordA = mix(coordA, normalize(vec3(localPos.xy, x + exitR * 6.0)) * 0.27 + vec3(0.16, -0.12, 0.10) * (length(localPos) / layerLen) + vec3(0.05, -0.04, 0.03) * time, smoothstep(0.50, 0.90, thinning));
+
+                }
+
+                vec4 nA = textureLod(cloudNoise, coordA + vec3(seed * 0.13, seed * 0.29, seed * 0.07), lod);
+
+                lobe = nA.g;
                 eddy = nA.r;
                 wisp = smoothstep(0.18, 0.85, nA.g);
                 filament = smoothstep(0.22, 0.84, nA.b);
@@ -483,15 +495,17 @@ void SampleJetLayers(
             float interior = radialGauss * mix(0.84, 0.64, hollow);
 
             // Physical 2D flux dilution + deep exponential tail so the far end melts imperceptibly into vacuum.
-            float areaDilution = pow(exitR / max(shellR, exitR), 1.65);
+            float areaDilution = pow(exitR / max(shellR, exitR), mix(1.65, 0.85, vacuum)) * mix(1.0, 0.18, vacuum);
             float zEff = x + exitR * mix(0.90, 1.60, vacuum);
             float R = length(vec2(r, zEff));
             float cosTheta = clamp(zEff / max(R, 1e-4), 0.0, 1.0);
-            float angular = pow(cosTheta, mix(2.4, 5.0, vacuum));
-            float distNorm = R / max(layerLen, 1.0);
-            float expFade = exp(-pow(distNorm * 2.45, 1.75));
-            float endFade = pow(clamp(1.0 - distNorm / 0.96, 0.0, 1.0), 2.5);
-            float smoothStart = smoothstep(0.0, max(exitR * mix(0.14, 1.10, vacuum), 0.08), x);
+            float angular = pow(cosTheta, mix(2.4, 3.2, vacuum));
+
+            // Each lobe is even to its own rounded end.
+            float distNorm = R / max(layerLen * mix(1.0, mix(0.45, 1.0, smoothstep(0.32, 0.60, lobe)), vacuum), 1.0);
+            float expFade = exp(-pow(distNorm * mix(2.45, 2.15, vacuum), mix(1.75, 3.0, vacuum)));
+            float endFade = pow(clamp(1.0 - distNorm / 0.96, 0.0, 1.0), mix(2.5, 1.0, vacuum));
+            float smoothStart = smoothstep(0.0, max(exitR * mix(0.14, 4.50, vacuum), 0.08), x);
 
             float canopy = (barrelShock * 0.72 + interior) * areaDilution * angular * expFade * endFade * smoothStart * (0.86 + 0.28 * wisp);
 
@@ -636,6 +650,9 @@ vec4 SpreadingNoise(vec2 side, float travel, float across, float seed) {
 
 }
 
+// Openings round a hot-stage ring.
+const float StageVents = 18.0;
+
 // Exhaust stopped by a stage's end: a hot cushion against it, spilling over the rim and swept back along the stage in ragged tongues.
 void SampleShedSheet(PlumeVolume v, vec3 localPos, float r, float h, float time, inout vec3 totalEmission, inout float totalExtinction, inout vec3 weightedAlbedo) {
 
@@ -645,8 +662,11 @@ void SampleShedSheet(PlumeVolume v, vec3 localPos, float r, float h, float time,
     float past = max(r - rim * 0.85, 0.0);
     float gone = past / max(reach - rim * 0.85, 0.5);
 
+    // High up nothing sweeps the sheet back, and the vents of the ring it leaves through still show in it.
+    float free = smoothstep(0.45, 0.85, v.flow.y);
+
     // Over the rim the sheet curves away from the engines, more the further out it gets.
-    float middle = thickness * 0.25 - past * (0.15 + 0.95 * gone);
+    float middle = thickness * 0.25 - past * (0.15 + mix(0.95, 0.45, free) * gone);
     float local = thickness * (0.28 + 0.12 * smoothstep(0.0, rim, r) + 0.55 * gone) + past * 0.10;
 
     float bounded = (1.0 - smoothstep(0.85, 1.0, gone)) * (1.0 - smoothstep(0.55, 1.0, -h / reach)) * (1.0 - smoothstep(0.6, 1.2, h / thickness));
@@ -673,6 +693,10 @@ void SampleShedSheet(PlumeVolume v, vec3 localPos, float r, float h, float time,
     float ragged = clamp(gone + (broad.b - 0.47) * 1.9 * smoothstep(0.0, 0.3, gone), 0.0, 1.0);
     float crest = smoothstep(0.36, 0.60, fine.g * 0.60 + broad.a * 0.40);
     float body = mix(0.55 + 0.65 * crest, 0.12 + 1.70 * crest * crest, smoothstep(0.0, 0.45, gone));
+    float petal = 0.5 + 0.5 * cos(atan(localPos.y, localPos.x) * StageVents + (broad.b - 0.47) * 5.0 + (fine.a - 0.47) * 2.0);
+
+    body *= mix(1.0, mix(1.0, 0.10 + 2.10 * petal * petal, smoothstep(0.02, 0.20, gone) * (1.0 - 0.55 * gone)), free);
+
     float field = sheet * body * (1.0 - ragged) * (1.0 - ragged) * bounded * v.surface.z;
 
     if (field <= 1e-4) {
@@ -684,6 +708,11 @@ void SampleShedSheet(PlumeVolume v, vec3 localPos, float r, float h, float time,
     float stagnation = exp(-pow(r / (rim * 0.80), 2.0));
 
     AddStruckLayers(v, field, stagnation, r / reach, totalEmission, totalExtinction, weightedAlbedo);
+
+    // Pale teal where it leaves the ring, then pink, then orange at the tips.
+    vec3 tint = mix(mix(vec3(0.50, 0.96, 0.98), vec3(1.0, 0.66, 0.84), smoothstep(0.12, 0.42, gone)), vec3(1.0, 0.62, 0.40), smoothstep(0.40, 0.75, gone + (broad.a - 0.47) * 1.2));
+
+    totalEmission = mix(totalEmission, tint * dot(totalEmission, vec3(0.3, 0.6, 0.1)) / dot(tint, vec3(0.3, 0.6, 0.1)), free * smoothstep(0.0, 0.10, gone));
 
 }
 
@@ -750,143 +779,6 @@ void SampleWallJet(
     float field = vertical * (stagnation * 0.80 + radialFade * (0.10 + 1.45 * tongues * tongues)) * wallStrength;
 
     AddStruckLayers(v, field, stagnation, rn, totalEmission, totalExtinction, weightedAlbedo);
-
-}
-
-// Signed distance from the surface where two exhausts balance, in plume widths, and how squarely they press on it: only that heats the gas; what slides along it does not.
-float ContactOffset(PlumeVolume v, vec3 p, out float pressed, out float weaker) {
-
-    vec3 flowA;
-    vec3 flowB;
-    vec3 slopeA;
-    vec3 slopeB;
-    float a = PlumeFlux(plumeVolumes.currents[int(v.rival.x)], p, flowA, slopeA);
-    float b = PlumeFlux(plumeVolumes.currents[int(v.rival.y)], p, flowB, slopeB);
-    vec3 slope = slopeA - slopeB;
-    float steepness = max(length(slope), 1e-6);
-    vec3 normal = slope / steepness;
-
-    pressed = clamp(-dot(flowA, normal) * dot(flowB, normal), 0.0, 1.0);
-    weaker = min(a, b);
-
-    return clamp((a - b) / (steepness * v.shape.x), -3.0, 3.0) + v.shape.z;
-
-}
-
-// Farthest from the balance that the layer's folds reach, more so further out.
-float ContactReach(float spread) {
-
-    return mix(1.15, 1.90, spread);
-
-}
-
-// Narrows a ray to the stretch that can hold any of the layer, by the balance alone, which costs no noise.
-bool ContactSpan(PlumeVolume v, vec3 rayOrigin, vec3 rayDir, inout float tEnter, inout float tExit) {
-
-    const int Probes = 12;
-
-    float stride = (tExit - tEnter) / float(Probes);
-    float first = 1e30;
-    float last = -1e30;
-
-    for (int i = 0; i < Probes; i++) {
-
-        float t = tEnter + (float(i) + 0.5) * stride;
-        vec3 p = rayOrigin + rayDir * t;
-        vec3 offset = p - v.originRadius.xyz;
-        float edge = length(offset - v.axisLength.xyz * dot(offset, v.axisLength.xyz)) / v.originRadius.w;
-        float pressed;
-        float weaker;
-        float away = ContactOffset(v, p, pressed, weaker);
-
-        // The margin covers the sway and what lies between probes.
-        if (pressed > 0.004 && abs(away) < ContactReach(smoothstep(0.10, 0.80, edge)) + 0.45 + 0.5 * stride / v.shape.x) {
-
-            first = min(first, t - stride);
-            last = max(last, t + stride);
-
-        }
-
-    }
-
-    tEnter = max(tEnter, first);
-    tExit = min(tExit, last);
-
-    return tExit > tEnter;
-
-}
-
-// Two exhausts blowing against each other: a churning, shock-heated layer about the surface where they balance, white-violet head on and tearing into orange flames as it runs outwards.
-vec3 SampleContact(PlumeVolume v, vec3 localPos, vec3 p, float r, float h, float time) {
-
-    float width = v.shape.x;
-    float edge = r / v.originRadius.w;
-
-    if (edge > 1.0) {
-
-        return vec3(0.0);
-
-    }
-
-    // The balance leans and sways, as the engines behind it are never steady.
-    float pressed;
-    float weaker;
-    float away = ContactOffset(v, p, pressed, weaker) + dot(localPos.xy, vec2(sin(time * 1.7), cos(time * 1.1))) / width * 0.13;
-
-    float spread = smoothstep(0.10, 0.80, edge);
-    float farthest = ContactReach(spread);
-
-    if (abs(away) > farthest || pressed < 0.01) {
-
-        return vec3(0.0);
-
-    }
-
-    float seed = v.flow.z;
-    vec2 side = localPos.xy / (r + width * 0.30);
-    float travel = log(r / width + 0.30);
-
-    vec4 broad = SpreadingNoise(side * 0.30, travel * 0.42 - time * 0.20, away * 0.55, seed);
-    float strength = exp(0.6 * min(weaker - v.shape.y, 0.5)) * smoothstep(-0.05, 0.60, pressed + (broad.a - 0.47) * 0.4);
-
-    strength *= (1.0 - smoothstep(0.55, 1.0, edge + (broad.a - 0.47) * 0.7)) * (1.0 - smoothstep(0.80 * farthest, farthest, abs(away)));
-
-    if (strength < 0.002) {
-
-        return vec3(0.0);
-
-    }
-
-    vec4 churn = textureLod(cloudNoise, localPos / width * 0.42 + (broad.gba - 0.47) * 0.55 + vec3(0.07, 0.11, -0.05) * time + seed * 0.31, 0.0);
-    vec4 fine = SpreadingNoise(side * 0.85 + (broad.ga - 0.47) * 0.8, travel * 1.10 - time * 0.52, away * 1.9 + churn.g - 0.47, seed + 5.3);
-
-    // Folds of the layer bulge to either side, more so further out.
-    float fold = away + (broad.g - 0.47) * mix(0.7, 2.4, spread) + (churn.b - 0.47) * mix(0.9, 2.0, spread) + (fine.g - 0.47) * mix(0.3, 1.1, spread);
-    float thick = mix(0.16, 0.34, spread);
-    float layer = exp(-fold * fold / (thick * thick));
-    float haze = exp(-fold * fold / (9.0 * thick * thick));
-
-    float crest = smoothstep(0.38 + 0.04 * spread, 0.58, fine.g * 0.55 + churn.a * 0.45);
-    float strand = max(1.0 - abs(fine.b - 0.47) * 9.0, 0.0);
-    float body = mix(0.35 + crest, 0.06 + 1.9 * crest * crest, spread) + 0.35 * strand * strand;
-
-    // Surges of pressure running outwards.
-    float surge = 0.55 + 0.90 * smoothstep(0.36, 0.60, broad.b);
-    float density = strength * surge * (layer * body + haze * (0.03 + 0.16 * crest));
-
-    density *= 1.0 - smoothstep(0.35, 1.0, abs(h) / v.axisLength.w + (churn.g - 0.47) * 0.6);
-
-    // Hottest where the flows meet squarely and stop dead; the rest cools and burns out as it spreads.
-    float heat = clamp(pressed * layer * (0.45 + 0.75 * crest) * exp(-2.2 * r / width) * 1.35 + 0.42 * crest * (1.0 - 0.7 * spread), 0.0, 1.0);
-    vec3 color = mix(vec3(0.62, 0.13, 0.05), vec3(1.0, 0.40, 0.10), smoothstep(0.02, 0.26, heat));
-
-    color = mix(color, vec3(1.0, 0.74, 0.38), smoothstep(0.24, 0.52, heat));
-    color = mix(color, vec3(0.95, 0.88, 1.0), smoothstep(0.50, 0.85, heat));
-
-    // Unburnt violet gas on either side of the fire.
-    color = mix(color, vec3(0.62, 0.52, 1.0), (1.0 - layer) * 0.55 * (1.0 - spread));
-
-    return color * (density * v.surface.w);
 
 }
 
@@ -980,8 +872,8 @@ void main() {
 
     bool sheet = scope == PlumeScopeWallJet || scope == PlumeScopeContact;
 
-    // Sheets take steps of one length, so a ray that only clips one takes fewer.
-    if (sheet) {
+    // A wall jet takes steps of one length, so a ray that only clips it takes fewer.
+    if (scope == PlumeScopeWallJet) {
 
         steps = max(int(ceil(float(steps) * min(span / (2.0 * v.bounds.x), 1.0))), 5);
 
@@ -1041,11 +933,19 @@ void main() {
     vec3 strikePoint = origin + axis * strikeDist;
 
     bool rivalled = v.rival.y >= 0.0;
+    float unturned = 1.0;
     float hullsFrom = -1e30;
 
     if (!sheet) {
 
         FindNearHulls(v, rayOrigin, rayDir, tEnter, tExit);
+
+    }
+
+    if (scope == PlumeScopeContact) {
+
+        radiance = MarchContact(v, rayOrigin, rayDir, tEnter, tExit, sceneDistance, steps, jitter, time, weightedDist, distWeight);
+        steps = 0;
 
     }
 
@@ -1072,10 +972,6 @@ void main() {
         if (scope == PlumeScopeWallJet) {
 
             SampleWallJet(v, localPos, r, x, time, emission, extinction, albedoSum);
-
-        } else if (scope == PlumeScopeContact) {
-
-            emission = SampleContact(v, localPos, p, r, x, time);
 
         } else if (scope == PlumeScopeJet) {
 
@@ -1113,7 +1009,14 @@ void main() {
 
             if (rivalled) {
 
-                hullWindow *= PlumeShare(plumeVolumes.currents[int(v.rival.x)], plumeVolumes.currents[int(v.rival.y)], p, v.rival.z);
+                // It changes so slowly along a ray that every other step can go by the one before.
+                if ((i & 1) == 0) {
+
+                    unturned = PlumeShare(plumeVolumes.currents[int(v.rival.x)], plumeVolumes.currents[int(v.rival.y)], p, v.rival.z);
+
+                }
+
+                hullWindow *= unturned;
 
                 // Turned aside before it got here.
                 if (hullWindow < 0.002) {

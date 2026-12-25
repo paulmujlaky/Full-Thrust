@@ -71,28 +71,18 @@ float PlumeOpposition(vec3 flow, vec3 against) {
 
 }
 
-// Share of an exhaust that gets past another blowing against it, at a point and where the gas bound for it crosses `shade` metres of depth.
+// Share of an exhaust that gets past another blowing against it, at a point or, past `shade` metres of depth, where the gas bound for it crossed that.
 float PlumeShare(PlumeCurrent own, PlumeCurrent rival, vec3 p, float shade) {
-
-    vec3 flow;
-    vec3 against;
-    vec3 slope;
-    float lead = PlumeFlux(own, p, flow, slope) - PlumeFlux(rival, p, against, slope);
-    float share = mix(1.0, smoothstep(-0.7, 0.7, lead), PlumeOpposition(flow, against));
 
     vec3 apex = own.exitRadius.xyz - own.axisSpread.xyz * (own.exitRadius.w / own.axisSpread.w);
     float depth = dot(p - apex, own.axisSpread.xyz);
+    vec3 crossing = apex + (p - apex) * min(shade / max(depth, 1e-3), 1.0);
+    vec3 flow;
+    vec3 against;
+    vec3 slope;
+    float lead = PlumeFlux(own, crossing, flow, slope) - PlumeFlux(rival, crossing, against, slope);
 
-    if (depth > shade) {
-
-        vec3 crossing = apex + (p - apex) * (shade / depth);
-
-        lead = PlumeFlux(own, crossing, flow, slope) - PlumeFlux(rival, crossing, against, slope);
-        share = min(share, mix(1.0, smoothstep(-0.7, 0.7, lead), PlumeOpposition(flow, against)));
-
-    }
-
-    return share;
+    return mix(1.0, smoothstep(-0.7, 0.7, lead), PlumeOpposition(flow, against));
 
 }
 
