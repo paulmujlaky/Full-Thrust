@@ -54,7 +54,7 @@ float Billows(vec3 p, vec3 flow) {
         vec4 broad = textureLod(cloudNoise, q * vec3(0.024, 0.027, 0.024), 0.0);
         vec4 fine = textureLod(cloudNoise, q * 0.079 + broad.gba * 0.10, 0.0);
 
-        sum += (broad.g * 0.58 + fine.g * 0.42 - 0.47) * weight;
+        sum += (broad.g * 0.50 + broad.b * 0.12 + fine.g * 0.24 + fine.b * 0.14 - 0.47) * weight;
         squares += weight * weight;
 
     }
@@ -66,7 +66,7 @@ float Billows(vec3 p, vec3 flow) {
 // Share of the thickest steam where the cells hold this much and the billows stand this far out.
 float Shape(float held, float billow) {
 
-    return clamp((1.0 - exp(-1.5 * held) - 0.82 * (1.0 - billow)) / 0.40, 0.0, 1.0);
+    return clamp((1.0 - exp(-1.5 * held) - 0.82 * (1.0 - billow)) / 0.27, 0.0, 1.0);
 
 }
 
@@ -231,13 +231,13 @@ void main() {
                 // The folds' own shade: how much stands between here and the light a few metres on, with the grid's coarse shares for the rest of the bank.
                 vec3 onward = p + sunward * 3.2;
                 float folded = Shape(textureLod(bodyMap, Cell(onward), 0.0).x, clamp(billow + (textureLod(cloudNoise, onward * vec3(0.024, 0.027, 0.024), 0.0).g - textureLod(cloudNoise, p * vec3(0.024, 0.027, 0.024), 0.0).g) * 2.6, 0.0, 1.0));
-                float shade = mix(0.30, 1.0, exp(-1.5 * folded)) * mix(0.72, 1.08, billow);
-                float open = mix(0.55, 1.05, billow);
+                float shade = mix(0.40, 1.0, exp(-1.5 * folded)) * mix(0.74, 1.08, billow);
+                float open = mix(0.62, 1.05, billow);
                 float sun = shares.y * shade * PlumeSunShadow(world);
                 vec3 glow = textureLod(glowMap, Cell(p), 0.0).rgb / held.x / frame.exposure.x;
 
                 // Steam is white all through, so what falls on it comes back out whichever way it is seen.
-                vec3 lit = sunlight * sun * (0.80 + ahead) + mix(groundlight, skylight, 0.62) * (shares.z * open) + glow * mix(0.5, 1.0, open);
+                vec3 lit = sunlight * sun * (1.20 + ahead) + mix(groundlight, skylight, 0.62) * (shares.z * open) + glow * mix(0.5, 1.0, open);
                 vec3 burn = vec3(1.0, 0.40, 0.11) * (1.5e5 * shares.x * shares.x * smoothstep(0.75, 0.2, billow));
 
                 light += (lit * 0.92 / PI + burn) * (density * Thickness);

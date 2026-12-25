@@ -45,7 +45,6 @@ void main() {
     float chord = sqrt(1.0 - squared);
     float opacity;
     float crease = 1.0;
-    float smother = 1.0;
     float flatten = 1.0;
     vec3 relief = vec3(0.0);
 
@@ -74,14 +73,12 @@ void main() {
         float billow = smoothstep(0.36, 0.76, broad.g * 0.6 + fine.g * 0.4);
 
         // Noise eats in from the edge, deeper as the puff ages and thins; less into ground smoke, so that its puffs run together.
-        float eaten = ground ? mix(0.32, 0.62, vLook.y) : mix(0.42, 0.75, vLook.y);
-        float body = smoothstep(0.0, ground ? 0.55 : 0.6, chord - 0.08 - (1.0 - billow) * eaten);
-
+        float eaten = ground ? mix(0.46, 0.66, vLook.y) : mix(0.42, 0.75, vLook.y);
         // Folds too small to make out from here average away, or each puff would read as a dot.
         float near = ground ? smoothstep(8.0, 70.0, radius / centerDistance * abs(frame.projection[1][1]) * frame.viewport.y * 0.5) : 1.0;
+        float body = smoothstep(0.0, ground ? mix(0.55, 0.34, near) : 0.6, chord - 0.08 - (1.0 - billow) * eaten);
 
-        crease = mix(ground ? mix(0.80, 0.55, near) : 0.70, 1.08, billow);
-        smother = smoothstep(0.85, 0.25, billow);
+        crease = mix(ground ? mix(0.86, 0.70, near) : 0.70, 1.08, billow);
         flatten = mix(0.45, 1.0, near);
         relief = ground ? (broad.gba - 0.47) * 1.5 + (fine.gba - 0.47) * 0.9 * near + frame.ambientUp.xyz * 0.45 : vec3(0.0);
 
@@ -109,14 +106,14 @@ void main() {
     vec3 sunDirection = KeyLightDirection();
 
     // Light seeps round a cloud of droplets, so its dark side is never black, and it brightens towards the sun behind it.
-    float wrap = dot(normal, sunDirection) * 0.40 + 0.60;
+    float wrap = dot(normal, sunDirection) * 0.40 + (ground ? 0.78 : 0.60);
     float forward = PlumePhaseHG(dot(rayDir, sunDirection), 0.55) * 1.4;
     vec3 sun = vSun * shadow * (wrap + (solid ? 0.0 : forward));
     vec3 glowDirection = vGlowDirection / max(length(vGlowDirection), 1e-6);
     vec3 glow = vGlow * (dot(normal, glowDirection) * 0.40 + 0.60);
 
-    // Fire shows through the thick of a puff and is smothered in the folds round it.
-    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn.rgb * smother * chord * 1.5;
+    // Fire shows through the thick of a puff.
+    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn.rgb * chord * 1.2;
     vec3 shaded = (radiance * vClear + vHaze) * opacity;
 
     // Same blend as the plumes: what is left of the background in alpha.

@@ -9,10 +9,10 @@ public sealed partial class PuffSystem {
     private const float LightCell = 8;
 
     // Light is scattered on through a cloud many times over, so its depths dim far more slowly than a single ray would and never go black.
-    private const float SunDensity = 0.30f;
-    private const float SunFloor = 0.40f;
-    private const float SkyDensity = 0.16f;
-    private const float SkyFloor = 0.60f;
+    private const float SunDensity = 0.20f;
+    private const float SunFloor = 0.50f;
+    private const float SkyDensity = 0.13f;
+    private const float SkyFloor = 0.68f;
 
     // Seconds over which a puff's light follows what drifts in front of it.
     private const double LightEase = 0.35;

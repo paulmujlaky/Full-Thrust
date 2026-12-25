@@ -258,6 +258,9 @@ void main() {
 
     }
 
+    // How much of a pixel is steam or smoke that drifts on its own, whose history never lines up.
+    float adrift = smoothstep(0.15, 0.6, 1.0 - shows);
+
     // Exhaust in front of the scene moves with its column, not with what shows through it.
     if (plumeReactive > 0.5) {
 
@@ -271,6 +274,7 @@ void main() {
             velocity = clip.w > 0.0 ? (ndc - clip.xy / clip.w) * 0.5 : vec2(2.0);
             blurred = velocity;
             seenAt = distance;
+            adrift *= 0.5;
 
         }
 
@@ -334,8 +338,11 @@ void main() {
         // History far outside this frame's neighbourhood shows something else: ground just bared from behind a hull.
         float bared = smoothstep(1.5, 4.0, excess) * motion;
 
-        current = mix(current, softened / softWeights, bared);
+        current = mix(current, softened / softWeights, max(bared, adrift));
         weight = mix(weight, 0.8, bared);
+
+        // Weighed by nearness, neighbours would lag by different amounts and draw the render grid on what moves.
+        weight = mix(weight, 0.3, adrift);
 
     }
 

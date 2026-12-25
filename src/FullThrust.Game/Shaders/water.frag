@@ -51,7 +51,8 @@ void main() {
         white = mix(0.35, 1.0, smoothstep(0.0, 0.45, age)) * mix(0.75, 1.0, strands.b);
         lift = mix(0.72, 1.14, smoothstep(0.38, 0.62, torn));
 
-        vec3 normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)) + vec3(1e-6));
+        // Facets of the bed's coarse mesh would show in its gleam.
+        vec3 normal = vCover.y > 0.5 ? frame.ambientUp.xyz : normalize(cross(dFdx(vWorld), dFdy(vWorld)) + vec3(1e-6));
 
         normal = normalize(normal * sign(dot(normal, view)) + (strands.gba - 0.47) * 1.6);
 
@@ -76,7 +77,7 @@ void main() {
         float torn = lumps.g * 0.5 + grain.g * 0.5;
         float worn = 0.28 + 0.34 * squared;
 
-        cover *= smoothstep(1.0, 0.3, squared) * smoothstep(worn, worn + (splash ? 0.4 : 0.22), torn);
+        cover *= smoothstep(1.0, 0.3, squared) * smoothstep(worn, worn + (splash ? 0.5 : 0.22), torn);
         white = 1.0;
         lift = mix(0.78, 1.12, smoothstep(0.35, 0.62, torn));
 

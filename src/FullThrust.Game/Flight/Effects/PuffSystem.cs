@@ -652,7 +652,7 @@ public sealed partial class PuffSystem {
                 PositionRadius = new float4(local, puff.Radius),
                 AlbedoOpacity = new float4(puff.Albedo, opacity),
                 Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground ? 1 : 0),
-                Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : default,
+                Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / (puff.Pad is null ? 70 : 170), 1)) : default,
                 Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * (puff.Pad is null ? FireFade : SteamFireFade))), 0),
                 Light = ground ? new float4(puff.Sun, puff.Sky, puff.Fire > 0 ? puff.Fire : 1, 0) : float4.One,
 

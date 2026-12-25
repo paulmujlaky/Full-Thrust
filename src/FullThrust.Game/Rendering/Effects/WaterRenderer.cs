@@ -43,7 +43,7 @@ public struct WaterHeader {
 }
 
 // The water thrown over the nearest launch pad: sheets that tear as they fall and the drops they break into. This pass draws what lies behind the exhaust; FrontPass, added after the plumes, the rest.
-public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener {
+public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener, IFrameUniformsWriter {
 
     private const int MaxJets = 64;
 
@@ -176,6 +176,16 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
     public bool Enabled { get; set; } = true;
 
     public IRenderPass FrontPass { get; }
+
+    // What the water has done to the ground, for the shaders that draw it.
+    public void Fill(ref FrameUniforms uniforms, bool enabled) {
+
+        var pad = enabled ? _puffs.PadSteam.Pad : null;
+
+        uniforms.PadPlace = pad is { Wetness: > 0 } ? new float4(_puffs.PadFrame.Center, (float)pad.Spread) : float4.Zero;
+        uniforms.PadWater = pad is null ? float4.Zero : new float4((float)pad.Wetness, (float)pad.Runoff, 0, 0);
+
+    }
 
     public void OnResize(VkExtent2D extent) => WriteDepth();
 

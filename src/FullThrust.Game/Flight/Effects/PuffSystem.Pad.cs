@@ -14,8 +14,8 @@ public sealed partial class PuffSystem {
     private const double PadSight = 9000;
 
     private const double TrenchRate = 150;
-    private const double SpillRate = 110;
-    private const double MistRate = 46;
+    private const double SpillRate = 240;
+    private const double MistRate = 60;
     private const double WispRate = 16;
     private const double LineVentRate = 11;
 
@@ -30,15 +30,18 @@ public sealed partial class PuffSystem {
     // Radius of the opening in the mount.
     private const double Opening = 6.6;
 
+    // Opacity a puff is thrown with below which it is mist.
+    private const float Mist = 0.3f;
+
     // Metres a second a hanging cloud goes on widening.
     private const double Spread = 0.22;
 
     // Fire dies away with a puff's age, and sooner in steam.
     private const float FireFade = 1.25f;
-    private const float SteamFireFade = 2.8f;
+    private const float SteamFireFade = 6;
 
     // Metres of thick steam that take most of a fire's light.
-    private const float FireReach = 26;
+    private const float FireReach = 38;
 
     private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
     private static readonly float3 Haze = new(0.52f, 0.46f, 0.39f);
@@ -178,7 +181,8 @@ public sealed partial class PuffSystem {
         var through = Math.Clamp((Opening + air.Reach - off) / (2 * Math.Min(Opening, air.Reach)), 0, 1) * Math.Min(Opening * Opening / (air.Reach * air.Reach), 1);
         var steam = pad.Boiling();
         var room = Math.Clamp((PadCapacity - _padCount) / (PadCapacity * 0.1), 0, 1);
-        var share = 0.10 + 0.90 * steam;
+        // Blast goes by the root of the thrust, and what boils by the thrust itself.
+        var share = (0.10 + 0.90 * steam) * Math.Min(air.Blast, 1);
 
         for (var n = Births(TrenchRate * air.Blast * Math.Sqrt(through) * share * room * deltaTime); n > 0; n--) {
 
@@ -186,14 +190,14 @@ public sealed partial class PuffSystem {
             // It leaves in surges, so the bank grows in towers rather than as one cone.
             var gust = 1 + 0.24 * Math.Sin(time * 2.1 + side * 1.9) + 0.16 * Math.Sin(time * 3.7 - side * 0.8);
             var along = Range(trench.Cover, trench.HalfLength * 0.94);
-            var speed = (_random.NextDouble() < 0.4 ? Range(66, 104) : Range(34, 64)) * ((0.35 + 0.65 * air.Blast * Math.Sqrt(through)) * gust);
+            var speed = (_random.NextDouble() < 0.35 ? Range(56, 92) : Range(22, 56)) * ((0.35 + 0.65 * air.Blast * Math.Sqrt(through)) * gust);
 
-            Add(OnPad(pad, new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.HeightAt(along) + Range(1, 6), side * along), new double3(Range(-5, 5), Range(-2, 8), side * speed), deltaTime) with {
+            Add(OnPad(pad, new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.HeightAt(along) + Range(1, 6), side * along), new double3(Range(-0.28, 0.28) * speed, Range(-0.12, 0.10) * speed, side * speed), deltaTime) with {
 
                 Radius = (float)Range(3.0, 5.2),
                 Growth = (float)(Range(10, 19) * (0.5 + 0.5 * air.Blast)),
-                Drag = (float)Range(0.36, 0.60),
-                Weight = (float)Range(-0.34, -0.18),
+                Drag = (float)Range(0.42, 0.80),
+                Weight = (float)Range(-0.30, -0.12),
                 Life = (float)Range(65, 120),
                 Cooling = 0.10f,
                 Opacity = (float)double.Lerp(0.22, 0.86, steam),
@@ -214,13 +218,13 @@ public sealed partial class PuffSystem {
 
             Add(OnPad(pad, air.Foot * new double3(1, 0, 1) + away * Range(8, 13) + new double3(0, Range(trench.Rim + 3, trench.Deck + 2), 0), away * speed + new double3(0, Range(-9, 3), 0), deltaTime) with {
 
-                Radius = (float)Range(2.2, 4.2),
-                Growth = (float)Range(7, 14),
-                Drag = (float)Range(0.6, 0.95),
+                Radius = (float)Range(2.2, 6),
+                Growth = (float)Range(6, 17),
+                Drag = (float)Range(0.6, 1.1),
                 Weight = (float)Range(-0.26, -0.10),
                 Life = (float)Range(45, 95),
                 Cooling = 0.12f,
-                Opacity = (float)double.Lerp(0.16, 0.78, steam),
+                Opacity = (float)double.Lerp(0.16, 0.52, steam),
                 Albedo = float3.Lerp(Haze, Steam, (float)steam) * (float)Range(0.95, 1.05),
 
             });
@@ -240,17 +244,17 @@ public sealed partial class PuffSystem {
             var angle = Range(0, Math.Tau);
             var side = _random.NextDouble() < 0.5 ? -1 : 1;
             var deck = _random.NextDouble() < 0.6;
-            var aside = Range(12, 30);
-            var place = deck ? new double3(Math.Cos(angle) * aside, Range(trench.Rim + 1, trench.Deck + 4), Math.Sin(angle) * aside) : new double3(Range(-1, 1) * trench.HalfWidth, trench.Rim - 3, side * Range(trench.Cover, trench.HalfLength));
+            var aside = Range(13, 27);
+            var place = deck ? new double3(Math.Cos(angle) * aside, trench.Rim + 1 + 12 * Math.Pow(_random.NextDouble(), 2), Math.Sin(angle) * aside) : new double3(Range(-1, 1) * trench.HalfWidth, trench.Rim - 3, side * Range(trench.Cover, trench.HalfLength));
 
             Add(OnPad(pad, place, new double3(Math.Cos(angle) * 3, Range(-1, 2), deck ? Math.Sin(angle) * 3 : side * Range(3, 8)), deltaTime) with {
 
-                Radius = (float)Range(2.2, 4),
+                Radius = (float)Range(3.2, 6),
                 Growth = (float)Range(1.4, 3),
                 Drag = 0.6f,
                 Weight = 0.02f,
                 Life = (float)Range(5, 10),
-                Opacity = (float)Range(0.10, 0.22),
+                Opacity = (float)Range(0.05, 0.13),
                 Albedo = Steam,
 
             });
@@ -271,7 +275,7 @@ public sealed partial class PuffSystem {
                 Weight = -0.14f,
                 Life = (float)Range(9, 18),
                 Cooling = 0.14f,
-                Opacity = (float)Range(0.16, 0.36),
+                Opacity = (float)Range(0.12, 0.28),
                 Albedo = Steam,
 
             });
@@ -397,7 +401,8 @@ public sealed partial class PuffSystem {
 
         place = SpaceMath.ToFloat(pad.ToPad(puff.Position));
 
-        var share = SteamGrid.Share(place, puff.Radius);
+        // Mist is haze, not billows.
+        var share = puff.Opacity < Mist ? 0 : SteamGrid.Share(place, puff.Radius);
 
         if (share > 0) {
 
@@ -448,7 +453,7 @@ public sealed partial class PuffSystem {
 
             // Steam past the grid is about as thick as at its rim.
             var depth = held / FireReach + Math.Max(MathF.Abs(place.Z) - 130, 0) * 0.02f;
-            var seen = 0.75f * MathF.Exp(-depth) + 0.25f / (1 + depth * depth);
+            var seen = 0.6f * MathF.Exp(-depth) + 0.4f / (1 + depth);
 
             puff.Fire = puff.Fire > 0 ? puff.Fire + (seen - puff.Fire) * ease : seen;
 

@@ -174,8 +174,9 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
 
     }
 
-    // Spray reaches some way up the tower and out over the platform, and gathers into pools that dry last.
-    float reach = max(smoothstep(75.0, 22.0, outside + 26.0 * (blotch - 0.5)), trench ? 1.0 : 0.0) * smoothstep(48.0, 30.0, p.y);
+    // Spray reaches some way up the tower, and what falls runs out over the platform in tongues.
+    float spread = max(frame.padPlace.w, 1.0);
+    float reach = max(smoothstep(spread * 1.05, spread * 0.80, outside + (blotch - 0.5) * (12.0 + 0.45 * spread)), trench ? 1.0 : 0.0) * smoothstep(48.0, 30.0, p.y);
     // The platform's own outer walls stay dry.
     reach *= trench ? 1.0 : smoothstep(11.0, 11.9, p.y);
 
@@ -191,7 +192,7 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
     float along = abs(p.z);
 
     // The trench runs full from the bucket outwards; the platform holds a sheet that thins away from the mount.
-    float film = damp * smoothstep(0.0, 0.5, runoff) * (trench ? 1.0 : level ? smoothstep(52.0, 26.0, outside) * mix(smoothstep(0.62, 0.40, blotch), 1.0, runoff) : 0.8 * smoothstep(42.0, 14.0, outside));
+    float film = damp * smoothstep(0.0, 0.5, runoff) * (trench ? 1.0 : level ? smoothstep(max(52.0, spread * 0.8), 26.0, outside) * mix(smoothstep(0.62, 0.40, blotch), 1.0, runoff) : 0.8 * smoothstep(42.0, 14.0, outside));
 
     // Soaked concrete is about half as bright as dry, whatever the weather.
     s.albedo *= mix(1.0, mix(0.50, 0.88, s.metallic), damp);
@@ -219,10 +220,21 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
 
     }
 
-    float gloss = max(damp * 0.6, film) * (1.0 - 0.8 * white);
+    // Pools stand in the platform's hollows and along the trench's low bed, and dry last.
+    float hollow = texture(cloudNoise, p * 0.0083 + 0.37).g * 0.35 + broad.r * 0.20 + broad.b * 0.23 + fine.b * 0.22;
+    float line = mix(0.30, 0.50, clamp(wetness + 0.3 * runoff, 0.0, 1.0)) - 0.10 * smoothstep(20.0, 70.0, outside);
+    float pool = trench ? smoothstep(0.0, 0.1, 2.3 + 0.9 * wetness - p.y) : smoothstep(line + 0.025, line - 0.03, hollow);
+
+    pool *= (level ? damp : 0.0) * (1.0 - film);
+
+    s.albedo *= 1.0 - 0.32 * pool;
+    s.roughness = mix(s.roughness, 0.06, pool);
+    n = normalize(mix(n, geometric, pool));
+
+    float gloss = max(max(damp * 0.6, film) * (1.0 - 0.8 * white), pool);
 
     layers.clearCoat = max(layers.clearCoat, gloss);
-    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, mix(0.16, 0.06, film), gloss);
+    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, mix(0.16, 0.06, max(film, pool)), gloss);
 
 }
 

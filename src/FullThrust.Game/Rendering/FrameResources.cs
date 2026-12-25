@@ -144,6 +144,10 @@ public struct FrameUniforms {
     // How the patterns winds draw in the clouds are read: see WeatherSimulation.Patterns.
     public float4 CloudPatterns;
 
+    // Written by WaterRenderer.
+    public float4 PadPlace;
+    public float4 PadWater;
+
 }
 
 [InlineArray(GasMotions.Capacity * 4)]

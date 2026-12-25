@@ -9,7 +9,7 @@ layout(location = 0) out vec3 vWorld;
 // x metres across the sheet, y second it left the nozzle, z seconds since, w seed; for a drop, xy where on its card.
 layout(location = 1) out vec4 vAt;
 
-// x opacity, y metres of water's own grain a pixel spans, z how hard exhaust tears at it.
+// x opacity, y 1 for a sheet that runs along the trench or how much longer than wide a clot is, z how hard exhaust tears at it.
 layout(location = 2) out vec3 vCover;
 layout(location = 3) out vec3 vSun;
 layout(location = 4) out vec3 vAround;
@@ -198,19 +198,19 @@ void Sheet(vec3 eye) {
         // Lumps of it stand off the bed as it tears along.
         float lump = textureLod(cloudNoise, vec3(across * 0.55, left * 0.75, jet.feed.y * 7.0 + level * 0.31), 0.0).g;
 
-        p = Running(jet, across, level, age, pressure, 0.12 + (0.35 + 1.5 * lump) * smoothstep(0.0, 0.5, age) * (0.4 + 0.35 * level) * pressure);
-        cover = smoothstep(0.0, 0.25, pressure) * (1.0 - smoothstep(0.55, 1.0, along)) * (1.0 - 0.9 * min(water.state.x * 1.4, 1.0));
+        p = Running(jet, across, level, age, pressure, 0.12 + (0.25 + 0.7 * lump) * smoothstep(0.0, 0.5, age) * (0.4 + 0.35 * level) * pressure);
+        cover = smoothstep(0.0, 0.25, pressure) * (1.0 - smoothstep(0.55, 1.0, along)) * (1.0 - min(water.state.x * 1.6, 1.0));
 
     } else {
 
         p = Thrown(jet, across, level, age, pressure, past.w, vec3(0.0));
-        cover = smoothstep(0.02, 0.35, pressure) * exp(-past.w * age * 2.2) * smoothstep(0.0, 1.2, p.y - water.state.z) * (1.0 - smoothstep(0.92, 1.0, abs(across)) * 0.7);
+        cover = smoothstep(0.02, 0.35, pressure) * exp(-past.w * age * 6.5) * smoothstep(0.0, 1.2, p.y - water.state.z) * (1.0 - smoothstep(0.92, 1.0, abs(across)) * 0.7);
 
     }
 
     vWorld = water.center.xyz + QuaternionRotate(water.turn, p);
     vAt = vec4(across * jet.place.w * (1.0 + 0.35 * age), left, age, jet.feed.y + level * 0.37);
-    vCover = vec3(cover, 0.0, past.w);
+    vCover = vec3(cover, runs ? 1.0 : 0.0, past.w);
     vKind = KindSheet;
 
     Light(vWorld, 0.0);
@@ -270,7 +270,7 @@ void Drop(vec3 eye) {
     }
 
     // It breaks up as it goes, so there is little of it loose at first.
-    float loose = smoothstep(0.05, 0.9, age) * exp(-past.w * age * 2.6);
+    float loose = smoothstep(0.05, 0.9, age) * exp(-past.w * age * 5.0);
     bool clump = more.w < 0.42 && shape != ShapeSpray;
     float width = clump ? mix(0.22, 0.75, toss.z) * (0.7 + 0.35 * age) : mix(0.03, 0.09, more.z);
     float stretch = clump ? 2.2 + 1.6 * more.y : 0.0;
@@ -285,7 +285,7 @@ void Drop(vec3 eye) {
         // Where it lands it bursts into a low skirt of spray.
         float since = deep / max((p.y - q.y) / 0.04, 4.0);
 
-        if (since > 0.5 || more.z > 0.6) {
+        if (since > 0.9) {
 
             Hide();
 
@@ -293,11 +293,14 @@ void Drop(vec3 eye) {
 
         }
 
-        p.y = water.state.z + 0.25 + 1.2 * since;
+        float landed = 1.0 - exp(-3.0 * since);
+
+        p.xz *= 1.0 + 0.16 * landed;
+        p.y = water.state.z + 0.3 + (0.6 + 2.2 * more.y) * landed - 1.4 * since * since;
         q = p + vec3(p.x, 0.0, p.z) * 0.01;
-        width = 0.5 + 2.6 * since;
-        stretch = 1.3;
-        opacity = 0.30 * (1.0 - since / 0.5) * exp(-past.w * 2.0);
+        width = 0.5 + 3.0 * landed * (0.6 + 0.8 * more.x);
+        stretch = 1.5;
+        opacity = 0.17 * smoothstep(0.9, 0.2, since) * exp(-past.w * 4.0);
         vKind = KindSplash;
 
     }
