@@ -246,6 +246,7 @@ public sealed class GameApp : IDisposable {
     private WeatherRenderer? _weatherRenderer;
     private readonly GasMotions _gasMotions = new();
     private ExhaustSystem? _exhaust;
+    private AeroSystem? _aero;
     private PuffSystem? _puffs;
     private PlumeRenderer? _plumeRenderer;
     private ExposureController? _exposure;
@@ -560,6 +561,9 @@ public sealed class GameApp : IDisposable {
         _plumeRenderer = new PlumeRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _exhaust);
 
         PlumePresets.Apply(PlumePresets.Parse(_options.PlumeQuality), _exhaust);
+
+        _aero = new AeroSystem(_flight.Simulation, _origin, _gasMotions);
+        _renderer.AddPass(new AeroRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _aero, PlumePresets.Parse(_options.PlumeQuality)));
 
         _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
         _session.Started += _puffs.Clear;
@@ -991,7 +995,7 @@ public sealed class GameApp : IDisposable {
 
             if (_weather?.Body is not null) {
 
-                _weather.Wake.Follow(vessel.Id, _weather.ToBody(vessel.CenterOfMass), vessel.Environment.GroundAltitude, vessel.Environment.AirSpeed, WakeWidth, _weather.Time);
+                _weather.Wake.Follow(vessel.Id, _weather.ToBody(vessel.CenterOfMass), vessel.Environment.GroundAltitude, vessel.Environment.AirSpeed, WakeWidth, _aero!.TrailLife(vessel), _weather.Time);
 
             }
 
@@ -1010,9 +1014,18 @@ public sealed class GameApp : IDisposable {
 
         if (_puffs is not null) {
 
+            _puffs.Air = _weather?.Column ?? default;
             _puffs.Wind = _weather?.Wind ?? default;
             _puffs.KeyDirection = _lighting.KeyDirection;
             _puffs.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
+
+        }
+
+        if (_aero is not null) {
+
+            _aero.Air = _weather?.Column ?? default;
+            _aero.Update(_clock.UniversalTime);
+            _postEffects!.Shocks = _aero.Shocks;
 
         }
 

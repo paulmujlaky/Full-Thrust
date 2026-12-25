@@ -10,6 +10,21 @@ layout(set = 1, binding = 2) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D result;
 layout(set = 1, binding = 4) uniform sampler2D motionTiles;
 
+// Mirrors GpuShockLine in Rendering/ShockLines.cs.
+struct ShockLine {
+
+    vec4 ends;
+    vec4 look;
+
+};
+
+layout(std430, set = 1, binding = 5) readonly buffer Shocks {
+
+    ivec4 count;
+    ShockLine lines[];
+
+} shocks;
+
 layout(push_constant) uniform Push {
 
     // x: share of the frame the shutter is open, 0 for no motion blur; y: longest blur in pixels; z: heat haze strength in pixels, 0 for none; w: haze reach in source radii.
@@ -150,6 +165,48 @@ vec2 HeatHaze(vec2 uv, float sceneDistance) {
 
 }
 
+// Air squeezed by a shock bends the light that grazes it: what lies behind is shifted along a thin line, and shows it only where it has anything to shift.
+vec2 ShockBend(vec2 at, float sceneDistance) {
+
+    vec2 shift = vec2(0.0);
+
+    for (int i = 0; i < shocks.count.x; i++) {
+
+        ShockLine line = shocks.lines[i];
+        vec2 along = line.ends.zw - line.ends.xy;
+        vec2 offset = at - line.ends.xy;
+        float square = max(dot(along, along), 1.0);
+        float down = dot(offset, along) / square;
+
+        if (down < 0.0 || down > 1.0) {
+
+            continue;
+
+        }
+
+        vec2 normal = vec2(-along.y, along.x) / sqrt(square);
+        float width = line.look.y * (1.0 + 1.5 * down);
+        float across = dot(offset, normal) / width;
+
+        // Perspective brings the far end sooner than the pixels say.
+        float distance = line.look.z * line.look.w / mix(line.look.w, line.look.z, down);
+
+        if (abs(across) > 2.6 || sceneDistance < distance) {
+
+            continue;
+
+        }
+
+        float tremble = 0.45 + 1.1 * textureLod(cloudNoise, vec3(down * 2.3, frame.exposure.w * 1.9, float(i) * 0.37), 0.0).g;
+
+        shift += normal * (line.look.x * tremble * exp(-across * across) * (1.0 - down) * (1.0 - down));
+
+    }
+
+    return shift;
+
+}
+
 void main() {
 
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -168,6 +225,12 @@ void main() {
     if (pc.params.z > 0.0) {
 
         uv += HeatHaze(uv, sceneDistance);
+
+    }
+
+    if (shocks.count.x > 0) {
+
+        uv += ShockBend(vec2(pixel) + 0.5, sceneDistance) / vec2(size);
 
     }
 

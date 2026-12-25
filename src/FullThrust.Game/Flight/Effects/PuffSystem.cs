@@ -474,7 +474,7 @@ public sealed partial class PuffSystem {
 
         var environment = vessel.Environment;
         var vehicle = vessel.Vehicle;
-        var humidity = Math.Clamp(environment.Air.Pressure / SeaLevelPressure * 1.4 - 0.2, 0, 1);
+        var humidity = Moisture(vessel);
         var calm = Math.Exp(-environment.AirSpeed / 90);
 
         for (var t = 0; t < vehicle.Tanks.Length; t++) {
@@ -509,21 +509,11 @@ public sealed partial class PuffSystem {
             // Moist air chilled by the ice turns to a thin mist that slides down the wall.
             for (var n = Births(VaporRate * frost.Amount * humidity * calm * Math.Min(height / 12, 1.6) * deltaTime); n > 0; n--) {
 
-                Add(OnWall(vessel, tank, stage, height, 0.35) with {
-
-                    Radius = (float)Range(0.6, 1.3),
-                    Growth = (float)Range(0.7, 1.5),
-                    Drag = 0.55f,
-                    Weight = 0.13f,
-                    Life = (float)Range(2.2, 4.6),
-                    Opacity = (float)Range(0.10, 0.20),
-                    Albedo = Steam,
-
-                });
+                Add(Mist(vessel, OnWall(vessel, tank, stage, height, 0.35)));
 
             }
 
-            if (lost <= 0 || humidity <= 0) {
+            if (lost <= 0 || environment.Air.Pressure < SeaLevelPressure / 7) {
 
                 continue;
 
@@ -662,7 +652,7 @@ public sealed partial class PuffSystem {
                 PositionRadius = new float4(local, puff.Radius),
                 AlbedoOpacity = new float4(puff.Albedo, puff.Opacity * fade),
                 Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground && !puff.Water ? 1 : 0),
-                Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : default,
+                Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : Drawn(puff),
                 Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * FireFade)), puff.Water ? 1 : 0),
                 Light = ground ? new float4(puff.Sun, puff.Sky, 0, 0) : float4.One,
 

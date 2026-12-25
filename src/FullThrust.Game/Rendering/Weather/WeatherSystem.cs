@@ -67,6 +67,26 @@ public sealed class WeatherSystem {
 
     public double Altitude { get; private set; }
 
+    // The air from the ground up, for what flies through it. Clouds come and go within a kilometre, so their mean round the eye counts for more than what stands overhead.
+    public AirColumn Column {
+
+        get {
+
+            if (Body is null) {
+
+                return default;
+
+            }
+
+            // As TropopauseHeight in Shaders/clouds.glsl.
+            var tropopause = double.Lerp(15800, 8800, AirPhysics.SmoothStep(0.2, 0.92, Math.Abs(_up.Y)));
+
+            return new AirColumn(Probe.Air.X, Humidity, Probe.Nearby.W, Probe.Overhead.Z, Probe.Overhead.W, 0.3 * Probe.Overhead.X + 0.7 * Probe.Nearby.Y, tropopause);
+
+        }
+
+    }
+
     // Written by WeatherRenderer once the GPU has them; the storms are where they stood at StormTime.
     public WeatherProbe Probe { get; set; }
     public TropicalStorm[] Storms { get; } = new TropicalStorm[WeatherSimulation.StormCount];
@@ -164,7 +184,7 @@ public sealed class WeatherSystem {
         UpdateFog();
         UpdateLightning(body, seconds);
 
-        Wake.Drift(_steering, seconds, Time);
+        Wake.Drift(_steering, Vector(Probe.LowWind), Vector(Probe.HighWind), seconds, Time);
 
     }
 
@@ -242,7 +262,7 @@ public sealed class WeatherSystem {
         state.MoonIlluminance = new float4(MoonIlluminance, 0);
 
         var flashes = FillFlashes(ref state);
-        var nodes = Body is null ? 0 : Wake.Fill(ref state.Wake, ToLocal, Time);
+        var nodes = Body is null ? 0 : Wake.Fill(ref state.Wake, ref state.Trail, ToLocal, Time);
 
         state.Clock = new float4((float)(Time % 3600), flashes, nodes, (float)Math.Abs(Elapsed));
 
