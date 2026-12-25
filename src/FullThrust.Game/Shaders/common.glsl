@@ -216,7 +216,10 @@ float CloudClear(vec2 pixel, float distance) {
 
     vec3 seen = CloudSeen(ivec2(pixel / VolumeScale()));
 
-    return mix(1.0, seen.g, smoothstep(seen.b - 200.0, mix(seen.b, seen.r, 0.5) + 300.0, distance));
+    // Along a cloud's ragged edge the front may be that of clear air, far beyond the middle.
+    float front = min(seen.b, seen.r);
+
+    return mix(1.0, seen.g, smoothstep(front - 200.0, mix(front, seen.r, 0.5) + 300.0, distance));
 
 }
 

@@ -36,7 +36,11 @@ void main() {
 
     int lights = int(frame.lightCount.x);
 
-    if (lights == 0) {
+    // Haze lies low over the sea: a flame up in thin air has none about it to light.
+    float height = frame.cloudWeather.z > 0.0 ? length(frame.cameraPosition.xyz - frame.cloudShell.xyz) - frame.cloudWeather.z : 0.0;
+    float sigma = pc.params.x * exp(-max(height, 0.0) / 1500.0);
+
+    if (lights == 0 || sigma < 1e-8) {
 
         imageStore(scattering, pixel, vec4(0.0));
 
@@ -53,7 +57,6 @@ void main() {
     float far = min(depth > 0.0 ? LinearDepth(depth) / max(dot(view, forward), 1e-3) : pc.params.w, pc.params.w);
 
     vec3 origin = frame.cameraPosition.xyz;
-    float sigma = pc.params.x;
     int samples = int(pc.params.z);
     float noise = TemporalNoise(vec2(pixel));
     vec3 total = vec3(0.0);
