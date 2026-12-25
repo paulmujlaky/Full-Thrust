@@ -24,6 +24,13 @@ const int DropsPerJet = 190;
 const float Gravity = 9.81;
 const float Drag = 0.17;
 
+// Metres along the trench's bed at which its ramp starts, and that water gets up it.
+const float ClimbStart = 22.0;
+const float LongestClimb = 27.0;
+
+// Metres from the pad's middle to the edge of the mount.
+const float MountEdge = 10.6;
+
 const vec2 Corners[6] = vec2[](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
 
 vec4 Hash(uint n) {
@@ -56,7 +63,7 @@ vec4 Before(float age) {
 // Where the trench's water is after running so many metres along the bed from the ridge.
 vec2 AlongBed(float run) {
 
-    for (int i = 1; i < 12; i++) {
+    for (int i = 1; i < BedKnots; i++) {
 
         if (run < water.bed[i].z) {
 
@@ -66,13 +73,13 @@ vec2 AlongBed(float run) {
 
     }
 
-    return water.bed[11].xy + vec2(run - water.bed[11].z, 0.0);
+    return water.bed[BedKnots - 1].xy + vec2(run - water.bed[BedKnots - 1].z, 0.0);
 
 }
 
 float RunAt(float along) {
 
-    for (int i = 1; i < 12; i++) {
+    for (int i = 1; i < BedKnots; i++) {
 
         if (along < water.bed[i].x) {
 
@@ -82,7 +89,7 @@ float RunAt(float along) {
 
     }
 
-    return water.bed[11].z;
+    return water.bed[BedKnots - 1].z;
 
 }
 
@@ -119,7 +126,7 @@ vec3 Running(WaterJet jet, float across, float level, float age, float pressure,
     float run = RunAt(abs(jet.place.z)) + abs(jet.speed.z) * mix(0.5, 1.0, sqrt(pressure)) * (1.0 + 0.10 * level) * age + 2.2 * age * age;
 
     // It slows as it climbs.
-    run = run < 22.0 ? run : 22.0 + 27.0 * (1.0 - exp(-(run - 22.0) / 27.0));
+    run = run < ClimbStart ? run : ClimbStart + LongestClimb * (1.0 - exp(-(run - ClimbStart) / LongestClimb));
 
     vec2 bed = AlongBed(run);
 
@@ -280,7 +287,7 @@ void Drop(vec3 eye) {
 
     float deep = water.state.z - p.y;
 
-    if (shape == ShapeFan && deep > 0.0 && max(abs(p.x), abs(p.z)) > 10.6) {
+    if (shape == ShapeFan && deep > 0.0 && max(abs(p.x), abs(p.z)) > MountEdge) {
 
         // Where it lands it bursts into a low skirt of spray.
         float since = deep / max((p.y - q.y) / 0.04, 4.0);

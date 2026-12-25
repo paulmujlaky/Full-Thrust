@@ -21,12 +21,22 @@ layout(set = 1, binding = 4) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D beyond;
 layout(set = 1, binding = 6, rgba16f) uniform writeonly image2D before;
 
-const int StepLimit = 56;
+// Enough wide steps for the grid's longest way through, and the fine ones of the fire besides.
+const int StepLimit = 96;
 const float WideStep = 4.5;
 const float FineStep = 1.9;
 
 // Extinction per metre of thick steam.
 const float Thickness = 0.20;
+
+// How fine the billows are: across, up and along the trench.
+const vec3 BillowScale = vec3(0.024, 0.027, 0.024);
+
+// Mirrors SteamRenderer.FaintestBlast.
+const float FaintestBlast = 0.03;
+
+// Metres along the trench that the strongest fire runs.
+const float LongestFire = 38.0;
 
 // Seconds the billows are carried along before they are drawn afresh, and the fastest they are carried.
 const float Cycle = 1.1;
@@ -51,7 +61,7 @@ float Billows(vec3 p, vec3 flow) {
         float phase = fract(beat + 0.5 * float(i));
         float weight = 1.0 - abs(2.0 * phase - 1.0);
         vec3 q = p - carried * (phase - 0.5) + float(i) * vec3(17.3, 5.9, 41.7);
-        vec4 broad = textureLod(cloudNoise, q * vec3(0.024, 0.027, 0.024), 0.0);
+        vec4 broad = textureLod(cloudNoise, q * BillowScale, 0.0);
         vec4 fine = textureLod(cloudNoise, q * 0.079 + broad.gba * 0.10, 0.0);
 
         sum += (broad.g * 0.50 + broad.b * 0.12 + fine.g * 0.24 + fine.b * 0.14 - 0.47) * weight;
@@ -75,9 +85,9 @@ vec4 TrenchFire(vec3 p) {
 
     float power = steam.header.state.x;
     float along = abs(p.z);
-    float reach = mix(15.0, 38.0, clamp(power, 0.0, 1.0)) * (1.0 - 0.30 * steam.header.state.y);
+    float reach = mix(15.0, LongestFire, clamp(power, 0.0, 1.0)) * (1.0 - 0.30 * steam.header.state.y);
 
-    if (power < 0.03 || abs(p.x) > 7.6 || along < 1.0 || along > reach) {
+    if (power < FaintestBlast || abs(p.x) > steam.header.bed[0].w || along < 1.0 || along > reach) {
 
         return vec4(0.0);
 
@@ -171,6 +181,8 @@ void main() {
     vec3 groundlight = AmbientIrradiance(middle, -up);
     float ahead = PlumePhaseHG(dot(heading, toSun), 0.55) * 1.4;
 
+    // A little wider than the fire, so that the steps are already fine where it starts.
+    vec3 fireBox = vec3(steam.header.bed[0].w + 0.8, 16.0, LongestFire + 4.0);
     float t = enter + WideStep * FrameDither(vec2(pixel));
     bool fine = false;
     float weight = 0.0;
@@ -180,7 +192,7 @@ void main() {
 
         vec3 p = from + way * t;
         vec4 held = textureLod(bodyMap, Cell(p), 0.0);
-        bool burning = steam.header.state.x > 0.03 && abs(p.x) < 8.5 && p.y < 16.0 && abs(p.z) < 42.0;
+        bool burning = steam.header.state.x > FaintestBlast && all(lessThan(vec3(abs(p.x), p.y, abs(p.z)), fireBox));
         float pace = fine || burning ? FineStep : WideStep;
 
         if (held.x < 0.015 && !burning) {
@@ -230,7 +242,7 @@ void main() {
 
                 // The folds' own shade: how much stands between here and the light a few metres on, with the grid's coarse shares for the rest of the bank.
                 vec3 onward = p + sunward * 3.2;
-                float folded = Shape(textureLod(bodyMap, Cell(onward), 0.0).x, clamp(billow + (textureLod(cloudNoise, onward * vec3(0.024, 0.027, 0.024), 0.0).g - textureLod(cloudNoise, p * vec3(0.024, 0.027, 0.024), 0.0).g) * 2.6, 0.0, 1.0));
+                float folded = Shape(textureLod(bodyMap, Cell(onward), 0.0).x, clamp(billow + (textureLod(cloudNoise, onward * BillowScale, 0.0).g - textureLod(cloudNoise, p * BillowScale, 0.0).g) * 2.6, 0.0, 1.0));
                 float shade = mix(0.40, 1.0, exp(-1.5 * folded)) * mix(0.74, 1.08, billow);
                 float open = mix(0.62, 1.05, billow);
                 float sun = shares.y * shade * PlumeSunShadow(world);
@@ -277,12 +289,16 @@ void main() {
 
     if (weight > 0.0) {
 
-        vec3 seen = eye + heading * (reached / weight);
+        float distance = reached / weight;
+        vec3 seen = eye + heading * distance;
         vec3 clear = ApplyAerialPerspective(vec3(1.0), seen, seenAt, 0.0);
         vec3 haze = ApplyAerialPerspective(vec3(0.0), seen, seenAt, 1.0);
+        float shows = CloudClear(seenAt, distance);
 
-        front.rgb = Expose(front.rgb * clear + haze * (1.0 - front.a));
-        back.rgb = Expose(back.rgb * clear + haze * (1.0 - back.a));
+        front.rgb = Expose(front.rgb * clear + haze * (1.0 - front.a)) * shows;
+        front.a = mix(1.0, front.a, shows);
+        back.rgb = Expose(back.rgb * clear + haze * (1.0 - back.a)) * shows;
+        back.a = mix(1.0, back.a, shows);
 
     }
 

@@ -37,7 +37,7 @@ public sealed partial class PuffSystem {
 
         for (var i = 0; i < FirePuffs + SmokePuffs + Splinters; i++) {
 
-            var way = double3.Normalize(new double3(Range(-1, 1), Range(-1, 1), Range(-1, 1)) + double3.Normalize(burst.Position) * 0.25);
+            var way = double3.Normalize(Stray() + double3.Normalize(burst.Position) * 0.25);
             var reach = Math.Cbrt(_random.NextDouble());
 
             var puff = new Puff {

@@ -31,14 +31,6 @@ public sealed partial class PuffSystem {
 
     private void BreatheEngines(double deltaTime) {
 
-        _engineCount = 0;
-
-        for (var i = 0; i < _count; i++) {
-
-            _engineCount += _puffs[i].Engine ? 1 : 0;
-
-        }
-
         foreach (var vessel in _simulation.Vessels) {
 
             if (vessel.Environment.Air.Pressure < ThinnestAir) {
@@ -68,9 +60,19 @@ public sealed partial class PuffSystem {
 
         var engines = vessel.Vehicle.Stages[vessel.ActiveStage].Engines;
 
-        if (vessel.Situation != VesselSituation.Held || vessel.Tanks.All(t => t <= 0) || engines.Any(e => vessel.Engines[e].Burns > 0)) {
+        if (vessel.Situation != VesselSituation.Held || vessel.Tanks.All(t => t <= 0)) {
 
             return;
+
+        }
+
+        foreach (var engine in engines) {
+
+            if (vessel.Engines[engine].Burns > 0) {
+
+                return;
+
+            }
 
         }
 
@@ -211,7 +213,7 @@ public sealed partial class PuffSystem {
         }
 
         var (exit, axis) = ExhaustSystem.BellOf(vessel, engine);
-        var aside = new double3(Range(-1, 1), Range(-1, 1), Range(-1, 1));
+        var aside = Stray();
         var width = vessel.Vehicle.Engines[engine].Engine.Data.ExitDiameter * 0.35;
 
         aside -= axis * double3.Dot(aside, axis);

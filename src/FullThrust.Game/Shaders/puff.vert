@@ -11,7 +11,7 @@ layout(location = 4) flat out vec3 vSun;
 layout(location = 5) flat out vec3 vAmbient;
 layout(location = 6) flat out vec3 vGlow;
 layout(location = 7) flat out vec3 vGlowDirection;
-layout(location = 8) flat out vec4 vOwn;
+layout(location = 8) flat out vec3 vOwn;
 
 // What the air between leaves of its light, and adds to it.
 layout(location = 9) flat out vec3 vClear;
@@ -69,7 +69,7 @@ void main() {
     vCorner = corner;
     vAlbedoOpacity = vec4(puff.albedoOpacity.rgb, puff.albedoOpacity.a * cover);
     vLook = puff.look;
-    vOwn = puff.glow;
+    vOwn = puff.glow.rgb;
     vCenterRadius = vec4(center, drawn);
 
     vec4 clip = frame.viewProjection * vec4(center, 1.0);
@@ -77,6 +77,13 @@ void main() {
 
     vClear = ApplyAerialPerspective(vec3(1.0), center, seenAt, 0.0);
     vHaze = ApplyAerialPerspective(vec3(0.0), center, seenAt, 1.0);
+
+    // Only smoke off the ground: a vessel's own vapour is close by, and must not fade when the camera is in cloud.
+    if (puff.look.w > 0.5) {
+
+        vAlbedoOpacity.a *= CloudClear(seenAt, range);
+
+    }
 
     vSun = KeyIlluminanceAt(center) * puff.light.x * CloudShadow(center);
     vAmbient = 0.5 * puff.light.y * (AmbientIrradiance(center, frame.ambientUp.xyz) + AmbientIrradiance(center, -frame.ambientUp.xyz));

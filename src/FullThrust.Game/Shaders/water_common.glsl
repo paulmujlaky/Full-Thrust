@@ -1,5 +1,7 @@
 // The water a launch pad throws. Every drop's flight follows from when it left its nozzle, so nothing is kept from frame to frame.
 
+#include "trench_bed.glsl"
+
 // Mirrors WaterRenderer in Rendering/Effects/WaterRenderer.cs.
 const int WaterSamples = 64;
 const float WaterSample = 0.0625;
@@ -28,14 +30,14 @@ layout(std430, set = 1, binding = 0) readonly buffer Water {
     vec4 center;
     vec4 turn;
 
-    // x how hard exhaust beats on the pad, y seconds since the newest sample, z height of the platform, w its count of jets.
+    // x how hard exhaust beats on the pad, y seconds since the newest sample, z height of the platform.
     vec4 state;
 
     // The wind in the pad's axes.
     vec4 wind;
 
     // The trench's bed: distance from the ridge, height, and metres run along it.
-    vec4 bed[12];
+    vec4 bed[BedKnots];
 
     // Pressure of each system and w the exhaust's, newest first.
     vec4 history[WaterSamples];

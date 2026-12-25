@@ -10,8 +10,9 @@ public sealed partial class PuffSystem {
 
     private const int PadCapacity = 3400;
 
-    // Beyond this the vapour is too small to see.
+    // Beyond the first the vapour is too small to see, and beyond the second the wet ground.
     private const double PadSight = 9000;
+    private const double WetSight = 100_000;
 
     private const double TrenchRate = 125;
     private const double SpillRate = 170;
@@ -43,6 +44,10 @@ public sealed partial class PuffSystem {
     // Metres of thick steam that take most of a fire's light.
     private const float FireReach = 38;
 
+    // Where the fires stand in the trench, to either side of its ridge.
+    private const float FireHeight = 10;
+    private const float FireAlong = 30;
+
     private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
     private static readonly float3 Haze = new(0.52f, 0.46f, 0.39f);
 
@@ -67,6 +72,9 @@ public sealed partial class PuffSystem {
     // The steam close about the nearest pad, drawn as one volume.
     public SteamGrid PadSteam { get; } = new();
 
+    // The nearest pad out to where its wet ground can still be seen.
+    public LaunchPad? WetPad { get; private set; }
+
     // Where that pad stands in render-local space and how it is turned there, and the seconds its water and steam are drawn at.
     public (float3 Center, floatQuat Turn) PadFrame { get; private set; }
 
@@ -74,10 +82,10 @@ public sealed partial class PuffSystem {
 
     public double BlastOn(LaunchPad pad) => _airs.TryGetValue(pad, out var air) ? air.Blast : 0;
 
-    private LaunchPad? NearestPad(double time, double3 camera) {
+    private LaunchPad? NearestPad(double time, double3 camera, double sight) {
 
         LaunchPad? nearest = null;
-        var least = PadSight;
+        var least = sight;
 
         foreach (var pad in _simulation.Pads) {
 
@@ -110,7 +118,7 @@ public sealed partial class PuffSystem {
 
         }
 
-        if (NearestPad(time, camera) is not { } near) {
+        if (NearestPad(time, camera, PadSight) is not { } near) {
 
             return;
 
@@ -372,10 +380,11 @@ public sealed partial class PuffSystem {
     // Empties the steam of the pad nearest the camera to be filled again; returns the camera's place in that pad's axes.
     private float3 PlacePad(double time, double3 camera) {
 
-        PadSteam.Begin(NearestPad(time, camera));
+        PadSteam.Begin(NearestPad(time, camera, PadSight));
+        WetPad = NearestPad(time, camera, WetSight);
         Seconds = (float)(time % 3600);
 
-        if (PadSteam.Pad is not { } pad) {
+        if (WetPad is not { } pad) {
 
             return float3.Zero;
 
@@ -439,7 +448,7 @@ public sealed partial class PuffSystem {
             }
 
             var place = SpaceMath.ToFloat(pad.ToPad(puff.Position));
-            var source = new float3(0, 10, MathF.CopySign(30, place.Z));
+            var source = new float3(0, FireHeight, MathF.CopySign(FireAlong, place.Z));
             var toPuff = place - source;
             var step = toPuff.Length() / Steps;
             var held = 0.0f;
@@ -450,8 +459,8 @@ public sealed partial class PuffSystem {
 
             }
 
-            // Steam past the grid is about as thick as at its rim.
-            var depth = held / FireReach + Math.Max(MathF.Abs(place.Z) - 130, 0) * 0.02f;
+            // Steam past the grid is about as thick as where puffs leave it.
+            var depth = held / FireReach + Math.Max(MathF.Abs(place.Z) + SteamGrid.Corner.Z + SteamGrid.Handover, 0) * 0.02f;
             var seen = 0.6f * MathF.Exp(-depth) + 0.4f / (1 + depth);
 
             puff.Fire = puff.Fire > 0 ? puff.Fire + (seen - puff.Fire) * ease : seen;
@@ -473,8 +482,15 @@ public sealed partial class PuffSystem {
 
         foreach (var vent in pad.Data.Vents) {
 
-            var rate = vent.With is { } water ? pad.Value(water) : held && (vent.Channel is null || pad.Value(vent.Channel) <= 0) ? 1 : 0;
+            var feeding = held && (vent.Channel is null || pad.Value(vent.Channel) <= 0);
+            var rate = feeding ? 1.0 : 0.0;
             var brisk = Math.Sqrt(vent.Rate);
+
+            if (vent.With is { } water) {
+
+                rate = pad.Value(water);
+
+            }
 
             for (var n = Births(LineVentRate * vent.Rate * rate * deltaTime); n > 0 && _padCount < PadCapacity; n--) {
 
@@ -485,7 +501,8 @@ public sealed partial class PuffSystem {
                     Drag = 0.7f,
                     Weight = vent.With is null ? 0.06f : -0.04f,
                     Life = (float)(Range(2.5, 5) * brisk),
-                    Opacity = (float)Range(0.18, 0.32),
+                    // Below ThinnestBillow, or the steam's cells would swallow it.
+                    Opacity = (float)Range(0.18, 0.29),
                     Albedo = Steam,
 
                 });

@@ -83,6 +83,8 @@ void main() {
 
     }
 
+    cover *= CloudClear(gl_FragCoord.xy, range);
+
     if (cover < 0.004) {
 
         discard;
