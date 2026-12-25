@@ -5,8 +5,8 @@ using FullThrust.Game.Rendering.Ui;
 
 namespace FullThrust.Game.Hud;
 
-// Outlines of one stage: from the front, and from the side with its belly to the right.
-public sealed record StageArt(UiPath Front, UiPath? Side, UiPath? SideParts, UiPath? Belly);
+// Outlines of one stage: from the front, with finer lines for where there is room, and from the side with its belly to the right.
+public sealed record StageArt(UiPath Front, UiPath? Details, UiPath? Side, UiPath? SideParts);
 
 // The launch tower and mount from the south, and one of its arms from above.
 public sealed record PadArt(UiPath Tower, UiPath Bracing, UiPath Arms, UiPath Mount, UiPath Arm, double HingeX, double HingeY, double CloseDeg, double Back);
@@ -17,9 +17,9 @@ public sealed class HudArt {
     private sealed class StageFile {
 
         public string[] Front { get; set; } = [];
+        public string[]? Details { get; set; }
         public string[]? Side { get; set; }
         public string[]? SideParts { get; set; }
-        public string? Belly { get; set; }
 
     }
 
@@ -69,7 +69,7 @@ public sealed class HudArt {
             var file = File.Exists(path) ? JsonSerializer.Deserialize<VehicleFile>(File.ReadAllText(path), Options) : null;
 
             art = file?.Stages.Length == vehicle.Stages.Length
-                ? [.. file.Stages.Select(s => new StageArt(new UiPath(s.Front), s.Side is null ? null : new UiPath(s.Side), s.SideParts is null ? null : new UiPath(s.SideParts), s.Belly is null ? null : new UiPath(s.Belly)))]
+                ? [.. file.Stages.Select(s => new StageArt(new UiPath(s.Front), s.Details is null ? null : new UiPath(s.Details), s.Side is null ? null : new UiPath(s.Side), s.SideParts is null ? null : new UiPath(s.SideParts)))]
                 : [.. vehicle.Stages.Select(Plain)];
 
             _vehicles[vehicle.Id] = art;
@@ -110,7 +110,7 @@ public sealed class HudArt {
         var nose = stage.Data.NoseLength > 0 ? $"L-{r} -{shoulder}C-{r} -{top} 0 -{top} 0 -{top}C0 -{top} {r} -{top} {r} -{shoulder}" : $"L-{r} -{top}L{r} -{top}";
         var path = new UiPath($"M-{r} 0{nose}L{r} 0Z");
 
-        return new StageArt(path, path, null, null);
+        return new StageArt(path, null, path, null);
 
     }
 

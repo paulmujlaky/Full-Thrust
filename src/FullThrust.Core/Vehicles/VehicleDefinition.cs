@@ -115,6 +115,8 @@ public sealed class EngineSlot {
 
     public required string Group { get; init; }
 
+    public TroubleData? Trouble { get; init; }
+
     // Gimbal pivot in the vehicle frame, and the mount's turn about the axis.
     public required double3 Position { get; init; }
 
@@ -304,6 +306,7 @@ public sealed class VehicleDefinition {
                         Stage = s,
                         Engine = type,
                         Group = mount.Group,
+                        Trouble = stage.Trouble.GetValueOrDefault(mount.Group),
                         Position = OnRing(mount.RingRadius, azimuth, stage.Base + mount.Y),
                         Azimuth = azimuth,
                         Gimbal = mount.Gimbal && type.Data.GimbalDeg > 0,

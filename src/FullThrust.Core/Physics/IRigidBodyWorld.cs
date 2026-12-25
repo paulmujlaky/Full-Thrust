@@ -91,7 +91,7 @@ public interface IRigidBodyWorld : IDisposable {
 
     int CreateDynamic(ReadOnlySpan<ShapeElement> shape, in MassDistribution mass, in RigidBodyState state);
 
-    int CreateKinematic(ReadOnlySpan<ShapeElement> shape, double3 position, doubleQuat rotation);
+    int CreateKinematic(ReadOnlySpan<ShapeElement> shape, double3 position, doubleQuat rotation, double friction = 0.8);
 
     // Kinematic terrain, moved with MoveKinematic so contacts see the surface velocity as the planet turns.
     int CreateKinematicHeightField(in HeightGrid shape, double3 position, doubleQuat rotation);

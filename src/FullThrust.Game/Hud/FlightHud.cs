@@ -22,6 +22,9 @@ public sealed partial class FlightHud {
     private const double GaugeHeight = 280;
     private const double GaugeWidest = 3.9;
 
+    // Pixels to a metre from which a drawing has room for its finer lines.
+    private const double DetailScale = 2;
+
     private const double RosetteScale = 8.8;
     private const double RosetteRadius = 42;
     private const double ArcRadius = 53;
@@ -124,7 +127,7 @@ public sealed partial class FlightHud {
 
             if (vessel.Stages[s]) {
 
-                _ui.Stroke(art[s].Front, UiPlace.At(x, y - vessel.Vehicle.Stages[s].Base * scale, scale), line, UiColor.White);
+                DrawStage(art[s], x, y - vessel.Vehicle.Stages[s].Base * scale, scale, line, UiColor.White);
 
             }
 
@@ -149,6 +152,20 @@ public sealed partial class FlightHud {
 
             _ui.Rect(x - half, top, half * 2, height, UiColor.White.Fade(0.16));
             _ui.Rect(x - half, top + height - full, half * 2, full, UiColor.White);
+
+        }
+
+    }
+
+    private void DrawStage(StageArt art, double x, double y, double scale, double line, UiColor color) {
+
+        var place = UiPlace.At(x, y, scale);
+
+        _ui.Stroke(art.Front, place, line, color);
+
+        if (art.Details is { } details && scale > DetailScale) {
+
+            _ui.Stroke(details, place, line * 0.8, color);
 
         }
 
@@ -308,15 +325,20 @@ public sealed partial class FlightHud {
         Span<char> text = stackalloc char[24];
 
         var clock = Clock(text, SinceLiftoff(vessel));
-        var width = _ui.Text(Middle, 867, 16, clock, UiColor.White.Fade(0.85), UiAlign.Middle);
+        var auto = vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held;
+        var end = Middle - (_ui.Measure(16, clock) + (auto ? 18 + _ui.Measure(16, "Auto") : 0)) * 0.5;
 
-        DrawRate(Middle + width * 0.5 + 10, 867);
+        end += _ui.Text(end, 867, 16, clock, UiColor.White.Fade(0.85));
 
-        if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held) {
+        if (auto) {
 
-            _ui.Text(Middle, 889, 15, "Auto", UiColor.Accent, UiAlign.Middle);
+            _ui.Circle(end + 9, 861.5, 1.8, UiColor.White.Fade(0.6));
+
+            end += 18 + _ui.Text(end + 18, 867, 16, "Auto", UiColor.Accent);
 
         }
+
+        DrawRate(end + 10, 867);
 
     }
 
@@ -416,7 +438,7 @@ public sealed partial class FlightHud {
         var program = vessel.Phase?.Program;
 
         // Clear of the taller drawings.
-        var y = program == "entry" ? 712.0 : program is "descent" or "landing" ? 730.0 : 742.0;
+        var y = program == "entry" ? 712.0 : program is "descent" or "landing" ? 700.0 : 742.0;
         var above = y - 34;
 
         _prompts = 0;
@@ -447,9 +469,14 @@ public sealed partial class FlightHud {
             if (window > 0) {
 
                 Prompt(actions.KeyName(GameAction.Catch), "Catch");
-                Prompt(actions.KeyName(GameAction.Divert), "Divert");
-                DrawWindow(vessel, y - 34, window);
-                above -= 36;
+                Prompt(actions.KeyName(GameAction.Divert), "Divert", 1 - window);
+
+                if (Wrong(vessel) is { } wrong) {
+
+                    _ui.Text(Middle, above, 15, wrong, UiColor.Accent, UiAlign.Middle);
+                    above -= 26;
+
+                }
 
             }
 
@@ -466,14 +493,14 @@ public sealed partial class FlightHud {
     }
 
     // Share of the time to choose between the arms and the water that is left.
-    private static double Window(Vessel vessel) {
+    private double Window(Vessel vessel) {
 
         var phase = vessel.Phase!;
         var guide = vessel.Guide;
 
         if (phase.Get("offshore", 0) > 0) {
 
-            return guide.ToGo > 0 ? Math.Clamp(guide.ToGo / 2000, 0.02, 1) : 1;
+            return guide.Goal > 0 ? Math.Clamp(guide.ToGo / guide.Goal, 0.02, 1) : 1;
 
         }
 
@@ -483,19 +510,12 @@ public sealed partial class FlightHud {
 
     }
 
-    private void DrawWindow(Vessel vessel, double y, double left) {
+    // What speaks against a catch, if anything does.
+    private string? Wrong(Vessel vessel) {
 
         var checks = _session.Simulation.Checks(vessel);
-        var wrong = !checks.Engines ? "Engine out" : !checks.Propellant ? "Low propellant" : !checks.Tower ? "Tower busy" : !checks.Path ? "Off course" : null;
 
-        if (wrong is not null) {
-
-            _ui.Text(Middle, y - 8, 15, wrong, UiColor.Accent, UiAlign.Middle);
-
-        }
-
-        _ui.Rect(Middle - 75, y, 150, 2.4, UiColor.White.Fade(0.25));
-        _ui.Rect(Middle - 75, y, 150 * left, 2.4, UiColor.Accent);
+        return !checks.Engines ? "Engine out" : !checks.Propellant ? "Low propellant" : !checks.Tower ? "Tower busy" : !checks.Path ? "Off course" : null;
 
     }
 

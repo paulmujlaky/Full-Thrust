@@ -485,7 +485,7 @@ public sealed partial class FlightHud {
             var x = Middle - (records.Count - 1) * 150 + i * 300 - 50;
             var scale = Math.Min(240 / vehicle.Stages[record.Stage].Data.Length, 3.6);
 
-            _ui.Stroke(art[record.Stage].Front, UiPlace.At(x, 570, scale), 1.3, UiColor.White.Fade(record.Fate == VesselFate.Lost ? 0.45 : 1));
+            DrawStage(art[record.Stage], x, 570, scale, 1.3, UiColor.White.Fade(record.Fate == VesselFate.Lost ? 0.45 : 1));
             _ui.Text(x + 60, 500, 18, record.Name, UiColor.White);
             _ui.Text(x + 60, 524, 16, record.Fate == VesselFate.Lost ? "Lost" : record.Fate.ToString(), record.Fate == VesselFate.Lost ? UiColor.Accent : UiColor.White.Fade(0.75));
 

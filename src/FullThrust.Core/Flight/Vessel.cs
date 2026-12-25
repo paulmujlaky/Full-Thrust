@@ -27,6 +27,8 @@ public struct EngineState {
     // Whether this burn has had its chance to go wrong.
     public bool Rolled;
 
+    public int Burns;
+
 }
 
 public struct Pose {

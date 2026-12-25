@@ -1,3 +1,5 @@
+using FullThrust.Core.Vehicles;
+
 namespace FullThrust.Core.Flight;
 
 public enum FailureRate {
@@ -11,12 +13,13 @@ public enum FailureRate {
 // Engines that give out at random, each burn its own roll of the dice.
 public sealed class EngineFailures {
 
-    private const double RealisticChance = 1.0 / 200;
-    private const double FrequentChance = 1.0 / 50;
+    // How much worse than in life the odds are when failures are frequent.
+    private const double FrequentScale = 5;
 
-    // Longest a doomed engine lasts, and how often it fails right at ignition.
-    private const double LongestFuse = 150;
-    private const double StartShare = 0.3;
+    // Most relights that go wrong do so as the engine starts; the rest within this many seconds.
+    private const double StartShare = 0.7;
+    private const double StartFuse = 0.3;
+    private const double RelightFuse = 15;
 
     private ulong _state;
 
@@ -39,10 +42,10 @@ public sealed class EngineFailures {
     // Counts down the engines' fuses and returns how many gave out in this step.
     public int Update(Vessel vessel, double deltaTime) {
 
-        var chance = Rate switch {
+        var scale = Rate switch {
 
-            FailureRate.Realistic => RealisticChance,
-            FailureRate.Frequent => FrequentChance,
+            FailureRate.Realistic => 1,
+            FailureRate.Frequent => FrequentScale,
             _ => 0,
 
         };
@@ -65,12 +68,8 @@ public sealed class EngineFailures {
             if (!engine.Rolled) {
 
                 engine.Rolled = true;
-
-                if (Next() < chance) {
-
-                    engine.Fuse = Next() < StartShare ? 0.5 : Next() * LongestFuse;
-
-                }
+                engine.Burns++;
+                engine.Fuse = Fuse(vessel.Vehicle.Engines[e], engine.Burns > 1, scale);
 
             }
 
@@ -92,6 +91,28 @@ public sealed class EngineFailures {
         }
 
         return failed;
+
+    }
+
+    // Seconds a burn lasts before the engine gives out, or 0 if it is not going to.
+    private double Fuse(in EngineSlot slot, bool relit, double scale) {
+
+        if (slot.Trouble is not { } trouble || Next() >= (relit ? trouble.Relight : trouble.Burn) * scale) {
+
+            return 0;
+
+        }
+
+        if (relit) {
+
+            return Next() < StartShare ? StartFuse : StartFuse + Next() * RelightFuse;
+
+        }
+
+        // Three rolls together gather round the middle.
+        var spread = (Next() + Next() + Next()) / 1.5 - 1;
+
+        return Math.Max(trouble.Peak + spread * trouble.Spread, StartFuse);
 
     }
 

@@ -28,6 +28,7 @@ public sealed class LaunchPad {
 
     private readonly double[] _values;
     private readonly double[] _targets;
+    private readonly double[] _paces;
     private readonly (double3 Center, double3 Half, doubleQuat Turn)[] _boxes;
 
     public LaunchPad(CelestialBody body, TerrainSite site, LaunchMountData data) {
@@ -38,6 +39,7 @@ public sealed class LaunchPad {
         Frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
         _values = new double[data.Channels.Count];
         _targets = new double[data.Channels.Count];
+        _paces = new double[data.Channels.Count];
         _boxes = [.. data.Solids.Select(Box)];
 
         Reset();
@@ -93,6 +95,45 @@ public sealed class LaunchPad {
 
     public bool ArmsClosed => Data.Catch is { } tower && Ease(Value(tower.Close)) >= tower.Bearing;
 
+    // Where an arm hinges and how it is turned from standing closed, in the pad's axes; side 1 is the southern arm and -1 the northern.
+    public (double3 Hinge, doubleQuat Turn) Arm(int side) {
+
+        var tower = Data.Catch!;
+        var open = (1 - Ease(Value(tower.Close))) * tower.SwingDeg * Math.PI / 180;
+
+        return (Vector(tower.Hinge) - new double3(0, tower.Travel * Ease(Value(tower.Lower)), 0), doubleQuat.CreateFromAxisAngle(double3.UnitY, -side * open));
+
+    }
+
+    public ShapeElement[] ArmShape(int side) => [.. Data.Catch!.Beams.Select(b => {
+
+        var (center, half, turn) = Box(b);
+
+        return new ShapeElement(ShapePrimitive.Box, new double3(center.X, center.Y, center.Z * side), turn, half);
+
+    })];
+
+    // Metres between a round hull and the nearer arm, level with the rails.
+    public double ArmGap(double3 offset, double radius) {
+
+        var tower = Data.Catch!;
+        var gap = double.MaxValue;
+
+        for (var side = -1; side <= 1; side += 2) {
+
+            var place = doubleQuat.Conjugate(Arm(side).Turn) * new double3(offset.X - tower.Hinge[0], 0, offset.Z - tower.Hinge[2]);
+
+            gap = Math.Min(gap, ArmClearance - place.Z * side - radius);
+
+        }
+
+        return gap;
+
+    }
+
+    // From the middle of the closed arms to the face of either.
+    public double ArmClearance => Data.Catch is { Beams: [var rail, ..] } ? rail.Min[2] : double.MaxValue;
+
     public bool ArmsOpen => Data.Catch is { } tower && Value(tower.Close) <= 0;
 
     // From the middle of the arms' rails to the part of a vessel that lands on them, in the pad's axes.
@@ -124,11 +165,13 @@ public sealed class LaunchPad {
 
     }
 
-    public void Set(int channel, double target) {
+    // `pace` is the share of its full speed it moves at.
+    public void Set(int channel, double target, double pace = 1) {
 
         if (channel >= 0) {
 
             _targets[channel] = Math.Clamp(target, 0, 1);
+            _paces[channel] = pace;
 
         }
 
@@ -140,6 +183,7 @@ public sealed class LaunchPad {
         for (var i = 0; i < _values.Length; i++) {
 
             _values[i] = _targets[i] = Data.Channels[i].Start;
+            _paces[i] = 1;
 
         }
 
@@ -161,7 +205,7 @@ public sealed class LaunchPad {
 
         for (var i = 0; i < _values.Length; i++) {
 
-            var step = deltaTime / Math.Max(Data.Channels[i].Seconds, 1e-3);
+            var step = deltaTime * _paces[i] / Math.Max(Data.Channels[i].Seconds, 1e-3);
 
             _values[i] += Math.Clamp(_targets[i] - _values[i], -step, step);
 

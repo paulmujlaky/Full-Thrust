@@ -49,22 +49,63 @@ public sealed class AscentProgram : GuideProgram {
 
         }
 
-        // Kept in the plane the nose tips in, so the stack never rolls.
-        state.Attitude = GuideMath.Attitude(nose, downrange - context.Up * 1e-3);
-        state.HasAttitude = true;
+        nose = Dodge(context, nose);
+
         state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 0;
         state.Throttle = context.Limited(phase.Get("maxG", 3.5));
 
-        var flow = 0.0;
-
-        context.FullThrust(context.Pressure, out flow);
+        context.FullThrust(context.Pressure, out var flow);
         state.EventTime = flow > 0 ? context.Time + Math.Max(0, Spare(context)) / (flow * Math.Max(state.Throttle, 0.1)) : 0;
+
+        var belly = (state.HasAttitude ? state.Attitude : context.Vessel.Rotation) * double3.UnitX;
+
+        state.Attitude = GuideMath.Attitude(nose, Roll(context, state, nose, belly));
+        state.HasAttitude = true;
 
         return false;
 
     }
 
     public override bool Ready(GuideContext context, in GuideState state) => Spare(context) <= 0;
+
+    // Leans away from the tower as soon as it is clear of the mount, and most of the way back once past the top.
+    private static double3 Dodge(GuideContext context, double3 nose) {
+
+        if (context.Pad is not { Data.Catch: { } tower }) {
+
+            return nose;
+
+        }
+
+        var height = context.Vessel.Environment.GroundAltitude - context.Vessel.Mass.CenterOfMass.Y - context.Pad.Data.Height;
+        var lean = GuideMath.Smooth(height, 5, 60) * (1 - 0.75 * GuideMath.Smooth(height, 160, 420)) * (1 - GuideMath.Smooth(height, 500, 1500));
+
+        return double3.Normalize(nose + context.PadToWorld * tower.Away * (Math.Tan(context.Phase.Get("dodge", 0) * Math.PI / 180) * lean));
+
+    }
+
+    // As it stood on the pad, then edge on so the fins and flaps lie in the plane it pitches in, then heat shield up for staging.
+    private static double3 Roll(GuideContext context, in GuideState state, double3 nose, double3 belly) {
+
+        var phase = context.Phase;
+        var wanted = belly;
+
+        if (state.EventTime > 0 && state.EventTime - context.Time < phase.Get("stagingRoll", 0)) {
+
+            wanted = context.Up;
+
+        } else if (context.Vessel.Environment.GroundAltitude > phase.Get("rollStart", 0)) {
+
+            wanted = state.PlaneNormal * (double3.Dot(state.PlaneNormal, belly) < 0 ? -1 : 1);
+
+        }
+
+        belly = GuideMath.Horizontal(belly, nose);
+        wanted = GuideMath.Horizontal(wanted, nose);
+
+        return GuideMath.Toward(belly, wanted, phase.Get("rollRate", 8) * Math.PI / 180 * context.DeltaTime);
+
+    }
 
     private static double Spare(GuideContext context) => context.Vessel.Propellant(context.Stage) - context.Phase.Get("reserve", 0);
 
@@ -126,7 +167,7 @@ public sealed class InsertionProgram : GuideProgram {
 
         if (full <= 0) {
 
-            state.Attitude = GuideMath.Attitude(downrange, -context.Up);
+            state.Attitude = GuideMath.Attitude(downrange, context.Up);
 
             return false;
 
@@ -146,7 +187,7 @@ public sealed class InsertionProgram : GuideProgram {
         var sideways = Math.Clamp(across / push, -0.2, 0.2);
         var forward = Math.Sqrt(Math.Max(1 - vertical * vertical - sideways * sideways, 0.05));
 
-        state.Attitude = GuideMath.Attitude(context.Up * vertical + normal * sideways + downrange * forward, -context.Up);
+        state.Attitude = GuideMath.Attitude(context.Up * vertical + normal * sideways + downrange * forward, context.Up);
         state.Throttle = Math.Min(1, limit * context.Mass / full);
         state.ToGo = remaining;
         state.EventTime = context.Time + left;

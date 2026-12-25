@@ -27,6 +27,10 @@ public sealed partial class FlightSimulation {
     // Metres per second lost in one step that engines and air never take off.
     private const double KnockSpeed = 5;
 
+    // Metres from the hull at which the arms start to slow, and the share of their speed they touch it with.
+    private const double GentleGap = 1.5;
+    private const double GentlePace = 0.2;
+
     // Seconds a caught stage hangs before it is set down, and to come to rest in the arms.
     private const double HangSeconds = 6;
     private const double SettleSeconds = 1.5;
@@ -360,11 +364,15 @@ public sealed partial class FlightSimulation {
 
             Clear(coming, pad);
 
-            var off = Math.Sqrt(coming.Guide.Offset.X * coming.Guide.Offset.X + coming.Guide.Offset.Z * coming.Guide.Offset.Z);
-            var near = coming.Guide.HasOffset && coming.Guide.Offset.Y < tower.CloseBelow && off < CatchRadius * 2;
+            var stage = coming.Vehicle.Stages[coming.LowestStage];
+            var offset = coming.Guide.Offset;
+            var near = coming.Guide.HasOffset && offset.Y < (stage.Data.Catch?.CloseBelow ?? 0) && Math.Abs(offset.X) < CatchRadius * 4 && Math.Abs(offset.Z) < CatchRadius * 2;
+
+            // They swing in quickly, and slow down as they reach the hull to nudge it rather than knock it.
+            var pace = near ? Math.Clamp(pad.ArmGap(offset, stage.Radius) / GentleGap, GentlePace, 1) : 1;
 
             pad.Set(lower, 0);
-            pad.Set(close, near ? 1 : coming.Phase!.Program == "landing" ? tower.Waiting : 0);
+            pad.Set(close, near ? 1 : coming.Phase!.Program == "landing" ? tower.Waiting : 0, pace);
 
         } else if (_armsWorked && (pad.Target(close) > 0 || pad.Value(lower) > 0)) {
 
@@ -393,7 +401,12 @@ public sealed partial class FlightSimulation {
         var foot = catcher.Height + vessel.Vehicle.Stages[vessel.LowestStage].Base;
 
         vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.Slerp(vessel.AnchorRotation, turn, settle));
-        vessel.HangOffset = new double3(vessel.HangOffset.X, vessel.HangOffset.Y * (1 - settle), vessel.HangOffset.Z);
+
+        // The arms finish closing round it and hold it between them.
+        var play = Math.Max(pad.ArmClearance - vessel.Vehicle.Stages[vessel.LowestStage].Radius, 0);
+        var hang = vessel.HangOffset;
+
+        vessel.HangOffset = new double3(hang.X, hang.Y * (1 - settle), hang.Z + (Math.Clamp(hang.Z, -play, play) - hang.Z) * settle);
 
         if (catcher.SetDown && time - vessel.FateTime > HangSeconds) {
 

@@ -45,6 +45,7 @@ public static class FallPredictor {
         var airTime = position.Length() - body.Radius < ceiling ? time : double.PositiveInfinity;
         var last = position;
         var lastRadius = position.Length();
+        var lastStep = 0.0;
 
         for (var i = 0; i < MaxSteps; i++) {
 
@@ -56,6 +57,9 @@ public static class FallPredictor {
                 // Back along the last step to where it crossed.
                 var share = Math.Clamp((lastRadius - end) / Math.Max(lastRadius - radius, 1e-6), 0, 1);
                 var landed = double3.Lerp(last, position, share);
+
+                // The body turns hundreds of metres in a step, so the moment matters as much as the place.
+                time -= lastStep * (1 - share);
 
                 return new FallResult(doubleQuat.Conjugate(body.RotationAt(time)) * landed, time, velocity.Length(), peak, true, airTime);
 
@@ -104,6 +108,7 @@ public static class FallPredictor {
 
             last = position;
             lastRadius = radius;
+            lastStep = step;
             velocity += acceleration * step;
             position = last + (velocity - acceleration * (step * 0.5)) * step;
             time += step;

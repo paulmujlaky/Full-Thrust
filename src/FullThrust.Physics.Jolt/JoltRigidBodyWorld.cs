@@ -162,14 +162,14 @@ public sealed class JoltRigidBodyWorld : IRigidBodyWorld {
 
     }
 
-    public int CreateKinematic(ReadOnlySpan<ShapeElement> shape, double3 position, doubleQuat rotation) {
+    public int CreateKinematic(ReadOnlySpan<ShapeElement> shape, double3 position, doubleQuat rotation, double friction = 0.8) {
 
         var inner = BuildShape(shape);
 
         using var settings = BodyCreationSettings.Create(inner, SpaceMath.ToFloat(position), SpaceMath.ToFloat(rotation), MotionType.Kinematic, GroundLayer);
 
         settings.SetAllowSleeping(false);
-        settings.SetFriction(0.8f);
+        settings.SetFriction((float)friction);
 
         var id = _bodies.CreateAndAddBody(settings, Activation.Activate);
 

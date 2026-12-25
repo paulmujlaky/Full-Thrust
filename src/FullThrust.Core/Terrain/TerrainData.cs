@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using FullThrust.Core.Scatter;
 
 namespace FullThrust.Core.Terrain;
@@ -173,8 +174,16 @@ public sealed class TowerCatchData {
     // How far out an unclosed arm can be struck.
     public double Reach { get; set; } = 14;
 
-    // A stage above its catch height by less than this sees the arms close.
-    public double CloseBelow { get; set; } = 40;
+    // Where the arms hinge, in the pad's axes with the arms raised, and the degrees each swings through.
+    public double[] Hinge { get; set; } = [0, 0, 0];
+
+    public double SwingDeg { get; set; }
+
+    // What a stage can touch of the arm on the south side as it stands closed, from its hinge; the other mirrors it. The first runs along the rail.
+    public List<SolidData> Beams { get; set; } = [];
+
+    // Level, from the tower towards the mount.
+    public double3 Away => double3.NormalizeOrZero(new double3(-Hinge[0], 0, -Hinge[2]));
 
     // Where a stage that is not to be caught comes down instead.
     public double[] Divert { get; set; } = [0, 0, 0];

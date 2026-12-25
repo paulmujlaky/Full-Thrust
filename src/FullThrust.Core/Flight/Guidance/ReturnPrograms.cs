@@ -91,9 +91,9 @@ public sealed class BoostbackProgram : GuideProgram {
     private const int Turn = 1;
     private const int Burn = 2;
 
-    // A turn longer than this is led round by a point this far ahead of the nose, on the side it already swings to.
-    private const double LongTurn = 2.0;
-    private const double TurnLead = 1.6;
+    // A turn longer than this is led by a point this far ahead of the nose, up and over the top.
+    private const double LongTurn = 1.6;
+    private const double TurnLead = 1.5;
 
     public override bool Update(GuideContext context, ref GuideState state) {
 
@@ -111,24 +111,17 @@ public sealed class BoostbackProgram : GuideProgram {
         var way = double3.NormalizeOrZero(needed);
 
         state.ToGo = needed.Length();
+        state.Goal = Math.Max(state.Goal, state.ToGo);
 
         // Close to the end the way to push swings about, so it is held.
         if (state.Part < Burn || state.ToGo > phase.Get("hold", 25)) {
 
             var nose = way * Math.Cos(pitch) + context.Up * Math.Sin(pitch);
-            var left = GuideMath.Angle(context.Nose, nose);
+            var turn = GuideMath.Angle(context.Nose, nose) > LongTurn
+                ? doubleQuat.CreateFromAxisAngle(double3.Normalize(double3.Cross(context.Up, way)), TurnLead)
+                : Space.SpaceMath.FromTo(context.Nose, nose);
 
-            if (left > LongTurn) {
-
-                var axis = double3.Cross(context.Nose, nose);
-                var spin = context.Vessel.AngularVelocity - context.Nose * double3.Dot(context.Vessel.AngularVelocity, context.Nose);
-
-                axis = double3.Normalize(spin.Length() > 0.005 ? spin : axis);
-                nose = doubleQuat.CreateFromAxisAngle(axis, TurnLead) * context.Nose;
-
-            }
-
-            state.Attitude = GuideMath.Attitude(nose, context.Vessel.Rotation * double3.UnitX);
+            state.Attitude = doubleQuat.Normalize(turn * context.Vessel.Rotation);
 
         }
 
@@ -257,10 +250,7 @@ public sealed class DescentProgram : GuideProgram {
 public sealed class LandingProgram : GuideProgram {
 
     // Speed towards a height it waits at, per metre left.
-    private const double Approach = 0.4;
-
-    // Seconds the hull takes to lean, times how firmly it is held.
-    private const double Lag = 1.1;
+    private const double Approach = 0.8;
 
     // Speed the profile allows at a height above the resting point: a steady crawl at the end, harder braking further up.
     public static double Profile(PhaseData phase, double height) {
@@ -322,17 +312,20 @@ public sealed class LandingProgram : GuideProgram {
         var drift = new double3(velocity.X, 0, velocity.Z);
         var off = place.Length();
 
-        // Wait over the arms until lined up, and until they have closed in enough to land on.
+        // Everything is timed to arrive together; only if it does not does the vehicle wait over the arms.
         if (!state.Away) {
 
-            var gate = off > FlightSimulation.CatchRadius * 0.8 || drift.Length() > FlightSimulation.CatchDrift ? phase.Get("gate", 25) : context.Pad.ArmsClosed ? 0 : 4;
+            var gate = off > FlightSimulation.CatchRadius * 0.95 || drift.Length() > FlightSimulation.CatchDrift ? phase.Get("gate", 6) : context.Pad.ArmsClosed ? 0 : 2;
+            var above = Math.Max(height - gate, 0);
+            var firm = phase.Get("brake", 0, 5) * 1.5;
+            var ease = firm / (Approach * Approach);
+            var slow = above < ease ? Approach * above : Math.Sqrt(firm * (2 * above - ease));
 
-            var slow = Math.Max(0, (height - gate) * Approach);
-
-            if (gate > 0 && slow < wanted) {
+            // Only ever cuts in close to the arms, below the first change of engines.
+            if (gate > 0 && slow < wanted && wanted < phase.Get("speeds", 0, 1e9)) {
 
                 wanted = slow;
-                brake = Approach * wanted;
+                brake = Math.Min(Approach * wanted, firm);
 
             }
 
@@ -345,10 +338,10 @@ public sealed class LandingProgram : GuideProgram {
         var least = full * context.Vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.MinThrottle / context.Mass;
         var up = Math.Clamp(context.Gravity + brake + (speed - wanted) * phase.Get("stiffness", 0.9), 1, 200);
         var held = Math.Max(up, least);
-        var share = Math.Clamp(Math.Max(height - 40, (off - 3) * 5) / 160, 0, 1);
+        var share = Math.Clamp(Math.Max(height - 8, (off - 2) * 3) / 30, 0, 1);
         var close = Math.Tan(phase.Get("closeLean", 4) * Math.PI / 180);
         var lean = double.Lerp(close, Math.Tan(phase.Get("lean", 14) * Math.PI / 180), share);
-        var left = TimeLeft(phase, speed);
+        var left = Clock(phase, height, speed);
 
         // What the air does by itself is taken off the engines' share: it helps the braking and fights the lean.
         var local = doubleQuat.Conjugate(vessel.Rotation) * context.AirVelocity;
@@ -356,26 +349,21 @@ public sealed class LandingProgram : GuideProgram {
 
         // The hull answers late, so it is steered by where its present lean will have taken it.
         var shove = doubleQuat.Conjugate(context.PadToWorld) * (vessel.Rotation * context.ThrustLine() * (vessel.Thrust / context.Mass) + air);
-        var soon = drift + new double3(shove.X, 0, shove.Z) * (Lag / Math.Max(phase.Get("grip", 1), 0.1));
+        var lag = phase.Get("lag", 1);
+        var moved = new double3(shove.X, 0, shove.Z) * lag;
+        var soon = drift + moved;
+        var there = place + (drift + moved * 0.5) * lag;
 
-        // Hard braking leans hard too, so the way across is covered while it lasts. After it, no faster than the vehicle can still stop there.
-        var hard = left - TimeLeft(phase, phase.Get("speeds", phase.Engines.Count - 2, 0));
-        var pace = Math.Min(off * phase.Get("settle", 0.22), Math.Sqrt(off * context.Gravity * (lean + close) * phase.Get("dash", 0.5)));
-
-        // Away from the tower one spot is as good as another, so it just stops drifting.
-        pace = state.Away ? 0 : pace;
-
-        var side = hard > phase.Get("quickest", 2.5)
-            ? place * (-6 / (hard * hard)) - drift * (4 / hard)
-            : (double3.NormalizeOrZero(place) * -pace - soon) * phase.Get("follow", 0.7);
-
-        side = GuideMath.Clamp(side, held * lean);
-
-        var sideways = GuideMath.Horizontal(context.PadToWorld * side - air, context.Up);
+        // In line with the gap between the arms before the hull drops into it, then in towards the tower along them.
+        // Away from it one spot is as good as another, so it just stops drifting.
+        var side = state.Away ? soon * -0.7 : new double3(
+            Arrive(there.X, soon.X, left - lag - Clock(phase, phase.Get("reachAt", 12), 0), phase.Get("quickest", 3), speed), 0,
+            Arrive(there.Z, soon.Z, left - lag - Clock(phase, phase.Get("lineUpAt", 50), 0), phase.Get("quickest", 3), speed));
 
         up = Math.Max(up - Math.Max(double3.Dot(air, context.Up), 0), 1);
         held = Math.Max(up, least);
-        sideways = GuideMath.Clamp(sideways, held * lean * 1.5);
+
+        var sideways = GuideMath.Horizontal(context.PadToWorld * GuideMath.Clamp(Lean(context, side, held, air) * held, held * lean), context.Up);
 
         var upright = double3.Dot(context.Nose, context.Up);
 
@@ -386,7 +374,7 @@ public sealed class LandingProgram : GuideProgram {
         // Engines off the axis only stop turning the hull once they push through its middle, so that line is what gets aimed.
         state.Attitude = doubleQuat.Normalize(Space.SpaceMath.FromTo(state.Attitude * context.ThrustLine(), double3.Normalize(push)) * state.Attitude);
         state.HasAttitude = true;
-        state.EventTime = context.Time + left + phase.Get("crawlHeight", 12) / phase.Get("crawl", 2.5);
+        state.EventTime = context.Time + left;
         ReturnTarget.Report(context, ref state, place);
 
         var needed = up * context.Mass;
@@ -432,22 +420,77 @@ public sealed class LandingProgram : GuideProgram {
 
     }
 
-    // Seconds until the braking ends, from a speed on the profile.
-    private static double TimeLeft(PhaseData phase, double speed) {
+    // Seconds from a height down to the arms: at the present speed until that meets the profile, if it is still under it, and then along it.
+    public static double Clock(PhaseData phase, double height, double speed) {
 
         var from = phase.Get("crawl", 2.5);
-        var total = 0.0;
+        var bottom = phase.Get("crawlHeight", 12);
 
-        for (var i = 0; speed > from; i++) {
+        if (height <= bottom) {
 
-            var next = i < phase.Engines.Count - 1 ? Math.Min(phase.Get("speeds", i, 1e9), speed) : speed;
+            return Math.Max(height, 0) / from;
 
-            total += (next - from) / Math.Max(phase.Get("brake", i, 5), 0.1);
+        }
+
+        var total = bottom / from;
+
+        for (var i = 0; ; i++) {
+
+            var brake = Math.Max(phase.Get("brake", i, 5), 0.1);
+            var next = i < phase.Engines.Count - 1 ? phase.Get("speeds", i, 1e9) : 1e9;
+            var fast = Math.Sqrt(from * from + 2 * brake * (height - bottom));
+
+            // Slower than the profile is here: it falls on as it does until they meet.
+            if (speed > from && speed < Math.Min(next, fast)) {
+
+                return total + (speed - from) / brake + (height - bottom - (speed * speed - from * from) / (2 * brake)) / speed;
+
+            }
+
+            if (fast <= next) {
+
+                return total + (fast - from) / brake;
+
+            }
+
+            total += (next - from) / brake;
+            bottom += (next * next - from * from) / (2 * brake);
             from = next;
 
         }
 
-        return total;
+    }
+
+    // Slope of the nose, in the pad's axes, that gives a sideways acceleration. Engines push the way it leans and air the other way,
+    // so fast it follows the flow, and only leans off that as far as one of the two clearly wins.
+    private static double3 Lean(GuideContext context, double3 wanted, double thrust, double3 air) {
+
+        const double Probe = 0.2;
+
+        var environment = context.Vessel.Environment;
+        var speed = Math.Max(environment.AirSpeed, 1);
+        var local = new double3(Math.Sin(Probe), -Math.Cos(Probe), 0);
+        var push = -FlightDynamics.AirForce(context.Vessel, local * Math.Sqrt(2), 1, environment.Mach).X / Probe * environment.DynamicPressure / context.Mass;
+        var drag = Math.Max(-double3.Dot(air, context.AirVelocity) / speed, 0);
+
+        // Close to a hover there is no flow worth following.
+        var follow = new double3(context.GroundVelocity.X, 0, context.GroundVelocity.Z) * (-GuideMath.Smooth(speed, 10, 40) / speed);
+        var gain = thrust - push;
+        var sure = GuideMath.Smooth(Math.Abs(gain) / thrust, 0.1, 0.5);
+
+        return follow + (wanted - follow * (thrust + drag)) * (sure / (Math.Sign(gain) * Math.Max(Math.Abs(gain), thrust * 0.25)));
+
+    }
+
+    // Sideways acceleration that ends a drift at the right place and moment. Fast it comes off along with the rest of the speed;
+    // slow it eases to nothing by the end, so the hull arrives upright.
+    private static double Arrive(double off, double drift, double left, double quickest, double speed) {
+
+        var fast = GuideMath.Smooth(speed, 45, 100);
+
+        left = Math.Max(left, quickest);
+
+        return -(12 - 6 * fast) * off / (left * left) - (6 - 2 * fast) * drift / left;
 
     }
 

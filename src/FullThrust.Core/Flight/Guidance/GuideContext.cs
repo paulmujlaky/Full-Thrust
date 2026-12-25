@@ -177,6 +177,15 @@ public static class GuideMath {
 
     }
 
+    // 0 to 1 as a value goes from one end to the other, level at both.
+    public static double Smooth(double value, double from, double to) {
+
+        var share = Math.Clamp((value - from) / (to - from), 0, 1);
+
+        return share * share * (3 - 2 * share);
+
+    }
+
     public static double3 Horizontal(double3 vector, double3 up) => vector - up * double3.Dot(vector, up);
 
     public static double Angle(double3 a, double3 b) => Math.Acos(Math.Clamp(double3.Dot(a, b) / Math.Max(a.Length() * b.Length(), 1e-12), -1, 1));

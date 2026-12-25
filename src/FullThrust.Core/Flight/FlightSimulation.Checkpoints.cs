@@ -133,12 +133,7 @@ public sealed partial class FlightSimulation {
 
         for (var i = 0; i < _padBodies.Length; i++) {
 
-            if (_padBodies[i] >= 0) {
-
-                _bodies.Destroy(_padBodies[i]);
-                _padBodies[i] = -1;
-
-            }
+            DropPad(i);
 
         }
 

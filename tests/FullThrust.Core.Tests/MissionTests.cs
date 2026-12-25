@@ -1,6 +1,10 @@
+using Brutal.Numerics;
+using FullThrust.Core.Bodies;
 using FullThrust.Core.Flight;
+using FullThrust.Core.Physics;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Vehicles;
+using FullThrust.Physics.Jolt;
 
 namespace FullThrust.Core.Tests;
 
@@ -76,6 +80,68 @@ public class EngineTests {
 
     }
 
+    // Engines lost in a hundred seconds of a booster burn, by group, over many burns.
+    private static Dictionary<string, List<double>> Losses(FailureRate rate, bool relit, int burns) {
+
+        var failures = new EngineFailures(5) { Rate = rate };
+        var lost = new Dictionary<string, List<double>> { ["center"] = [], ["staging"] = [], ["inner"] = [], ["outer"] = [] };
+        var vessel = Starship();
+        var engines = vessel.Vehicle.Stages[0].Engines;
+
+        for (var i = 0; i < burns; i++) {
+
+            foreach (var e in engines) {
+
+                vessel.Engines[e] = new EngineState { Level = 1, Burns = relit ? 1 : 0 };
+
+            }
+
+            for (var t = 1; t <= 130; t++) {
+
+                if (failures.Update(vessel, 1) == 0) {
+
+                    continue;
+
+                }
+
+                foreach (var e in engines) {
+
+                    if (vessel.Engines[e].Failed && vessel.Engines[e].Level > 0) {
+
+                        vessel.Engines[e].Level = 0;
+                        lost[vessel.Vehicle.Engines[e].Group].Add(t);
+
+                    }
+
+                }
+
+            }
+
+        }
+
+        return lost;
+
+    }
+
+    [Fact]
+    public void EnginesMostlyFailToRelightAndOuterOnesMost() {
+
+        const int Burns = 2000;
+
+        var ascent = Losses(FailureRate.Realistic, false, Burns);
+        var relight = Losses(FailureRate.Realistic, true, Burns);
+        var climbing = ascent.Values.Sum(l => l.Count);
+        var starting = relight.Values.Sum(l => l.Count);
+
+        Assert.InRange(climbing / (double)Burns, 0.01, 0.06);
+        Assert.InRange(starting / (double)Burns, 0.1, 0.3);
+        Assert.True(relight["outer"].Count > relight["inner"].Count && relight["inner"].Count > relight["center"].Count);
+        Assert.All(ascent.Values.SelectMany(l => l), t => Assert.InRange(t, 20, 120));
+        Assert.All(relight.Values.SelectMany(l => l), t => Assert.InRange(t, 1, 17));
+        Assert.Equal(0, Losses(FailureRate.Off, true, 50).Values.Sum(l => l.Count));
+
+    }
+
 }
 
 public class MissionTests {
@@ -84,9 +150,9 @@ public class MissionTests {
 
     internal static VehicleDefinition Vehicle() => VehicleCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", "starship-v3.json"));
 
-    private static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1) {
+    private static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1, IRigidBodyWorld? bodies = null) {
 
-        var simulation = new FlightSimulation(TestData.EarthMoon(), new FreeRigidBodyWorld()) { Autopilot = true };
+        var simulation = new FlightSimulation(TestData.EarthMoon(), bodies ?? new FreeRigidBodyWorld()) { Autopilot = true };
         var pad = simulation.Pads[0];
         var vessel = simulation.Spawn(Vehicle(), pad.Body, pad.Mount, pad.Frame, 0);
 
@@ -143,6 +209,78 @@ public class MissionTests {
 
         Assert.Equal(VesselFate.Caught, Record(simulation, 0)?.Fate);
         Assert.Equal(VesselFate.Caught, Record(simulation, 1)?.Fate);
+
+    }
+
+    // With real contacts, so the arms are there to be hit.
+    [Fact]
+    public void BothLandingsGoStraightIntoTheArms() {
+
+        using var bodies = new JoltRigidBodyWorld();
+
+        var simulation = Launch(bodies: bodies);
+        var lit = new double[2];
+        var slack = double.MaxValue;
+
+        Fly(simulation, 9000, () => simulation.Records.Count >= 2, () => {
+
+            Commit(simulation);
+
+            if (simulation.Focus is not { Phase.Program: "landing", Fate: VesselFate.Flying } vessel) {
+
+                return;
+
+            }
+
+            lit[vessel.LowestStage] = lit[vessel.LowestStage] == 0 ? simulation.Time : lit[vessel.LowestStage];
+
+            if (vessel.Guide.HasOffset && vessel.Guide.Offset.Y < 10) {
+
+                slack = Math.Min(slack, simulation.Pads[0].ArmGap(vessel.Guide.Offset, vessel.Vehicle.Stages[vessel.LowestStage].Radius));
+
+            }
+
+        });
+
+        Assert.Equal(VesselFate.Caught, Record(simulation, 0)?.Fate);
+        Assert.Equal(VesselFate.Caught, Record(simulation, 1)?.Fate);
+        Assert.InRange(Record(simulation, 0)!.Value.Time - lit[0], 20, 30);
+        Assert.InRange(Record(simulation, 1)!.Value.Time - lit[1], 12, 22);
+        Assert.True(slack > -0.3, $"The arms went {-slack:F2} m into a hull.");
+
+    }
+
+    [Fact]
+    public void ItLeansOffThePadAndStagesWithTheHeatShieldUp() {
+
+        var simulation = Launch();
+        var pad = simulation.Pads[0];
+        var lean = 0.0;
+
+        Fly(simulation, 30, () => false, () => lean = Math.Max(lean, Along(simulation, pad, double3.UnitY).X));
+
+        Assert.InRange(Math.Asin(lean) * 180 / Math.PI, 2, 6);
+
+        Fly(simulation, 200, () => simulation.Vessels.Count > 1);
+
+        Assert.True(Along(simulation, pad, double3.UnitX).Y > 0.75);
+
+        var highest = 0.0;
+
+        Fly(simulation, 160, () => false, () => highest = Math.Max(highest, Along(simulation, pad, double3.UnitY).Y));
+
+        Assert.True(highest > 0.95, $"The booster only turned up to {highest:F2} of the vertical.");
+
+    }
+
+    private static readonly CelestialSystem System = TestData.EarthMoon();
+
+    // One of the focused vessel's own axes, seen from the pad.
+    private static double3 Along(FlightSimulation simulation, LaunchPad pad, double3 axis) {
+
+        var turn = doubleQuat.Normalize(System[pad.Body].RotationAt(simulation.Time) * pad.Frame);
+
+        return doubleQuat.Conjugate(turn) * (simulation.Focus!.Rotation * axis);
 
     }
 

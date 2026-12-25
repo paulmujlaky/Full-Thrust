@@ -278,6 +278,21 @@ public sealed class PartData {
 
 }
 
+// Odds that one engine gives out in a burn.
+public sealed class TroubleData {
+
+    // On its first burn, around this many seconds in, give or take the spread.
+    public double Burn { get; set; }
+
+    public double Peak { get; set; }
+
+    public double Spread { get; set; }
+
+    // On any later one, mostly as it starts.
+    public double Relight { get; set; }
+
+}
+
 public sealed class StageData {
 
     public string Id { get; set; } = "";
@@ -306,6 +321,9 @@ public sealed class StageData {
     public List<EngineMountData> Engines { get; set; } = [];
 
     public List<EngineModeData> EngineModes { get; set; } = [];
+
+    // How likely engines are to fail, by group.
+    public Dictionary<string, TroubleData> Trouble { get; set; } = [];
 
     public RcsData? Rcs { get; set; }
 

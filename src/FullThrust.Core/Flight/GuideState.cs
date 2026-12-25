@@ -51,8 +51,9 @@ public struct GuideState {
     public double MissAlong;
     public double MissAcross;
 
-    // Velocity still to gain, metres per second, and universal time of the next thing worth waiting for.
+    // Velocity still to gain and the most there was, metres per second, and universal time of the next thing worth waiting for.
     public double ToGo;
+    public double Goal;
     public double EventTime;
 
     // Normal of the orbit plane that passes over the site now and again on return.

@@ -76,6 +76,9 @@ public sealed class CatchData {
     // Turn about the up axis from how it stands on the pad.
     public double YawDeg { get; set; }
 
+    // The arms start to close once it is this little above them: any wider parts lower down have to be through first.
+    public double CloseBelow { get; set; } = 40;
+
     // Set down on the launch mount afterwards, rather than left hanging.
     public bool SetDown { get; set; }
 

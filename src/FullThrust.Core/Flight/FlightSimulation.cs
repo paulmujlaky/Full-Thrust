@@ -48,6 +48,10 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     private readonly List<LaunchPad> _pads = [];
     private readonly int[] _padBodies;
 
+    // Two to a pad: the arms of its tower, which slide along a hull more than they grip it.
+    private readonly int[] _armBodies;
+    private const double ArmFriction = 0.1;
+
     private int _ground = -1;
     private int _groundBody;
     private double3 _groundOrigin;
@@ -83,6 +87,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         _padBodies = new int[_pads.Count];
         Array.Fill(_padBodies, -1);
+        _armBodies = new int[_pads.Count * 2];
+        Array.Fill(_armBodies, -1);
 
     }
 
@@ -604,12 +610,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             if (!near || pad.Data.Solids.Count == 0) {
 
-                if (_padBodies[i] >= 0) {
-
-                    _bodies.Destroy(_padBodies[i]);
-                    _padBodies[i] = -1;
-
-                }
+                DropPad(i);
 
                 continue;
 
@@ -624,6 +625,51 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             }
 
             CarryKinematic(_padBodies[i], pad.Body, pad.Center, pad.Frame, time + deltaTime, deltaTime);
+
+            if (pad.Data.Catch is not { Beams.Count: > 0 }) {
+
+                continue;
+
+            }
+
+            for (var arm = 0; arm < 2; arm++) {
+
+                var side = 1 - 2 * arm;
+                var (hinge, turn) = pad.Arm(side);
+                ref var handle = ref _armBodies[i * 2 + arm];
+
+                if (handle < 0) {
+
+                    handle = _bodies.CreateKinematic(pad.ArmShape(side), Frame.ToLocalPosition(_system.BodyFixedToWorld(pad.Body, pad.FromPad(hinge), time).Position), doubleQuat.Normalize(rotation * turn), ArmFriction);
+
+                }
+
+                CarryKinematic(handle, pad.Body, pad.FromPad(hinge), pad.Frame * turn, time + deltaTime, deltaTime);
+
+            }
+
+        }
+
+    }
+
+    // Takes a pad's solid parts out of the rigid-body world.
+    private void DropPad(int index) {
+
+        if (_padBodies[index] >= 0) {
+
+            _bodies.Destroy(_padBodies[index]);
+            _padBodies[index] = -1;
+
+        }
+
+        for (var arm = index * 2; arm < index * 2 + 2; arm++) {
+
+            if (_armBodies[arm] >= 0) {
+
+                _bodies.Destroy(_armBodies[arm]);
+                _armBodies[arm] = -1;
+
+            }
 
         }
 

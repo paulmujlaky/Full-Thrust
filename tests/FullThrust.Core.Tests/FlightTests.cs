@@ -26,7 +26,7 @@ internal sealed class FreeRigidBodyWorld : IRigidBodyWorld {
 
     public int CreateDynamic(ReadOnlySpan<ShapeElement> shape, in MassDistribution mass, in RigidBodyState state) => Add(new Body { Mass = mass, State = state, Dynamic = true });
 
-    public int CreateKinematic(ReadOnlySpan<ShapeElement> shape, double3 position, doubleQuat rotation) => Add(new Body());
+    public int CreateKinematic(ReadOnlySpan<ShapeElement> shape, double3 position, doubleQuat rotation, double friction = 0.8) => Add(new Body());
 
     public int CreateKinematicHeightField(in HeightGrid shape, double3 position, doubleQuat rotation) => Add(new Body());
 
