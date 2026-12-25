@@ -14,6 +14,9 @@ public readonly record struct GasJet(double3 Position, double3 Direction, float 
     // 0 to 1 of the port's full flow.
     public float Strength { get; init; } = 1;
 
+    // Share of the light a full jet stops across one radius at its port; past 1 it is dense, and stays so for some way out.
+    public float Depth { get; init; } = 0.9f;
+
     public float3 Albedo { get; init; } = new(0.92f, 0.95f, 1.0f);
 
     // Metres from the port between which the gas lies: a pulse has a head that runs out and, once the valve shuts, a tail that follows.
@@ -28,9 +31,6 @@ public readonly record struct GasJet(double3 Position, double3 Direction, float 
 public sealed partial class ExhaustSystem {
 
     public const int MaxJets = 48;
-
-    // Share of the light a full jet stops across one radius at its port.
-    private const float JetDepth = 0.9f;
 
     // Jets narrower than this many pixels at their widest are left out.
     private const double FaintestJet = 2;
@@ -53,6 +53,8 @@ public sealed partial class ExhaustSystem {
     }
 
     private void EmitJets(double3 cameraPosition, float cameraFovYRad) {
+
+        CollectPorts();
 
         for (var i = 0; i < _jetCount && _volumeCount < MaxVolumes; i++) {
 
@@ -78,7 +80,7 @@ public sealed partial class ExhaustSystem {
                 RightSpread = new float4(SpaceMath.ToFloat(right), jet.Spread),
                 Shape = new float4(jet.Tail, jet.Length, 0.0f, 0.0f),
                 Flow = new float4(jet.Strength, 1.0f, jet.Seed, 1.0f),
-                Surface = new float4(jet.Albedo, JetDepth / jet.Radius),
+                Surface = new float4(jet.Albedo, jet.Depth / jet.Radius),
                 LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Jet, JetStepCount),
                 HullRange = new int4(0, 0, 0, 1),
                 Bounds = new float4(jet.Radius * 1.6f, jet.Spread * 1.6f, 1.0f, 0.0f),

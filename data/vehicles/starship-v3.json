@@ -262,7 +262,7 @@
       "turnRate": 3, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
     },
     {
-      "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 60,
+      "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 4,
       "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000,
       "flipHeight": 630, "behind": 214, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1600, "decideAbove": 25000
     },
