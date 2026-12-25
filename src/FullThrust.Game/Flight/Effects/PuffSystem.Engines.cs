@@ -22,6 +22,9 @@ public sealed partial class PuffSystem {
     private const double ShortestBurnoff = 5;
     private const double LongestBurnoff = 18;
 
+    // Airspeed that halves the life of cold vapour, or a falling stage would draw it out into a column.
+    private const double TearSpeed = 25;
+
     private const double BlastSeconds = 0.2;
     private const int BlastPuffs = 26;
 
@@ -109,7 +112,7 @@ public sealed partial class PuffSystem {
                     Growth = (float)Range(3, 5),
                     Drag = 1.6f,
                     Weight = 0.05f,
-                    Life = (float)Range(0.8, 1.8),
+                    Life = (float)(Range(0.8, 1.8) / (1 + vessel.Environment.AirSpeed / TearSpeed)),
                     Opacity = (float)Range(0.20, 0.34),
                     Albedo = Steam,
 
