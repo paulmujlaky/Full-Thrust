@@ -1075,8 +1075,8 @@ void main() {
                     sampleLocalPos = vec3(localPos.x - dot(flowShift, right), localPos.y - dot(flowShift, up), x);
                     sampleR = length(sampleLocalPos.xy);
 
-                    // Stagnation glow on direct impact + tight slipstream wrap hugging the curved shoulder & nearby fins/flaps.
-                    float wrapFactor = facing + grazing * grazing * 0.34 * exp(-x / max(r0 * 14.0, 24.0));
+                    // Glow where the gas is stopped or slides past. None in thin air: steps are metres long there and would swell it into a halo.
+                    float wrapFactor = (facing + grazing * grazing * 0.34 * exp(-x / max(r0 * 14.0, 24.0))) * (1.0 - smoothstep(0.35, 0.75, v.flow.y));
 
                     if (wrapFactor > 0.004 && clearance < effThick * 1.65) {
 
