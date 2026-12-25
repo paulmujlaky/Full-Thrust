@@ -7,6 +7,8 @@ public sealed class DesignCatalog {
 
     private static readonly JsonSerializerOptions Written = new(DesignLibrary.Options) { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
+    private static readonly string[] Kinds = ["vehicles", "missions"];
+
     private readonly string _saved;
     private readonly List<VehicleDesign> _vehicles = [];
     private readonly List<MissionDesign> _missions = [];
@@ -39,8 +41,9 @@ public sealed class DesignCatalog {
         Read(Path.Combine(directory, "missions"), catalog._missions);
         catalog._kept.UnionWith(catalog._vehicles.Select(v => v.Id).Concat(catalog._missions.Select(m => m.Id)));
 
-        Read(Path.Combine(saved, "vehicles"), catalog._vehicles);
-        Read(Path.Combine(saved, "missions"), catalog._missions);
+        // One of the player's that cannot be read is left out, and left alone.
+        Read(Path.Combine(saved, "vehicles"), catalog._vehicles, strict: false);
+        Read(Path.Combine(saved, "missions"), catalog._missions, strict: false);
 
         return catalog;
 
@@ -50,6 +53,14 @@ public sealed class DesignCatalog {
 
     public void Save(MissionDesign mission) => Keep(mission, mission.Id, _missions, m => m.Id, "missions");
 
+    // Out of the lists, though not off the disk.
+    public void Forget(string id) {
+
+        _vehicles.RemoveAll(v => v.Id == id);
+        _missions.RemoveAll(m => m.Id == id);
+
+    }
+
     public void Delete(string id) {
 
         if (IsPreset(id)) {
@@ -58,10 +69,9 @@ public sealed class DesignCatalog {
 
         }
 
-        _vehicles.RemoveAll(v => v.Id == id);
-        _missions.RemoveAll(m => m.Id == id);
+        Forget(id);
 
-        foreach (var kind in new[] { "vehicles", "missions" }) {
+        foreach (var kind in Kinds) {
 
             var file = Path.Combine(_saved, kind, id + ".json");
 
@@ -82,7 +92,7 @@ public sealed class DesignCatalog {
         var stem = letters.Length > 0 ? letters : "design";
         var id = stem;
 
-        for (var n = 2; Vehicle(id) is not null || Mission(id) is not null; n++) {
+        for (var n = 2; Vehicle(id) is not null || Mission(id) is not null || Kinds.Any(k => File.Exists(Path.Combine(_saved, k, id + ".json"))); n++) {
 
             id = $"{stem}-{n}";
 
@@ -117,7 +127,7 @@ public sealed class DesignCatalog {
 
     }
 
-    private static void Read<T>(string directory, List<T> list) {
+    private static void Read<T>(string directory, List<T> list, bool strict = true) {
 
         if (!Directory.Exists(directory)) {
 
@@ -127,7 +137,11 @@ public sealed class DesignCatalog {
 
         foreach (var file in Directory.GetFiles(directory, "*.json").Order(StringComparer.OrdinalIgnoreCase)) {
 
-            list.Add(JsonSerializer.Deserialize<T>(File.ReadAllText(file), DesignLibrary.Options) ?? throw new InvalidDataException($"{file} is empty."));
+            try {
+
+                list.Add(JsonSerializer.Deserialize<T>(File.ReadAllText(file), DesignLibrary.Options) ?? throw new InvalidDataException($"{file} is empty."));
+
+            } catch (Exception error) when (!strict && error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { }
 
         }
 
