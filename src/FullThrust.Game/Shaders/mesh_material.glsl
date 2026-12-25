@@ -6,7 +6,7 @@ layout(set = 1, binding = 0) uniform Material {
     vec4 params;
     vec4 flags;
 
-    // Authored finish: x clear coat, y its roughness, z anisotropy, w soot; and x weathering, y frost.
+    // Authored finish: x clear coat, y its roughness, z anisotropy, w soot; and x weathering, y frost, z hexagonal tiles across the texture.
     vec4 layers;
     vec4 wear;
 

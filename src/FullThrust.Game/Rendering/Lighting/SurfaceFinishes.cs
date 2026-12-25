@@ -25,6 +25,9 @@ public sealed class SurfaceFinishData {
 
     public float? Frost { get; set; }
 
+    // Hexagonal tiles painted across the material's texture, so that heat can mark them one by one.
+    public float? Tiles { get; set; }
+
 }
 
 public sealed class SurfaceFinishesData {
@@ -60,7 +63,7 @@ public sealed class SurfaceFinishes {
 
     }
 
-    // Layers: x clear coat, y its roughness, z anisotropy, w soot. Wear: x weathering, y frost.
+    // Layers: x clear coat, y its roughness, z anisotropy, w soot. Wear: x weathering, y frost, z tiles.
     public (float4 Layers, float4 Wear) For(string model, string material) {
 
         var clearCoat = 0.0f;
@@ -69,6 +72,7 @@ public sealed class SurfaceFinishes {
         var soot = 0.0f;
         var weathering = 0.0f;
         var frost = 0.0f;
+        var tiles = 0.0f;
 
         foreach (var finish in _finishes) {
 
@@ -84,10 +88,11 @@ public sealed class SurfaceFinishes {
             soot = finish.Soot ?? soot;
             weathering = finish.Weathering ?? weathering;
             frost = finish.Frost ?? frost;
+            tiles = finish.Tiles ?? tiles;
 
         }
 
-        return (new float4(Math.Clamp(clearCoat, 0, 1), Math.Clamp(clearCoatRoughness, 0, 1), Math.Clamp(anisotropy, -1, 1), Math.Clamp(soot, 0, 1)), new float4(Math.Clamp(weathering, 0, 1), Math.Clamp(frost, 0, 1), 0, 0));
+        return (new float4(Math.Clamp(clearCoat, 0, 1), Math.Clamp(clearCoatRoughness, 0, 1), Math.Clamp(anisotropy, -1, 1), Math.Clamp(soot, 0, 1)), new float4(Math.Clamp(weathering, 0, 1), Math.Clamp(frost, 0, 1), Math.Max(tiles, 0), 0));
 
     }
 

@@ -182,6 +182,7 @@ public sealed partial class PuffSystem {
             KickUpGround(deltaTime, time);
             Burst(time);
             WorkPads(deltaTime, time, camera);
+            ShedSparks(deltaTime);
 
             foreach (var vessel in _simulation.Vessels) {
 
