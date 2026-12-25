@@ -21,8 +21,10 @@ public static class AirPhysics {
 
     private const double WaterDensity = 1000;
 
-    // In a cubic metre: so sharp a chill wakes nearly every speck in the air. Fitted to how dense rockets near the speed of sound are seen to cloud over.
-    private const double Droplets = 1.6e11;
+    // In a cubic metre: the specks that wake a hundredth past saturation, the power of it by which more do (Twomey 1959), and all there are, fitted to how dense rockets near the speed of sound are seen to cloud over.
+    private const double FirstDroplets = 1.3e9;
+    private const double Waking = 0.8;
+    private const double MostDroplets = 1.6e11;
 
     // Hectopascals over water (Bolton 1980).
     public static double SaturationPressure(double celsius) => 6.112 * Math.Exp(17.67 * celsius / (celsius + 243.5));
@@ -78,9 +80,8 @@ public static class AirPhysics {
     // Kilograms of droplets in a cubic metre of air whose pressure, in pascals, has fallen by that share of its dynamic pressure.
     public static double CloudWater(double mach, double celsius, double humidity, double pressure, double suction) {
 
-        var left = Math.Max(1 - 0.5 * HeatRatio * mach * mach * suction, 0.05);
-        var kelvin = (celsius + Freezing) * Math.Pow(left, 1 / Expansion);
-        var cold = Math.Max(kelvin - Freezing, -120);
+        var (left, cold) = Thinned(mach, celsius, suction);
+        var kelvin = cold + Freezing;
         var excess = VaporDensity(celsius, humidity) * Math.Pow(left, 1 / HeatRatio) - VaporDensity(cold, 1);
 
         // Condensing warms the air again, which holds back much of it where there is much to condense.
@@ -90,15 +91,34 @@ public static class AirPhysics {
 
     }
 
-    // Extinction per metre of so many kilograms of water in a cubic metre, once it is all in droplets.
-    public static double CloudExtinction(double water) => 2 * Math.PI * Droplets * Math.Pow(3 * water / (4 * Math.PI * Droplets * WaterDensity), 2.0 / 3);
+    // Droplets in a cubic metre of that air: a slight chill wakes only the largest specks in it.
+    public static double CloudDroplets(double mach, double celsius, double humidity, double suction) {
+
+        var (left, cold) = Thinned(mach, celsius, suction);
+        var past = VaporDensity(celsius, humidity) * Math.Pow(left, 1 / HeatRatio) / VaporDensity(cold, 1) - 1;
+
+        return Math.Min(FirstDroplets * Math.Pow(Math.Max(100 * past, 0.01), Waking), MostDroplets);
+
+    }
+
+    // Extinction per metre of so many kilograms of water in a cubic metre, once it is all in so many droplets.
+    public static double CloudExtinction(double water, double droplets) => 2 * Math.PI * droplets * Math.Pow(3 * water / (4 * Math.PI * droplets * WaterDensity), 2.0 / 3);
 
     // Extinction per metre that a cloud gains with every metre its air goes on with that much water more than it can hold: it passes a vessel in hundredths of a second, too soon for its droplets to take up more than a little.
-    public static double CloudGrowth(double water, double celsius, double pressure, double speed) {
+    public static double CloudGrowth(double water, double droplets, double celsius, double pressure, double speed) {
 
         var diffusivity = 2.11e-5 * Math.Pow((celsius + Freezing) / Freezing, 1.94) * 101_325 / pressure;
 
-        return 4 * Math.PI * Droplets * diffusivity * water / (WaterDensity * speed);
+        return 4 * Math.PI * droplets * diffusivity * water / (WaterDensity * speed);
+
+    }
+
+    // The share of its pressure left to air that has lost so much of its dynamic pressure, and how cold that leaves it.
+    private static (double Left, double Celsius) Thinned(double mach, double celsius, double suction) {
+
+        var left = Math.Max(1 - 0.5 * HeatRatio * mach * mach * suction, 0.05);
+
+        return (left, Math.Max((celsius + Freezing) * Math.Pow(left, 1 / Expansion) - Freezing, -120));
 
     }
 

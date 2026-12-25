@@ -71,6 +71,9 @@ public sealed class AeroSystem {
     // Behind a hull it has mixed with the dry air beside it.
     private const double HollowShare = 0.3;
 
+    // Most optical depth of a cloud on the way down, where low, warm air holds water enough to hide the fins and the hull.
+    private const double FallingDepth = 1.6;
+
     // By how much air that has sped up round a hull outruns the vessel, in Mach numbers.
     private const double SpedUp = 0.28;
 
@@ -201,8 +204,11 @@ public sealed class AeroSystem {
 
             }
 
-            var water = AirPhysics.CloudWater(mach, celsius, Math.Min(humidity * 1.12, 1), environment.Air.Pressure, suction);
-            var densest = AirPhysics.CloudExtinction(water);
+            // A core is too thin a thread for a gust to show in.
+            var moist = station.Site == AirflowSite.Tip ? humidity : Math.Min(humidity * 1.12, 1);
+            var water = AirPhysics.CloudWater(mach, celsius, moist, environment.Air.Pressure, suction);
+            var droplets = AirPhysics.CloudDroplets(mach, celsius, moist, suction);
+            var densest = AirPhysics.CloudExtinction(water, droplets);
 
             if (densest < FaintestCloud) {
 
@@ -212,7 +218,7 @@ public sealed class AeroSystem {
 
             // The shock ahead of a flat end slows the air: it goes round the edge at about the speed of sound.
             var speed = station.Site == AirflowSite.Engines ? Math.Min(environment.AirSpeed, environment.Air.SpeedOfSound) : environment.AirSpeed;
-            var growth = AirPhysics.CloudGrowth(water, celsius, environment.Air.Pressure, speed);
+            var growth = AirPhysics.CloudGrowth(water, droplets, celsius, environment.Air.Pressure, speed);
 
             // What sheds a wake is a part, or an end, that the air cannot follow.
             var volume = station.Site switch {
@@ -227,7 +233,9 @@ public sealed class AeroSystem {
             };
 
             var shell = (int)volume.Lee.W == (int)VaporKind.Shell;
-            var extinction = station.Site == AirflowSite.Tip ? densest : Math.Min(densest, growth * (shell ? station.Fall + station.Shock : WakeStay * station.Radius)) * (station.Site == AirflowSite.Wake ? HollowShare : 1);
+            var gone = station.Site == AirflowSite.Tip ? 0.5 * volume.AxisLength.W : shell ? station.Fall + station.Shock : WakeStay * station.Radius;
+            var clearest = flow.NoseFirst ? densest : Math.Min(densest, FallingDepth / (station.Radius * (shell ? 1 : 2)));
+            var extinction = Math.Min(Math.Min(densest, growth * gone) * (station.Site == AirflowSite.Wake ? HollowShare : 1), clearest);
 
             if (extinction * station.Radius * Math.Clamp(excess - 1, 0, 1) > FollowedDepth) {
 
@@ -245,7 +253,7 @@ public sealed class AeroSystem {
             volume.AxisLength = new float4(Turned(vessel, volume.AxisLength), volume.AxisLength.W);
             volume.RightReach = new float4(Turned(vessel, volume.RightReach), volume.RightReach.W);
             volume.Look = new float4((float)(shell ? growth / Math.Max(excess - 1, 0.25) : extinction), volume.Look.Y, (float)(seed - Math.Floor(seed)), (float)(time * (shell ? StreakChange : SeenSpeed / StreakLength) % 1));
-            volume.Torn.W = (float)densest;
+            volume.Torn.W = (float)clearest;
             volume.Lee = new float4(Turned(vessel, new float4(SpaceMath.ToFloat(flow.Windward * -lean), 0)), volume.Lee.W);
 
             _volumes[VolumeCount++] = volume;
@@ -307,7 +315,7 @@ public sealed class AeroSystem {
     private static GpuVapor Rope(in AirflowStation station, in Airflow flow, double excess) {
 
         // A core fills slowly, so the cloud in it ends where it no longer pulls hard enough.
-        var length = Math.Clamp(16 * Math.Log(excess + 0.3), 3, 46);
+        var length = Math.Clamp(9 * Math.Log(excess + 0.3), 2, 24);
 
         return new GpuVapor {
 

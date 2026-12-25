@@ -300,7 +300,7 @@ void main() {
 
     int steps = int(pc.params.x);
     float stride = (to - from) / float(steps);
-    float dither = FrameDither(gl_FragCoord.xy, uint(vIndex) * 17u + 3u);
+    float dither = FrameDither(gl_FragCoord.xy, uint(frame.outputSize.w) * 64u + uint(vIndex));
 
     vec3 key = KeyLightDirection();
     float phase = DropletPhase(dot(direction, key));
