@@ -1,0 +1,8 @@
+{
+  "id": "starship-return",
+  "name": "Once round and back",
+  "description": "Both stages come back to the tower.",
+  "site": "lc-39a",
+  "endings": [ { "stage": "booster", "do": "tower" }, { "stage": "ship", "do": "tower" } ],
+  "steps": [ { "do": "reach", "perigee": 212000, "apogee": 212000 }, { "do": "return" } ]
+}

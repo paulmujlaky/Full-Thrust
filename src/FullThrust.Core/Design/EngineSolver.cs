@@ -135,6 +135,8 @@ public static class EngineSolver {
         data.ExitDiameter *= now.ExitDiameter / before.ExitDiameter;
         data.Mass *= now.Mass / before.Mass;
         data.Length *= now.Length / before.Length;
+        data.Wide *= now.ExitDiameter / before.ExitDiameter;
+        data.Long *= now.Length / before.Length;
 
         // What air takes off goes with the exit's area alone; without a published figure the area itself tells.
         if (data.ThrustSeaLevel > 0) {

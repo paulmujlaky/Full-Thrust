@@ -1,0 +1,108 @@
+{
+  // Starship Version 3, from data the Starship Expansion Project models give (SEP), SpaceX figures (PUB), press (REP) and estimates (EST).
+  "id": "super-heavy", "name": "Super Heavy", "role": "booster",
+  // The hot-stage truss leaves room for a nozzle over the methane dome.
+  "depth": 3.6, "endings": [ "expend", "sea", "tower" ],
+  // How it is flown; the numbers are EST, set by flying them.
+  "flight": {
+    // Leans off the pad by dodge degrees, rolls edge on from rollStart metres up, and heat shield up stagingRoll seconds before staging (all three REP, from flight 16).
+    // Stages on the propellant kept to fly the booster home. The orbit passes over the site again when the ship is back, returnMinutes later.
+    "ascent": { "engines": [33], "turnStart": 400, "turnEnd": 65000, "endPitch": 25, "shape": 0.55, "maxG": 3.5, "windAngle": 3, "windLimit": 3000, "dodge": 4, "rollStart": 450, "rollRate": 8, "stagingRoll": 18 },
+    // All engines, then 13, then 3 to close it out; handover is the speed left to gain at each change.
+    "boostback": { "engines": [33, 13, 3], "clear": 1.5, "turnEngines": 5, "turnRate": 22, "lightWithin": 50, "pitch": -8, "handover": [900, 130], "maxG": 4, "standoff": -110, "offshore": 1, "decideAbove": 1000 },
+    "descent": { "turnRate": 6, "standoff": -110, "lean": 14, "gain": 6, "quickest": 9, "lightLead": 1.4, "warpMargin": 75, "lightBelow": 4000 },
+    // 13 engines, then 5, then 3. Speeds and brakes run from the bottom up.
+    "landing": { "engines": [13, 5, 3], "turnRate": 17, "grip": 1.2, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [45, 160], "brake": [7, 14, 48], "lean": 12, "closeLean": 3, "lineUpAt": 60, "reachAt": 11, "quickest": 6, "propellant": 35000, "reach": 3000 }
+  },
+  // Hot staging: the ship lights while five booster engines still burn, then pushes the booster away and keeps climbing; the pilot stays with the booster.
+  "staging": [
+    { "do": "mode", "stage": "lower", "group": "5 engines" },
+    { "do": "ignite", "stage": "upper", "delay": 0.3 },
+    { "do": "separate", "stage": "lower", "delay": 1.8 }
+  ],
+  // Kept to fly home, in kilograms.
+  "reserve": { "tower": 420000, "sea": 420000, "expend": 15000 },
+  "stage": {
+    // Height 72.3 m with the integrated hot-stage truss and 9 m diameter REP/PUB. Propellant 3,650 t (2,860 LOX + 790 CH4) PUB.
+    // Dry mass EST from the V2 booster (275 t). Tank stations EST from propellant volumes.
+    "id": "booster", "name": "Super Heavy", "length": 72.03, "diameter": 9, "dryMass": 280000, "dryCenter": 26,
+    "model": "vehicles/starship-v3/booster.glb", "separationSpeed": 2.0, "separationThrottle": 0.4,
+    "tanks": [
+      { "propellant": "LOX", "mass": 2860000, "bottom": 3.3, "top": 39.9 },
+      { "propellant": "CH4", "mass": 790000, "bottom": 39.9, "top": 67.8 }
+    ],
+    // 3 centre and 10 inner engines gimbal, 20 outer are fixed (PUB). Mount positions SEP; its centre three are not evenly spaced.
+    // Two of the inner ring join the centre three to carry the stack through hot staging (REP): the opposite pair level with them, square to the lone centre engine.
+    "engines": [
+      { "engine": "raptor-3", "group": "center", "count": 1, "ringRadius": 1.0, "phaseDeg": 0, "y": 2.892 },
+      { "engine": "raptor-3", "group": "center", "count": 1, "ringRadius": 0.986, "phaseDeg": 107.7, "y": 2.892 },
+      { "engine": "raptor-3", "group": "center", "count": 1, "ringRadius": 0.986, "phaseDeg": 252.3, "y": 2.892 },
+      { "engine": "raptor-3", "group": "staging", "count": 2, "ringRadius": 2.533, "phaseDeg": 90, "y": 3.148 },
+      { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 18, "y": 3.148 },
+      { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 54, "y": 3.148 },
+      { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 126, "y": 3.148 },
+      { "engine": "raptor-3", "group": "inner", "count": 2, "ringRadius": 2.533, "phaseDeg": 162, "y": 3.148 },
+      { "engine": "raptor-3", "group": "outer", "count": 20, "ringRadius": 4.31, "phaseDeg": 9, "y": 3.188, "gimbal": false }
+    ],
+    "engineModes": [
+      { "name": "33 engines", "groups": ["center", "staging", "inner", "outer"] },
+      { "name": "13 engines", "groups": ["center", "staging", "inner"] },
+      { "name": "5 engines", "groups": ["center", "staging"] },
+      { "name": "3 engines", "groups": ["center"] }
+    ],
+    // Rare on the way up, about a minute before staging; likelier for an outer engine to miss its relight (EST from flights 15 and 16).
+    "trouble": {
+      "center": { "burn": 0.0002, "peak": 70, "spread": 45, "relight": 0.0015 },
+      "staging": { "burn": 0.0006, "peak": 70, "spread": 45, "relight": 0.002 },
+      "inner": { "burn": 0.001, "peak": 70, "spread": 45, "relight": 0.004 },
+      "outer": { "burn": 0.0012, "peak": 70, "spread": 45, "relight": 0.008 }
+    },
+    // Cold-gas thrusters fed from tank ullage (REP), 6 bar from the 2020 test tanks (REP). Places and directions are the openings on the model (SEP); throats and feeds EST.
+    // The ring under the hot-stage truss pitches and yaws; the cowbells below the common dome roll in diagonal pairs. Vents work in opposed pairs, so they do not push.
+    "rcs": {
+      "pressure": 600000,
+      "ports": [
+        { "propellant": "CH4", "diameter": 0.18, "position": [4.49, 67.59, 0], "direction": [1, 0, 0], "mirror": false },
+        { "propellant": "CH4", "diameter": 0.18, "position": [2.639, 67.59, 3.632], "direction": [0.588, 0, 0.809] },
+        { "propellant": "CH4", "diameter": 0.18, "position": [0, 67.59, 4.49], "direction": [0, 0, 1] },
+        { "propellant": "CH4", "diameter": 0.18, "position": [-4.27, 67.59, 1.387], "direction": [-0.951, 0, 0.309] },
+        { "propellant": "LOX", "diameter": 0.26, "position": [1.05, 45.27, 4.36], "direction": [0.28, -0.95, 0.1] },
+        { "propellant": "LOX", "diameter": 0.26, "position": [-1.05, 45.27, 4.36], "direction": [-0.28, -0.95, 0.1] },
+        { "kind": "bleed", "propellant": "LOX", "diameter": 0.1, "position": [-3.538, 45.97, -2.764], "direction": [-0.788, 0, -0.616], "mirror": false },
+        { "kind": "bleed", "propellant": "LOX", "diameter": 0.1, "position": [3.586, 45.97, 2.702], "direction": [0.788, 0, 0.616], "mirror": false },
+        { "kind": "bleed", "propellant": "CH4", "diameter": 0.1, "position": [4.49, 67.59, 0], "direction": [1, 0, 0], "mirror": false },
+        { "kind": "bleed", "propellant": "CH4", "diameter": 0.1, "position": [-4.49, 67.59, 0], "direction": [-1, 0, 0], "mirror": false },
+        { "kind": "dump", "propellant": "LOX", "diameter": 0.2, "position": [-2.946, 45.97, -3.389], "direction": [-0.656, 0, -0.755], "mirror": false },
+        { "kind": "dump", "propellant": "LOX", "diameter": 0.2, "position": [2.946, 45.97, 3.389], "direction": [0.656, 0, 0.755], "mirror": false },
+        { "kind": "dump", "propellant": "CH4", "diameter": 0.2, "position": [0, 67.59, 4.49], "direction": [0, 0, 1] }
+      ]
+    },
+    // At hot staging the ship's exhaust tips the nose towards the rudder fin, which turns the one side without a grid fin into the plume; blocked vents on the hot-stage ring set the side (REP), offset EST.
+    "blastOffset": 0.28, "blastAzimuthDeg": 0,
+    // The side grid fins land on the arms; their undersides are 0.28 m below their stations (SEP). Limits EST.
+    "catch": { "height": 65.1, "setDown": true },
+    // Under a grid fin looking down the hull, and beside a forward flap looking back at the aft one.
+    "camera": { "position": [4.3, 61, -3.7], "target": [6.4, 0, -5.4], "up": [0.76, 0, -0.65], "fovDeg": 75 },
+    "limits": { "sideLoad": 60000, "stackSideLoad": 15000 },
+    // Shielding round the engines glows on the way down (REP, from flight 5), partly from propellant burning there; figures EST.
+    "thermal": {
+      "skin": { "radius": 4.5, "capacity": 17000, "emissivity": 0.6, "limit": 1250 },
+      "nose": { "radius": 4.5, "capacity": 17000, "emissivity": 0.6, "limit": 1250 },
+      "engines": { "radius": 0.06, "capacity": 4500, "emissivity": 0.8, "limit": 1750, "burning": 650 },
+      "parts": [ { "id": "gridfin", "edge": { "radius": 0.06, "capacity": 14000, "emissivity": 0.6, "limit": 1350 } } ]
+    },
+    "parts": [
+      // Three electric grid fins in a T, lowered onto the methane tank (PUB/REP). Stations and size SEP; deflection EST.
+      {
+        "id": "gridfin-rudder", "model": "vehicles/starship-v3/gridfin.glb", "count": 1, "ringRadius": 4.465, "phaseDeg": 0, "y": 65.366,
+        "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20 } ],
+        "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "tips": [[3.75, 0, -1.7], [3.75, 0, 1.7]], "slope": 4, "drag": 0.5 }
+      },
+      {
+        "id": "gridfin-side", "model": "vehicles/starship-v3/gridfin.glb", "count": 2, "ringRadius": 4.465, "phaseDeg": 90, "y": 65.366,
+        "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20 } ],
+        "surface": { "area": 12.5, "center": [1.9, 0, 0], "normal": [0, 0, 1], "tips": [[3.75, 0, -1.7], [3.75, 0, 1.7]], "slope": 4, "drag": 0.5 }
+      }
+    ]
+  }
+}

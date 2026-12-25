@@ -1,0 +1,7 @@
+{
+  // Sizes are the models' own; masses EST from the spacecraft they are after.
+  "payloads": [
+    { "id": "satellite", "name": "Satellite", "model": "kits/falcon/satellite.glb", "height": 3.1, "width": 2.07, "mass": 860 },
+    { "id": "ballast", "name": "Ballast", "height": 3, "width": 2.4, "mass": 5000 }
+  ]
+}

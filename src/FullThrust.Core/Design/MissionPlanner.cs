@@ -1,0 +1,522 @@
+using System.Collections.Concurrent;
+using Brutal.Numerics;
+using FullThrust.Core.Bodies;
+using FullThrust.Core.Flight;
+using FullThrust.Core.Orbits;
+using FullThrust.Core.Physics;
+using FullThrust.Core.Simulation;
+using FullThrust.Core.Vehicles;
+
+namespace FullThrust.Core.Design;
+
+// How a stage's flight ended, with the propellant it had left and how far from the pad, in kilograms and metres.
+public sealed record StageReport(string Stage, string Name, VesselFate Fate, string Reason, double Left, double Range);
+
+// What came of flying a mission through once.
+public sealed class Rehearsal {
+
+    public List<StageReport> Stages { get; } = [];
+
+    public List<Delivery> Deliveries { get; } = [];
+
+    // The orbit the last stage reached, and the propellant it had left then; null while it has not.
+    public OrbitalElements? Orbit { get; set; }
+
+    public double Left { get; set; }
+
+    // What it still had at the very end.
+    public double Rest { get; set; }
+
+    // Highest load in gravities, and highest air pressure in pascals.
+    public double Load { get; set; }
+
+    public double Pressure { get; set; }
+
+    public double Duration { get; set; }
+
+    // Where stages come down that aim for the sea, by their id.
+    public Dictionary<string, ShipData> Ships { get; } = [];
+
+}
+
+// The mission as planned: the vehicle to fly, how its rehearsal went, and what is wrong with it.
+public sealed record MissionPlan(VehicleData Data, MissionTuning Tuning, Rehearsal Rehearsal, IReadOnlyList<string> Problems) {
+
+    public bool Ready => Problems.Count == 0;
+
+}
+
+// Flies a mission over and over beside the game until its numbers fit: how steep to climb, what to keep for the way home, and where the drone ship waits.
+public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library) {
+
+    // Seconds a tick; landings need the finer ones the game itself takes.
+    private const double Step = 0.04;
+    private const double FineTick = 0.02;
+
+    // Metres beyond which vessels do not touch one another any more.
+    private const double Reach = 2_000;
+
+    // Seconds passed over at once where nothing happens.
+    private const double Leap = 60;
+
+    // Degrees the climb's end is tried at either side of the last best, first and last.
+    private const double WideStep = 6;
+    private const double FineStep = 1.5;
+    private const double SaferStep = 3;
+
+    // Degrees it may end up shallower or steeper than the kit's own: a flat climb pays until the boosters burn up on their way back.
+    private const double Shallowest = 9;
+    private const double Steepest = 15;
+
+    // Flights spent on what each stage keeps for its landing.
+    private const int Trims = 5;
+
+    // Share of its dry mass a stage should have left in propellant once down, and how far off that will do.
+    private const double Spare = 0.07;
+    private const double Close = 0.03;
+
+    // Longest flight worth following, in seconds.
+    private const double Longest = 3 * 86_400;
+
+    // How much of a mission a flight is for; what the rest of it needs is left out.
+    private enum Extent {
+
+        // Up to its first orbit, without anything that has parted from it.
+        Climb,
+
+        // Until the boosters are down, one of the side boosters standing for all.
+        Boosters,
+
+        Whole,
+
+    }
+
+    public MissionPlan Plan(VehicleDesign design, MissionDesign mission, MissionTuning? start = null, IProgress<double>? progress = null, CancellationToken cancel = default) {
+
+        var tuning = start ?? new MissionTuning();
+        var made = VehicleCompiler.Compile(design, mission, library, tuning);
+
+        if (made.Problems.Count > 0) {
+
+            return new MissionPlan(made.Data, tuning, new Rehearsal(), made.Problems);
+
+        }
+
+        var fresh = start is null;
+        var usual = made.Data.Phases.Find(p => p.Program == "ascent")!.Get("endPitch", 27);
+        var pitch = fresh ? Climb(design, mission, tuning, usual, progress, cancel) : usual;
+        Rehearsal last;
+
+        while (true) {
+
+            if (fresh) {
+
+                tuning.EndPitch = pitch;
+                Trim(design, mission, tuning, progress, cancel);
+                made = VehicleCompiler.Compile(design, mission, library, tuning);
+
+            }
+
+            last = Fly(VehicleDefinition.Build(made.Data), Extent.Whole, fresh, cancel);
+
+            // The flattest climb is no good if a booster cannot come back from it.
+            if (!fresh || pitch >= usual || !last.Stages.Exists(r => Missed(made.Data, mission, r))) {
+
+                break;
+
+            }
+
+            pitch = Math.Min(pitch + SaferStep, usual);
+
+        }
+
+        // The ships wait where this last flight wanted them.
+        if (last.Ships.Count > 0) {
+
+            foreach (var (stage, ship) in last.Ships) {
+
+                tuning.Ships[stage] = ship;
+
+            }
+
+            made = VehicleCompiler.Compile(design, mission, library, tuning);
+
+        }
+
+        progress?.Report(1);
+
+        return new MissionPlan(made.Data, tuning, last, Judge(made.Data, mission, last));
+
+    }
+
+    // The angle to end the climb at that leaves the last stage the most propellant.
+    private double Climb(VehicleDesign design, MissionDesign mission, MissionTuning tuning, double usual, IProgress<double>? progress, CancellationToken cancel) {
+
+        var best = usual;
+        var least = best - Shallowest;
+        var most = best + Steepest;
+        var scores = new ConcurrentDictionary<double, double>();
+
+        void Try(params double[] pitches) {
+
+            Parallel.ForEach(pitches.Where(p => !scores.ContainsKey(p)), pitch => {
+
+                if (pitch < least || pitch > most) {
+
+                    scores[pitch] = double.NegativeInfinity;
+
+                    return;
+
+                }
+
+                var trial = new MissionTuning { EndPitch = pitch, Reserve = tuning.Reserve, Ships = tuning.Ships };
+                var flown = Fly(VehicleDefinition.Build(VehicleCompiler.Compile(design, mission, library, trial).Data), Extent.Climb, false, cancel);
+
+                scores[pitch] = flown.Orbit is null ? double.NegativeInfinity : flown.Left;
+                progress?.Report(0.45 * (1 - Math.Pow(0.85, scores.Count)));
+
+            });
+
+        }
+
+        for (var step = WideStep; step >= FineStep; step /= 2) {
+
+            while (true) {
+
+                Try(best, best - step, best + step);
+
+                var better = scores[best - step] > scores[best + step] ? best - step : best + step;
+
+                if (scores[better] <= scores[best]) {
+
+                    break;
+
+                }
+
+                best = better;
+
+            }
+
+        }
+
+        return best;
+
+    }
+
+    // What each stage that comes back has to keep, and where the ships wait for it.
+    private void Trim(VehicleDesign design, MissionDesign mission, MissionTuning tuning, IProgress<double>? progress, CancellationToken cancel) {
+
+        // The most a stage has crashed with, and the least it has landed with.
+        var crashed = new Dictionary<string, double>();
+        var landed = new Dictionary<string, double>();
+        for (var flight = 0; flight < Trims; flight++) {
+
+            var data = VehicleCompiler.Compile(design, mission, library, tuning).Data;
+            var flown = Fly(VehicleDefinition.Build(data), Extent.Boosters, true, cancel);
+            var settled = true;
+
+            progress?.Report(0.45 + 0.45 * (flight + 1) / Trims);
+
+            foreach (var (stage, ship) in flown.Ships) {
+
+                tuning.Ships[stage] = ship;
+
+            }
+
+            foreach (var report in flown.Stages) {
+
+                if (Reserve(data, report.Stage) is not { } reserve || data.Stages.Find(s => s.Id == report.Stage) is not { } stage) {
+
+                    continue;
+
+                }
+
+                var over = report.Left - stage.DryMass * Spare;
+                var down = report.Fate is VesselFate.Landed or VesselFate.Caught or VesselFate.Splashed;
+
+                if (down && Math.Abs(over) < stage.DryMass * Close) {
+
+                    continue;
+
+                }
+
+                settled = false;
+
+                // One that is lost with its tanks far from empty came down too heavy, not too dry.
+                var dry = !down && over < stage.DryMass * Close;
+
+                if (down) {
+
+                    landed[report.Stage] = reserve;
+
+                } else if (dry) {
+
+                    crashed[report.Stage] = reserve;
+
+                }
+
+                var wanted = dry ? reserve * 1.2 : reserve - over;
+
+                if (crashed.TryGetValue(report.Stage, out var least) && landed.TryGetValue(report.Stage, out var most) && (wanted <= least || dry)) {
+
+                    wanted = (least + most) / 2;
+
+                }
+
+                foreach (var twin in data.Stages.Where(s => Twins(s, stage))) {
+
+                    tuning.Reserve[twin.Id] = Math.Round(wanted / 100) * 100;
+
+                }
+
+            }
+
+            if (settled) {
+
+                return;
+
+            }
+
+        }
+
+    }
+
+    // Side boosters go together.
+    private static bool Twins(StageData a, StageData b) => a == b || a.Axis[0] * a.Axis[0] + a.Axis[1] * a.Axis[1] > 0 && b.Axis[0] * b.Axis[0] + b.Axis[1] * b.Axis[1] > 0;
+
+    // What a stage keeps as it stages, if it comes back at all.
+    private static double? Reserve(VehicleData data, string stage) {
+
+        foreach (var phase in data.Phases) {
+
+            foreach (var step in phase.Steps) {
+
+                if (step.Actions.Exists(a => a.Do == "separate" && a.Stage == stage && a.Phase is not null)) {
+
+                    return step.When is { Of: "propellant" } when ? when.Value : phase.Get("reserve", 0);
+
+                }
+
+            }
+
+        }
+
+        return null;
+
+    }
+
+    // Flies a mission through once, or the part of it asked for, sending the ships to where they are needed if `moor`.
+    private Rehearsal Fly(VehicleDefinition vehicle, Extent extent, bool moor, CancellationToken cancel) {
+
+        using var bodies = new FreeRigidBodyWorld();
+
+        var own = system.Copy();
+        var simulation = new FlightSimulation(own, bodies) { Autopilot = true };
+        var pad = simulation.Pads.FirstOrDefault(p => p.Name == vehicle.Data.Site) ?? simulation.Pads[0];
+        var vessel = simulation.Spawn(vehicle, pad.Body, pad.Mount, pad.Frame, 0);
+        var top = vehicle.Stages.Length - 1;
+        var result = new Rehearsal();
+        var phases = new Dictionary<int, int>();
+        var tanks = new Dictionary<int, double>();
+        var seen = 0;
+
+        simulation.Engage(vessel, true);
+
+        while (simulation.Time < Longest && simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && !v.IsDebris)) {
+
+            cancel.ThrowIfCancellationRequested();
+
+            var before = simulation.Time;
+
+            var step = simulation.Vessels.Any(v => v.Phase?.Program == "landing" && v.Fate == VesselFate.Flying) ? FineTick : Step;
+
+            simulation.FlyTo(simulation.Time + (Idle(simulation) ? Leap : step * 0.5), step);
+
+            if (simulation.Time <= before) {
+
+                break;
+
+            }
+
+            Thin(simulation, vessel, extent);
+
+            result.Load = Math.Max(result.Load, vessel.Stages[top] && result.Orbit is null ? vessel.Load / EngineDefinition.StandardGravity : 0);
+            result.Pressure = Math.Max(result.Pressure, vessel.Situation == VesselSituation.Flying && result.Orbit is null ? vessel.Environment.DynamicPressure : 0);
+
+            foreach (var flying in simulation.Vessels) {
+
+                if (flying.IsDebris || flying.ActiveStage < 0) {
+
+                    continue;
+
+                }
+
+                if (simulation.CanChoose(flying) && simulation.Checks(flying).All) {
+
+                    simulation.Choose(flying, CatchChoice.Catch);
+
+                }
+
+                tanks[flying.Id] = flying.Propellant(flying.ActiveStage);
+
+                if (phases.TryGetValue(flying.Id, out var phase) && phase == flying.Guide.Phase) {
+
+                    continue;
+
+                }
+
+                phases[flying.Id] = flying.Guide.Phase;
+
+                // Its ship goes to where it is falling now, before it starts to steer for it.
+                if (moor && flying.Phase is { Program: "brake", Spot: { } spot } && simulation.Target(flying) is LandingDeck { Kind: not DeckKind.Pad } && flying.Guide.HasImpact) {
+
+                    Moor(simulation, flying, spot, result);
+
+                }
+
+                if (flying == vessel && result.Orbit is null && phase >= 0 && Reached(vehicle, phase, flying)) {
+
+                    result.Orbit = OrbitalElements.FromState(new StateVector(flying.CenterOfMass, flying.Velocity), own[flying.Environment.Body].GravitationalParameter);
+                    result.Left = flying.Propellant(top);
+
+                    if (extent == Extent.Climb) {
+
+                        return result;
+
+                    }
+
+                }
+
+            }
+
+            for (; seen < simulation.Records.Count; seen++) {
+
+                var record = simulation.Records[seen];
+                var stage = vehicle.Stages[record.Stage].Data;
+                var place = simulation.Vessels.FirstOrDefault(v => v.Id == record.Vessel);
+                var range = place is null ? 0 : Range(own, pad, place, simulation.Time);
+
+                result.Stages.Add(new StageReport(stage.Id, stage.Name, record.Fate, record.Reason, tanks.GetValueOrDefault(record.Vessel), range));
+
+            }
+
+            // Out of propellant short of its orbit, it only falls from here on.
+            if (result.Orbit is null && vessel.LowestStage == top && Array.TrueForAll(vehicle.Stages[top].Engines, e => vessel.Engines[e].Starved || !vessel.EngineOn[e])) {
+
+                break;
+
+            }
+
+            // Nothing left to do for the one that stays up.
+            if (vessel.Fate == VesselFate.Flying && (vessel.Phase is null || vessel.Guide.Done) && !simulation.Vessels.Any(v => v != vessel && v.Fate == VesselFate.Flying && !v.IsDebris && v.Phase is not null)) {
+
+                break;
+
+            }
+
+        }
+
+        result.Rest = vessel.Stages[top] ? vessel.Propellant(top) : 0;
+        result.Deliveries.AddRange(simulation.Deliveries);
+        result.Duration = simulation.Time;
+
+        return result;
+
+    }
+
+    // Whether every vessel only falls through empty space for a while.
+    private static bool Idle(FlightSimulation simulation) => simulation.Allows(TimeWarpMode.Rails, 100, out _) && double.IsFinite(simulation.WarpLimit) && simulation.WarpLimit - simulation.Time > Leap * 1.5;
+
+    // Whether nothing else is close enough to feel a vessel's engines.
+    private static bool Alone(FlightSimulation simulation, Vessel vessel) => simulation.Vessels.All(v => v == vessel || v.IsDebris || (v.Position - vessel.Position).Length() > Reach);
+
+    // Leaves out what this flight is not about.
+    private static void Thin(FlightSimulation simulation, Vessel vessel, Extent extent) {
+
+        for (var i = simulation.Vessels.Count - 1; i >= 0; i--) {
+
+            var other = simulation.Vessels[i];
+            var top = other.Vehicle.Stages.Length - 1;
+
+            var idle = other.IsDebris
+                || extent == Extent.Climb && other != vessel
+                || extent == Extent.Boosters && (other.LowestStage == top || other.LowestStage > 0 && other.Vehicle.Stages[other.LowestStage].Side) && Alone(simulation, other);
+
+            if (idle) {
+
+                simulation.Remove(other);
+
+            }
+
+        }
+
+    }
+
+    // Whether the last stage has just come out of the burn that takes it to its first orbit.
+    private static bool Reached(VehicleDefinition vehicle, int before, Vessel vessel) => vehicle.Data.Phases[before].Program == "insertion" && vessel.LowestStage == vehicle.Stages.Length - 1 && vessel.Phase?.Program != "insertion";
+
+    private static void Moor(FlightSimulation simulation, Vessel vessel, string spot, Rehearsal result) {
+
+        var stage = vessel.Vehicle.Stages[vessel.LowestStage].Data.Id;
+        var place = double3.Normalize(vessel.Guide.Impact);
+        var old = vessel.Vehicle.Data.Ships.Find(s => s.Name == spot)!;
+
+        var ship = new ShipData {
+
+            Name = spot,
+            LatitudeDeg = Math.Asin(place.Y) * 180 / Math.PI,
+            LongitudeDeg = Math.Atan2(-place.Z, place.X) * 180 / Math.PI,
+            HeadingDeg = old.HeadingDeg,
+            Empty = old.Empty,
+
+        };
+
+        simulation.Moor(vessel.Environment.Body, ship);
+        result.Ships[stage] = ship;
+
+    }
+
+    // Metres over the ground from the pad.
+    private static double Range(CelestialSystem system, LaunchPad pad, Vessel vessel, double time) {
+
+        var here = double3.Normalize(system.WorldToBodyFixed(pad.Body, vessel.Position, time));
+
+        return Math.Acos(Math.Clamp(double3.Dot(here, double3.Normalize(pad.Center)), -1, 1)) * pad.Center.Length();
+
+    }
+
+    // Whether a stage that was to come back did not.
+    private static bool Missed(VehicleData data, MissionDesign mission, StageReport report) {
+
+        var ending = data.Stages.Find(s => s.Id == report.Stage) is { } stage ? mission.Ending(stage.Axis[0] != 0 || stage.Axis[1] != 0 ? "side" : stage.Id).Do : Endings.Expend;
+
+        return ending is not (Endings.Expend or Endings.Stay) && report.Fate == VesselFate.Lost;
+
+    }
+
+    // What a pilot ought to know before flying it.
+    private static List<string> Judge(VehicleData data, MissionDesign mission, Rehearsal flown) {
+
+        var problems = new List<string>();
+
+        if (flown.Orbit is null) {
+
+            problems.Add("It does not reach orbit.");
+
+        }
+
+        foreach (var report in flown.Stages) {
+
+            if (Missed(data, mission, report)) {
+
+                problems.Add($"{report.Name} {report.Reason}.");
+
+            }
+
+        }
+
+        return problems;
+
+    }
+
+}

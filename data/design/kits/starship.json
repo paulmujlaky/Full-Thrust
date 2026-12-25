@@ -1,0 +1,107 @@
+{
+  // Starship Version 3, from data the Starship Expansion Project models give (SEP), SpaceX figures (PUB), press (REP) and estimates (EST).
+  "id": "starship", "name": "Starship", "role": "upper",
+  "endings": [ "stay", "expend", "sea", "tower" ],
+  // How it is flown; the numbers are EST, set by flying them.
+  "flight": {
+    "insertion": { "engines": [6], "turnRate": 3, "maxG": 3.5 },
+    "orbit": { "turnRate": 3, "lead": 90, "rest": 120, "searchDays": 2, "crossRange": 120000 },
+    // Bank and angle are those of the entry it aims for.
+    "deorbit": { "engines": [1], "turnRate": 3, "lead": 5, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000 },
+    "entry": { "ventLead": 4, "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000, "flipHeight": 700, "behind": 180, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1480, "decideAbove": 25000 },
+    // 3 engines for the flip, then 2, then 1.
+    "landing": { "engines": [3, 2, 1], "turnRate": 40, "grip": 1.06, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [10.5, 30], "brake": [3.0, 9.5, 13], "lean": 22, "closeLean": 4, "lineUpAt": 5, "reachAt": 15, "quickest": 6, "propellant": 18000, "reach": 3000 }
+  },
+  "capped": true,
+  "stage": {
+    // Height 52.1 m REP. Propellant 1,600 t REP, split at 3.6 EST. Dry mass EST (unpublished; earlier ships 100 to 120 t). Stations EST.
+    // Azimuth 0 is the windward (tiled) centreline.
+    // The header tanks sit in the nose and bring the centre of mass forward to the centre of the belly for entry (REP); masses and stations EST.
+    "id": "ship", "name": "Ship", "length": 52.11, "diameter": 9, "dryMass": 130000, "dryCenter": 18.5, "noseFineness": 0.8, "noseLength": 15, "glideGroup": "flaps",
+    "model": "vehicles/starship-v3/ship.glb", "separationSpeed": 1.0,
+    "tanks": [
+      { "propellant": "LOX", "mass": 1230000, "bottom": 5.6, "top": 21.6 },
+      { "propellant": "CH4", "mass": 341900, "bottom": 21.6, "top": 34.0 },
+      { "propellant": "LOX", "mass": 22000, "bottom": 46.0, "top": 48.6, "diameter": 3, "reserve": true },
+      { "propellant": "CH4", "mass": 6100, "bottom": 43.9, "top": 45.9, "diameter": 3, "reserve": true }
+    ],
+    // Three gimballed sea-level engines and three fixed vacuum engines (PUB); mount positions SEP.
+    "engines": [
+      { "engine": "raptor-3", "group": "sea", "count": 3, "ringRadius": 0.933, "phaseDeg": 60, "y": 3.027 },
+      { "engine": "raptor-3-vac", "group": "vac", "count": 3, "ringRadius": 3.193, "phaseDeg": 0, "y": 4.451 }
+    ],
+    "engineModes": [
+      { "name": "6 engines", "groups": ["sea", "vac"] },
+      { "name": "3 sea-level", "groups": ["sea"] },
+      { "name": "3 vacuum", "groups": ["vac"] }
+    ],
+    "trouble": {
+      "sea": { "burn": 0.0008, "peak": 150, "spread": 140, "relight": 0.002 },
+      "vac": { "burn": 0.0008, "peak": 150, "spread": 140, "relight": 0.002 }
+    },
+    // The redesigned V3 set (REP) at the openings on the model (SEP), throats and feeds EST: roll pairs and a yaw port on the payload bay, doublers down the lee side,
+    // side ports, and outlets through the aft flap hinges, which pitch both ways on the longest lever and settle the propellant when all four fire.
+    "rcs": {
+      "pressure": 600000,
+      "ports": [
+        { "propellant": "LOX", "diameter": 0.18, "position": [-0.27, 37.09, 4.51], "direction": [0.5, 0, 0.86] },
+        { "propellant": "LOX", "diameter": 0.18, "position": [-0.27, 37.09, 4.51], "direction": [-0.86, 0, 0.5] },
+        { "propellant": "CH4", "diameter": 0.11, "position": [-1.45, 38.85, 4.26], "direction": [-0.35, 0.04, 0.94] },
+        { "propellant": "CH4", "diameter": 0.11, "position": [-0.27, 32.21, 4.5], "direction": [0, -0.82, 0.57] },
+        { "propellant": "CH4", "diameter": 0.1, "position": [-3.396, 30, 2.952], "direction": [-0.755, 0, 0.656] },
+        { "propellant": "CH4", "diameter": 0.1, "position": [-3.857, 30, 2.318], "direction": [-0.857, 0, 0.515] },
+        { "propellant": "CH4", "diameter": 0.12, "position": [0, 27.43, 4.51], "direction": [0, 0, 1] },
+        { "propellant": "LOX", "diameter": 0.12, "position": [0, 15.57, 4.51], "direction": [0, 0, 1] },
+        { "propellant": "LOX", "diameter": 0.12, "position": [0.46, 0.05, 4.59], "direction": [0.77, -0.64, 0] },
+        { "propellant": "CH4", "diameter": 0.12, "position": [0.21, 0.05, 4.59], "direction": [-0.77, -0.64, 0] },
+        { "kind": "bleed", "propellant": "LOX", "diameter": 0.08, "position": [-3.126, 21.57, 3.237], "direction": [0, 0, 1] },
+        { "kind": "bleed", "propellant": "CH4", "diameter": 0.08, "position": [0, 33.57, 4.51], "direction": [0, 0, 1] },
+        { "kind": "bleed", "propellant": "LOX", "reserve": true, "diameter": 0.02, "position": [-2.24, 49.02, 0], "direction": [-0.5, -0.87, 0], "mirror": false },
+        { "kind": "dump", "propellant": "LOX", "diameter": 0.16, "position": [0, 15.57, 4.51], "direction": [0, 0, 1] },
+        { "kind": "dump", "propellant": "CH4", "diameter": 0.16, "position": [0, 27.43, 4.51], "direction": [0, 0, 1] }
+      ]
+    },
+    // Hardpoints under the forward flaps (REP); height EST from the flap stations.
+    // The aft flaps have to be below the arms before they close.
+    "catch": { "height": 41.5, "closeBelow": 18 },
+    "camera": { "position": [-3.7, 38, -4.0], "target": [-1.8, 3, -7], "up": [-0.7, 0, -0.71], "fovDeg": 75 },
+    "limits": { "sideLoad": 60000 },
+    // Tiles reach about 1700 K on an entry and stand some more (REP); radii of the edges, steel limits and the time to burn through EST.
+    "thermal": {
+      "shieldAzimuthDeg": 0, "shieldSpanDeg": 100,
+      "tiles": { "radius": 3, "capacity": 4000, "emissivity": 0.85, "limit": 1850, "endurance": 20 },
+      "skin": { "radius": 4.5, "capacity": 17000, "emissivity": 0.6, "limit": 1250 },
+      "nose": { "radius": 2.4, "capacity": 4000, "emissivity": 0.85, "limit": 1850, "endurance": 20 },
+      "engines": { "radius": 1, "capacity": 12000, "emissivity": 0.7, "limit": 1400 },
+      "parts": [
+        { "id": "forward-flap", "edge": { "radius": 1.4, "capacity": 4000, "emissivity": 0.85, "limit": 1900 }, "hinge": { "radius": 0.8, "capacity": 10000, "emissivity": 0.6, "limit": 1250, "endurance": 16 } },
+        { "id": "aft-flap", "edge": { "radius": 1.2, "capacity": 4000, "emissivity": 0.85, "limit": 1900 }, "hinge": { "radius": 0.8, "capacity": 10000, "emissivity": 0.6, "limit": 1250, "endurance": 16 } }
+      ]
+    },
+    "parts": [
+      // Forward flaps shifted leeward on the nose, aft flaps on the sides (REP); stations, outlines and hinge lines SEP, travel EST.
+      // Each model is the moving surface about its hull station; the hinge fairings are part of the ship body.
+      // They hold still until the ship falls through air, then sit part folded to leeward: flat to the flow, folding would change nothing.
+      {
+        "id": "forward-flap-a", "model": "vehicles/starship-v3/forward-flap-a.glb", "count": 1, "ringRadius": 3.91, "phaseDeg": 110, "y": 45.203,
+        "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, 0.061], "neutralDeg": 30, "rangeDeg": 28, "requires": "flaps" } ],
+        "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "tips": [[3.9, -3.3, -0.2], [3.9, -1.1, -0.2]], "slope": 3, "requires": "flaps" }
+      },
+      {
+        "id": "forward-flap-b", "model": "vehicles/starship-v3/forward-flap-b.glb", "count": 1, "ringRadius": 3.91, "phaseDeg": 250, "y": 45.203,
+        "motions": [ { "kind": "steer", "axis": [-0.3414, 0.9379, -0.061], "neutralDeg": -30, "rangeDeg": 28, "requires": "flaps" } ],
+        "surface": { "area": 11, "center": [1.5, 0, 0], "normal": [0, 0, 1], "tips": [[3.9, -3.3, 0.2], [3.9, -1.1, 0.2]], "slope": 3, "requires": "flaps" }
+      },
+      {
+        "id": "aft-flap-a", "model": "vehicles/starship-v3/aft-flap-a.glb", "count": 1, "ringRadius": 4.997, "phaseDeg": 90, "y": 5.683,
+        "motions": [ { "kind": "steer", "axis": [0, 1, 0], "neutralDeg": 40, "rangeDeg": 38, "requires": "flaps" } ],
+        "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "tips": [[3.05, -5.7, 0], [3.05, 1.6, 0]], "slope": 3, "requires": "flaps" }
+      },
+      {
+        "id": "aft-flap-b", "model": "vehicles/starship-v3/aft-flap-b.glb", "count": 1, "ringRadius": 4.997, "phaseDeg": 270, "y": 5.683,
+        "motions": [ { "kind": "steer", "axis": [0, 1, 0], "neutralDeg": -40, "rangeDeg": 38, "requires": "flaps" } ],
+        "surface": { "area": 34, "center": [1.5, 0.3, 0], "normal": [0, 0, 1], "tips": [[3.05, -5.7, 0], [3.05, 1.6, 0]], "slope": 3, "requires": "flaps" }
+      }
+    ]
+  }
+}

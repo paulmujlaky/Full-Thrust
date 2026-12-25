@@ -4,7 +4,9 @@
     { "name": "LOX", "density": 1230, "gasConstant": 259.8, "heatRatio": 1.4, "boilingHeat": 213000 },
     { "name": "CH4", "density": 445, "gasConstant": 518.3, "heatRatio": 1.3, "boilingHeat": 510000 },
     { "name": "RP-1", "density": 833, "gasConstant": 2077, "heatRatio": 1.66, "boilingHeat": 246000 },
-    { "name": "LH2", "density": 70.8, "gasConstant": 4124, "heatRatio": 1.41, "boilingHeat": 446000 }
+    { "name": "LH2", "density": 70.8, "gasConstant": 4124, "heatRatio": 1.41, "boilingHeat": 446000 },
+    // Kept as compressed gas for thrusters.
+    { "name": "N2", "density": 300, "gasConstant": 296.8, "heatRatio": 1.4, "boilingHeat": 199000 }
   ],
   // What burning them together gives, against oxidizer to fuel by mass (rows) and chamber pressure (columns).
   // `velocity` is the characteristic velocity in m/s, `heatRatio` the ratio of specific heats with which a simple expansion gives the same thrust as one in shifting equilibrium.

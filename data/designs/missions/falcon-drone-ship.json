@@ -1,0 +1,10 @@
+{
+  "id": "falcon-drone-ship",
+  "name": "Satellite to low orbit",
+  "description": "The booster lands on a drone ship out at sea.",
+  "site": "slc-40",
+  "climb": { "maxLoad": 4 },
+  "inclination": 43,
+  "endings": [ { "stage": "booster", "do": "ship" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 250000, "apogee": 250000 }, { "do": "coast", "minutes": 5 }, { "do": "release" }, { "do": "coast", "minutes": 20 }, { "do": "dispose" } ]
+}

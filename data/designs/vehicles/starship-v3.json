@@ -1,0 +1,18 @@
+{
+  "id": "starship-v3",
+  "name": "Starship V3",
+  "manufacturer": "SpaceX",
+  "description": "Fully reusable methalox super-heavy launcher with a hot-staged upper stage.",
+  "sources": [
+    "https://en.wikipedia.org/wiki/SpaceX_Super_Heavy",
+    "https://en.wikipedia.org/wiki/SpaceX_Starship_(spacecraft)",
+    "https://en.wikipedia.org/wiki/SpaceX_Raptor",
+    "https://spaceflightnow.com/2026/05/12/spacex-targets-may-19-for-debut-of-starship-super-heavy-version-3-launch-pad-2/",
+    "https://github.com/spacecraft-models/starship/blob/main/dimensions.md"
+  ],
+  "stages": [
+    { "id": "booster", "name": "Super Heavy", "kit": "super-heavy", "diameter": 9, "propellant": 3650000, "engines": [ { "engine": "raptor-3", "count": 33 } ] },
+    { "id": "ship", "name": "Ship", "kit": "starship", "diameter": 9, "propellant": 1571900, "engines": [ { "engine": "raptor-3", "count": 3 }, { "engine": "raptor-3-vac", "count": 3 } ] }
+  ],
+  "mission": "starship-return"
+}

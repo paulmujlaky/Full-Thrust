@@ -1,0 +1,122 @@
+{
+  // Falcon 9 Block 5 first stage. PUB: SpaceX figures. REP: press and Wikipedia. EST: derived here.
+  "id": "falcon-booster", "name": "Falcon booster", "role": "booster",
+  "depth": 5.9, "endings": [ "expend", "sea", "ship", "pad" ],
+  // Legs weigh about 2 t together (PUB, "less than 2,100 kg"), the fins and their drives EST.
+  "options": [ { "id": "legs", "name": "Landing legs", "mass": 2100 }, { "id": "fins", "name": "Grid fins", "mass": 1200 } ],
+  // How it flies home; the numbers are EST, set by flying them. Three engines slow it for the thick of the air, one lands it, which cannot throttle low enough to hover (REP).
+  "flight": {
+    "ascent": { "engines": [9], "turnStart": 250, "turnEnd": 70000, "endPitch": 27, "shape": 0.55, "maxG": 4, "windAngle": 3, "windLimit": 3000 },
+    "boostback": { "engines": [3, 1], "clear": 3, "turnEngines": 0, "turnRate": 12, "lightWithin": 20, "pitch": 6, "handover": [60], "maxG": 6, "standoff": 0, "offshore": 1, "decideAbove": 1000 },
+    "coast": { "turnRate": 12, "lean": 0, "gain": 0, "offshore": 1, "decideAbove": 1000 },
+    "entry": { "engines": [3], "turnRate": 8, "altitude": 60000, "floor": 32000, "until": 1450, "untilBack": 800, "lean": 14, "offshore": 1, "decideAbove": 1000 },
+    "descent": { "turnRate": 8, "grip": 1.2, "standoff": 0, "lean": 10, "gain": 14, "quickest": 8, "lightLead": 1.2, "warpMargin": 75, "lightBelow": 6000, "offshore": 1, "decideAbove": 1000 },
+    "landing": { "engines": [1], "ahead": 1, "turnRate": 20, "grip": 1.2, "crawl": 1.5, "crawlHeight": 0, "gate": 0, "speeds": [1000], "brake": [14], "lean": 15, "closeLean": 3, "lineUpAt": 40, "reachAt": 40, "quickest": 4, "propellant": 5000, "reach": 1500 }
+  },
+  // Cut off, pushed apart by springs of gas, and lit once the nozzle is clear (REP).
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 3 },
+    { "do": "ignite", "stage": "upper", "delay": 7 }
+  ],
+  // Kept to fly home, in kilograms; EST, as the flight's rehearsal settles the real ones.
+  "reserve": { "pad": 66000, "ship": 32000, "sea": 32000, "expend": 1500 },
+  "stage": {
+    // Propellant 411 t (287.4 LOX and 123.5 RP-1) and dry mass about 25.6 t with legs REP; tank stations EST from propellant volumes. The heights are the model's.
+    "id": "falcon-booster", "name": "Falcon booster", "length": 48.12, "diameter": 3.66, "dryMass": 25600, "dryCenter": 16.5,
+    "separationSpeed": 1.5, "separationThrottle": 0,
+    "hull": [
+      { "model": "kits/falcon/engine-section.glb", "y": 0, "yawDeg": -90 },
+      { "model": "kits/falcon/tank.glb", "y": 3.773, "yawDeg": -90 },
+      { "model": "kits/falcon/interstage.glb", "y": 41.691, "yawDeg": -90 }
+    ],
+    "tanks": [
+      { "propellant": "RP-1", "mass": 123500, "bottom": 3.9, "top": 18.6 },
+      { "propellant": "LOX", "mass": 287400, "bottom": 18.6, "top": 41.6 },
+      { "propellant": "N2", "mass": 700, "bottom": 41.7, "top": 42.6, "diameter": 1, "bottle": true }
+    ],
+    // The octaweb: one engine in the middle and eight round it (PUB); mount positions from the model.
+    "engines": [
+      { "engine": "merlin-1d", "group": "center", "count": 1, "ringRadius": 0, "y": 2.031 },
+      { "engine": "merlin-1d", "group": "pair", "count": 2, "ringRadius": 1.327, "phaseDeg": 0, "y": 2.125 },
+      { "engine": "merlin-1d", "group": "rest", "count": 2, "ringRadius": 1.327, "phaseDeg": 45, "y": 2.125 },
+      { "engine": "merlin-1d", "group": "rest", "count": 2, "ringRadius": 1.327, "phaseDeg": 90, "y": 2.125 },
+      { "engine": "merlin-1d", "group": "rest", "count": 2, "ringRadius": 1.327, "phaseDeg": 135, "y": 2.125 }
+    ],
+    "engineModes": [
+      { "name": "9 engines", "groups": [ "center", "pair", "rest" ] },
+      { "name": "3 engines", "groups": [ "center", "pair" ] },
+      { "name": "1 engine", "groups": [ "center" ] }
+    ],
+    // Two lost in flight in several thousand engine burns to orbit, and a few on relight (REP); odds EST from those.
+    "trouble": {
+      "center": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 0.002 },
+      "pair": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 0.002 },
+      "rest": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 0.002 }
+    },
+    // Nitrogen thrusters in two pods under the interstage (REP); throats and feeds EST.
+    "rcs": {
+      "pressure": 600000, "turnRateDeg": 4,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [1.9, 42.1, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [1.9, 42.1, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [1.9, 42.1, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [1.9, 42.1, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [-1.9, 42.1, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [-1.9, 42.1, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [-1.9, 42.1, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.08, "position": [-1.9, 42.1, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    // Looking down the hull between two fins.
+    "camera": { "position": [2.1, 43.9, -0.76], "target": [3.3, 0, -1.2], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    // Crush cores in the legs take a hard landing (REP); limits EST.
+    "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 6, "slide": 2.5, "stands": false },
+    // Aluminium-lithium under cork and paint; the wall that stands on the engines takes the worst of the entry. Figures EST.
+    "thermal": {
+      "skin": { "radius": 1.83, "capacity": 13000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 1.83, "capacity": 13000, "emissivity": 0.85, "limit": 700 },
+      "engines": { "radius": 0.6, "capacity": 16000, "emissivity": 0.8, "limit": 1200, "burning": 250 },
+      "parts": [ { "id": "gridfin", "edge": { "radius": 0.05, "capacity": 14000, "emissivity": 0.6, "limit": 1500 } } ]
+    },
+    "parts": [
+      // Four carbon-fibre legs swing down on telescoping struts to stand about 18 m across (REP); stations EST.
+      { "id": "leg-mount", "option": "legs", "model": "kits/recovery/leg-mount.glb", "count": 4, "ringRadius": 1.83, "phaseDeg": 45, "y": 3.5 },
+      {
+        "id": "leg", "option": "legs", "model": "kits/recovery/leg.glb", "count": 4, "ringRadius": 1.83, "phaseDeg": 45, "y": 3.5,
+        "motions": [ { "group": "legs", "axis": [0, 0, -1], "angleDeg": 120, "seconds": 4 } ],
+        "foot": { "point": [0.55, 8.45, 0], "radius": 0.5, "requires": "legs" }
+      },
+      {
+        "id": "leg-strut-0", "option": "legs", "model": "kits/recovery/leg-strut-0.glb", "count": 4, "ringRadius": 2.179, "phaseDeg": 45, "y": 7.485,
+        "motions": [ { "kind": "aim", "target": "leg", "targetPoint": [0.381, 8.214, 0], "reach": 4.229, "share": 0 } ]
+      },
+      {
+        "id": "leg-strut-1", "option": "legs", "model": "kits/recovery/leg-strut-1.glb", "count": 4, "ringRadius": 2.179, "phaseDeg": 45, "y": 7.485,
+        "motions": [ { "kind": "aim", "target": "leg", "targetPoint": [0.381, 8.214, 0], "reach": 4.229, "share": 0.3333 } ]
+      },
+      {
+        "id": "leg-strut-2", "option": "legs", "model": "kits/recovery/leg-strut-2.glb", "count": 4, "ringRadius": 2.179, "phaseDeg": 45, "y": 7.485,
+        "motions": [ { "kind": "aim", "target": "leg", "targetPoint": [0.381, 8.214, 0], "reach": 4.229, "share": 0.6667 } ]
+      },
+      {
+        "id": "leg-strut-3", "option": "legs", "model": "kits/recovery/leg-strut-3.glb", "count": 4, "ringRadius": 2.179, "phaseDeg": 45, "y": 7.485,
+        "motions": [ { "kind": "aim", "target": "leg", "targetPoint": [0.381, 8.214, 0], "reach": 4.229, "share": 1 } ]
+      },
+      // Four titanium grid fins at the foot of the interstage, stowed upside down against it until the way back (REP). Size from the model, deflection EST.
+      { "id": "gridfin-mount", "option": "fins", "model": "kits/recovery/gridfin-mount.glb", "count": 4, "ringRadius": 1.83, "phaseDeg": 45, "y": 42.6 },
+      {
+        "id": "gridfin-pivot", "option": "fins", "model": "kits/recovery/gridfin-pivot.glb", "count": 4, "ringRadius": 1.962, "phaseDeg": 45, "y": 42.6,
+        "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 20, "requires": "fins" } ]
+      },
+      {
+        "id": "gridfin", "option": "fins", "model": "kits/recovery/gridfin.glb", "count": 4, "ringRadius": 2.086, "phaseDeg": 45, "y": 42.53,
+        "motions": [
+          { "kind": "steer", "pivot": [0, 0.07, 0], "axis": [1, 0, 0], "rangeDeg": 20, "requires": "fins" },
+          { "group": "fins", "axis": [0, 0, 1], "angleDeg": 90, "seconds": 3 }
+        ],
+        "surface": { "area": 2.4, "center": [0, -0.95, 0], "normal": [0, 0, 1], "tips": [[0, -1.77, -0.66], [0, -1.77, 0.66]], "slope": 4, "drag": 0.5, "requires": "fins" }
+      }
+    ]
+  }
+}

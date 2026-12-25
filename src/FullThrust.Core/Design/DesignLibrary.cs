@@ -46,6 +46,18 @@ public sealed class DesignLibrary {
 
     }
 
+    private sealed class SiteFile {
+
+        public List<SiteChoice> Sites { get; set; } = [];
+
+    }
+
+    private sealed class PayloadFile {
+
+        public List<PayloadChoice> Payloads { get; set; } = [];
+
+    }
+
     private sealed class EngineFile {
 
         public List<CycleData> Cycles { get; set; } = [];
@@ -70,6 +82,12 @@ public sealed class DesignLibrary {
 
     public List<EngineEntry> Engines { get; private init; } = [];
 
+    public List<KitData> Kits { get; private init; } = [];
+
+    public List<SiteChoice> Sites { get; private init; } = [];
+
+    public List<PayloadChoice> Payloads { get; private init; } = [];
+
     public static DesignLibrary Load(string directory) {
 
         var propellants = Read<PropellantFile>(Path.Combine(directory, "propellants.json"));
@@ -81,6 +99,9 @@ public sealed class DesignLibrary {
             Mixtures = propellants.Mixtures,
             Cycles = engines.Cycles,
             Engines = engines.Engines,
+            Kits = [.. Directory.GetFiles(Path.Combine(directory, "kits"), "*.json").Order(StringComparer.OrdinalIgnoreCase).Select(Read<KitData>)],
+            Sites = Read<SiteFile>(Path.Combine(directory, "sites.json")).Sites,
+            Payloads = Read<PayloadFile>(Path.Combine(directory, "payloads.json")).Payloads,
 
         };
 
@@ -93,6 +114,12 @@ public sealed class DesignLibrary {
     public CycleData Cycle(string id) => Cycles.Find(c => c.Id == id) ?? throw Missing("engine cycle", id);
 
     public EngineEntry Engine(string id) => Engines.Find(e => e.Data.Id == id) ?? throw Missing("engine", id);
+
+    public KitData Kit(string id) => Kits.Find(k => k.Id == id) ?? throw Missing("kit", id);
+
+    public SiteChoice Site(string id) => Sites.Find(s => s.Id == id) ?? throw Missing("launch site", id);
+
+    public PayloadChoice Payload(string id) => Payloads.Find(p => p.Id == id) ?? throw Missing("payload", id);
 
     private static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? throw new InvalidDataException($"{path} is empty.");
 

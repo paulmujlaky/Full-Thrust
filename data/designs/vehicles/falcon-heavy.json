@@ -1,0 +1,21 @@
+{
+  "id": "falcon-heavy",
+  "name": "Falcon Heavy",
+  "manufacturer": "SpaceX",
+  "description": "Three Falcon first stages side by side under one upper stage.",
+  "sources": [
+    "https://www.spacex.com/vehicles/falcon-heavy/",
+    "https://en.wikipedia.org/wiki/Falcon_Heavy",
+    "https://www.spacex.com/media/falcon-users-guide-2021-09.pdf"
+  ],
+  "stages": [
+    { "id": "booster", "name": "Centre core", "kit": "falcon-booster", "diameter": 3.66, "propellant": 410900, "engines": [ { "engine": "merlin-1d", "count": 9 } ], "options": [ "legs", "fins" ] },
+    { "id": "upper", "name": "Second stage", "kit": "falcon-upper", "diameter": 3.66, "propellant": 107500, "engines": [ { "engine": "merlin-vac", "count": 1 } ] }
+  ],
+  "side": {
+    "count": 2,
+    "stage": { "id": "side", "name": "Side booster", "kit": "falcon-side", "diameter": 3.66, "propellant": 410900, "engines": [ { "engine": "merlin-1d", "count": 9 } ], "options": [ "legs", "fins" ] }
+  },
+  "cargo": { "payload": "satellite", "mass": 6500, "fairing": "standard", "fairingDiameter": 5.33 },
+  "mission": "falcon-heavy-transfer"
+}

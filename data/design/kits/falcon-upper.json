@@ -1,0 +1,44 @@
+{
+  // Falcon second stage. PUB: SpaceX figures. REP: press and Wikipedia. EST: derived here.
+  "id": "falcon-upper", "name": "Falcon upper stage", "role": "upper",
+  "endings": [ "stay", "expend" ],
+  "flight": {
+    "insertion": { "engines": [1], "turnRate": 3, "maxG": 4.5 },
+    "burn": { "engines": [1], "turnRate": 3, "maxG": 4.5 }
+  },
+  "stage": {
+    // Propellant 107.5 t (75.2 LOX and 32.3 RP-1) and dry mass 4 t REP; tank stations EST from propellant volumes.
+    "id": "upper", "name": "Upper stage", "length": 9.25, "diameter": 3.66, "dryMass": 4000, "dryCenter": 3.2,
+    "separationSpeed": 1.0,
+    "hull": [ { "model": "kits/falcon/upper-tank.glb", "y": 0, "yawDeg": -90 } ],
+    "tanks": [
+      { "propellant": "RP-1", "mass": 32300, "bottom": 0.2, "top": 3.9 },
+      { "propellant": "LOX", "mass": 75200, "bottom": 3.9, "top": 9.2 },
+      { "propellant": "N2", "mass": 180, "bottom": 0, "top": 0.8, "diameter": 0.6, "bottle": true }
+    ],
+    // Its nozzle hangs down into the interstage.
+    "engines": [ { "engine": "merlin-vac", "group": "main", "count": 1, "ringRadius": 0, "y": -0.45 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": 0.0005, "peak": 200, "spread": 180, "relight": 0.003 } },
+    "rcs": {
+      "pressure": 600000, "turnRateDeg": 3,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [1.9, 1.0, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [1.9, 1.0, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [1.9, 1.0, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [1.9, 1.0, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-1.9, 1.0, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-1.9, 1.0, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-1.9, 1.0, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-1.9, 1.0, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [2.0, 7.5, -0.73], "target": [2.6, -8, -0.95], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.83, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 1.83, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 0.6, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    }
+  }
+}

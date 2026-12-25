@@ -1,0 +1,643 @@
+using System.Globalization;
+using System.Text.Json;
+using FullThrust.Core.Vehicles;
+
+namespace FullThrust.Core.Design;
+
+// Turns a mission's choices into the phases the assist flies.
+internal sealed class MissionCompiler(VehicleDesign design, MissionDesign mission, DesignLibrary library, MissionTuning tuning, VehicleData data, List<string> problems) {
+
+    // Degrees the climb ends steeper or shallower than its kit's.
+    private const double StyleDegrees = 7;
+
+    // Metres under which side boosters and the core all push as hard as they can, and the core's throttle after that until the boosters are gone.
+    private const double CoreEase = 1_500;
+    private const double CoreThrottle = 0.6;
+
+    // Minutes after which the orbit passes over the site again.
+    private const double OnceRound = 100;
+
+    // Perigee, in metres, that a stage brakes to so that it burns up.
+    private const double BurnUp = 20_000;
+
+    // Metres under which an orbit's low point means it never gets round.
+    private const double Atmosphere = 100_000;
+
+    // Seconds before touchdown that legs come out.
+    private const double LegsBefore = 7;
+
+    private readonly SiteChoice _site = library.Site(mission.Site);
+
+    // Landing pads near the site not taken yet.
+    private readonly Queue<string> _pads = new(library.Site(mission.Site).Pads);
+
+    private StageData Top => data.Stages[^1];
+
+    private List<StageData> Sides => data.Stages.FindAll(IsSide);
+
+    private List<StageData> Stack => data.Stages.FindAll(s => !IsSide(s));
+
+    private static bool IsSide(StageData stage) => stage.Axis[0] != 0 || stage.Axis[1] != 0;
+
+    private KitData Kit(StageData stage) => library.Kit(IsSide(stage) ? design.Side!.Stage.Kit : design.Stages.Find(s => s.Id == stage.Id)!.Kit);
+
+    private EndingDesign Ending(StageData stage) => mission.Ending(IsSide(stage) ? "side" : stage.Id);
+
+    public void Run() {
+
+        var stack = Stack;
+
+        Countdown(stack[0]);
+
+        for (var i = 0; i < stack.Count - 1; i++) {
+
+            Climb(stack[i], stack[i + 1], i == 0);
+
+        }
+
+        if (stack.Count == 1) {
+
+            Climb(stack[0], null, true);
+
+        }
+
+        Orbit();
+        AddRules();
+
+    }
+
+    // A phase of a kit's leg under a stage's own name, last in the plan.
+    private PhaseData Phase(StageData stage, string leg, string name, string program, string? next = null) {
+
+        var phase = Kit(stage).Flight.TryGetValue(leg, out var kept) ? StageBuilder.Copy(kept) : new PhaseData();
+
+        phase.Id = $"{stage.Id}-{leg}";
+
+        // The same leg may be flown more than once.
+        for (var n = 2; data.Phases.Exists(p => p.Id == phase.Id); n++) {
+
+            phase.Id = $"{stage.Id}-{leg}-{n}";
+
+        }
+
+        phase.Name = name;
+        phase.Program = program;
+        phase.Next = next;
+
+        for (var i = 0; i < phase.Engines.Count; i++) {
+
+            phase.Engines[i] = Fit(stage, phase.Engines[i]);
+
+        }
+
+        data.Phases.Add(phase);
+
+        return phase;
+
+    }
+
+    private static void Set(PhaseData phase, string name, double value) => phase.Settings[name] = JsonSerializer.SerializeToElement(value);
+
+    private static void Set(PhaseData phase, string name, double[] values) => phase.Settings[name] = JsonSerializer.SerializeToElement(values);
+
+    private static double Thrust(StageData stage, IReadOnlyList<EngineData> engines) => stage.Engines.Sum(m => m.Count * engines.First(e => e.Id == m.Engine).ThrustVacuum);
+
+    private static int Count(StageData stage) => stage.Engines.Sum(m => m.Count);
+
+    // How many of a stage's engines push it about as hard as so many do in its kit.
+    private int Fit(StageData stage, int count) {
+
+        var kit = Kit(stage).Stage;
+        var before = Count(kit);
+        var after = Count(stage);
+
+        if (count == before || after <= 1) {
+
+            return after;
+
+        }
+
+        var each = Thrust(stage, data.Engines) / after / stage.DryMass;
+        var standard = Thrust(kit, [.. library.Engines.Select(e => e.Data)]) / before / kit.DryMass;
+        var wanted = count * standard;
+
+        // As good as the kit's own: what flies that flies this.
+        if (after == before && Math.Abs(each / standard - 1) < 0.1) {
+
+            return count;
+
+        }
+
+        var alone = stage.Engines[0].RingRadius == 0;
+        var best = 1;
+
+        for (var n = 1; n <= after; n++) {
+
+            // Round one in the middle only pairs push evenly; without it one alone never does.
+            if (alone ? n % 2 == 0 && n != after : n == 1) {
+
+                continue;
+
+            }
+
+            if (best == 1 && !alone || Math.Abs(Math.Log(n * each / wanted)) < Math.Abs(Math.Log(best * each / wanted))) {
+
+                best = n;
+
+            }
+
+        }
+
+        return best;
+
+    }
+
+    private void Countdown(StageData first) {
+
+        var phase = new PhaseData { Id = "pad", Name = "Launch", Program = "hold", Next = $"{first.Id}-ascent", Checkpoint = true, Steps = StageBuilder.Copy(_site.Countdown) };
+
+        foreach (var step in phase.Steps) {
+
+            for (var i = step.Actions.Count - 1; i >= 0; i--) {
+
+                if (step.Actions[i] is not { Do: "ignite", Stage: null } ignite) {
+
+                    continue;
+
+                }
+
+                // One ignition lights everything that stands on the pad.
+                step.Actions.RemoveAt(i);
+                step.Actions.InsertRange(i, Sides.Append(first).Select(s => new SequenceActionData { Do = "ignite", Stage = s.Id, Delay = ignite.Delay }));
+
+            }
+
+        }
+
+        data.Phases.Add(phase);
+
+    }
+
+    // From the ground or a separation until the stage has only its reserve left.
+    private void Climb(StageData stage, StageData? above, bool first) {
+
+        var next = above is null ? $"{stage.Id}-insertion" : above == Top ? $"{above.Id}-insertion" : $"{above.Id}-climb";
+        var ending = Ending(stage).Do;
+        var phase = Phase(stage, first ? "ascent" : "climb", "Ascent", first ? "ascent" : "insertion", next);
+
+        if (first) {
+
+            var style = mission.Climb.Style switch { "steep" => StyleDegrees, "shallow" => -StyleDegrees, _ => 0 };
+
+            phase.Engines = [Count(stage)];
+            Set(phase, "endPitch", (tuning.EndPitch ?? phase.Get("endPitch", 27)) + (tuning.EndPitch is null ? style : 0));
+            Set(phase, "maxG", mission.Climb.MaxLoad);
+            Aim(phase);
+
+            if (mission.Climb.MaxPressure > 0) {
+
+                Set(phase, "maxQ", mission.Climb.MaxPressure);
+
+            }
+
+        } else {
+
+            phase.Engines = [Count(stage)];
+            Set(phase, "maxG", mission.Climb.MaxLoad);
+            Target(phase, mission.Steps.Find(s => s.Do == "reach"));
+
+        }
+
+        if (first && Sides is { Count: > 0 } sides) {
+
+            Shed(phase, stage, sides);
+
+        }
+
+        if (above is null) {
+
+            // One stage goes all the way: out of the air it steers for the orbit.
+            phase.Steps.Add(new SequenceStepData { Name = "Upper air", When = new ConditionData { Of = "altitude", Value = phase.Get("turnEnd", 65_000), Above = true } });
+
+            return;
+
+        }
+
+        var kit = Kit(stage);
+        var reserve = tuning.Reserve.TryGetValue(stage.Id, out var tuned) ? tuned : kit.Reserve.GetValueOrDefault(ending) * stage.DryMass / kit.Stage.DryMass;
+        var home = ending == Endings.Expend ? null : Recover(stage, kit);
+
+        Set(phase, "reserve", reserve);
+
+        var actions = StageBuilder.Copy(kit.Staging);
+
+        foreach (var action in actions) {
+
+            action.Stage = action.Stage == "upper" ? above.Id : stage.Id;
+
+            if (action.Do == "mode" && !stage.EngineModes.Exists(m => m.Name == action.Group)) {
+
+                action.Do = "engines";
+                action.To = Fit(stage, int.Parse(action.Group!.Split(' ')[0], CultureInfo.InvariantCulture));
+
+            }
+
+            if (action.Do == "separate") {
+
+                action.Phase = home;
+                action.FocusLower = home is not null;
+
+            }
+
+        }
+
+        phase.Steps.Add(new SequenceStepData { Name = "Separate", Actions = actions, When = first ? null : new ConditionData { Of = "propellant", Stage = stage.Id, Value = reserve } });
+
+    }
+
+    // Where the climb is headed: over the site again for a ship that comes back to it, or as the mission asks.
+    private void Aim(PhaseData phase) {
+
+        if (mission.Steps.Exists(s => s.Do == "return")) {
+
+            Set(phase, "returnMinutes", OnceRound);
+
+        } else if (mission.Inclination > 0) {
+
+            Set(phase, "inclination", mission.Inclination);
+
+        }
+
+    }
+
+    // Side boosters burn out first, each flying home on its own.
+    private void Shed(PhaseData phase, StageData core, List<StageData> sides) {
+
+        var kit = Kit(sides[0]);
+        var ending = Ending(sides[0]).Do;
+        var reserve = tuning.Reserve.TryGetValue(sides[0].Id, out var tuned) ? tuned : kit.Reserve.GetValueOrDefault(ending) * sides[0].DryMass / kit.Stage.DryMass;
+        var actions = new List<SequenceActionData>();
+
+        foreach (var side in sides) {
+
+            var home = ending == Endings.Expend ? null : Recover(side, kit);
+
+            actions.Add(new SequenceActionData { Do = "shutdown", Stage = side.Id });
+            actions.Add(new SequenceActionData { Do = "separate", Stage = side.Id, Phase = home, Delay = 2 });
+
+        }
+
+        actions.Add(new SequenceActionData { Do = "throttle", Stage = core.Id, To = 1, Delay = 4 });
+        phase.Steps.Add(new SequenceStepData { Name = "Boosters away", Actions = actions, When = new ConditionData { Of = "propellant", Stage = sides[0].Id, Value = reserve } });
+
+        data.Rules.Add(new RuleData {
+
+            Name = "Core throttles down",
+            Stage = core.Id,
+            Phase = phase.Id,
+            When = new ConditionData { Of = "altitude", Value = CoreEase, Above = true },
+            Then = [new SequenceActionData { Do = "throttle", Stage = core.Id, To = CoreThrottle }],
+
+        });
+
+    }
+
+    // The way down for a stage of the first part of the flight; the id of its first phase.
+    private string? Recover(StageData stage, KitData kit) {
+
+        var ending = Ending(stage);
+
+        if (!kit.Endings.Contains(ending.Do)) {
+
+            problems.Add($"{stage.Name} cannot end that way.");
+
+            return null;
+
+        }
+
+        if (ending.Do is Endings.Pad or Endings.Ship && !stage.Parts.Exists(p => p.Foot is not null)) {
+
+            problems.Add($"{stage.Name} needs legs to land.");
+
+        }
+
+        var tower = kit.Endings.Contains(Endings.Tower);
+        var back = ending.Do is Endings.Tower or Endings.Pad || tower;
+        var spot = ending.Do switch {
+
+            Endings.Pad => _pads.Count > 0 ? _pads.Dequeue() : null,
+            Endings.Ship => Station(stage, false),
+            Endings.Sea when !tower => Station(stage, true),
+            _ => null,
+
+        };
+
+        if (ending.Do == Endings.Pad && spot is null) {
+
+            problems.Add($"{stage.Name} has no landing pad left near {_site.Name}.");
+
+        }
+
+        if (ending.Do == Endings.Tower && !_site.Tower) {
+
+            problems.Add($"{_site.Name} has no tower to catch {stage.Name}.");
+
+        }
+
+        var decide = ending.Do == Endings.Sea ? tower ? "never" : "always" : ending.Decide;
+        var legs = new List<PhaseData>();
+
+        if (back) {
+
+            legs.Add(Phase(stage, "boostback", "Boostback", "boostback"));
+
+        }
+
+        if (kit.Flight.ContainsKey("entry")) {
+
+            legs.Add(Phase(stage, "coast", "Coast", "descent"));
+            legs.Add(Phase(stage, "entry", "Entry burn", "brake"));
+
+            // Coming straight back it is slower, and brakes to less.
+            if (back) {
+
+                Set(legs[^1], "until", legs[^1].Get("untilBack", legs[^1].Get("until", 800)));
+
+            }
+
+        }
+
+        legs.Add(Phase(stage, "descent", "Descent", "descent"));
+        legs.Add(Phase(stage, "landing", "Landing", "landing"));
+        FitLanding(stage, legs[^1]);
+
+        for (var i = 0; i < legs.Count; i++) {
+
+            legs[i].Next = i < legs.Count - 1 ? legs[i + 1].Id : null;
+            legs[i].Spot = spot;
+            legs[i].Decide = decide;
+            legs[i].Checkpoint = i == 0 || i == legs.Count - 1;
+
+        }
+
+        // Fins out for the way down, and legs just before the end of it.
+        Cue(stage, legs.Find(l => l.Program == "descent")!, "Grid fins out", "time", 0, true, "fins");
+        Cue(stage, legs[^1], "Legs out", "arrival", LegsBefore, false, "legs");
+
+        return legs[0].Id;
+
+    }
+
+    private void Cue(StageData stage, PhaseData phase, string name, string of, double value, bool above, string group) {
+
+        if (!stage.Parts.Exists(p => p.Motions.Exists(m => m.Kind == "deploy" && m.Group == group))) {
+
+            return;
+
+        }
+
+        data.Rules.Add(new RuleData { Name = name, Stage = stage.Id, Phase = phase.Id, When = new ConditionData { Of = of, Value = value, Above = above }, Then = [new SequenceActionData { Do = "deploy", Group = group }] });
+
+    }
+
+    // The name of the place at sea where a stage comes down.
+    private string Station(StageData stage, bool empty) {
+
+        var name = $"{stage.Id}-{(empty ? "splashdown" : "ship")}";
+
+        // Until a rehearsal has found where it falls the ship waits far out along the way.
+        var ship = tuning.Ships.TryGetValue(stage.Id, out var known) ? known : new ShipData { LatitudeDeg = 28.5, LongitudeDeg = -74 };
+
+        data.Ships.Add(new ShipData { Name = name, LatitudeDeg = ship.LatitudeDeg, LongitudeDeg = ship.LongitudeDeg, HeadingDeg = ship.HeadingDeg, Empty = empty });
+
+        return name;
+
+    }
+
+    // Brakes no harder than its engines can, and no softer than they have to.
+    private void FitLanding(StageData stage, PhaseData landing) {
+
+        var brakes = new double[Math.Max(landing.Engines.Count, 1)];
+        var mass = stage.DryMass * 1.08;
+
+        for (var i = 0; i < brakes.Length; i++) {
+
+            var count = landing.Engines.Count > 0 ? landing.Engines[landing.Engines.Count - 1 - i] : 1;
+            var engine = data.Engines.Find(e => e.Id == stage.Engines[0].Engine)!;
+            var full = count * new EngineDefinition(engine).ThrustAt(EngineDefinition.SeaLevelPressure) / mass;
+            var least = full * engine.MinThrottle - EngineDefinition.StandardGravity;
+            var most = full - EngineDefinition.StandardGravity;
+
+            if (most < 2) {
+
+                problems.Add($"{stage.Name}'s engines are too weak to land it.");
+
+            }
+
+            brakes[i] = Math.Clamp(landing.Get("brake", i, 8), Math.Max(least * 1.15, 0.5), Math.Max(most * 0.75, 0.6));
+
+        }
+
+        Set(landing, "brake", brakes);
+        Set(landing, "propellant", landing.Get("propellant", 0) * stage.DryMass / Kit(stage).Stage.DryMass);
+
+    }
+
+    // Level at the low point of an orbit, or at the high point of a hop that does not get round.
+    private static void Target(PhaseData phase, OrbitStepDesign? step) {
+
+        if (step is null) {
+
+            return;
+
+        }
+
+        var hop = step.Perigee < Atmosphere;
+
+        Set(phase, "altitude", hop ? step.Apogee : step.Perigee);
+        Set(phase, "other", hop ? step.Perigee : Math.Max(step.Apogee, step.Perigee));
+
+    }
+
+    // Everything the last stage does, from its first burn on.
+    private void Orbit() {
+
+        var stage = Top;
+        var kit = Kit(stage);
+        var last = (PhaseData?)null;
+
+        void Follow(PhaseData phase) {
+
+            if (last is not null) {
+
+                last.Next = phase.Id;
+
+            }
+
+            last = phase;
+
+        }
+
+        foreach (var step in mission.Steps) {
+
+            switch (step.Do) {
+
+                case "reach":
+                    var insertion = Phase(stage, "insertion", "Orbit insertion", "insertion");
+
+                    insertion.Engines = [Count(stage)];
+                    Set(insertion, "maxG", mission.Climb.MaxLoad);
+                    Target(insertion, step);
+                    insertion.Steps = [new SequenceStepData { Name = "SECO", Actions = [new SequenceActionData { Do = "shutdown", Stage = stage.Id }] }];
+                    Follow(insertion);
+                    break;
+
+                case "coast":
+                    var coast = Phase(stage, "coast", "Coast", "coast");
+
+                    Set(coast, "seconds", step.Minutes * 60);
+                    Follow(coast);
+                    break;
+
+                case "change":
+                case "dispose":
+                    var away = step.Do == "dispose";
+                    var burn = Phase(stage, "burn", away ? "Disposal burn" : "Orbit change", "transfer");
+
+                    burn.Engines = burn.Engines.Count > 0 ? burn.Engines : [Count(stage)];
+                    Set(burn, "perigee", away ? BurnUp : step.Perigee);
+                    Set(burn, "apogee", away ? 0 : step.Apogee);
+                    Set(burn, "at", step.At switch { "now" => 1, "perigee" => 2, "apogee" => 3, "equator" => 4, _ => 0 });
+                    Follow(burn);
+                    break;
+
+                case "release":
+                    var release = Phase(stage, "release", "Payload release", "coast");
+
+                    Set(release, "seconds", 20);
+                    release.Checkpoint = true;
+                    release.Steps = [new SequenceStepData { Name = "Payload away", Actions = [new SequenceActionData { Do = "jettison", Group = "fairing" }, new SequenceActionData { Do = "jettison", Group = "payload", Delay = 1 }] }];
+                    Follow(release);
+                    break;
+
+                case "return":
+                    Return(stage, kit, Follow);
+                    break;
+
+                default:
+                    throw new InvalidDataException($"{mission.Id}: unknown step '{step.Do}'.");
+
+            }
+
+        }
+
+        if (mission.Steps.FirstOrDefault()?.Do != "reach") {
+
+            problems.Add("The flight has no orbit to reach.");
+
+        }
+
+    }
+
+    // Down out of orbit to the tower, or to the water beside it.
+    private void Return(StageData stage, KitData kit, Action<PhaseData> follow) {
+
+        var ending = mission.Ending(stage.Id);
+
+        if (!kit.Endings.Contains(Endings.Tower)) {
+
+            problems.Add($"{stage.Name} cannot come back from orbit.");
+
+            return;
+
+        }
+
+        if (!_site.Tower) {
+
+            problems.Add($"{_site.Name} has no tower to catch {stage.Name}.");
+
+        }
+
+        var decide = ending.Do == Endings.Tower ? ending.Decide : "never";
+
+        follow(Phase(stage, "orbit", "Deorbit", "orbit"));
+        follow(Phase(stage, "deorbit", "Deorbit", "deorbit"));
+        follow(Phase(stage, "entry", "Entry", "entry"));
+
+        data.Phases[^1].Checkpoint = true;
+        data.Phases[^1].Decide = decide;
+        data.Phases[^3].Checkpoint = true;
+
+        var landing = Phase(stage, "landing", "Landing", "landing");
+
+        landing.Checkpoint = true;
+        landing.Decide = decide;
+        FitLanding(stage, landing);
+        follow(landing);
+
+    }
+
+    private void AddRules() {
+
+        if (Top.Parts.Exists(p => p.Jettison == "fairing")) {
+
+            data.Rules.Add(new RuleData {
+
+                Name = "Fairing away",
+                Stage = Top.Id,
+                When = new ConditionData { Of = "altitude", Value = mission.Climb.FairingAltitude, Above = true },
+                Then = [new SequenceActionData { Do = "jettison", Group = "fairing" }],
+
+            });
+
+        }
+
+        foreach (var rule in mission.Rules) {
+
+            var stage = data.Stages.Find(s => s.Id == rule.Stage) ?? Top;
+            var value = rule.When switch {
+
+                "propellant" => rule.Value / 100 * stage.Tanks.Where(t => !t.Reserve && !t.Bottle).Sum(t => t.Mass),
+                _ => rule.Value,
+
+            };
+
+            data.Rules.Add(new RuleData {
+
+                Name = Say(rule),
+                Stage = stage.Id,
+                When = new ConditionData { Of = rule.When, Stage = rule.When is "propellant" or "engines" ? stage.Id : null, Value = value, Above = rule.Above },
+                Then = [rule.Then switch {
+
+                    "throttle" => new SequenceActionData { Do = "throttle", Stage = stage.Id, To = rule.Amount / 100 },
+                    "engines" => new SequenceActionData { Do = "engines", Stage = stage.Id, To = rule.Amount },
+                    "fairing" or "payload" => new SequenceActionData { Do = "jettison", Group = rule.Then },
+                    "legs" or "fins" => new SequenceActionData { Do = "deploy", Group = rule.Then },
+                    "separate" => new SequenceActionData { Do = "step" },
+                    "next" or "manual" => new SequenceActionData { Do = rule.Then },
+                    _ => throw new InvalidDataException($"{mission.Id}: a rule asks for '{rule.Then}'."),
+
+                }],
+
+            });
+
+        }
+
+    }
+
+    // What a rule does, in a word or two for the flight's log.
+    private static string Say(RuleDesign rule) => rule.Then switch {
+
+        "throttle" => string.Create(CultureInfo.InvariantCulture, $"Throttle to {rule.Amount:F0}%"),
+        "engines" => string.Create(CultureInfo.InvariantCulture, $"Down to {rule.Amount:F0} engines"),
+        "fairing" => "Fairing away",
+        "payload" => "Payload away",
+        "legs" => "Legs out",
+        "fins" => "Grid fins out",
+        "separate" => "Separate",
+        "next" => "On to the next leg",
+        _ => "Controls are yours",
+
+    };
+
+}

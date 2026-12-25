@@ -1,0 +1,10 @@
+{
+  "id": "falcon-return",
+  "name": "Cargo run, booster back home",
+  "description": "A light load, so the booster flies back to land beside the launch site.",
+  "site": "slc-40",
+  "climb": { "maxLoad": 4 },
+  "inclination": 51.6,
+  "endings": [ { "stage": "booster", "do": "pad" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 210000, "apogee": 210000 }, { "do": "coast", "minutes": 5 }, { "do": "release" }, { "do": "coast", "minutes": 20 }, { "do": "dispose" } ]
+}
