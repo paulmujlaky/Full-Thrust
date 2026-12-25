@@ -50,7 +50,7 @@ public sealed class FlightCameras {
 
     public FlightView View { get; private set; }
 
-    public double FitDistance => Math.Max(_size, 10) * Closeness;
+    public double FitDistance => Math.Max(_size > 0 ? _size : _simulation.Focus?.Reach ?? 0, 10) * Closeness;
 
     // Moves on to the next view the vessel has.
     public void Cycle() {
