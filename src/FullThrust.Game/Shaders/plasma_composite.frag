@@ -2,7 +2,7 @@
 
 #include "common.glsl"
 
-layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 2) uniform sampler2D halfPlasma;
 
 layout(location = 0) out vec4 outColor;

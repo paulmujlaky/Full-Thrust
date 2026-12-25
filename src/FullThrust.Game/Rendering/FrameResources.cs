@@ -5,13 +5,14 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using FullThrust.Game.Flight.Exhaust;
+using FullThrust.Game.Rendering.Entry;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
 using FullThrust.Game.Terrain;
 
 namespace FullThrust.Game.Rendering;
 
-[InlineArray(LightShadowMaps.FirstMatrix + LightShadowMaps.MapCount)]
+[InlineArray(WindMaps.FirstMatrix + WindMaps.ViewCount)]
 public struct CascadeMatrices {
 
     private float4x4 _element;

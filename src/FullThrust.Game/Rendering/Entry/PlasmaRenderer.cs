@@ -1,27 +1,20 @@
-using System.Runtime.InteropServices;
 using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using FullThrust.Game.Flight.Entry;
-using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Rendering.Exhaust;
 
 namespace FullThrust.Game.Rendering.Entry;
 
-// Marches the glowing gas of PlasmaSystem at half size and spreads it over the scene. Costs nothing while nothing glows.
+// Marches the glowing gas of PlasmaSystem through the maps of WindMaps at half size and spreads it over the scene. Costs nothing while nothing glows.
 public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListener {
-
-    private static readonly int PlasmaBytes = PlasmaSystem.MaxPlasmas * Marshal.SizeOf<GpuPlasma>();
-    private static readonly int StripBytes = PlasmaSystem.MaxStrips * Marshal.SizeOf<GpuPlasmaStrip>();
-    private static readonly int HullBytes = PlasmaSystem.MaxHulls * Marshal.SizeOf<GpuHullSdf>();
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
     private readonly PlasmaSystem _plasma;
+    private readonly int _steps;
 
-    private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
-    private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Renderer.FramesInFlight];
 
     private readonly VkSampler _sampler;
@@ -33,7 +26,7 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
     private readonly VkPipeline _march;
     private readonly VkPipeline _composite;
 
-    // The part of the half-size image each plasma falls in this frame.
+    // The part of the half-size image each plasma falls in this frame, empty for none.
     private readonly VkRect2D[] _bounds = new VkRect2D[PlasmaSystem.MaxPlasmas];
 
     private VkExtent2D _halfExtent;
@@ -41,19 +34,17 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
     private ImageViewEx _halfView;
     private VkFramebuffer _halfFramebuffer;
 
-    private int _count;
-
-    public unsafe PlasmaRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, PlasmaSystem plasma, PlumeQuality quality) {
+    public unsafe PlasmaRenderer(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, PlasmaSystem plasma, WindMaps maps, PlumeQuality quality) {
 
         _device = device;
         _target = target;
         _plasma = plasma;
 
-        _plasma.StepCount = quality switch {
+        _steps = quality switch {
 
-            PlumeQuality.High => 44,
-            PlumeQuality.Medium => 30,
-            _ => 20,
+            PlumeQuality.High => 110,
+            PlumeQuality.Medium => 72,
+            _ => 44,
 
         };
 
@@ -70,36 +61,28 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
 
         _setLayout = Descriptors.CreateLayout(device, [
 
-            Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(1, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(0, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
+            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 * Renderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Renderer.FramesInFlight },
 
         ]);
 
-        var size = new ByteSize((nuint)(PlasmaBytes + StripBytes + HullBytes));
-
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            _buffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
-
-                Name = $"Plasma{i}",
-                BufferSize = size,
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
-                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-
-            });
-
-            _mapped[i] = _buffers[i].Map();
             _sets[i] = Descriptors.Allocate(device, _pool, _setLayout);
 
-            Descriptors.WriteStorageBuffer(device, _sets[i], 1, _buffers[i].VkBuffer, size);
+            maps.WriteBuffer(i, _sets[i], 0);
+            Descriptors.WriteImage(device, _sets[i], 3, maps.Shape, maps.Sampler, VkImageLayout.General);
+            Descriptors.WriteImage(device, _sets[i], 4, maps.Outline, maps.Sampler, VkImageLayout.General);
 
         }
 
@@ -181,25 +164,11 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
 
     public void Upload(in FrameContext frame) {
 
-        _count = 0;
-
-        if (_plasma.Count == 0) {
-
-            return;
-
-        }
-
-        var bytes = _mapped[frame.FrameIndex].AsSpan<byte>();
-
-        _plasma.Plasmas.CopyTo(MemoryMarshal.Cast<byte, GpuPlasma>(bytes[..PlasmaBytes]));
-        _plasma.Strips.CopyTo(MemoryMarshal.Cast<byte, GpuPlasmaStrip>(bytes.Slice(PlasmaBytes, StripBytes)));
-        _plasma.Hulls.CopyTo(MemoryMarshal.Cast<byte, GpuHullSdf>(bytes.Slice(PlasmaBytes + StripBytes, HullBytes)));
-
         var toClip = frame.View * frame.Projection;
 
-        foreach (ref readonly var plasma in _plasma.Plasmas) {
+        for (var i = 0; i < PlasmaSystem.MaxPlasmas; i++) {
 
-            _bounds[_count++] = Bounds(plasma, toClip);
+            _bounds[i] = _plasma.Glows(i) ? Bounds(_plasma.Plasmas[i], toClip) : default;
 
         }
 
@@ -208,16 +177,15 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
     // Where the box round a plasma falls in the half-size image.
     private VkRect2D Bounds(in GpuPlasma plasma, in float4x4 toClip) {
 
-        var beside = float3.Cross(plasma.Across.XYZ, plasma.Gas.XYZ);
         var low = new float2(1);
         var high = new float2(-1);
 
         for (var i = 0; i < 8; i++) {
 
             var corner = plasma.Center.XYZ
-                + plasma.Gas.XYZ * ((i & 1) == 0 ? -plasma.Extent.X : plasma.Center.W)
+                + plasma.Gas.XYZ * ((i & 1) == 0 ? -plasma.Gas.W : plasma.Center.W)
                 + plasma.Across.XYZ * ((i & 2) == 0 ? -plasma.Across.W : plasma.Across.W)
-                + beside * ((i & 4) == 0 ? -plasma.Extent.Y : plasma.Extent.Y);
+                + plasma.Beside.XYZ * ((i & 4) == 0 ? -plasma.Beside.W : plasma.Beside.W);
 
             var clip = float4.Transform(new float4(corner, 1), toClip);
 
@@ -246,13 +214,9 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
 
     }
 
+    private static bool Shows(in VkRect2D bounds) => bounds.Extent.Width > 0 && bounds.Extent.Height > 0;
+
     public void Record(in FrameContext frame) {
-
-        if (_count == 0) {
-
-            return;
-
-        }
 
         // The marched plasmas already lie over one another, so each pixel is spread once.
         var left = int.MaxValue;
@@ -260,12 +224,18 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
         var right = 0;
         var bottom = 0;
 
-        for (var i = 0; i < _count; i++) {
+        foreach (ref readonly var bounds in _bounds.AsSpan()) {
 
-            left = Math.Min(left, _bounds[i].Offset.X * 2);
-            top = Math.Min(top, _bounds[i].Offset.Y * 2);
-            right = Math.Max(right, (_bounds[i].Offset.X + (int)_bounds[i].Extent.Width) * 2);
-            bottom = Math.Max(bottom, (_bounds[i].Offset.Y + (int)_bounds[i].Extent.Height) * 2);
+            if (!Shows(bounds)) {
+
+                continue;
+
+            }
+
+            left = Math.Min(left, bounds.Offset.X * 2);
+            top = Math.Min(top, bounds.Offset.Y * 2);
+            right = Math.Max(right, (bounds.Offset.X + (int)bounds.Extent.Width) * 2);
+            bottom = Math.Max(bottom, (bounds.Offset.Y + (int)bounds.Extent.Height) * 2);
 
         }
 
@@ -289,7 +259,7 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
 
     private unsafe void RecordMarch(in FrameContext frame) {
 
-        if (_count == 0) {
+        if (!_plasma.Any) {
 
             return;
 
@@ -311,16 +281,16 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
         cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = _halfExtent.Width, Height = _halfExtent.Height, MinDepth = 0, MaxDepth = 1 }]);
         Bind(frame, _march);
 
-        for (var i = 0; i < _count; i++) {
+        for (var i = 0; i < PlasmaSystem.MaxPlasmas; i++) {
 
-            if (_bounds[i].Extent.Width <= 0 || _bounds[i].Extent.Height <= 0) {
+            if (!Shows(_bounds[i])) {
 
                 continue;
 
             }
 
             cmd.SetScissor(0, [_bounds[i]]);
-            cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new int4(i, _plasma.StepCount, 0, 0));
+            cmd.PushConstants(_layout, VkShaderStageFlags.FragmentBit, ByteSize.Zero, new int4(i, _steps, 0, 0));
             cmd.Draw(3, 1, 0, 0);
 
         }
@@ -395,7 +365,7 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
 
         foreach (var set in _sets) {
 
-            Descriptors.WriteImage(_device, set, 0, _target.DepthView, _sampler, VkImageLayout.DepthStencilReadOnlyOptimal);
+            Descriptors.WriteImage(_device, set, 1, _target.DepthView, _sampler, VkImageLayout.DepthStencilReadOnlyOptimal);
             Descriptors.WriteImage(_device, set, 2, _halfView.VkImageView, _sampler);
 
         }
@@ -409,14 +379,6 @@ public sealed class PlasmaRenderer : IRenderPass, IFrameUploader, IResizeListene
         DestroyHalf();
         _device.DestroyRenderPass(_halfPass, null);
         _device.DestroyPipelineLayout(_layout, null);
-
-        for (var i = 0; i < Renderer.FramesInFlight; i++) {
-
-            _mapped[i].Dispose();
-            _buffers[i].Dispose();
-
-        }
-
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);
         _device.DestroySampler(_sampler, null);

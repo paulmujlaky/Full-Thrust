@@ -1,0 +1,86 @@
+#version 450
+
+#include "plasma_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 1) uniform sampler2DArray gathered;
+// What each texel of the body sends out for wind_shock.comp to join: depth and size of its shock, then of the skirt of its hottest gas.
+layout(set = 1, binding = 3, rgba32f) uniform writeonly image2DArray seeds;
+// And what it adds to the means of the body's size and of the depth where the gas leaves its edges, each before its weight.
+layout(set = 1, binding = 4, rgba32f) uniform writeonly image2DArray sums;
+
+const int Reach = 48;
+
+const vec2 Ways[4] = vec2[4](vec2(1.0, 0.0), vec2(0.70711, 0.70711), vec2(0.0, 1.0), vec2(-0.70711, 0.70711));
+
+// Share of its size a shock stands off the body, and its radius of curvature: near those of a cylinder across the flow.
+const float StandOff = 0.17;
+const float Bluntness = 1.25;
+
+// The same for the skirt, which hangs from the edges.
+const float Skirt = 0.16;
+
+vec3 Surface(ivec2 texel, int layer) {
+
+    vec3 seen = texelFetch(gathered, ivec3(clamp(texel, ivec2(0), textureSize(gathered, 0).xy - 1), layer), 0).xyz;
+
+    return vec3(seen.x, seen.yz / max(seen.x, 1e-4));
+
+}
+
+// Size is the radius of the ball that would fit the body here: how far it runs on both sides before it ends or turns away from the air. Taking the mean over all ways of one over its square gives the same whichever way the body lies.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    int layer = pc.params.x;
+    Plasma plasma = plasmas[layer];
+    vec3 here = Surface(texel, layer);
+
+    if (here.x < 0.02) {
+
+        imageStore(seeds, ivec3(texel, layer), vec4(NoBody, 1.0, NoBody, 1.0));
+        imageStore(sums, ivec3(texel, layer), vec4(0.0));
+
+        return;
+
+    }
+
+    float metres = 2.0 * plasma.across.w / float(textureSize(gathered, 0).x);
+    float sum = 0.0;
+
+    for (int w = 0; w < 4; w++) {
+
+        float open = 1.0;
+        float run = 0.5;
+
+        for (int s = 1; s <= Reach && open > 0.02; s++) {
+
+            ivec2 step2 = ivec2(round(Ways[w] * float(s)));
+            vec3 ahead = Surface(texel + step2, layer);
+            vec3 astern = Surface(texel - step2, layer);
+            float cover = smoothstep(0.0, 1.0, ahead.x) * smoothstep(0.0, 1.0, astern.x);
+            float falls = (0.5 * (ahead.y + astern.y) - here.y) / (length(vec2(step2)) * metres);
+
+            open = min(open, cover * smoothstep(1.4, 0.8, falls));
+            run += open;
+
+        }
+
+        sum += 1.0 / (run * run);
+
+    }
+
+    float size = metres * 2.0 / sqrt(sum);
+
+    // A texel half covered counts for less.
+    float sunk = here.y - log(here.x) * metres;
+
+    // The widest part speaks for the body's size, its rim for where the gas leaves.
+    float wide = here.x * size * size;
+    float rim = here.x / (1.0 + size * size / (9.0 * metres * metres));
+
+    imageStore(seeds, ivec3(texel, layer), vec4(sunk - StandOff * size, Bluntness * size, sunk, Skirt * size));
+    imageStore(sums, ivec3(texel, layer), vec4(wide * size, wide, rim * here.z, rim));
+
+}

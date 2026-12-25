@@ -8,250 +8,308 @@ using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Flight.Entry;
 
-// Mirrors Plasma in Shaders/plasma_common.glsl (std430, 128 bytes). Light is in cd/m2 for each metre looked through.
+// Mirrors Plasma in Shaders/plasma_common.glsl (std430, 128 bytes). Its maps lie across the gas: x along Across, y along Beside, depth along Gas.
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPlasma {
 
-    // xyz render-local middle of the body, w how far downstream of it the wake shows.
+    // xyz render-local middle of the maps, w metres downstream of it the wake shows.
     public float4 Center;
 
-    // xyz the way the gas runs, w how thick the hot layer stands, 1 at the height of an entry.
+    // xyz the way the gas runs, w half the depth of the maps in metres.
     public float4 Gas;
 
-    // xyz the way across the gas the body is longest, w half of all there is to see that way.
+    // xyz the way across the gas the body is longest and w half the maps' width, then the third way and half their height.
     public float4 Across;
+    public float4 Beside;
 
-    // x reach upstream of the middle, y half of all there is to see the third way, z metres the gas has run.
-    public float4 Extent;
+    // rgb cd/m2 of fresh gas seen through the layer, w how far thin air softens the shock, 0 to 1.
+    public float4 Hot;
 
-    // rgb just behind the shock, over the skin, and in the wake.
-    public float4 Shock;
-    public float4 Layer;
-    public float4 Wake;
+    // rgb of gas that has cooled, w metres the gas has run.
+    public float4 Cool;
 
-    // First and count of its hulls, then of its strips.
-    public int4 Runs;
-
-}
-
-// A body seen from upstream as a rounded bar: xyz render-local ends and w its radius at each. The wake hangs from it.
-[StructLayout(LayoutKind.Sequential)]
-public struct GpuPlasmaStrip {
-
-    public float4 From;
-    public float4 To;
+    // Where last frame's maps hold a point of these: rows of two by two and offset, then w metres deeper it lay and share of the new frame.
+    public float4 Before0;
+    public float4 Before1;
 
 }
 
-// The glowing gas about whatever falls through the air fast enough.
+// The glowing gas about whatever falls through the air fast enough, whatever its shape: the maps of WindMaps hold all the renderer knows of it.
 public sealed class PlasmaSystem {
 
     // Mirrored in Shaders/plasma_common.glsl.
     public const int MaxPlasmas = 4;
-    public const int MaxStrips = 32;
-    public const int MaxHulls = 64;
+
+    public const int MapWidth = 256;
+    public const int MapHeight = 128;
 
     // Tells the plasma's cone of motion from the exhausts of the same vessel.
     private const int MotionSource = 100;
 
-    // Flux on the hull at which it is at its brightest, and the share of that light below which there is nothing to see.
-    private const double FullFlux = 220_000;
-    private const double Faintest = 0.002;
+    // cd/m2 through the layer below which there is nothing to see, even by night.
+    private const double Faintest = 15;
 
-    // Speeds between which the shocked air grows hot enough to shine.
-    private const double DarkSpeed = 1900;
-    private const double BrightSpeed = 5200;
+    // cd/m2 square on to the layer at this speed once the air is thick enough to glow for its whole depth, and how steeply speed brings it up.
+    private const double HotLight = 1.2e4;
+    private const double HotPower = 16;
+    private const double CoolLight = 1.5e2;
+    private const double CoolPower = 7;
+    private const double EntrySpeed = 7400;
 
-    // Air this thin no longer holds a sharp shock, and the layer swells.
-    private const double ThinAir = 1.2e-5;
+    // Density, near 90 km, from which the glow no longer grows in step with the air, and those near 112 and 97 km between which it sets in.
+    private const double FullAir = 3.4e-6;
+    private const double FirstAir = 7e-8;
+    private const double SetAir = 9e-7;
 
-    // Densities, near 95 and 68 km, between which its colour turns.
-    private const double VioletAir = 1.2e-6;
-    private const double OrangeAir = 1e-4;
+    private const double IonAir = 4e-5;
 
-    // cd/m2 per metre at the height of an entry.
-    private const float ShockLight = 4e3f;
-    private const float LayerLight = 5e3f;
-    private const float WakeLight = 1.5e3f;
+    // Density, near 83 km, at which the shock is as soft as it is sharp.
+    private const double SoftAir = 1.1e-5;
+
+    // Share of the body's half width the maps reach past it, and metres on top.
+    private const float Margin = 1.0f;
+    private const float Rim = 1.5f;
+
+    // Half widths of the body the wake shows for.
+    private const float WakeLength = 11;
+
+    // Seconds the maps take to follow a change.
+    private const double Settling = 0.12;
+
+    // How quickly the maps turn to follow a body's longest side.
+    private const double Turning = 3;
 
     // Candela of the lights that stand in for the glow before and behind the body, and how far off they hang.
     private const float FrontLight = 2.6e6f;
-    private const float BackLight = 6e5f;
+    private const float BackLight = 6e4f;
     private const float LightGap = 9;
-
-    // Metres of wake to a metre across the body.
-    private const float WakeLength = 26;
 
     // Metres a second the patterns in the gas run past: far slower than the gas, or no two frames would share any.
     private const double Rush = 260;
 
-    private static readonly float3 Violet = Even(0.68f, 0.45f, 1.0f);
-    private static readonly float3 Blush = Even(1.0f, 0.60f, 0.66f);
-    private static readonly float3 Pink = Even(1.0f, 0.52f, 0.72f);
-    private static readonly float3 Amber = Even(1.0f, 0.57f, 0.31f);
-    private static readonly float3 Rose = Even(0.95f, 0.45f, 0.73f);
-    private static readonly float3 Ember = Even(1.0f, 0.46f, 0.28f);
+    // The gas's colours at a luminance of 1.
+    private static readonly float3 Coral = Even(1.0f, 0.13f, 0.04f);
+    private static readonly float3 Violet = Even(0.6f, 0.2f, 1.2f);
+    private static readonly float3 Crimson = Even(1.0f, 0.08f, 0.02f);
+    private static readonly float3 Amber = Even(1.0f, 0.42f, 0.08f);
 
-    private readonly FlightSimulation _simulation;
-    private readonly FloatingOrigin _origin;
-    private readonly ExhaustSystem _exhaust;
-    private readonly PointLights _lights;
+    // What is kept from frame to frame of the maps about one vessel.
+    private sealed class Slot {
 
-    private readonly GpuPlasma[] _plasmas = new GpuPlasma[MaxPlasmas];
-    private readonly GpuPlasmaStrip[] _strips = new GpuPlasmaStrip[MaxStrips];
-    private readonly GpuHullSdf[] _hulls = new GpuHullSdf[MaxHulls];
+        public int Vessel = -1;
+        public bool Lit;
+        public bool Fresh;
 
-    private int _strips0;
-    private int _hulls0;
-    private double _run;
+        // In the vessel's own axes.
+        public double3 Along;
 
-    public PlasmaSystem(FlightSimulation simulation, FloatingOrigin origin, ExhaustSystem exhaust, PointLights lights) {
+        // From the vessel's origin, in world axes.
+        public float3 Center;
 
-        _simulation = simulation;
-        _origin = origin;
-        _exhaust = exhaust;
-        _lights = lights;
+        public float3 Gas;
+        public float3 Across;
+        public float3 Beside;
+        public float2 Half;
 
     }
 
-    public int StepCount { get; set; } = 30;
+    private readonly FlightSimulation _simulation;
+    private readonly FloatingOrigin _origin;
+    private readonly FlightController _flight;
+    private readonly ModelLibrary _models;
+    private readonly PointLights _lights;
+    private readonly GasMotions _motions;
 
-    public int Count { get; private set; }
+    private readonly GpuPlasma[] _plasmas = new GpuPlasma[MaxPlasmas];
+    private readonly float4x4[] _views = new float4x4[MaxPlasmas * 2];
+    private readonly Slot[] _slots = [.. Enumerable.Range(0, MaxPlasmas).Select(_ => new Slot())];
+    private readonly List<float3> _corners = [];
 
-    public ReadOnlySpan<GpuPlasma> Plasmas => _plasmas.AsSpan(0, Count);
+    private double _run;
+    private int _frame;
 
-    public ReadOnlySpan<GpuPlasmaStrip> Strips => _strips.AsSpan(0, _strips0);
+    public PlasmaSystem(FlightSimulation simulation, FloatingOrigin origin, FlightController flight, ModelLibrary models, PointLights lights, GasMotions motions) {
 
-    public ReadOnlySpan<GpuHullSdf> Hulls => _hulls.AsSpan(0, _hulls0);
+        _simulation = simulation;
+        _origin = origin;
+        _flight = flight;
+        _models = models;
+        _lights = lights;
+        _motions = motions;
 
-    // After the exhaust's update, which poses the hulls.
+    }
+
+    public bool Any { get; private set; }
+
+    public ReadOnlySpan<GpuPlasma> Plasmas => _plasmas;
+
+    public bool Glows(int slot) => _slots[slot].Lit;
+
+    // Projections of the body as the oncoming air sees it and as it looks from behind, in pairs.
+    public ReadOnlySpan<float4x4> Views => _views;
+
+    // Metres across a texel of a slot's maps.
+    public float Texel(int slot) => 2 * _plasmas[slot].Across.W / MapWidth;
+
     public void Update(double deltaTime) {
 
-        Count = 0;
-        _strips0 = 0;
-        _hulls0 = 0;
         _run = (_run + Rush * deltaTime) % 1e5;
+        _frame++;
+        Any = false;
+
+        foreach (var slot in _slots) {
+
+            slot.Lit = false;
+
+        }
 
         foreach (var vessel in _simulation.Vessels) {
 
-            var share = Brightness(vessel);
+            var (hot, cool) = Glow(vessel.Environment.Air.Density, vessel.Environment.AirSpeed);
 
-            if (share > Faintest && Count < MaxPlasmas) {
+            if (hot + cool > Faintest && Find(vessel.Id) is var index and >= 0) {
 
-                Shroud(vessel, (float)share);
+                Shroud(vessel, index, (float)hot, (float)cool, deltaTime);
+                Any = true;
 
             }
 
         }
 
-    }
+        foreach (var slot in _slots) {
 
-    // Share of the light at the height of an entry.
-    public static double Brightness(Vessel vessel) {
+            slot.Vessel = slot.Lit ? slot.Vessel : -1;
 
-        var fast = Math.Clamp((vessel.Environment.AirSpeed - DarkSpeed) / (BrightSpeed - DarkSpeed), 0, 1);
-
-        return Math.Pow(vessel.HeatFlux / FullFlux, 1.7) * fast * fast * (3 - 2 * fast);
+        }
 
     }
 
-    private void Shroud(Vessel vessel, float share) {
+    // cd/m2 through the layer at its thickest, from gas fresh through the shock and from gas that has cooled.
+    public static (double Hot, double Cool) Glow(double density, double speed) {
 
-        var strips = _strips0;
-        var hulls = _hulls0;
-        var gas = -vessel.Environment.AirVelocity / vessel.Environment.AirSpeed;
+        if (density < FirstAir) {
 
-        AddHulls(vessel);
-        AddStrips(vessel);
+            return (0, 0);
 
-        if (_strips0 == strips) {
+        }
+
+        var air = density / FullAir;
+        var depth = air / Math.Pow(1 + air, 0.9) * Smooth(Math.Log(density / FirstAir) / Math.Log(SetAir / FirstAir));
+        var fast = speed / EntrySpeed;
+
+        return (HotLight * depth * Math.Pow(fast, HotPower), CoolLight * depth * Math.Pow(fast, CoolPower));
+
+    }
+
+    // Of air fresh through the shock: nitrogen's red bands give way to its ions' violet as the air thickens, all the way by 75 km.
+    private static float3 Nitrogen(double density) => float3.Lerp(Coral, Violet, (float)Math.Min(density / IonAir, 1));
+
+    // Of gas that has cooled: crimson high up, tan where the air is thick enough to stay hot and dusty with soot.
+    private static float3 Cooled(double density) => float3.Lerp(Crimson, Amber, (float)Smooth(Math.Log(density / 2e-5) / Math.Log(12)));
+
+    private int Find(int vessel) {
+
+        var free = -1;
+
+        for (var i = 0; i < MaxPlasmas; i++) {
+
+            if (_slots[i].Vessel == vessel) {
+
+                return i;
+
+            }
+
+            free = free < 0 && _slots[i].Vessel < 0 ? i : free;
+
+        }
+
+        if (free >= 0) {
+
+            _slots[free].Vessel = vessel;
+            _slots[free].Fresh = true;
+
+        }
+
+        return free;
+
+    }
+
+    private void Shroud(Vessel vessel, int index, float hot, float cool, double deltaTime) {
+
+        var slot = _slots[index];
+        var gas = SpaceMath.ToFloat(-vessel.Environment.AirVelocity / vessel.Environment.AirSpeed);
+
+        Measure(vessel);
+
+        if (_corners.Count == 0) {
 
             return;
 
         }
 
-        // Violet where the air is thin, then orange once it is thick enough to glow as one hot body.
-        var ripe = Smooth((float)(Math.Log(Math.Max(vessel.Environment.Air.Density, 1e-9) / VioletAir) / Math.Log(OrangeAir / VioletAir)));
-        var rarefied = (float)Math.Sqrt(ThinAir / Math.Max(vessel.Environment.Air.Density, 1e-9));
-        var thickness = 1 + 1.6f * MathF.Min(rarefied, 2);
-        var middle = Middle(strips, out var long3);
-        var away = SpaceMath.ToFloat(gas);
-        var across = long3 - away * float3.Dot(long3, away);
+        slot.Lit = true;
 
-        across = float3.Normalize(across.LengthSquared() > 1e-4f ? across : float3.Cross(away, MathF.Abs(away.Y) < 0.9f ? float3.UnitY : float3.UnitX));
+        var across = Lengthwise(vessel, slot, gas, deltaTime);
+        var beside = float3.Cross(gas, across);
+        var low = new float3(float.MaxValue);
+        var high = new float3(float.MinValue);
 
-        var beside = float3.Cross(across, away);
-        var reach = float3.Zero;
-        var girth = 0.0f;
+        foreach (var corner in _corners) {
 
-        for (var i = strips; i < _strips0; i++) {
+            var place = new float3(float3.Dot(corner, across), float3.Dot(corner, beside), float3.Dot(corner, gas));
 
-            foreach (var end in (ReadOnlySpan<float4>)[_strips[i].From, _strips[i].To]) {
-
-                var offset = end.XYZ - middle;
-
-                reach = float3.Max(reach, new float3(-float3.Dot(offset, away), MathF.Abs(float3.Dot(offset, across)), MathF.Abs(float3.Dot(offset, beside))) + new float3(end.W));
-                girth = MathF.Max(girth, end.W);
-
-            }
+            low = float3.Min(low, place);
+            high = float3.Max(high, place);
 
         }
 
-        var margin = 1.2f + girth * 0.55f * thickness;
-        var wake = WakeLength * girth * (0.35f + 0.65f * Smooth(share / 0.5f));
+        var middle = (low + high) * 0.5f;
+        var reach = (high - low) * 0.5f;
+        var girth = MathF.Min(reach.X, reach.Y);
+        var margin = girth * Margin + Rim;
+        var texel = MathF.Max((reach.X + margin) * 2 / MapWidth, (reach.Y + margin) * 2 / MapHeight);
+        var half = new float2(texel * MapWidth, texel * MapHeight) * 0.5f;
+        var depth = reach.Z + Rim;
+        var center = across * middle.X + beside * middle.Y + gas * middle.Z;
+        var density = vessel.Environment.Air.Density;
+        var local = _origin.ToLocal(vessel.Position) + center;
+        var fresh = Nitrogen(density) * hot;
+        var cooled = Cooled(density) * cool;
 
-        _plasmas[Count++] = new GpuPlasma {
+        _plasmas[index] = new GpuPlasma {
 
-            Center = new float4(middle, wake),
-            Gas = new float4(away, thickness),
-            Across = new float4(across, reach.Y + margin),
-            Extent = new float4(reach.X + margin, reach.Z + margin, (float)_run, 0),
-            Shock = new float4(float3.Lerp(Violet, Blush, ripe * 0.8f) * (ShockLight * share), 0),
-            Layer = new float4(float3.Lerp(Pink, Amber, ripe) * (LayerLight * share), 0),
-            Wake = new float4(float3.Lerp(Rose, Ember, ripe) * (WakeLight * share), 0),
-            Runs = new int4(hulls, _hulls0 - hulls, strips, _strips0 - strips),
+            Center = new float4(local, reach.Z + girth * WakeLength),
+            Gas = new float4(gas, depth),
+            Across = new float4(across, half.X),
+            Beside = new float4(beside, half.Y),
+            Hot = new float4(fresh, (float)(1 / (1 + density / SoftAir))),
+            Cool = new float4(cooled, (float)_run),
 
         };
 
-        _exhaust.Motions.Track(vessel.Id, MotionSource, middle - away * reach.X, away, reach.Y + margin, 0.03f, reach.X + wake);
+        Remember(slot, index, center, gas, across, beside, half, deltaTime);
+        Look(index, local, gas, across, beside, half, depth);
 
-        var glow = float3.Lerp(Pink, Amber, ripe) * share;
+        var front = local - gas * reach.Z;
+
+        _motions.Track(vessel.Id, MotionSource, front, gas, reach.X + margin, 0.03f, _plasmas[index].Center.W + reach.Z);
 
         // Larger than the gap to the skin, so the glow lies evenly over it.
-        _lights.Add(middle - away * (girth + LightGap), 12, glow * FrontLight, shadowless: true);
-        _lights.Add(middle + away * (girth + LightGap * 1.4f), 12, float3.Lerp(Rose, Ember, ripe) * (share * BackLight), shadowless: true);
+        _lights.Add(front - gas * LightGap, 12, (fresh + cooled) * (FrontLight / (float)HotLight), shadowless: true);
+        _lights.Add(local + gas * (reach.Z + LightGap * 1.4f), 12, (fresh + cooled) * (BackLight / (float)HotLight), shadowless: true);
 
     }
 
-    private void AddHulls(Vessel vessel) {
+    // Corners of the boxes round everything the vessel is drawn from, from its origin in world axes.
+    private void Measure(Vessel vessel) {
 
-        var (first, count) = _exhaust.HullsOf(vessel);
-
-        count = Math.Min(count, MaxHulls - _hulls0);
-        _exhaust.Hulls.Slice(first, count).CopyTo(_hulls.AsSpan(_hulls0));
-        _hulls0 += count;
-
-    }
-
-    private void AddStrips(Vessel vessel) {
+        _corners.Clear();
 
         for (var s = 0; s < vessel.Stages.Length; s++) {
 
-            if (!vessel.Stages[s]) {
+            if (vessel.Stages[s]) {
 
-                continue;
-
-            }
-
-            var stage = vessel.Vehicle.Stages[s];
-            var radius = stage.Radius;
-            var shoulder = stage.Top - stage.Data.NoseLength * 0.9;
-
-            AddStrip(vessel, new double3(0, stage.Base + radius * 0.5, 0), new double3(0, shoulder, 0), radius, radius);
-
-            if (stage.Data.NoseLength > 0) {
-
-                AddStrip(vessel, new double3(0, shoulder, 0), new double3(0, stage.Top - radius * 0.4, 0), radius, radius * 0.35);
+                Enclose(vessel, _flight.StageModel(vessel.Vehicle, s), new double3(0, vessel.Vehicle.Stages[s].Base, 0), doubleQuat.Identity);
 
             }
 
@@ -259,67 +317,142 @@ public sealed class PlasmaSystem {
 
         for (var p = 0; p < vessel.Parts.Length; p++) {
 
-            if (!vessel.Parts[p] || vessel.Vehicle.Parts[p].Data.Surface is not { } surface) {
+            if (vessel.Parts[p]) {
 
-                continue;
+                Enclose(vessel, _flight.PartModel(vessel.Vehicle, p), vessel.PartPoses[p].Position, vessel.PartPoses[p].Rotation);
 
             }
-
-            var pose = vessel.PartPoses[p];
-            var middle = pose.Position + pose.Rotation * VehicleDefinition.Vector(surface.Center, "center");
-            var hinge = vessel.Vehicle.Parts[p].Steer is { } motion ? pose.Rotation * double3.Normalize(VehicleDefinition.Vector(motion.Axis, "axis")) : pose.Rotation * double3.UnitY;
-            var width = Math.Sqrt(surface.Area) * 0.32;
-
-            AddStrip(vessel, middle - hinge * (surface.Area / (width * 4) - width), middle + hinge * (surface.Area / (width * 4) - width), width, width);
 
         }
 
     }
 
-    private void AddStrip(Vessel vessel, double3 from, double3 to, double near, double far) {
+    private void Enclose(Vessel vessel, int model, double3 position, doubleQuat rotation) {
 
-        if (_strips0 == MaxStrips) {
+        if (!_models.TryGetBounds(model, out var min, out var max)) {
 
             return;
 
         }
 
-        _strips[_strips0++] = new GpuPlasmaStrip {
+        for (var i = 0; i < 8; i++) {
 
-            From = new float4(_origin.ToLocal(vessel.Position + vessel.Rotation * from), (float)near),
-            To = new float4(_origin.ToLocal(vessel.Position + vessel.Rotation * to), (float)far),
+            var corner = new double3((i & 1) == 0 ? min.X : max.X, (i & 2) == 0 ? min.Y : max.Y, (i & 4) == 0 ? min.Z : max.Z);
 
-        };
-
-    }
-
-    // The middle of the vessel's strips and the way they run on the whole.
-    private float3 Middle(int first, out float3 along) {
-
-        var low = _strips[first].From.XYZ;
-        var high = _strips[first].To.XYZ;
-
-        along = high - low;
-
-        for (var i = first + 1; i < _strips0; i++) {
-
-            var to = _strips[i].To.XYZ;
-
-            if (float3.Dot(to - high, along) > 0) {
-
-                high = to;
-
-            }
+            _corners.Add(SpaceMath.ToFloat(vessel.Rotation * (position + rotation * corner)));
 
         }
 
-        along = high - low;
+    }
 
-        return (low + high) * 0.5f;
+    // The way across the gas the body is longest. Seen end on it has none, and the maps then turn with the body.
+    private float3 Lengthwise(Vessel vessel, Slot slot, float3 gas, double deltaTime) {
+
+        var kept = slot.Fresh ? float3.UnitY : SpaceMath.ToFloat(vessel.Rotation * slot.Along);
+
+        kept -= gas * float3.Dot(kept, gas);
+        kept = float3.Normalize(kept.LengthSquared() > 1e-4f ? kept : float3.Cross(gas, MathF.Abs(gas.Y) < 0.9f ? float3.UnitY : float3.UnitX));
+
+        var side = float3.Cross(gas, kept);
+        var mean = float2.Zero;
+
+        foreach (var corner in _corners) {
+
+            mean += new float2(float3.Dot(corner, kept), float3.Dot(corner, side)) / _corners.Count;
+
+        }
+
+        var even = 0.0f;
+        var skew = 0.0f;
+        var all = 0.0f;
+
+        foreach (var corner in _corners) {
+
+            var x = float3.Dot(corner, kept) - mean.X;
+            var y = float3.Dot(corner, side) - mean.Y;
+
+            even += x * x - y * y;
+            skew += 2 * x * y;
+            all += x * x + y * y;
+
+        }
+
+        var longer = MathF.Sqrt(even * even + skew * skew) / MathF.Max(all, 1e-6f);
+        var pull = slot.Fresh ? 1 : 1 - Math.Exp(-deltaTime * Turning * longer * longer);
+        var turn = 0.5f * MathF.Atan2(skew, even) * (float)pull;
+        var across = kept * MathF.Cos(turn) + side * MathF.Sin(turn);
+
+        slot.Along = doubleQuat.Conjugate(vessel.Rotation) * SpaceMath.ToDouble(across);
+
+        return across;
 
     }
 
-    private static float Smooth(float x) {
+    private void Remember(Slot slot, int index, float3 center, float3 gas, float3 across, float3 beside, float2 half, double deltaTime) {
+
+        ref var plasma = ref _plasmas[index];
+
+        if (slot.Fresh) {
+
+            (slot.Center, slot.Gas, slot.Across, slot.Beside, slot.Half) = (center, gas, across, beside, half);
+
+        }
+
+        var offset = center - slot.Center;
+        var share = slot.Fresh ? 1 : (float)(1 - Math.Exp(-deltaTime / Settling));
+
+        plasma.Before0 = new float4(float3.Dot(across, slot.Across) * half.X, float3.Dot(beside, slot.Across) * half.Y, float3.Dot(offset, slot.Across), 0) / slot.Half.X;
+        plasma.Before1 = new float4(float3.Dot(across, slot.Beside) * half.X, float3.Dot(beside, slot.Beside) * half.Y, float3.Dot(offset, slot.Beside), 0) / slot.Half.Y;
+        plasma.Before0.W = -float3.Dot(offset, gas);
+        plasma.Before1.W = share;
+
+        (slot.Center, slot.Gas, slot.Across, slot.Beside, slot.Half) = (center, gas, across, beside, half);
+        slot.Fresh = false;
+
+    }
+
+    // Reverse-Z both ways: the surface the gas meets first is nearest in one, the one it leaves last in the other.
+    private void Look(int index, float3 local, float3 gas, float3 across, float3 beside, float2 half, float depth) {
+
+        // Shifted by parts of a texel from frame to frame, so that the settled maps are smooth along edges.
+        var shift = new float2(Halton(_frame % 16 + 1, 2) - 0.5f, Halton(_frame % 16 + 1, 3) - 0.5f) * new float2(2.0f / MapWidth, 2.0f / MapHeight);
+        var x = across / half.X;
+        var y = beside / half.Y;
+
+        for (var i = 0; i < 2; i++) {
+
+            var z = gas * ((i == 0 ? -0.5f : 0.5f) / depth);
+
+            float4x4 view;
+
+            view.X = new float4(x.X, y.X, z.X, 0);
+            view.Y = new float4(x.Y, y.Y, z.Y, 0);
+            view.Z = new float4(x.Z, y.Z, z.Z, 0);
+            view.W = new float4(shift.X - float3.Dot(local, x), shift.Y - float3.Dot(local, y), 0.5f - float3.Dot(local, z), 1);
+
+            _views[index * 2 + i] = view;
+
+        }
+
+    }
+
+    private static float Halton(int index, int radix) {
+
+        var share = 1.0f;
+        var sum = 0.0f;
+
+        for (var i = index; i > 0; i /= radix) {
+
+            share /= radix;
+            sum += share * (i % radix);
+
+        }
+
+        return sum;
+
+    }
+
+    private static double Smooth(double x) {
 
         x = Math.Clamp(x, 0, 1);
 

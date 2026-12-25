@@ -1,0 +1,31 @@
+#version 450
+
+#include "plasma_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 1) uniform sampler2DArray windDepth;
+layout(set = 1, binding = 2) uniform sampler2DArray before;
+// x share of the texel the body covers, y and z that share times the depths in metres where the gas meets it and leaves it.
+layout(set = 1, binding = 3, rgba32f) uniform writeonly image2DArray gathered;
+
+// Takes this frame's look at the body into the maps, which follow it in the gas's own axes.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    int layer = pc.params.x;
+    Plasma plasma = plasmas[layer];
+
+    float front = texelFetch(windDepth, ivec3(texel, layer * 2), 0).r;
+    float back = texelFetch(windDepth, ivec3(texel, layer * 2 + 1), 0).r;
+    vec3 now = front > 0.0 && back > 0.0 ? vec3(1.0, (1.0 - 2.0 * front) * plasma.gas.w, (2.0 * back - 1.0) * plasma.gas.w) : vec3(0.0);
+
+    vec2 place = (vec2(texel) + 0.5) / vec2(imageSize(gathered).xy) * 2.0 - 1.0;
+    vec2 was = vec2(dot(plasma.before0.xy, place) + plasma.before0.z, dot(plasma.before1.xy, place) + plasma.before1.z);
+    vec3 past = any(greaterThan(abs(was), vec2(1.0))) ? vec3(0.0) : textureLod(before, vec3(was * 0.5 + 0.5, layer), 0.0).xyz;
+
+    past.yz += past.x * plasma.before0.w;
+
+    imageStore(gathered, ivec3(texel, layer), vec4(mix(past, now, plasma.before1.w), 0.0));
+
+}

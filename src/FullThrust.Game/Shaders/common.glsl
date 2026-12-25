@@ -18,8 +18,8 @@ layout(set = 0, binding = 0) uniform Frame {
 
     vec4 exposure;
 
-    // The sun's cascades, the planet-scale horizon map, then six cube faces for each point light.
-    mat4 shadowViewProjection[53];
+    // The sun's cascades, the planet-scale horizon map, six cube faces for each point light, then two views for each vessel in glowing air.
+    mat4 shadowViewProjection[61];
     vec4 shadowSplits;
     vec4 shadowTexel;
 
