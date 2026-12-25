@@ -97,7 +97,7 @@ public static class FlightDynamics {
 
             // Below a sliver of throttle the engine stays shut down regardless of stage arming; above it, it cannot run under its floor.
             var throttle = vessel.Controls.Throttle < 0.005 ? 0 : Math.Max(vessel.Controls.Throttle, engine.Data.MinThrottle);
-            var wanted = vessel.StageLit[slot.Stage] && vessel.EngineOn[e] && !state.Failed && !state.Starved && throttle > 0;
+            var wanted = vessel.StageLit[slot.Stage] && vessel.EngineOn[e] && !state.Failed && !state.Starved && throttle > 0 && (vessel.Settle <= 0 || state.Phase != EnginePhase.Off);
 
             if (wanted && state.Level <= 0 && !Fed(vessel, slot.Stage, engine.Data)) {
 

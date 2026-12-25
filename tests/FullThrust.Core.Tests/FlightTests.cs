@@ -421,7 +421,7 @@ public class FlightTests {
         ship.Tanks[Array.FindIndex(ship.Vehicle.Tanks, t => t.Stage == 1 && t.Propellant == "CH4")] = 30_000;
         ship.Controls.Throttle = 1;
         simulation.SetLit(ship, 1, true);
-        Fly(simulation, 4);
+        Fly(simulation, Thrusters.SettleSeconds + 4);
 
         Assert.True(ExhaustColumn.TryFrom(ship, 1, out var column));
 

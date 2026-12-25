@@ -145,6 +145,40 @@ public sealed class GasTests {
     }
 
     [Fact]
+    public void ARelightInFreeFallWaitsOnceForThePropellant() {
+
+        var (simulation, ship) = Drifting(true);
+        var lit = double.NaN;
+        var asked = simulation.Time;
+
+        ship.AskEngines(1, 1);
+        ship.Controls.Throttle = 0.4;
+        simulation.SetLit(ship, 1, true);
+
+        Fly(simulation, 8, () => lit = double.IsNaN(lit) && ship.EnginesRunning(1) > 0 ? simulation.Time - asked : lit);
+
+        Assert.InRange(lit, Thrusters.SettleSeconds, Thrusters.SettleSeconds + 2);
+
+        ship.Controls.Throttle = 0;
+        Fly(simulation, 3);
+        simulation.SetLit(ship, 1, true);
+
+        Assert.Equal(0, ship.Settle);
+
+        // A stage shut down is relit like the first time.
+        simulation.SetLit(ship, 1, false);
+        simulation.SetLit(ship, 1, true);
+
+        Assert.Equal(Thrusters.SettleSeconds, ship.Settle);
+
+        ship.Controls.Rcs = false;
+        Fly(simulation, Thrusters.SettleSeconds + 1);
+
+        Assert.Equal(0, ship.Settle);
+
+    }
+
+    [Fact]
     public void VentsPushAndTurnNothing() {
 
         var vehicle = MissionTests.Vehicle();

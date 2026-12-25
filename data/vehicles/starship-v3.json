@@ -282,7 +282,7 @@
     {
       // Bank and angle are those of the entry it aims for.
       "id": "deorbit", "name": "Deorbit", "program": "deorbit", "next": "entry", "engines": [1],
-      "turnRate": 3, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
+      "turnRate": 3, "lead": 5, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
     },
     {
       "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 4,

@@ -73,7 +73,7 @@ public static class Thrusters {
 
         var ports = vessel.Vehicle.Ports;
         var ready = Ready(vessel);
-        var settling = ready && Settling(vessel, deltaTime);
+        var settling = Settling(vessel, deltaTime) && ready;
         var target = ready ? Wake(vessel, wanted, authority) : double3.Zero;
 
         Span<double> duty = stackalloc double[ports.Length];
@@ -121,6 +121,7 @@ public static class Thrusters {
         vessel.RcsForce = double3.Zero;
         vessel.RcsTorque = double3.Zero;
         vessel.RcsAxes = 0;
+        vessel.Settle = 0;
 
         for (var p = 0; p < vessel.Valves.Length; p++) {
 

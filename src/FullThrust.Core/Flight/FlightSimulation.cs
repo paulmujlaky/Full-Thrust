@@ -1016,6 +1016,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
+        var relit = lit && !vessel.StageLit[stage];
+
         vessel.StageLit[stage] = lit;
 
         if (!lit) {
@@ -1024,7 +1026,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
-        if (vessel.Situation == VesselSituation.Flying && vessel.Thrust <= 0 && vessel.Load < Thrusters.FreeFall) {
+        // Afloat in its tanks, the propellant is first pushed down to the engines, which wait for it.
+        if (relit && vessel.Controls.Rcs && vessel.Situation == VesselSituation.Flying && vessel.Thrust <= 0 && vessel.Load < Thrusters.FreeFall) {
 
             vessel.Settle = Math.Max(vessel.Settle, Thrusters.SettleSeconds);
 
