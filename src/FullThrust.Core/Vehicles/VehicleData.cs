@@ -356,6 +356,8 @@ public sealed class StageData {
 
     public LimitData Limits { get; set; } = new();
 
+    public ThermalData Thermal { get; set; } = new();
+
     public OnboardCameraData? Camera { get; set; }
 
 }

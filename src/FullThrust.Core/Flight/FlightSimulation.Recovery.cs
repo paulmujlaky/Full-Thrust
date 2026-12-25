@@ -57,6 +57,10 @@ public sealed partial class FlightSimulation {
 
                 Meet(vessel, time);
 
+            } else if (vessel.IsDebris && Heating.Failure(vessel) is { } burned) {
+
+                Lose(vessel, burned, time);
+
             } else if (vessel.Fate == VesselFate.Splashed) {
 
                 Float(vessel, time);
@@ -76,7 +80,7 @@ public sealed partial class FlightSimulation {
     // What the vessel met in the step just taken: the arms, the tower, the ground or the sea.
     private void Meet(Vessel vessel, double time) {
 
-        if (vessel.Flown && FlightDynamics.UpdateStress(vessel, time - Time) is { } broken) {
+        if (vessel.Flown && FlightDynamics.Stress(vessel) is { } broken) {
 
             Lose(vessel, broken, time);
 
@@ -284,7 +288,7 @@ public sealed partial class FlightSimulation {
         }
 
         // A fireball's width grows with the cube root of what burns.
-        _bursts.Add(new Burst(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time), vessel.Environment.AirVelocity, 12 + 2.2 * Math.Cbrt(fuel), time));
+        _bursts.Add(new Burst(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time), vessel.Environment.AirVelocity, (vessel.IsDebris ? 2 : 12) + 2.2 * Math.Cbrt(fuel), time));
         vessel.Fate = VesselFate.Lost;
         Record(vessel, VesselFate.Lost, reason, time);
         Remove(vessel);

@@ -278,6 +278,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         foreach (var vessel in _vessels) {
 
             FlightDynamics.UpdateSkin(vessel, deltaTime);
+            Heating.Update(vessel, deltaTime);
 
             if (vessel.Situation == VesselSituation.Flying && vessel.Body >= 0) {
 
@@ -796,6 +797,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             Vent(vessel, time - Time);
             vessel.UpdateMass();
             FlightDynamics.UpdateSkin(vessel, time - Time);
+            Heating.Update(vessel, time - Time);
 
             if (vessel.Situation == VesselSituation.Held || !vessel.RailsOrbit) {
 
@@ -1072,6 +1074,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             lower.EngineCount[s] = vessel.EngineCount[s];
             lower.ReserveOpen[s] = vessel.ReserveOpen[s];
             lower.Wash[s] = vessel.Wash[s];
+            lower.StageHeat[s] = vessel.StageHeat[s];
             vessel.Stages[s] = false;
             vessel.StageLit[s] = false;
 
@@ -1083,6 +1086,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 lower.Parts[p] = true;
                 lower.Steer[p] = vessel.Steer[p];
+                lower.PartHeat[p] = vessel.PartHeat[p];
                 vessel.Parts[p] = false;
 
             }
@@ -1153,6 +1157,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             debris.Controls.Sas = false;
             debris.Parts[p] = true;
+            debris.PartHeat[p] = vessel.PartHeat[p];
             vessel.Parts[p] = false;
 
             var azimuth = vehicle.Parts[p].Azimuth;

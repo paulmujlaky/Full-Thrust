@@ -83,7 +83,14 @@
       "catch": { "height": 65.1, "setDown": true },
       // Under a grid fin looking down the hull, and beside a forward flap looking back at the aft one.
       "camera": { "position": [4.3, 61, -3.7], "target": [6.4, 0, -5.4], "up": [0.76, 0, -0.65], "fovDeg": 75 },
-      "limits": { "sideLoad": 60000, "stackSideLoad": 15000, "bareHeat": 250000 },
+      "limits": { "sideLoad": 60000, "stackSideLoad": 15000 },
+      // Shielding round the engines glows on the way down (REP, from flight 5), partly from propellant burning there; figures EST.
+      "thermal": {
+        "skin": { "radius": 4.5, "capacity": 17000, "emissivity": 0.6, "limit": 1250 },
+        "nose": { "radius": 4.5, "capacity": 17000, "emissivity": 0.6, "limit": 1250 },
+        "engines": { "radius": 0.06, "capacity": 4500, "emissivity": 0.8, "limit": 1750, "burning": 650 },
+        "parts": [ { "id": "gridfin", "edge": { "radius": 0.06, "capacity": 14000, "emissivity": 0.6, "limit": 1350 } } ]
+      },
       "parts": [
         // Three electric grid fins in a T, lowered onto the methane tank (PUB/REP). Stations and size SEP; deflection EST.
         {
@@ -129,7 +136,19 @@
       // The aft flaps have to be below the arms before they close.
       "catch": { "height": 41.5, "closeBelow": 18 },
       "camera": { "position": [-3.7, 38, -4.0], "target": [-1.8, 3, -7], "up": [-0.7, 0, -0.71], "fovDeg": 75 },
-      "limits": { "sideLoad": 60000, "bareHeat": 120000, "shieldAzimuthDeg": 0 },
+      "limits": { "sideLoad": 60000 },
+      // Tiles reach about 1700 K on an entry and stand some more (REP); radii of the edges, steel limits and the time to burn through EST.
+      "thermal": {
+        "shieldAzimuthDeg": 0, "shieldSpanDeg": 100,
+        "tiles": { "radius": 3, "capacity": 4000, "emissivity": 0.85, "limit": 1850, "endurance": 20 },
+        "skin": { "radius": 4.5, "capacity": 17000, "emissivity": 0.6, "limit": 1250 },
+        "nose": { "radius": 2.4, "capacity": 4000, "emissivity": 0.85, "limit": 1850, "endurance": 20 },
+        "engines": { "radius": 1, "capacity": 12000, "emissivity": 0.7, "limit": 1400 },
+        "parts": [
+          { "id": "forward-flap", "edge": { "radius": 1.4, "capacity": 4000, "emissivity": 0.85, "limit": 1900 }, "hinge": { "radius": 0.8, "capacity": 10000, "emissivity": 0.6, "limit": 1250, "endurance": 16 } },
+          { "id": "aft-flap", "edge": { "radius": 1.2, "capacity": 4000, "emissivity": 0.85, "limit": 1900 }, "hinge": { "radius": 0.8, "capacity": 10000, "emissivity": 0.6, "limit": 1250, "endurance": 16 } }
+        ]
+      },
       "parts": [
         // Forward flaps shifted leeward on the nose, aft flaps on the sides (REP); stations, outlines and hinge lines SEP, travel EST.
         // Each model is the moving surface about its hull station; the hinge fairings are part of the ship body.
