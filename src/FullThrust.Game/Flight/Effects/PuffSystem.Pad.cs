@@ -74,8 +74,6 @@ public sealed partial class PuffSystem {
 
     public double BlastOn(LaunchPad pad) => _airs.TryGetValue(pad, out var air) ? air.Blast : 0;
 
-    public double BlastHeight(LaunchPad pad) => _airs.TryGetValue(pad, out var air) ? air.Height : 0;
-
     private LaunchPad? NearestPad(double time, double3 camera) {
 
         LaunchPad? nearest = null;

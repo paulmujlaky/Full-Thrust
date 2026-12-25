@@ -172,6 +172,7 @@ public sealed partial class PuffSystem {
 
             _count = 0;
             _motions.Clear();
+            _airs.Clear();
 
         } else if (deltaTime > 0) {
 
