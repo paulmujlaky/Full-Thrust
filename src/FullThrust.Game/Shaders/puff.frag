@@ -76,7 +76,9 @@ void main() {
         float eaten = ground ? mix(0.46, 0.66, vLook.y) : mix(0.42, 0.75, vLook.y);
         // Folds too small to make out from here average away, or each puff would read as a dot.
         float near = ground ? smoothstep(8.0, 70.0, radius / centerDistance * abs(frame.projection[1][1]) * frame.viewport.y * 0.5) : 1.0;
-        float body = smoothstep(0.0, ground ? mix(0.55, 0.34, near) : 0.6, chord - 0.08 - (1.0 - billow) * eaten);
+        // Mist has no edge at all.
+        float edge = ground ? mix(mix(0.55, 0.34, near), 0.85, smoothstep(0.22, 0.08, vAlbedoOpacity.a)) : 0.6;
+        float body = smoothstep(0.0, edge, chord - 0.08 - (1.0 - billow) * eaten);
 
         crease = mix(ground ? mix(0.86, 0.70, near) : 0.70, 1.08, billow);
         flatten = mix(0.45, 1.0, near);

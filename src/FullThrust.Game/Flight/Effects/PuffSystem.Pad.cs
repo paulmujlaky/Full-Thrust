@@ -13,8 +13,8 @@ public sealed partial class PuffSystem {
     // Beyond this the vapour is too small to see.
     private const double PadSight = 9000;
 
-    private const double TrenchRate = 150;
-    private const double SpillRate = 240;
+    private const double TrenchRate = 125;
+    private const double SpillRate = 170;
     private const double MistRate = 60;
     private const double WispRate = 16;
     private const double LineVentRate = 11;
@@ -34,7 +34,7 @@ public sealed partial class PuffSystem {
     private const float Mist = 0.3f;
 
     // Metres a second a hanging cloud goes on widening.
-    private const double Spread = 0.22;
+    private const double Spread = 0.45;
 
     // Fire dies away with a puff's age, and sooner in steam.
     private const float FireFade = 1.25f;
@@ -190,14 +190,15 @@ public sealed partial class PuffSystem {
             // It leaves in surges, so the bank grows in towers rather than as one cone.
             var gust = 1 + 0.24 * Math.Sin(time * 2.1 + side * 1.9) + 0.16 * Math.Sin(time * 3.7 - side * 0.8);
             var along = Range(trench.Cover, trench.HalfLength * 0.94);
-            var speed = (_random.NextDouble() < 0.35 ? Range(56, 92) : Range(22, 56)) * ((0.35 + 0.65 * air.Blast * Math.Sqrt(through)) * gust);
+            var speed = (24 + 58 * Math.Pow(_random.NextDouble(), 1.6)) * ((0.35 + 0.65 * air.Blast * Math.Sqrt(through)) * gust);
 
             Add(OnPad(pad, new double3(Range(-0.7, 0.7) * trench.HalfWidth, trench.HeightAt(along) + Range(1, 6), side * along), new double3(Range(-0.28, 0.28) * speed, Range(-0.12, 0.10) * speed, side * speed), deltaTime) with {
 
                 Radius = (float)Range(3.0, 5.2),
                 Growth = (float)(Range(10, 19) * (0.5 + 0.5 * air.Blast)),
                 Drag = (float)Range(0.42, 0.80),
-                Weight = (float)Range(-0.30, -0.12),
+                // Heavy with drops at first, so it runs out low before it swells and lifts.
+                Weight = (float)Range(-0.15, 0.07),
                 Life = (float)Range(65, 120),
                 Cooling = 0.10f,
                 Opacity = (float)double.Lerp(0.22, 0.86, steam),
