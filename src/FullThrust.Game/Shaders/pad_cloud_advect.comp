@@ -77,7 +77,8 @@ void Blast(vec3 p, inout vec3 v, inout vec4 s) {
 // Fine water torn off the jets that pad_water.vert draws.
 void Spray(vec3 p, inout vec3 v, inout vec4 s) {
 
-    vec2 flow = PadFlow(0.0);
+    // Exhaust boils most of it away before it can hang about.
+    vec2 flow = PadFlow(0.0) * (1.0 - vec2(1.0, 0.7) * min(pad.step.z, 1.0));
     float along = abs(p.z);
     float side = p.z < 0.0 ? -1.0 : 1.0;
     float surge = 0.75 + 1.1 * textureLod(cloudNoise, vec3(p.x * 0.03, side * 0.3, pad.center.w * 0.35), 0.0).g;
@@ -100,7 +101,8 @@ void Spray(vec3 p, inout vec3 v, inout vec4 s) {
     }
 
     float r = max(length(p.xz), 0.1);
-    float ring = smoothstep(5.0, 8.0, r) * smoothstep(17.0, 12.0, r) * smoothstep(5.0, 2.0, abs(p.y - pad.state.y - 3.0));
+    float fan = smoothstep(cos(PadDeckFan + 0.1), cos(PadDeckFan - 0.2), abs(dot(p.xz / r, PadDeckWay)));
+    float ring = fan * smoothstep(5.0, 8.0, r) * smoothstep(17.0, 12.0, r) * smoothstep(5.0, 2.0, abs(p.y - pad.state.y - 3.0));
 
     if (ring * flow.y > 0.01) {
 
@@ -152,17 +154,25 @@ void main() {
     vec3 stir = textureLod(cloudNoise, p * 0.013 + vec3(0.0, -0.05, 0.03) * pad.center.w, 0.0).gba - 0.47;
     vec3 heave = textureLod(cloudNoise, p * 0.0042 + vec3(0.02, -0.01, 0.0) * pad.center.w, 0.0).gba - 0.47;
 
-    v.y += dt * cover * lift * (lift > 0.0 ? 2.0 : 9.8);
+    v.y += dt * cover * lift * (lift > 0.0 ? 1.4 * smoothstep(210.0, 60.0, p.y) : 9.8);
     v += (stir * (14.0 + 1.0 * length(v)) + heave * (45.0 + 4.0 * length(v))) * (dt * cover * lively);
     v = mix(v, pad.wind.xyz, 1.0 - exp(-dt * mix(0.3, mix(0.14, 0.02, lively), cover)));
+    v.y *= exp(-dt * 0.8 * smoothstep(90.0, 230.0, p.y));
 
     // Water falls out, the rest slowly dries, and all is gone before it reaches the faces of the box.
     vec3 inside = min(p - PadCorner, PadCorner + PadSize - p);
     float edge = smoothstep(50.0, 0.0, min(min(inside.x, inside.z), PadCorner.y + PadSize.y - p.y));
 
     s *= exp(-dt * vec4(vec3(0.004 + 0.38 * max(-lift, 0.0) + 3.0 * edge * edge)
-        + vec3(0.0, 1.1, 0.03), 0.004 + 3.0 * edge * edge + 0.05));
+        + vec3(0.0, 1.1, 0.03), 0.004 + 3.0 * edge * edge + 0.025));
     s *= max(s.r - 0.0015 * dt, 0.0) / max(s.r, 1e-4);
+
+    // Carried from cell to cell, smoke blurs a little every step and would soon be too thin to see. So it draws together again: fresh smoke thickens and spreads, warm smoke keeps its size, and cold smoke crumbles from its edges and dries.
+    float warm = smoothstep(0.04, 0.12, lift);
+    float least = mix(mix(0.62, 0.26, warm), 0.14, smoothstep(0.50, 0.75, lift)) + 0.30 * smoothstep(140.0, 260.0, p.y);
+    float drawn = s.r * (s.r - least) * max(1.0 - s.r, 0.0);
+
+    s *= max(s.r + dt * step(0.0, lift) * (mix(0.2, 0.8, warm) * drawn - 0.010 * (1.0 - warm)), 0.0) / max(s.r, 1e-4);
 
     Spray(p, v, s);
 

@@ -38,14 +38,14 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     public const int CellsX = 80;
     public const int CellsY = 48;
     public const int CellsZ = 160;
-    public const float CellSize = 6;
+    public const float CellSize = 7;
     public const int FlowSamples = 64;
 
     private const double FlowInterval = 0.1;
 
     public static readonly float3 Size = new float3(CellsX, CellsY, CellsZ) * CellSize;
 
-    private const double Sight = 20_000;
+    private const double Sight = 80_000;
 
     // Largest step the air stays sensible over; warp beyond it clears it.
     private const double LongestStep = 0.25;
@@ -273,12 +273,12 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
 
     }
 
-    // The first of the pad's systems floods its trench and the last its deck; exhaust blows away what they throw.
+    // The first of the pad's systems floods its trench and the last its deck; exhaust boils some of what they throw, and the rest runs on through a launch.
     private void RunWater(LaunchPad pad, double deltaTime) {
 
         var systems = pad.Data.Water.Count;
-        var left = 1 - Math.Min(_blast, 1);
-        var flow = systems > 0 ? new float2((float)(pad.Flow(0) * left), (float)(pad.Flow(systems - 1) * left)) : float2.Zero;
+        var boiled = Math.Min(_blast, 1);
+        var flow = systems > 0 ? new float2((float)(pad.Flow(0) * (1 - 0.6 * boiled)), (float)(pad.Flow(systems - 1) * (1 - 0.2 * boiled))) : float2.Zero;
 
         for (_sinceFlow += deltaTime; _sinceFlow >= FlowInterval; _sinceFlow -= FlowInterval) {
 

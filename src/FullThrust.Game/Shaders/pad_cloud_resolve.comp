@@ -15,11 +15,11 @@ layout(set = 1, binding = 26, rgba16f) uniform writeonly image2D beyondOut;
 layout(set = 1, binding = 27, rgba16f) uniform writeonly image2D beforeOut;
 
 // Weight of a ray that went through this very pixel, and of what those round it make of one they missed.
-const float Own = 0.2;
-const float Others = 0.012;
+const float Own = 0.4;
+const float Others = 0.004;
 
 // How many standard deviations of the rays round it the past may stray by.
-const float Strays = 2.0;
+const float Strays = 1.4;
 
 // Bright rims are averaged in a squeezed scale, or one ray through a gap would outshine its neighbours for frames.
 vec4 Squeeze(vec4 c) {

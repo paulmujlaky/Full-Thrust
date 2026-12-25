@@ -90,9 +90,9 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
         _cloud = cloud;
         _sheets = quality switch {
 
-            PlumeQuality.High => new float4(6, 4, 0, 0),
-            PlumeQuality.Medium => new float4(5, 3, 0, 0),
-            _ => new float4(3, 2, 0, 0),
+            PlumeQuality.High => new float4(11, 3, 0, 0),
+            PlumeQuality.Medium => new float4(8, 3, 0, 0),
+            _ => new float4(5, 2, 0, 0),
 
         };
 
@@ -400,7 +400,7 @@ public sealed class PadCloudRenderer : IRenderPass, IFrameUploader, IResizeListe
 
         Bind(frame, _water);
         frame.CommandBuffer.PushConstants(_layout, Drawing, ByteSize.Zero, _sheets);
-        frame.CommandBuffer.Draw(6 * SheetAcross * SheetAlong, (int)(2 * _sheets.X + _sheets.Y), 0, 0);
+        frame.CommandBuffer.Draw(6 * SheetAcross * SheetAlong, (int)(2 * (_sheets.X + _sheets.Y)), 0, 0);
 
     }
 

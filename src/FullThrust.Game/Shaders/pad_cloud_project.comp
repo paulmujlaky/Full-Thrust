@@ -65,7 +65,7 @@ void main() {
 
             vec4 s = texelFetch(smokeIn, cell, 0);
 
-            parting -= min(s.g * 3.2 + max(s.a, 0.0) * 0.15, 4.5) * PadCell;
+            parting -= min(s.g * 3.2 + max(s.a - 0.5, 0.0) * 0.16, 4.5) * PadCell;
 
         }
 

@@ -8,7 +8,7 @@ layout(set = 1, binding = 7) uniform sampler3D shadeMap;
 
 layout(push_constant) uniform Push {
 
-    // x sheets thrown out of each end of the trench, y those thrown round the deck.
+    // x jets thrown out of each end of the trench, y sheets thrown off each side of the deck.
     vec4 params;
 
 } pc;
@@ -19,9 +19,12 @@ layout(location = 1) out vec3 vNormal;
 // Where in the water it is, in metres as it left the nozzles, which holds as it flies.
 layout(location = 2) out vec3 vWater;
 
-// x share of its flight behind it, y how near the side of its sheet, z what of it shows, w metres it has spread to for each one it left with.
+// x share of its flight behind it, y how near the side of its sheet, z what of it shows, w 1 in a round jet.
 layout(location = 3) out vec4 vFlight;
-layout(location = 4) out vec4 vShade;
+
+// Shares of sunlight and skylight, and how hard the water ran as it left.
+layout(location = 4) out vec3 vShade;
+layout(location = 5) out vec3 vGlow;
 
 // Must match PadCloudRenderer.SheetAcross and SheetAlong.
 const int Across = 36;
@@ -40,14 +43,14 @@ struct Sheet {
 
     bool deck;
 
-    // From 0 for the lowest of its kind to 1 for the highest, and which end of the trench it leaves.
+    // From 0 for the lowest of its kind to 1 for the highest, and which end of the trench or side of the deck it leaves.
     float place;
     float side;
     float seed;
 
 };
 
-// Where water is that left the nozzles so long ago, at a share of the way across them.
+// Where water is that left the nozzles so long ago, at a share of the way across a sheet or about a jet.
 vec3 Flown(Sheet sheet, float across, float age, out vec3 water) {
 
     float born = pad.center.w - age;
@@ -57,24 +60,33 @@ vec3 Flown(Sheet sheet, float across, float age, out vec3 water) {
 
     if (sheet.deck) {
 
-        float angle = across * 2.0 * PI;
+        float x = across * 2.0 - 1.0;
+        float angle = x * PadDeckFan + atan(PadDeckWay.y, PadDeckWay.x) + (sheet.side < 0.0 ? PI : 0.0);
         vec2 away = vec2(cos(angle), sin(angle));
         vec4 uneven = textureLod(cloudNoise, vec3(away * 0.22, born * 0.24 + sheet.seed).xzy, 1.0) - 0.47;
-        float rise = radians(mix(24.0, 52.0, sheet.place) + 15.0 * uneven.g);
+        float rise = radians(mix(22.0, 50.0, sheet.place) + 22.0 * uneven.g);
 
         start = vec3(away.x * 8.6, pad.state.y + 0.3, away.y * 8.6);
-        speed = vec3(away.x * cos(rise), sin(rise), away.y * cos(rise)) * (mix(17.0, 19.0, sheet.place) * (1.0 + 0.40 * uneven.b) * sqrt(flows.y));
+        speed = vec3(away.x * cos(rise), sin(rise), away.y * cos(rise)) * (mix(18.0, 21.0, sheet.place) * (1.0 - 0.25 * x * x) * (1.0 + 0.55 * uneven.b) * sqrt(flows.y));
         water = vec3(away.x * 9.0, born * 17.0, away.y * 9.0 + sheet.seed * 41.0);
 
     } else {
 
-        float x = across * 2.0 - 1.0;
-        vec4 uneven = textureLod(cloudNoise, vec3(across * 0.5, born * 0.22, sheet.seed), 1.0) - 0.47;
-        float rise = radians(mix(24.0, 56.0, sheet.place) + 16.0 * uneven.g);
+        // Each jet is round and has its own aim, bursts as it flies, and so crosses those beside it.
+        vec4 aim = fract(vec4(0.618, 0.755, 0.570, 0.819) * (sheet.seed * 61.0 + 1.0));
+        float turn = across * 2.0 * PI;
+        vec2 about = vec2(cos(turn), sin(turn));
+        vec4 uneven = textureLod(cloudNoise, vec3(about * 0.09, born * 0.30) + sheet.seed * 1.7, 1.0) - 0.47;
+        vec4 pulse = textureLod(cloudNoise, vec3(sheet.seed, born * 0.13, 0.5), 1.0) - 0.47;
+        float rise = radians(mix(20.0, 58.0, aim.x) + 14.0 * pulse.g);
+        float swerve = (aim.z - 0.5) * 0.5 + 0.4 * pulse.b;
+        vec3 along = vec3(swerve * cos(rise), sin(rise), sheet.side * cos(rise));
+        vec3 over = vec3(0.0, cos(rise), -sheet.side * sin(rise));
+        float burst = 3.4 * (1.0 + 2.2 * uneven.g);
 
-        start = vec3(x * (pad.trench.x - 0.8), mix(6.0, 10.0, sheet.place), sheet.side * (pad.trench.z - 1.0));
-        speed = vec3(x * 0.16 + uneven.a * 0.5, sin(rise), sheet.side * cos(rise)) * (mix(31.0, 27.0, sheet.place) * (1.0 + 0.38 * uneven.b) * sqrt(flows.x));
-        water = vec3(x * pad.trench.x, born * 29.0, sheet.seed * 41.0);
+        start = vec3((aim.y * 2.0 - 1.0) * (pad.trench.x - 1.6), mix(5.0, 10.0, aim.w), sheet.side * (pad.trench.z - 1.0 + 5.0 * aim.z)) + (vec3(about.x, 0.0, 0.0) + over * about.y) * 0.8;
+        speed = (along * (mix(32.0, 25.0, aim.x) * (1.0 + 0.5 * uneven.b + 0.4 * pulse.a)) + vec3(about.x * burst, 0.0, 0.0) + over * (about.y * burst)) * sqrt(flows.x);
+        water = vec3(about.x * 2.6, born * 29.0, about.y * 2.6 + sheet.seed * 41.0);
 
     }
 
@@ -85,7 +97,7 @@ vec3 Flown(Sheet sheet, float across, float age, out vec3 water) {
 
 }
 
-// Deluge water as whole sheets that run unbroken from their nozzles until they tear: a grid of when each bit of water left, and from where along them.
+// Deluge water as whole sheets and jets that run unbroken from their nozzles until they tear: a grid of when each bit of water left, and from where along them.
 void main() {
 
     int trench = int(pc.params.x);
@@ -93,7 +105,7 @@ void main() {
     Sheet sheet;
 
     sheet.deck = index >= 0;
-    sheet.place = sheet.deck ? (float(index) + 0.5) / pc.params.y : (float(gl_InstanceIndex >> 1) + 0.5) / float(trench);
+    sheet.place = sheet.deck ? (float(index >> 1) + 0.5) / pc.params.y : (float(gl_InstanceIndex >> 1) + 0.5) / float(trench);
     sheet.side = (gl_InstanceIndex & 1) == 0 ? 1.0 : -1.0;
     sheet.seed = float(gl_InstanceIndex) * 0.377;
 
@@ -132,24 +144,23 @@ void main() {
 
     }
 
-    float shows = exp(-0.05 * hidden * reach / 5.0) * (1.0 - smoothstep(0.1, 0.6, pad.step.z)) * smoothstep(0.03, 0.25, flow);
-    float left = sheet.deck ? 2.0 * PI * 8.6 : 2.0 * (pad.trench.x - 0.8);
+    float shows = exp(-0.05 * hidden * reach / 5.0) * smoothstep(0.03, 0.25, flow);
 
-    vFlight = vec4(flown, sheet.deck ? 0.0 : abs(across * 2.0 - 1.0), shows, length(wide) * 100.0 / left);
+    vFlight = vec4(flown, sheet.deck ? abs(across * 2.0 - 1.0) : 0.0, shows, sheet.deck ? 0.0 : 1.0);
 
     vec4 shade = textureLod(shadeMap, PadUvw(place), 0.0);
-    vec3 glow = vec3(0.0);
+    vGlow = vec3(0.0);
 
     for (int i = 0; i < int(frame.lightCount.x); i++) {
 
         vec3 toLight = frame.lightPositions[i].xyz - vWorld;
         float soft = max(frame.lightPositions[i].w, 2.0);
 
-        glow += frame.lightIntensities[i].rgb / (dot(toLight, toLight) + soft * soft);
+        vGlow += frame.lightIntensities[i].rgb / (dot(toLight, toLight) + soft * soft);
 
     }
 
-    vShade = vec4(shade.rg, dot(glow, vec3(0.333)), 0.0);
+    vShade = vec3(shade.rg, flow);
     gl_Position = frame.viewProjection * vec4(vWorld, 1.0);
 
 }

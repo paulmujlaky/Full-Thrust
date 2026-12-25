@@ -2,7 +2,7 @@
 
 // Mirrors PadCloud in Flight/Effects/PadCloud.cs.
 const ivec3 PadCells = ivec3(80, 48, 160);
-const float PadCell = 6.0;
+const float PadCell = 7.0;
 const vec3 PadSize = vec3(PadCells) * PadCell;
 const vec3 PadCorner = vec3(-0.5 * PadSize.x, 0.0, -0.5 * PadSize.z);
 
@@ -124,3 +124,9 @@ ivec2 PadRay() {
     return ivec2((turn + 1) >> 1 & 1, turn & 1);
 
 }
+
+// Which way the deck throws its water, across and along: over the quick disconnects on one side, and towards the tower on the other.
+const vec2 PadDeckWay = vec2(0.940, -0.342);
+
+// Radians to either side of that.
+const float PadDeckFan = 1.0;
