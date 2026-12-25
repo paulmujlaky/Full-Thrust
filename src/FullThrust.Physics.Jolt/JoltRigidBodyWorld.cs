@@ -374,6 +374,19 @@ public sealed class JoltRigidBodyWorld : IRigidBodyWorld {
 
         var i = mass.Inertia;
 
+        // Matrices reach the library garbled anywhere but on Windows, so there the inertia goes in by its principal axes.
+        if (!OperatingSystem.IsWindows()) {
+
+            var moments = i.Principal(out var axes);
+            var motion = _system.GetBodyLockInterfaceNoLock().TryGetBody(id).GetMotionProperties();
+
+            motion.SetInverseMass((float)(1 / mass.Mass));
+            motion.SetInverseInertia(new float3((float)(1 / moments.X), (float)(1 / moments.Y), (float)(1 / moments.Z)), SpaceMath.ToFloat(axes));
+
+            return;
+
+        }
+
         float4x4 inertia;
 
         inertia.X = new float4((float)i.Xx, (float)i.Xy, (float)i.Xz, 0);
