@@ -183,6 +183,11 @@ public class DesignTests {
             Assert.Equal(plan.Rehearsal.Deliveries, kept.Rehearsal.Deliveries);
             Assert.Equal(plan.Data.Phases.Count, kept.Data.Phases.Count);
 
+            // Another name is the same flight, another weight is not.
+            (vehicle.Id, vehicle.Name) = ("own", "My own");
+
+            Assert.NotNull(cache.Find(vehicle, mission));
+
             vehicle.Cargo!.Mass += 1;
 
             Assert.Null(cache.Find(vehicle, mission));

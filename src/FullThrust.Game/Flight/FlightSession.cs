@@ -523,6 +523,7 @@ public sealed class FlightSession {
         }
 
         Hangar.Open();
+        Views.Reset();
         Look = null;
         _zoom = 1;
         _middle = Simulation.Focus?.Reach / 2 ?? 0;

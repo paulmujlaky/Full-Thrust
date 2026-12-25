@@ -63,6 +63,8 @@ public sealed class FlightCameras {
 
     }
 
+    public void Reset() => View = FlightView.Chase;
+
     // Overrides the chase camera's placing if another view is on; `target` is the middle of the vessel.
     public bool Apply(CameraController controller, double3 target, bool lost, double seconds, double time) {
 

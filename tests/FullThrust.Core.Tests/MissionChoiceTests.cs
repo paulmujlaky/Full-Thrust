@@ -64,6 +64,22 @@ public class MissionChoiceTests {
     }
 
     [Fact]
+    public void OnlyWhatStaysUpHasToBurnToComeDown() {
+
+        var vehicle = TestData.Catalog.Vehicle("falcon-9")!;
+        var mission = Mission("falcon-drone-ship");
+
+        int Burns() => VehicleCompiler.Compile(vehicle, mission, TestData.Library).Data.Phases.Count(p => p.Program == "transfer");
+
+        Assert.Equal(1, Burns());
+
+        (mission.Steps[0].Perigee, mission.Steps[0].Apogee) = (0, 180_000);
+
+        Assert.Equal(0, Burns());
+
+    }
+
+    [Fact]
     public void MissionsOnlySuitVehiclesThatFitTheirPad() {
 
         var library = TestData.Library;
