@@ -10,10 +10,11 @@ public enum PlumeVolumeScope {
     WallJet = 2,
     Contact = 3,
     Jet = 4,
+    Haze = 5,
 
 }
 
-// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 208 bytes).
+// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 224 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPlumeVolume {
 
@@ -30,6 +31,7 @@ public struct GpuPlumeVolume {
     // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground).
     // Contact: x width of the plumes where they meet, y natural log of the pressure there, z how many widths the balance has swayed.
     // Jet: x distance along the axis of the gas's tail, y of where it has faded out.
+    // Haze: x how wide the gas spreads before the air holds it (m).
     public float4 Shape;
 
     // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w ignition transient progress (0..1).
@@ -38,10 +40,10 @@ public struct GpuPlumeVolume {
     // xyz surface strike normal in render-local space, w distance along axis to strike plane (0 if no ground strike).
     public float4 Strike;
 
-    // Engine: xyz throat glow colour. Cluster/WallJet: x reach, y thickness of the pad jet, z its strength (WallJet only). Contact: w radiance per metre. Jet: rgb albedo, w extinction per metre at the port.
+    // Engine: xyz throat glow colour. Cluster: xy and zw where across the axis two dead engines leave gaps. WallJet: x reach, y thickness, z strength. Contact: w radiance per metre. Jet and Haze: rgb albedo, w extinction per metre at the port.
     public float4 Surface;
 
-    // x first layer index, y layer count, z scope (0 Engine, 1 Cluster, 2 WallJet, 3 Contact, 4 Jet), w march step count.
+    // x first layer index, y layer count, z scope (PlumeVolumeScope), w march step count.
     public int4 LayerRange;
 
     // x first hull index in hullIndices, y hull count, z engines feeding the column (0 if none), w 1 if any layer scatters/absorbs light.
@@ -56,6 +58,9 @@ public struct GpuPlumeVolume {
 
     // Exhausts that clash, by index into the currents: x this one's, y the other's (-1 if none), z depth from this one's apex at which it has been turned aside.
     public float4 Rival;
+
+    // Cluster: xy the way across the axis its footprint is longest, as long as one less its shortest over its longest width; zw how empty the two gaps in Surface are, 0 to 1.
+    public float4 Footprint;
 
 }
 

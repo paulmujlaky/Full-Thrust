@@ -542,7 +542,7 @@ public sealed class GameApp : IDisposable {
 
         var exhaustCatalog = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
-        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _gasMotions, _flight.Catalog, exhaustCatalog, _flight, _modelLibrary);
+        _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _gasMotions, _flight.Catalog, exhaustCatalog, _flight, _modelLibrary) { Lighting = _lighting };
 
         if (!string.IsNullOrWhiteSpace(_options.PlumeEffectOverride)) {
 

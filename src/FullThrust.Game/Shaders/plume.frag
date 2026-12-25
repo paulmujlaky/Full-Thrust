@@ -217,6 +217,49 @@ void SampleBellInterior(PlumeVolume v, float r, float x, out vec3 emission) {
 
 }
 
+// How many shock cells lie between the bell and a distance down a jet, each a tenth shorter than the last as the edge eats into the core.
+float ShockCells(float x, float spacing) {
+
+    return -9.491 * log(max(1.0 - 0.1 * x / spacing, 0.01));
+
+}
+
+// Distance from the middle of a merged column as if its engines stood in a circle; the footprint they really stand in rounds off as the jets mix.
+float RoundedRadius(PlumeVolume v, vec2 across, float x) {
+
+    float uneven = length(v.footprint.xy);
+
+    if (uneven < 0.02) {
+
+        return length(across);
+
+    }
+
+    vec2 widest = v.footprint.xy / uneven;
+    float aspect = mix(1.0 - uneven, 1.0, smoothstep(0.0, v.originRadius.w * 22.0, x));
+    float along = dot(across, widest);
+
+    return sqrt(along * along * aspect + (dot(across, across) - along * along) / aspect);
+
+}
+
+// What is left of a column where the jets of dead engines are missing from it, until the rest close in.
+float GapsLeft(PlumeVolume v, vec2 across, float x) {
+
+    if (v.footprint.z + v.footprint.w <= 0.0) {
+
+        return 1.0;
+
+    }
+
+    vec2 closed = v.footprint.zw * (1.0 - smoothstep(v.shape.y, v.shape.y * 4.0, x));
+    vec2 first = (across - v.surface.xy) / 0.95;
+    vec2 second = (across - v.surface.zw) / 0.95;
+
+    return (1.0 - 0.9 * closed.x * exp(-dot(first, first))) * (1.0 - 0.9 * closed.y * exp(-dot(second, second)));
+
+}
+
 // Evaluates all Waterfall-style layers at a single 3D point inside an Engine or Cluster plume.
 void SampleJetLayers(
     PlumeVolume v,
@@ -225,7 +268,7 @@ void SampleJetLayers(
     float x,
     float time,
     float coreMergeWeight,
-    float diamondMergeWeight,
+    float sheathMergeWeight,
     float filterSize,
     out vec3 totalEmission,
     out float totalExtinction,
@@ -243,6 +286,7 @@ void SampleJetLayers(
     float thinning = v.flow.y;
     float seed = v.flow.z;
     float angle = atan(localPos.y, localPos.x);
+    float cells = ShockCells(x, spacing);
 
     for (int i = 0; i < count; i++) {
 
@@ -271,7 +315,7 @@ void SampleJetLayers(
         // Apply dynamic Engine <-> Cluster handoff weight early so faded layers skip all 3D noise fetches.
         float handoff = (kind == LayerKindTransient || kind == LayerKindVacuumFan)
             ? 1.0
-            : (kind == LayerKindDiamonds ? diamondMergeWeight : coreMergeWeight);
+            : (kind == LayerKindSheath ? sheathMergeWeight : coreMergeWeight);
 
         if (handoff < 0.004) {
 
@@ -294,7 +338,7 @@ void SampleJetLayers(
 
         if (scope == PlumeScopeEngine) {
 
-            float machPinch = 1.0 - 0.10 * cos(x / max(spacing, 0.35) * 6.28318) * exp(-t * 2.6) * (1.0 - thinning) * mismatch;
+            float machPinch = 1.0 - 0.10 * cos(cells * 6.28318) * exp(-t * 2.6) * (1.0 - thinning) * mismatch;
             seaLevelWidth *= machPinch;
 
         }
@@ -375,7 +419,7 @@ void SampleJetLayers(
 
             // Physically inspired Prandtl-Meyer shock diamond chain:
             // Narrow tapered V-shock cone + crisp bright Mach disk knot at each cell focus.
-            float cell = x / spacing;
+            float cell = cells;
 
             if (cell > diamondCount + 1.5) {
 
@@ -517,7 +561,7 @@ void SampleJetLayers(
 
             if (scope == PlumeScopeCluster && diamondCount > 0.5) {
 
-                float cell = x / max(spacing, 0.35);
+                float cell = cells;
                 float phase = fract(cell);
                 float cellFade = exp(-cell / max(diamondCount * 0.45, 1.0));
                 float along = (phase - 0.28) / 0.34;
@@ -860,6 +904,25 @@ void SampleGasJet(PlumeVolume v, vec3 localPos, float r, float x, float time, ou
 
 }
 
+// Exhaust spread out high up: it opens like a bell until the thin air holds it, thicker towards that edge and drawn into streaks.
+void SampleHaze(PlumeVolume v, vec3 localPos, float r, float x, float time, out float extinction, out vec3 albedoSum) {
+
+    float wide = v.shape.x;
+    float width = v.originRadius.w + wide * (1.0 - exp(-0.65 * x / wide)) + 0.10 * x;
+    float across = r / width;
+    vec4 streaks = textureLod(cloudNoise, vec3(localPos.xy / width * 0.30, x / wide * 0.08 - time * 0.12) + v.flow.z, 0.0);
+    vec4 fine = textureLod(cloudNoise, vec3(localPos.xy / width * 1.0, x / wide * 0.16 - time * 0.24) + v.flow.z * 1.7, 0.0);
+    float edge = (across - 0.66 - (streaks.r - 0.5) * 0.6) / 0.30;
+    float body = 0.45 * exp(-3.0 * across * across) + 0.45 * exp(-edge * edge);
+    float along = x / v.axisLength.w;
+    float ends = smoothstep(0.0, wide * 0.9, x) * exp(-along * along * 5.0) * (1.0 - smoothstep(0.7, 1.0, along + (streaks.b - 0.5) * 0.4));
+
+    body *= mix(0.30, 1.70, smoothstep(0.28, 0.68, streaks.g * 0.5 + fine.b * 0.5)) * (1.0 - smoothstep(0.75, 1.38, across));
+    extinction = v.surface.w * v.flow.x / (width * width) * body * ends;
+    albedoSum = v.surface.rgb * extinction;
+
+}
+
 void main() {
 
     PlumeVolume v = plumeVolumes.items[vVolumeIndex];
@@ -954,6 +1017,11 @@ void main() {
 
             sunLight *= PlumeSunShadow(rayOrigin + rayDir * mix(tEnter, tExit, 0.35)) * PI;
 
+        } else if (scope == PlumeScopeHaze) {
+
+            // Kilometres long, its far end may lie in the world's shadow already.
+            sunLight = SunIlluminanceAt(rayOrigin + rayDir * mix(tEnter, tExit, 0.5)) * PI;
+
         }
 
     }
@@ -1011,6 +1079,10 @@ void main() {
         } else if (scope == PlumeScopeJet) {
 
             SampleGasJet(v, localPos, r, x, time, extinction, albedoSum);
+
+        } else if (scope == PlumeScopeHaze) {
+
+            SampleHaze(v, localPos, r, x, time, extinction, albedoSum);
 
         } else {
 
@@ -1126,22 +1198,29 @@ void main() {
             if (v.layerRange.y > 0) {
 
                 float coreMergeWeight = 1.0;
-                float diamondMergeWeight = 1.0;
+                float sheathMergeWeight = 1.0;
+                float left = 1.0;
 
                 if (scope == PlumeScopeEngine) {
 
-                    coreMergeWeight = 1.0 - smoothstep(0.0, mergeEnd * 1.45, x);
-                    diamondMergeWeight = 1.0 - smoothstep(mergeStart * 0.45, mergeEnd * 1.20, x);
+                    coreMergeWeight = 1.0 - v.bounds.w * smoothstep(mergeStart * 0.6, mergeEnd * 1.35, x);
 
-                } else if (v.hullRange.z > 1) {
+                } else {
 
-                    // Multi-engine cluster starts gently right behind the skirt and reaches full weight smoothly as jets merge.
-                    coreMergeWeight = mix(0.45, 1.0, smoothstep(0.0, mergeEnd * 1.35, x));
-                    diamondMergeWeight = coreMergeWeight;
+                    // Nothing joins the jets right behind the bells: the column grows in between them as they widen.
+                    if (v.hullRange.z > 1) {
+
+                        coreMergeWeight = smoothstep(mergeStart * 0.35, mergeEnd * 1.10, x);
+                        sheathMergeWeight = smoothstep(0.0, mergeEnd, x);
+
+                    }
+
+                    sampleR = RoundedRadius(v, sampleLocalPos.xy, x);
+                    left = GapsLeft(v, sampleLocalPos.xy, x);
 
                 }
 
-                SampleJetLayers(v, sampleLocalPos, sampleR, x, time, coreMergeWeight, diamondMergeWeight, filterSize, emission, extinction, albedoSum);
+                SampleJetLayers(v, sampleLocalPos, sampleR, x, time, coreMergeWeight * left, sheathMergeWeight * left, filterSize, emission, extinction, albedoSum);
 
             }
 
