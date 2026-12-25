@@ -65,6 +65,10 @@ public sealed class PlasmaSystem {
     // Air this thin no longer holds a sharp shock, and the layer swells.
     private const double ThinAir = 1.2e-5;
 
+    // Densities, near 95 and 68 km, between which its colour turns.
+    private const double VioletAir = 1.2e-6;
+    private const double OrangeAir = 1e-4;
+
     // cd/m2 per metre at the height of an entry.
     private const float ShockLight = 4e3f;
     private const float LayerLight = 5e3f;
@@ -81,11 +85,11 @@ public sealed class PlasmaSystem {
     // Metres a second the patterns in the gas run past: far slower than the gas, or no two frames would share any.
     private const double Rush = 260;
 
-    private static readonly float3 Violet = Even(0.62f, 0.38f, 1.0f);
+    private static readonly float3 Violet = Even(0.68f, 0.45f, 1.0f);
     private static readonly float3 Blush = Even(1.0f, 0.60f, 0.66f);
-    private static readonly float3 Pink = Even(1.0f, 0.46f, 0.68f);
+    private static readonly float3 Pink = Even(1.0f, 0.52f, 0.72f);
     private static readonly float3 Amber = Even(1.0f, 0.57f, 0.31f);
-    private static readonly float3 Rose = Even(0.92f, 0.38f, 0.70f);
+    private static readonly float3 Rose = Even(0.95f, 0.45f, 0.73f);
     private static readonly float3 Ember = Even(1.0f, 0.46f, 0.28f);
 
     private readonly FlightSimulation _simulation;
@@ -166,8 +170,8 @@ public sealed class PlasmaSystem {
 
         }
 
-        // Violet and faint at first, then orange, and pale at its hottest.
-        var ripe = Smooth((share - 0.02f) / 0.50f);
+        // Violet where the air is thin, then orange once it is thick enough to glow as one hot body.
+        var ripe = Smooth((float)(Math.Log(Math.Max(vessel.Environment.Air.Density, 1e-9) / VioletAir) / Math.Log(OrangeAir / VioletAir)));
         var rarefied = (float)Math.Sqrt(ThinAir / Math.Max(vessel.Environment.Air.Density, 1e-9));
         var thickness = 1 + 1.6f * MathF.Min(rarefied, 2);
         var middle = Middle(strips, out var long3);

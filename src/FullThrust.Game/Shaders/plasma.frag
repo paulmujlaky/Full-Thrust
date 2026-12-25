@@ -84,11 +84,13 @@ void main() {
 
         vec3 p = origin + direction * t;
 
-        // Nearest skin, by how thick the layer over it would be.
+        // Where a flap meets the hull the brighter of their layers shows.
         float clearance = 1e3;
+        float gap = 1e3;
         float standing = 1.0;
-        float covered = 1.0;
-        vec3 normal = -gas;
+        float layer = 0.0;
+        float height = 0.0;
+        float squeeze = 0.0;
 
         for (uint bits = near; bits != 0u; bits &= bits - 1u) {
 
@@ -99,15 +101,34 @@ void main() {
             float d = h.meta.z > 0.5 ? PlasmaBox(p, h, facing, girth, cover) : PlasmaCone(p, h, facing, girth);
 
             // The shock stands closest over the stagnation line and swings away towards the shoulders.
-            float turned = 1.0 - clamp(dot(facing, -gas), -0.2, 1.0);
+            float square = dot(facing, -gas);
+            float turned = 1.0 - clamp(square, -0.2, 1.0);
             float stand = thickness * (0.22 + 0.075 * girth) * (1.0 + 1.5 * turned * turned);
 
-            if (d - stand < clearance - standing) {
+            clearance = min(clearance, d);
 
-                clearance = d;
+            if (d - stand < gap) {
+
+                gap = d - stand;
                 standing = stand;
-                covered = cover;
-                normal = facing;
+
+            }
+
+            if (d >= stand) {
+
+                continue;
+
+            }
+
+            float up = max(d / stand, 0.0);
+            float press = smoothstep(-0.30, 1.0, square);
+            float amount = smoothstep(1.0, 0.45, up) * (0.012 + 0.988 * press * press) * cover;
+
+            if (amount > layer) {
+
+                layer = amount;
+                height = up;
+                squeeze = press * press;
 
             }
 
@@ -159,7 +180,7 @@ void main() {
         }
 
         float left = float(steps - i);
-        float stride = clamp(min(max(clearance - standing, 0.0) + 0.22 * standing, edge), 0.12, 12.0);
+        float stride = clamp(min(max(gap, 0.0) + 0.22 * standing, edge), 0.12, 12.0);
 
         stride = min(max(stride, (tExit - t) / left), tExit - t);
 
@@ -169,20 +190,13 @@ void main() {
         // Lanes run with the gas; the bright knots in them race along it.
         vec3 lane = vec3(dot(p - plasma.center.xyz, across), dot(p - plasma.center.xyz, beside), dot(p - plasma.center.xyz, gas));
 
-        if (clearance < standing) {
-
-            float height = clamp(clearance / standing, 0.0, 1.0);
-            float facing = dot(normal, -gas);
-            float squeeze = smoothstep(-0.30, 1.0, facing);
-
-            squeeze *= squeeze;
+        if (layer > 0.0) {
 
             vec4 lanes = textureLod(cloudNoise, vec3(lane.x * 0.21, lane.y * 0.035, (lane.z + abs(lane.y) * 0.6 - travelled) * 0.012), 0.0);
             float streaked = mix(0.35 + 1.5 * smoothstep(0.28, 0.74, lanes.g * 0.7 + lanes.b * 0.3), 1.0, 0.35 + 0.57 * squeeze);
-            float skin = smoothstep(1.0, 0.45, height);
 
             // Brightest just behind the shock, where the air has not yet broken up, and warm down by the skin.
-            glow += (plasma.shock.rgb * smoothstep(0.15, 0.70, height) + plasma.layer.rgb * (1.0 - 0.45 * height)) * (skin * (0.012 + 0.988 * squeeze) * streaked * covered);
+            glow += (plasma.shock.rgb * smoothstep(0.15, 0.70, height) + plasma.layer.rgb * (1.0 - 0.45 * height)) * (layer * streaked);
 
         }
 
