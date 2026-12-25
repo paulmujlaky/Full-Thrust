@@ -23,7 +23,7 @@ layout(std430, set = 1, binding = 0) readonly buffer Plasmas {
 
 layout(push_constant) uniform Push {
 
-    // x the plasma, y most steps of the march, or 1 for the second way of a pass that runs along each side of the maps.
+    // x the plasma, y most steps of the march, or 1 for the second way of a pass that runs along each side of the maps, z texels the body reaches from their middle that way.
     ivec4 params;
 
 } pc;

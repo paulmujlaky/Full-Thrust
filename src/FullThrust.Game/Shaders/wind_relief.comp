@@ -18,7 +18,8 @@ const vec2 Ways[4] = vec2[4](vec2(1.0, 0.0), vec2(0.70711, 0.70711), vec2(0.0, 1
 const float StandOff = 0.17;
 const float Bluntness = 1.25;
 
-// The same for the skirt, which hangs from the edges.
+// The same for the skirt, which hangs from the edges and keeps off the skin by more than the maps err.
+const float Lift = 0.02;
 const float Skirt = 0.16;
 
 vec3 Surface(ivec2 texel, int layer) {
@@ -62,8 +63,9 @@ void main() {
             float cover = smoothstep(0.0, 1.0, ahead.x) * smoothstep(0.0, 1.0, astern.x);
             float falls = (0.5 * (ahead.y + astern.y) - here.y) / (length(vec2(step2)) * metres);
 
-            open = min(open, cover * smoothstep(1.4, 0.8, falls));
-            run += open;
+            // A pit between parts does not end the body, as gas trapped there carries the shock across.
+            open = min(open, cover);
+            run += open * smoothstep(1.4, 0.8, falls);
 
         }
 
@@ -80,7 +82,7 @@ void main() {
     float wide = here.x * size * size;
     float rim = here.x / (1.0 + size * size / (9.0 * metres * metres));
 
-    imageStore(seeds, ivec3(texel, layer), vec4(sunk - StandOff * size, Bluntness * size, sunk, Skirt * size));
+    imageStore(seeds, ivec3(texel, layer), vec4(sunk - StandOff * size, Bluntness * size, sunk - Lift * size, Skirt * size));
     imageStore(sums, ivec3(texel, layer), vec4(wide * size, wide, rim * here.z, rim));
 
 }

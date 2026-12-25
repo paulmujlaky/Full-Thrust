@@ -25,7 +25,7 @@ public struct GpuPlasma {
     // rgb cd/m2 of fresh gas seen through the layer, w how far thin air softens the shock, 0 to 1.
     public float4 Hot;
 
-    // rgb of gas that has cooled, w metres the gas has run.
+    // rgb of gas that has cooled, w how far the pattern in it has run, in its own lengths.
     public float4 Cool;
 
     // Where last frame's maps hold a point of these: rows of two by two and offset, then w metres deeper it lay and share of the new frame.
@@ -50,10 +50,10 @@ public sealed class PlasmaSystem {
     private const double Faintest = 15;
 
     // cd/m2 square on to the layer at this speed once the air is thick enough to glow for its whole depth, and how steeply speed brings it up.
-    private const double HotLight = 1.2e4;
+    private const double HotLight = 3.2e4;
     private const double HotPower = 16;
-    private const double CoolLight = 1.5e2;
-    private const double CoolPower = 7;
+    private const double CoolLight = 1.1e2;
+    private const double CoolPower = 8;
     private const double EntrySpeed = 7400;
 
     // Density, near 90 km, from which the glow no longer grows in step with the air, and those near 112 and 97 km between which it sets in.
@@ -61,34 +61,36 @@ public sealed class PlasmaSystem {
     private const double FirstAir = 7e-8;
     private const double SetAir = 9e-7;
 
-    private const double IonAir = 4e-5;
+    // Density, near 74 km, from which its colour is all that of ions.
+    private const double IonAir = 5e-5;
 
     // Density, near 83 km, at which the shock is as soft as it is sharp.
     private const double SoftAir = 1.1e-5;
 
-    // Share of the body's half width the maps reach past it, and metres on top.
-    private const float Margin = 1.0f;
-    private const float Rim = 1.5f;
+    // All in girths, the body's half width as the air sees it. A body on edge counts as at least this share of its half length.
+    private const float LeastGirth = 0.25f;
 
-    // Half widths of the body the wake shows for.
+    // How far the maps reach past the body to its sides and ahead, and how far behind it the wake shows.
+    private const float Margin = 1.2f;
+    private const float Ahead = 0.5f;
     private const float WakeLength = 11;
 
-    // Seconds the maps take to follow a change.
+    // How far off the lights hang that stand in for the glow before and behind the body, and their candela for each cd/m2 of it from a girth's distance.
+    private const float LightGap = 1.5f;
+    private const float FrontLight = 3.5f;
+    private const float BackLight = 0.07f;
+
+    // Seconds the maps take to settle when the body holds still in the air; one that turns is followed at once.
     private const double Settling = 0.12;
 
     // How quickly the maps turn to follow a body's longest side.
     private const double Turning = 3;
 
-    // Candela of the lights that stand in for the glow before and behind the body, and how far off they hang.
-    private const float FrontLight = 2.6e6f;
-    private const float BackLight = 6e4f;
-    private const float LightGap = 9;
-
-    // Metres a second the patterns in the gas run past: far slower than the gas, or no two frames would share any.
-    private const double Rush = 260;
+    // Lengths of the pattern in the gas that run past in a second: far slower than the gas, or no two frames would share any.
+    private const double Rush = 1.5;
 
     // The gas's colours at a luminance of 1.
-    private static readonly float3 Coral = Even(1.0f, 0.13f, 0.04f);
+    private static readonly float3 Coral = Even(1.0f, 0.13f, 0.08f);
     private static readonly float3 Violet = Even(0.6f, 0.2f, 1.2f);
     private static readonly float3 Crimson = Even(1.0f, 0.08f, 0.02f);
     private static readonly float3 Amber = Even(1.0f, 0.42f, 0.08f);
@@ -110,6 +112,9 @@ public sealed class PlasmaSystem {
         public float3 Across;
         public float3 Beside;
         public float2 Half;
+        public int2 Extents;
+
+        public readonly List<float3> Corners = [];
 
     }
 
@@ -151,9 +156,12 @@ public sealed class PlasmaSystem {
     // Metres across a texel of a slot's maps.
     public float Texel(int slot) => 2 * _plasmas[slot].Across.W / MapWidth;
 
+    // Texels the body reaches from the middle of a slot's maps, along their first or second side.
+    public int Extent(int slot, int side) => _slots[slot].Extents[side];
+
     public void Update(double deltaTime) {
 
-        _run = (_run + Rush * deltaTime) % 1e5;
+        _run = (_run + Rush * deltaTime) % 1;
         _frame++;
         Any = false;
 
@@ -167,7 +175,7 @@ public sealed class PlasmaSystem {
 
             var (hot, cool) = Glow(vessel.Environment.Air.Density, vessel.Environment.AirSpeed);
 
-            if (hot + cool > Faintest && Find(vessel.Id) is var index and >= 0) {
+            if (hot + cool > 0 && Find(vessel.Id) is var index and >= 0) {
 
                 Shroud(vessel, index, (float)hot, (float)cool, deltaTime);
                 Any = true;
@@ -194,15 +202,18 @@ public sealed class PlasmaSystem {
         }
 
         var air = density / FullAir;
-        var depth = air / Math.Pow(1 + air, 0.9) * Smooth(Math.Log(density / FirstAir) / Math.Log(SetAir / FirstAir));
         var fast = speed / EntrySpeed;
+        var onset = Smooth(Math.Log(density / FirstAir) / Math.Log(SetAir / FirstAir));
+        var hot = HotLight * onset * air / Math.Pow(1 + air, 0.9) * Math.Pow(fast, HotPower);
+        var cool = CoolLight * onset * Math.Pow(air, 0.6) * Math.Pow(fast, CoolPower);
+        var seen = Smooth((hot + cool) / Faintest - 1);
 
-        return (HotLight * depth * Math.Pow(fast, HotPower), CoolLight * depth * Math.Pow(fast, CoolPower));
+        return (hot * seen, cool * seen);
 
     }
 
-    // Of air fresh through the shock: nitrogen's red bands give way to its ions' violet as the air thickens, all the way by 75 km.
-    private static float3 Nitrogen(double density) => float3.Lerp(Coral, Violet, (float)Math.Min(density / IonAir, 1));
+    // Of air fresh through the shock: nitrogen's red bands give way to its ions' violet as the air thickens.
+    private static float3 Nitrogen(double density) => float3.Lerp(Coral, Violet, (float)Math.Pow(Math.Min(density / IonAir, 1), 0.8));
 
     // Of gas that has cooled: crimson high up, tan where the air is thick enough to stay hot and dusty with soot.
     private static float3 Cooled(double density) => float3.Lerp(Crimson, Amber, (float)Smooth(Math.Log(density / 2e-5) / Math.Log(12)));
@@ -265,11 +276,15 @@ public sealed class PlasmaSystem {
 
         var middle = (low + high) * 0.5f;
         var reach = (high - low) * 0.5f;
-        var girth = MathF.Min(reach.X, reach.Y);
-        var margin = girth * Margin + Rim;
+        var girth = MathF.Max(MathF.Min(reach.X, reach.Y), MathF.Max(reach.X, reach.Y) * LeastGirth);
+        var margin = girth * Margin;
         var texel = MathF.Max((reach.X + margin) * 2 / MapWidth, (reach.Y + margin) * 2 / MapHeight);
         var half = new float2(texel * MapWidth, texel * MapHeight) * 0.5f;
-        var depth = reach.Z + Rim;
+        var depth = reach.Z + girth * Ahead;
+
+        // Two more for the frames' shift and the settling edge.
+        slot.Extents = new int2((int)(reach.X / texel) + 2, (int)(reach.Y / texel) + 2);
+
         var center = across * middle.X + beside * middle.Y + gas * middle.Z;
         var density = vessel.Environment.Air.Density;
         var local = _origin.ToLocal(vessel.Position) + center;
@@ -287,16 +302,39 @@ public sealed class PlasmaSystem {
 
         };
 
-        Remember(slot, index, center, gas, across, beside, half, deltaTime);
+        var moved = Moved(slot) + (gas - slot.Gas).Length() * reach.Length();
+
+        Remember(slot, index, center, gas, across, beside, half, moved / texel, deltaTime);
         Look(index, local, gas, across, beside, half, depth);
 
         var front = local - gas * reach.Z;
 
         _motions.Track(vessel.Id, MotionSource, front, gas, reach.X + margin, 0.03f, _plasmas[index].Center.W + reach.Z);
 
-        // Larger than the gap to the skin, so the glow lies evenly over it.
-        _lights.Add(front - gas * LightGap, 12, (fresh + cooled) * (FrontLight / (float)HotLight), shadowless: true);
-        _lights.Add(local + gas * (reach.Z + LightGap * 1.4f), 12, (fresh + cooled) * (BackLight / (float)HotLight), shadowless: true);
+        // About as wide as the gap to the skin, so the glow lies evenly over it.
+        var off = gas * (reach.Z + girth * LightGap);
+        var light = (fresh + cooled) * (girth * girth);
+
+        _lights.Add(local - off, girth * LightGap, light * FrontLight, shadowless: true);
+        _lights.Add(local + off, girth * LightGap, light * BackLight, shadowless: true);
+
+    }
+
+    // Metres the body has moved about its origin since the last frame, wherever it moved most: it turned, or one of its parts did. One that lost or gained a part has moved without end.
+    private float Moved(Slot slot) {
+
+        var most = slot.Corners.Count == _corners.Count ? 0 : float.PositiveInfinity;
+
+        for (var i = 0; i < _corners.Count && float.IsFinite(most); i++) {
+
+            most = MathF.Max(most, (_corners[i] - slot.Corners[i]).Length());
+
+        }
+
+        slot.Corners.Clear();
+        slot.Corners.AddRange(_corners);
+
+        return most;
 
     }
 
@@ -388,7 +426,7 @@ public sealed class PlasmaSystem {
 
     }
 
-    private void Remember(Slot slot, int index, float3 center, float3 gas, float3 across, float3 beside, float2 half, double deltaTime) {
+    private void Remember(Slot slot, int index, float3 center, float3 gas, float3 across, float3 beside, float2 half, float texelsMoved, double deltaTime) {
 
         ref var plasma = ref _plasmas[index];
 
@@ -399,7 +437,7 @@ public sealed class PlasmaSystem {
         }
 
         var offset = center - slot.Center;
-        var share = slot.Fresh ? 1 : (float)(1 - Math.Exp(-deltaTime / Settling));
+        var share = slot.Fresh ? 1 : (float)(1 - Math.Exp(-deltaTime / Settling - texelsMoved));
 
         plasma.Before0 = new float4(float3.Dot(across, slot.Across) * half.X, float3.Dot(beside, slot.Across) * half.Y, float3.Dot(offset, slot.Across), 0) / slot.Half.X;
         plasma.Before1 = new float4(float3.Dot(across, slot.Beside) * half.X, float3.Dot(beside, slot.Beside) * half.Y, float3.Dot(offset, slot.Beside), 0) / slot.Half.Y;

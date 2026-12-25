@@ -314,7 +314,7 @@ public sealed class WindMaps : IRenderPass, IFrameUploader, IFrameUniformsWriter
 
             if (_plasma.Glows(i)) {
 
-                kernel.Dispatch(frame.CommandBuffer, frame.FrameSet, set, new int4(i, side, 0, 0), Width / coarseness / GroupSize, Height / coarseness / GroupSize, coarseness > 1 ? WakeLevels : 1);
+                kernel.Dispatch(frame.CommandBuffer, frame.FrameSet, set, new int4(i, side, _plasma.Extent(i, side), 0), Width / coarseness / GroupSize, Height / coarseness / GroupSize, coarseness > 1 ? WakeLevels : 1);
 
             }
 

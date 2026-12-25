@@ -11,11 +11,10 @@ layout(set = 1, binding = 2) uniform sampler2DArray fromSums;
 layout(set = 1, binding = 3, rgba32f) uniform writeonly image2DArray toSeeds;
 layout(set = 1, binding = 4, rgba32f) uniform writeonly image2DArray toSums;
 
-const int Reach = 60;
-
-// Texels of depth over which neighbouring shocks melt into one, and texels the means are taken over.
+// Texels of depth over which neighbouring shocks melt into one, and texels the means are taken over; a trace of the body counts from any distance.
 const float Melt = 0.9;
 const float Near = 8.0;
+const float Trace = 1e-5;
 
 // Adds one more paraboloid to a smooth lower envelope: x its lowest depth so far, y the sum of weights, and `carried` what goes with them.
 void Join(inout vec2 envelope, inout float carried, float depth, float value, float melt) {
@@ -51,7 +50,7 @@ void main() {
     float metres = 2.0 * plasmas[layer].across.w / float(size.x);
     float melt = Melt * metres;
     int place = second ? texel.y : texel.x;
-    int last = (second ? size.y : size.x) - 1;
+    int middle = (second ? size.y : size.x) / 2;
 
     vec2 shock = vec2(NoBody, 0.0);
     vec2 skirt = vec2(NoBody, 0.0);
@@ -59,9 +58,10 @@ void main() {
     float skirtSize = 0.0;
     vec4 sums = vec4(0.0);
 
-    for (int i = max(place - Reach, 0); i <= min(place + Reach, last); i++) {
+    for (int i = max(middle - pc.params.z, 0); i < min(middle + pc.params.z, 2 * middle); i++) {
 
-        ivec3 from = ivec3(texel + way * (i - place), layer);
+        int offset = i - place;
+        ivec3 from = ivec3(texel + way * offset, layer);
         vec4 seed = texelFetch(fromSeeds, from, 0);
 
         if (seed.x > 0.5 * NoBody) {
@@ -70,11 +70,11 @@ void main() {
 
         }
 
-        float away = float(i - place) / Near;
+        float away = float(offset) / Near;
 
-        sums += texelFetch(fromSums, from, 0) * exp(-0.5 * away * away);
+        sums += texelFetch(fromSums, from, 0) * (exp(-0.5 * away * away) + Trace * exp(-0.5 * abs(away)));
 
-        float apart = float(i - place) * metres;
+        float apart = float(offset) * metres;
         float square = 0.5 * apart * apart;
 
         Join(shock, shockSize, seed.x + square / seed.y, seed.y, melt);
