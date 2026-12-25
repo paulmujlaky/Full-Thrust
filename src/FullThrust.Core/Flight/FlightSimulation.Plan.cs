@@ -1,5 +1,6 @@
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Flight.Guidance;
+using FullThrust.Core.Orbits;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Flight;
@@ -103,6 +104,8 @@ public sealed partial class FlightSimulation {
         state.Away = state.Choice == CatchChoice.Divert || state.Choice == CatchChoice.Open && phase.Get("offshore", 0) > 0;
         _guide.Set(vessel, phase, _system, HomePad(vessel), Target(vessel), time, deltaTime);
 
+        state.Loose = false;
+
         var done = program.Update(_guide, ref state);
         var stage = _guide.Stage;
 
@@ -113,6 +116,8 @@ public sealed partial class FlightSimulation {
             vessel.AskEngines(stage, state.Engines);
 
         }
+
+        vessel.Loose = state.Engaged && (state.Loose || state.Done);
 
         if (!state.Engaged) {
 
@@ -173,6 +178,7 @@ public sealed partial class FlightSimulation {
 
             "propellant" => vessel.Propellant(stage),
             "altitude" => vessel.Environment.Altitude,
+            "apogee" => Peak(vessel),
             "speed" => vessel.Environment.AirSpeed,
             "time" => Time - vessel.LiftoffTime,
             "pressure" => vessel.Environment.DynamicPressure,
@@ -184,6 +190,16 @@ public sealed partial class FlightSimulation {
         };
 
         return condition.Above ? value > condition.Value : value <= condition.Value;
+
+    }
+
+    // Height its path tops out at if nothing pushes it any more.
+    private double Peak(Vessel vessel) {
+
+        var body = _system[vessel.Environment.Body];
+        var frame = _system.StateAt(body.Index, Time);
+
+        return OrbitalElements.FromState(new StateVector(vessel.CenterOfMass - frame.Position, vessel.Velocity - frame.Velocity), body.GravitationalParameter).Apoapsis - body.Radius;
 
     }
 
@@ -409,6 +425,7 @@ public sealed partial class FlightSimulation {
         vessel.Guide.EngineOverride &= !engaged;
         vessel.TurnLimit = 0;
         vessel.Stiffness = 0;
+        vessel.Loose = false;
 
         if (!engaged) {
 

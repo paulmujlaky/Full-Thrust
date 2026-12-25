@@ -22,6 +22,9 @@ public sealed class Rehearsal {
     // The orbit the last stage reached, and the propellant it had left then; null while it has not.
     public OrbitalElements? Orbit { get; set; }
 
+    // Radians that orbit leans from the equator.
+    public double Inclination { get; set; }
+
     public double Left { get; set; }
 
     // What it still had at the very end.
@@ -36,6 +39,9 @@ public sealed class Rehearsal {
 
     // Where stages come down that aim for the sea, by their id.
     public Dictionary<string, ShipData> Ships { get; } = [];
+
+    // Of those, the ones for whom that is dry land.
+    public HashSet<string> Aground { get; } = [];
 
 }
 
@@ -52,6 +58,9 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     // Seconds a tick; landings need the finer ones the game itself takes.
     private const double Step = 0.04;
     private const double FineTick = 0.02;
+
+    // Metres of water a drone ship needs under it.
+    private const double Draught = 5;
 
     // Metres beyond which vessels do not touch one another any more.
     private const double Reach = 2_000;
@@ -103,8 +112,10 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
         }
 
         var fresh = start is null;
+        var style = MissionCompiler.Lean(mission.Climb.Style);
         var usual = made.Data.Phases.Find(p => p.Program == "ascent")!.Get("endPitch", 27);
-        var pitch = fresh ? Climb(design, mission, tuning, usual, progress, cancel) : usual;
+        var orbits = made.Data.Phases.Exists(p => p.Program == "insertion");
+        var pitch = fresh && orbits ? Climb(design, mission, tuning, usual - style, progress, cancel) + style : usual;
         Rehearsal last;
 
         while (true) {
@@ -370,13 +381,17 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
                 // Its ship goes to where it is falling now, before it starts to steer for it.
                 if (moor && flying.Phase is { Program: "brake", Spot: { } spot } && simulation.Target(flying) is LandingDeck { Kind: not DeckKind.Pad } && flying.Guide.HasImpact) {
 
-                    Moor(simulation, flying, spot, result);
+                    Moor(simulation, own[flying.Environment.Body], flying, spot, result);
 
                 }
 
                 if (flying == vessel && result.Orbit is null && phase >= 0 && Reached(vehicle, phase, flying)) {
 
-                    result.Orbit = OrbitalElements.FromState(new StateVector(flying.CenterOfMass, flying.Velocity), own[flying.Environment.Body].GravitationalParameter);
+                    var body = own[flying.Environment.Body];
+                    var state = new StateVector(flying.CenterOfMass, flying.Velocity);
+
+                    result.Orbit = OrbitalElements.FromState(state, body.GravitationalParameter);
+                    result.Inclination = state.Inclination(body.AngularVelocity);
                     result.Left = flying.Propellant(top);
 
                     if (extent == Extent.Climb) {
@@ -400,8 +415,8 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             }
 
-            // Out of propellant short of its orbit, it only falls from here on.
-            if (result.Orbit is null && vessel.LowestStage == top && Array.TrueForAll(vehicle.Stages[top].Engines, e => vessel.Engines[e].Starved || !vessel.EngineOn[e])) {
+            // Out of propellant with somewhere still to go, it only falls from here on.
+            if (vessel.Phase?.Program is "insertion" or "transfer" && vessel.LowestStage == top && Array.TrueForAll(vehicle.Stages[top].Engines, e => vessel.Engines[e].Starved || !vessel.EngineOn[e])) {
 
                 break;
 
@@ -455,7 +470,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     // Whether the last stage has just come out of the burn that takes it to its first orbit.
     private static bool Reached(VehicleDefinition vehicle, int before, Vessel vessel) => vehicle.Data.Phases[before].Program == "insertion" && vessel.LowestStage == vehicle.Stages.Length - 1 && vessel.Phase?.Program != "insertion";
 
-    private static void Moor(FlightSimulation simulation, Vessel vessel, string spot, Rehearsal result) {
+    private static void Moor(FlightSimulation simulation, CelestialBody body, Vessel vessel, string spot, Rehearsal result) {
 
         var stage = vessel.Vehicle.Stages[vessel.LowestStage].Data.Id;
         var place = double3.Normalize(vessel.Guide.Impact);
@@ -473,6 +488,16 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         simulation.Moor(vessel.Environment.Body, ship);
         result.Ships[stage] = ship;
+
+        if (body.GroundHeight(vessel.Guide.Impact) - body.SurfaceHeight(vessel.Guide.Impact) < Draught) {
+
+            result.Aground.Add(stage);
+
+        } else {
+
+            result.Aground.Remove(stage);
+
+        }
 
     }
 
@@ -499,9 +524,21 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         var problems = new List<string>();
 
-        if (flown.Orbit is null) {
+        if (flown.Orbit is null && data.Phases.Exists(p => p.Program == "insertion")) {
 
             problems.Add("It does not reach orbit.");
+
+        }
+
+        foreach (var stage in flown.Aground) {
+
+            problems.Add($"{data.Stages.Find(s => s.Id == stage)!.Name} comes down on dry land.");
+
+        }
+
+        if (mission.Steps.Exists(s => s.Do == "release") && flown.Deliveries.Count == 0) {
+
+            problems.Add("The payload never gets to its orbit.");
 
         }
 

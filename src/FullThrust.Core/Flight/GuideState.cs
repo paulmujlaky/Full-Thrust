@@ -43,6 +43,10 @@ public struct GuideState {
     // The advice: where to point, how hard to push and on how many engines.
     public doubleQuat Attitude;
     public bool HasAttitude;
+
+    // Nothing hangs on where it points for now.
+    public bool Loose;
+
     public double Throttle;
     public int Engines;
 

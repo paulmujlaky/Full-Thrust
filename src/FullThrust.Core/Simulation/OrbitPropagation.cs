@@ -14,6 +14,9 @@ public struct StateVector {
 
     }
 
+    // Radians the path leans from the equator of a body that turns about an axis.
+    public readonly double Inclination(double3 axis) => Math.Acos(Math.Clamp(double3.Dot(double3.NormalizeOrZero(double3.Cross(Position, Velocity)), double3.NormalizeOrZero(axis)), -1, 1));
+
 }
 
 public interface IOrbitPropagator {

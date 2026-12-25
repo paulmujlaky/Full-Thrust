@@ -281,6 +281,9 @@ public sealed class Vessel {
     // Left to turn freely after a separation until the pilot takes the stick.
     public bool Adrift;
 
+    // Its thrusters only keep it from tumbling, to save gas.
+    public bool Loose;
+
     // Dumping the active stage's main tanks overboard.
     public bool Venting;
 

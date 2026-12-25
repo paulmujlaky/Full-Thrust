@@ -1,0 +1,10 @@
+{
+  "id": "falcon-sun-synchronous",
+  "name": "Sun-synchronous satellite",
+  "description": "Out of California into an orbit that sees every place at the same hour, the booster on a drone ship.",
+  "site": "slc-4e",
+  "climb": { "maxLoad": 4 },
+  "inclination": 97.6,
+  "endings": [ { "stage": "booster", "do": "ship" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 200000, "apogee": 550000 }, { "do": "change", "perigee": 550000, "apogee": 550000, "at": "apogee" }, { "do": "coast", "minutes": 2 }, { "do": "release" }, { "do": "coast", "minutes": 10 }, { "do": "dispose" } ]
+}

@@ -61,7 +61,7 @@ public sealed class OrbitProgram : GuideProgram {
         }
 
         var burn = context.Vessel.Vehicle.Data.Phases[next];
-        var rate = 2 * Math.PI / period - body.AngularVelocity.Length() * Math.Cos(elements.Inclination);
+        var rate = 2 * Math.PI / period - body.AngularVelocity.Length() * Math.Cos(start.Inclination(body.AngularVelocity));
         var when = context.Time + lead + phase.Get("rest", 120);
         var latest = when + phase.Get("searchDays", 2) * 86_400;
         var reach = phase.Get("crossRange", 120_000);

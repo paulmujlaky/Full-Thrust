@@ -38,6 +38,9 @@ public static class CelestialSystemLoader {
         for (var i = 0; i < ordered.Count; i++) {
 
             var definition = ordered[i];
+
+            definition.Terrain?.Furnish();
+
             var parent = definition.Parent is null ? null : Array.Find(bodies, b => b is not null && b.Name == definition.Parent);
 
             bodies[i] = CreateBody(i, definition, parent, terrain ?? TerrainFactory.Default);

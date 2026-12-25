@@ -19,9 +19,6 @@ public sealed class HoldProgram : GuideProgram {
 // Straight up, then a gravity turn into the plane that brings the ship home, until only the landing propellant is left.
 public sealed class AscentProgram : GuideProgram {
 
-    // Orbits that lean further than this are flown southwards.
-    private const double Steep = 60 * Math.PI / 180;
-
     public override bool Update(GuideContext context, ref GuideState state) {
 
         if (state.PlaneNormal == double3.Zero) {
@@ -121,29 +118,17 @@ public sealed class AscentProgram : GuideProgram {
     // The orbit through the site now and through where the turning planet has carried it when the ship is back.
     private static double3 Plane(GuideContext context) {
 
-        var axis = double3.NormalizeOrZero(context.Body.AngularVelocity);
-        var turn = context.Body.AngularVelocity.Length() * context.Phase.Get("returnMinutes", 0) * 60;
-        var lean = context.Phase.Get("inclination", 0) * Math.PI / 180;
+        var spin = context.Body.AngularVelocity;
+        var turn = spin.Length() * context.Phase.Get("returnMinutes", 0) * 60;
 
         if (turn > 0.01) {
 
-            return double3.Normalize(double3.Cross(context.Up, doubleQuat.CreateFromAxisAngle(axis, turn) * context.Up));
+            return double3.Normalize(double3.Cross(context.Up, doubleQuat.CreateFromAxisAngle(double3.NormalizeOrZero(spin), turn) * context.Up));
 
         }
 
-        var east = double3.Normalize(double3.Cross(axis, context.Up));
-        var latitude = Math.Asin(Math.Clamp(double3.Dot(axis, context.Up), -1, 1));
-        var sine = Math.Cos(lean) / Math.Cos(latitude);
-
-        // The way to set out along for the orbit to lean this far; the sea off the Cape lies south for the steep ones, north for the rest.
-        if (lean <= Math.Abs(latitude) || Math.Abs(sine) >= 1) {
-
-            return double3.Normalize(double3.Cross(context.Up, east));
-
-        }
-
-        var north = double3.Cross(context.Up, east);
-        var way = east * sine + north * (Math.Sqrt(1 - sine * sine) * (Math.Abs(lean) > Steep ? -1 : 1));
+        // The planet's turn already carries it eastwards, so it sets out aside from the orbit's own way by that much.
+        var way = GuideMath.Way(context, context.Phase.Get("inclination", 0)) * Math.Sqrt(context.Body.GravitationalParameter / context.Position.Length()) - double3.Cross(spin, context.Position);
 
         return double3.Normalize(double3.Cross(context.Up, way));
 
@@ -173,6 +158,13 @@ public sealed class InsertionProgram : GuideProgram {
             state.Throttle = 0;
 
             return false;
+
+        }
+
+        // Any orbit that leans as asked will do, so it is the one through where it is by now.
+        if (phase.Get("inclination", 0) > 0) {
+
+            state.PlaneNormal = double3.Normalize(double3.Cross(context.Up, GuideMath.Way(context, phase.Get("inclination", 0))));
 
         }
 

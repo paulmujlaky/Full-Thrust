@@ -11,6 +11,9 @@ public static class FlightDynamics {
     public const double SasFrequency = 0.6;
     public const double SasDamping = 0.9;
 
+    // Radians a second a vessel may drift at while nothing hangs on where it points.
+    private const double SlackRate = 0.003;
+
     private const double SteerRate = 1.0;
 
     private const double CrossflowDrag = 1.2;
@@ -310,6 +313,13 @@ public static class FlightDynamics {
             }
 
             var wanted = vessel.Mass.Inertia.Multiply(error * (frequency * frequency) - rate * (2 * SasDamping * frequency)) - TrimTorque(vessel);
+
+            if (vessel.Loose && !piloting && rate.Length() < SlackRate) {
+
+                wanted = double3.Zero;
+
+            }
+
             var hold = new double3(Share(wanted.X, steady.X), Share(wanted.Y, steady.Y), Share(wanted.Z, steady.Z));
 
             double Pick(double stick, double pilot, double held) => !gliding && Math.Abs(stick) > 0.01 ? pilot : held;

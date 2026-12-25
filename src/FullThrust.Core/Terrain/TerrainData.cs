@@ -38,6 +38,28 @@ public sealed class TerrainData {
 
     public List<SiteData> Sites { get; set; } = [];
 
+    // Fits out the sites that are built like another.
+    public void Furnish() {
+
+        foreach (var site in Sites) {
+
+            if (site.Like.Length == 0) {
+
+                continue;
+
+            }
+
+            var like = Sites.Find(s => s.Name == site.Like) ?? throw new InvalidDataException($"{site.Name} is built like '{site.Like}', which is not there.");
+
+            site.Clearings = site.Clearings.Count > 0 ? site.Clearings : like.Clearings;
+            site.Structures = site.Structures.Count > 0 ? site.Structures : like.Structures;
+            site.Mount ??= like.Mount;
+            site.Landing ??= like.Landing;
+
+        }
+
+    }
+
     // Linear albedo a forest canopy averages to from afar, its shade included; empty for none.
     public double[] CanopyAlbedo { get; set; } = [];
 
@@ -96,6 +118,9 @@ public sealed class SiteData {
     public double LatitudeDeg { get; set; }
 
     public double LongitudeDeg { get; set; }
+
+    // Another of the body's sites that this one is built like: its clearings, structures, mount and landing pad are used where it lists none of its own.
+    public string Like { get; set; } = "";
 
     // Fully flat within Radius, blending back to natural terrain over Blend metres.
     public double Radius { get; set; } = 150;

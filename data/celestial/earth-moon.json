@@ -208,6 +208,13 @@
           "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
           "structures": [ { "name": "Landing Zone 2", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 43, "height": 0.6, "divert": [3800, 0, 0] }
+        }, {
+          "name": "Space Launch Complex 4E", "like": "Space Launch Complex 40", "latitudeDeg": 34.6321, "longitudeDeg": -120.6106, "cover": "Grass", "pad": 0, "radius": 620, "blend": 900, "minimumHeight": 60, "land": 3200, "landToward": [34.70, -120.48]
+        }, {
+          "name": "Landing Zone 4", "latitudeDeg": 34.6329, "longitudeDeg": -120.6152, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 60, "land": 2500, "landToward": [34.70, -120.48],
+          "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
+          "structures": [ { "name": "Landing Zone 4", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
+          "landing": { "radius": 43, "height": 0.6, "divert": [-3400, 0, 0] }
         } ],
         "canopyAlbedo": [0.042, 0.068, 0.026],
         "scatter": "earth.json",

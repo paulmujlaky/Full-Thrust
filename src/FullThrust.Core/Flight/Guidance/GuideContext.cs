@@ -167,6 +167,32 @@ public abstract class GuideProgram {
 
 public static class GuideMath {
 
+    // Orbits that lean further than this are flown southwards, and metres a second north or south that settle the matter.
+    private const double Steep = 60;
+    private const double Settled = 100;
+
+    // The level way to fly from here for an orbit that leans so many degrees; due east if it cannot lean so little. The sea off the Cape lies south for the steep ones, north for the rest.
+    public static double3 Way(GuideContext context, double inclination) {
+
+        var axis = double3.NormalizeOrZero(context.Body.AngularVelocity);
+        var east = double3.Normalize(double3.Cross(axis, context.Up));
+        var north = double3.Cross(context.Up, east);
+        var latitude = Math.Asin(Math.Clamp(double3.Dot(axis, context.Up), -1, 1));
+        var sine = Math.Cos(inclination * Math.PI / 180) / Math.Cos(latitude);
+
+        if (Math.Abs(sine) >= 1) {
+
+            return east * Math.Sign(sine);
+
+        }
+
+        var speed = double3.Dot(context.Velocity, north);
+        var side = Math.Abs(speed) > Settled ? Math.Sign(speed) : inclination > Steep ? -1 : 1;
+
+        return east * sine + north * (Math.Sqrt(1 - sine * sine) * side);
+
+    }
+
     // The attitude with the nose along one direction and the vehicle's +X as near another as that allows.
     public static doubleQuat Attitude(double3 nose, double3 belly) {
 

@@ -35,6 +35,14 @@
         { "name": "Engine start", "after": 14, "actions": [ { "do": "ignite" } ] },
         { "name": "Liftoff", "after": 3.2, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "strongback" }, { "do": "pad", "group": "water", "to": 0, "delay": 20 } ] }
       ]
+    },
+    {
+      "id": "slc-4e", "name": "Vandenberg", "site": "Space Launch Complex 4E", "yawDeg": 180, "fits": [ "falcon-booster" ], "pads": [ "Landing Zone 4" ],
+      "countdown": [
+        { "name": "Strongback back", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
+        { "name": "Engine start", "after": 14, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 2.8, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "strongback" }, { "do": "pad", "group": "water", "to": 0, "delay": 18 } ] }
+      ]
     }
   ]
 }

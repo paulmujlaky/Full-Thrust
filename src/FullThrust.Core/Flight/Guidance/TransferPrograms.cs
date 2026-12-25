@@ -16,6 +16,7 @@ public sealed class CoastProgram : GuideProgram {
         state.Throttle = 0;
         state.Engines = 0;
         state.EventTime = context.Vessel.Guide.PhaseStart + seconds;
+        state.Loose = context.Phase.Steps.Count == 0;
         context.Vessel.StageLit[context.Stage] &= !state.Engaged;
 
         return context.Phase.Steps.Count == 0 && context.Elapsed >= seconds;
@@ -33,13 +34,20 @@ public sealed class TransferProgram : GuideProgram {
     private const int Wait = 1;
     private const int Burn = 2;
 
-    // Metres either point may be off by, or this share of its height if that is more.
-    private const double Near = 3_000;
-    private const double NearShare = 0.02;
-    private const double NearLow = 0.12;
+    // Metres a second below which a point that is off is not worth a burn.
+    private const double Least = 4;
+
+    // Places on the orbit to burn at, as `at` names them.
+    private const int Now = 1;
+    private const int Perigee = 2;
+    private const int Apogee = 3;
+    private const int Equator = 4;
 
     // Seconds from lighting the engines to a push worth counting, their propellant settled first.
     private const double Lead = Thrusters.SettleSeconds + 1.5;
+
+    // Seconds past its place at which a burn that has not begun is put off.
+    private const double Late = 60;
 
     // Below this eccentricity one place on the orbit is as good as another.
     private const double Round = 0.002;
@@ -63,16 +71,27 @@ public sealed class TransferProgram : GuideProgram {
             state.Throttle = 0;
             context.Vessel.StageLit[context.Stage] &= !state.Engaged;
 
-            // The far point first, from down where a burn does most. Without one asked for it stays where it is.
-            var raise = top > 0 && Math.Abs(orbit.Apoapsis - high) > Math.Max(Near, top * NearShare);
+            // The orbit is not settled before the last burn has run down.
+            if (context.Vessel.Thrust > 0) {
 
-            if (!raise && Math.Abs(orbit.Periapsis - low) <= Math.Max(Near, (low - body.Radius) * NearLow)) {
+                state.Attitude = GuideMath.Attitude(along, context.Up);
+
+                return false;
+
+            }
+
+            // The far point first, from down where a burn does most. Without one asked for it stays where it is.
+            var raise = top > 0 && Cost(mu, orbit.Periapsis, orbit.Apoapsis, high) > Least;
+
+            if (!raise && Cost(mu, orbit.Apoapsis, orbit.Periapsis, low) <= Least) {
 
                 return true;
 
             }
 
-            var away = PlaceTime(context, orbit, raise || top <= 0 ? (int)phase.Get("at", 0) : 0, raise);
+            // A burn at one end of the orbit does nothing for that end.
+            var at = (int)phase.Get("at", 0);
+            var away = PlaceTime(context, orbit, (raise || top <= 0) && at != (raise ? Apogee : Perigee) ? at : 0, raise);
 
             state.Goal = raise ? high : low;
             state.BankSign = raise ? 1 : -1;
@@ -100,6 +119,7 @@ public sealed class TransferProgram : GuideProgram {
 
             state.Throttle = 0;
             state.EventTime = start;
+            state.Loose = context.Time < start - phase.Get("lead", 0);
 
             if (context.Time < start && start - context.Time < 30_000_000) {
 
@@ -113,8 +133,18 @@ public sealed class TransferProgram : GuideProgram {
 
         state.EventTime = context.Time + spend;
 
-        // Off its line it waits rather than push sideways.
-        state.Throttle = GuideMath.Angle(context.Nose, state.Attitude * double3.UnitY) > 0.15 ? 0 : context.Limited(phase.Get("maxG", 4.5));
+        // Off its line it waits rather than push sideways, until it is too late for this time round.
+        var aside = GuideMath.Angle(context.Nose, state.Attitude * double3.UnitY) > 0.15;
+
+        state.Throttle = aside ? 0 : context.Limited(phase.Get("maxG", 4.5));
+
+        if (aside && context.Vessel.Thrust <= 0 && context.Time > state.PartStart + spend / 2 + Late) {
+
+            state.Part = Plan;
+
+            return false;
+
+        }
 
         var tail = context.Vessel.Thrust / context.Mass * context.Vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.Cycle.TailPush;
 
@@ -133,14 +163,11 @@ public sealed class TransferProgram : GuideProgram {
 
     }
 
+    // Change of speed at one end of an orbit that moves its other end.
+    private static double Cost(double mu, double here, double from, double to) => Math.Abs(Math.Sqrt(2 * mu * (1 / here - 1 / (here + to))) - Math.Sqrt(2 * mu * (1 / here - 1 / (here + from))));
+
     // Seconds until the vessel passes a place on its orbit: the one asked for, or the end where a burn moves the point that is off.
     private static double PlaceTime(GuideContext context, in OrbitalElements orbit, int place, bool raise) {
-
-        // now, perigee, apogee, equator.
-        const int Now = 1;
-        const int Perigee = 2;
-        const int Apogee = 3;
-        const int Equator = 4;
 
         // Time to turn round and settle the propellant.
         const double Turn = 60;

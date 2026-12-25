@@ -1,0 +1,16 @@
+{
+  "id": "falcon-9-expendable",
+  "name": "Falcon 9 expendable",
+  "manufacturer": "SpaceX",
+  "description": "Without legs or fins, for the heavy satellites its booster cannot come back from.",
+  "sources": [
+    "https://www.spacex.com/vehicles/falcon-9/",
+    "https://en.wikipedia.org/wiki/Falcon_9_Block_5"
+  ],
+  "stages": [
+    { "id": "booster", "name": "First stage", "kit": "falcon-booster", "diameter": 3.66, "propellant": 410900, "engines": [ { "engine": "merlin-1d", "count": 9 } ] },
+    { "id": "upper", "name": "Second stage", "kit": "falcon-upper", "diameter": 3.66, "propellant": 107500, "engines": [ { "engine": "merlin-vac", "count": 1 } ] }
+  ],
+  "cargo": { "payload": "satellite", "mass": 7500, "fairing": "standard", "fairingDiameter": 5.33 },
+  "mission": "falcon-expendable-transfer"
+}

@@ -7,8 +7,9 @@ namespace FullThrust.Core.Design;
 // Turns a mission's choices into the phases the assist flies.
 internal sealed class MissionCompiler(VehicleDesign design, MissionDesign mission, DesignLibrary library, MissionTuning tuning, VehicleData data, List<string> problems) {
 
-    // Degrees the climb ends steeper or shallower than its kit's.
+    // Degrees a climb ends steeper or shallower than the best one, and what one that goes up only to come down ends at.
     private const double StyleDegrees = 7;
+    private const double HopPitch = 84;
 
     // Metres under which side boosters and the core all push as hard as they can, and the core's throttle after that until the boosters are gone.
     private const double CoreEase = 1_500;
@@ -22,6 +23,9 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
     // Metres under which an orbit's low point means it never gets round.
     private const double Atmosphere = 100_000;
+
+    // Seconds a stage in orbit gets to turn right round before a burn.
+    private const double TurnSeconds = 75;
 
     // Seconds before touchdown that legs come out.
     private const double LegsBefore = 7;
@@ -40,6 +44,9 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
     private static bool IsSide(StageData stage) => stage.Axis[0] != 0 || stage.Axis[1] != 0;
 
     private KitData Kit(StageData stage) => library.Kit(IsSide(stage) ? design.Side!.Stage.Kit : design.Stages.Find(s => s.Id == stage.Id)!.Kit);
+
+    // One stage that goes up and comes back down, without an orbit in between.
+    private bool Hop => Stack.Count == 1 && mission.Steps is [{ Do: "reach", Perigee: < Atmosphere }, { Do: "return" }];
 
     private EndingDesign Ending(StageData stage) => mission.Ending(IsSide(stage) ? "side" : stage.Id);
 
@@ -61,10 +68,18 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         }
 
-        Orbit();
+        if (!Hop) {
+
+            Orbit();
+
+        }
+
         AddRules();
 
     }
+
+    // Degrees a style of climb ends steeper than the best.
+    public static double Lean(string style) => style switch { "steep" => StyleDegrees, "shallow" => -StyleDegrees, _ => 0 };
 
     // A phase of a kit's leg under a stage's own name, last in the plan.
     private PhaseData Phase(StageData stage, string leg, string name, string program, string? next = null) {
@@ -187,10 +202,8 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (first) {
 
-            var style = mission.Climb.Style switch { "steep" => StyleDegrees, "shallow" => -StyleDegrees, _ => 0 };
-
             phase.Engines = [Count(stage)];
-            Set(phase, "endPitch", (tuning.EndPitch ?? phase.Get("endPitch", 27)) + (tuning.EndPitch is null ? style : 0));
+            Set(phase, "endPitch", Hop ? HopPitch : tuning.EndPitch ?? phase.Get("endPitch", 27) + Lean(mission.Climb.Style));
             Set(phase, "maxG", mission.Climb.MaxLoad);
             Aim(phase);
 
@@ -204,6 +217,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
             phase.Engines = [Count(stage)];
             Set(phase, "maxG", mission.Climb.MaxLoad);
+            Set(phase, "inclination", mission.Steps.Exists(s => s.Do == "return") ? 0 : mission.Inclination);
             Target(phase, mission.Steps.Find(s => s.Do == "reach"));
 
         }
@@ -211,6 +225,15 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         if (first && Sides is { Count: > 0 } sides) {
 
             Shed(phase, stage, sides);
+
+        }
+
+        if (Hop) {
+
+            phase.Next = Recover(stage, Kit(stage));
+            phase.Steps.Add(new SequenceStepData { Name = "Engines off", When = new ConditionData { Of = "apogee", Value = mission.Steps[0].Apogee, Above = true }, Actions = [new SequenceActionData { Do = "shutdown", Stage = stage.Id }] });
+
+            return;
 
         }
 
@@ -487,6 +510,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
                     insertion.Engines = [Count(stage)];
                     Set(insertion, "maxG", mission.Climb.MaxLoad);
+                    Set(insertion, "inclination", mission.Steps.Exists(s => s.Do == "return") ? 0 : mission.Inclination);
                     Target(insertion, step);
                     insertion.Steps = [new SequenceStepData { Name = "SECO", Actions = [new SequenceActionData { Do = "shutdown", Stage = stage.Id }] }];
                     Follow(insertion);
@@ -505,6 +529,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
                     var burn = Phase(stage, "burn", away ? "Disposal burn" : "Orbit change", "transfer");
 
                     burn.Engines = burn.Engines.Count > 0 ? burn.Engines : [Count(stage)];
+                    Set(burn, "lead", burn.Get("lead", TurnSeconds));
                     Set(burn, "perigee", away ? BurnUp : step.Perigee);
                     Set(burn, "apogee", away ? 0 : step.Apogee);
                     Set(burn, "at", step.At switch { "now" => 1, "perigee" => 2, "apogee" => 3, "equator" => 4, _ => 0 });
