@@ -6,17 +6,10 @@ using FullThrust.Core.Terrain;
 
 namespace FullThrust.Core.Flight;
 
-public sealed record PadState(double[] Values, double[] Targets, double Runoff, double Wetness, double Scorch);
+public sealed record PadState(double[] Values, double[] Targets, double[] Flows, double Runoff, double Wetness, double Poured, double Scorch);
 
 // A site's launch mount at work: its moving parts, its water, and what launches have left on it.
-public sealed class LaunchPad {
-
-    public const string Water = "water";
-
-    // Seconds for the pad to soak through, to drain once the water stops, and to dry out.
-    private const double SoakTime = 6;
-    private const double DrainTime = 22;
-    private const double DryTime = 900;
+public sealed partial class LaunchPad {
 
     // Seconds of full thrust that scorch it through.
     private const double ScorchTime = 9;
@@ -40,6 +33,7 @@ public sealed class LaunchPad {
         _values = new double[data.Channels.Count];
         _targets = new double[data.Channels.Count];
         _paces = new double[data.Channels.Count];
+        _flows = new double[data.Water.Count];
         _boxes = [.. data.Solids.Select(Box)];
 
         Reset();
@@ -54,11 +48,6 @@ public sealed class LaunchPad {
     public double3 Center { get; }
 
     public doubleQuat Frame { get; }
-
-    // Water still running off after the supply stops, 0 to 1.
-    public double Runoff { get; private set; }
-
-    public double Wetness { get; private set; }
 
     public double Scorch { get; private set; }
 
@@ -187,16 +176,20 @@ public sealed class LaunchPad {
 
         }
 
+        Array.Clear(_flows);
+
     }
 
-    public PadState Save() => new([.. _values], [.. _targets], Runoff, Wetness, Scorch);
+    public PadState Save() => new([.. _values], [.. _targets], [.. _flows], Runoff, Wetness, _poured, Scorch);
 
     public void Restore(PadState state) {
 
         state.Values.CopyTo(_values, 0);
         state.Targets.CopyTo(_targets, 0);
+        state.Flows.CopyTo(_flows, 0);
         Runoff = state.Runoff;
         Wetness = state.Wetness;
+        _poured = state.Poured;
         Scorch = state.Scorch;
 
     }
@@ -211,18 +204,17 @@ public sealed class LaunchPad {
 
         }
 
-        var water = Value(Water);
-
-        Runoff += (water - Runoff) * (1 - Math.Exp(-deltaTime / (water > Runoff ? SoakTime : DrainTime)));
-        Wetness = Math.Clamp(Math.Max(Wetness - deltaTime / DryTime, Runoff), 0, 1);
+        RunWater(deltaTime);
 
     }
 
     public void Burn(double thrust, double height, double deltaTime) {
 
         var near = 1 - Math.Clamp(height / ScorchReach, 0, 1);
+        var heat = thrust / FullThrust * near * near * deltaTime;
 
-        Scorch = Math.Min(Scorch + thrust / FullThrust * near * near * deltaTime / ScorchTime, 1);
+        Scorch = Math.Min(Scorch + heat * (1 - 0.6 * Boiling()) / ScorchTime, 1);
+        Boil(heat);
 
     }
 
@@ -239,7 +231,7 @@ public sealed class LaunchPad {
 
         if (Data.Trench is { } trench && InTrench(local)) {
 
-            top = double.Lerp(trench.Ridge, trench.Floor, Math.Min(Math.Abs(local.Z) / trench.Cover, 1));
+            top = trench.HeightAt(local.Z);
 
         }
 

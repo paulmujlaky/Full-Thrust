@@ -369,7 +369,8 @@ public sealed partial class FlightSimulation {
     // Runs the next step of the phase.
     public bool Stage(Vessel vessel) {
 
-        if (vessel.Pending.Count > 0 || vessel.Phase is not { } phase) {
+        // The pad's own plumbing holds up no one still clamped to it.
+        if (vessel.Pending.Exists(p => p.Action.Do != "pad" || vessel.Situation != VesselSituation.Held) || vessel.Phase is not { } phase) {
 
             return false;
 

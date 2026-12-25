@@ -13,12 +13,9 @@ layout(location = 6) flat out vec3 vGlow;
 layout(location = 7) flat out vec3 vGlowDirection;
 layout(location = 8) flat out vec4 vOwn;
 
-// How much longer than wide it is.
-layout(location = 9) flat out float vStretch;
-
 // What the air between leaves of its light, and adds to it.
-layout(location = 10) flat out vec3 vClear;
-layout(location = 11) flat out vec3 vHaze;
+layout(location = 9) flat out vec3 vClear;
+layout(location = 10) flat out vec3 vHaze;
 
 void main() {
 
@@ -68,11 +65,11 @@ void main() {
 
     }
 
+    vGlow *= puff.light.z;
     vCorner = corner;
     vAlbedoOpacity = vec4(puff.albedoOpacity.rgb, puff.albedoOpacity.a * cover);
     vLook = puff.look;
     vOwn = puff.glow;
-    vStretch = stretch;
     vCenterRadius = vec4(center, drawn);
 
     vec4 clip = frame.viewProjection * vec4(center, 1.0);

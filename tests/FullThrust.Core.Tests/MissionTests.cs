@@ -150,7 +150,7 @@ public class MissionTests {
 
     internal static VehicleDefinition Vehicle() => VehicleCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", "starship-v3.json"));
 
-    private static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1, IRigidBodyWorld? bodies = null) {
+    internal static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1, IRigidBodyWorld? bodies = null) {
 
         var simulation = new FlightSimulation(TestData.EarthMoon(), bodies ?? new FreeRigidBodyWorld()) { Autopilot = true };
         var pad = simulation.Pads[0];
@@ -164,7 +164,7 @@ public class MissionTests {
 
     }
 
-    private static void Fly(FlightSimulation simulation, double until, Func<bool> done, Action? each = null) {
+    internal static void Fly(FlightSimulation simulation, double until, Func<bool> done, Action? each = null) {
 
         while (simulation.Time < until && !done()) {
 
@@ -188,7 +188,7 @@ public class MissionTests {
     private static FlightRecord? Record(FlightSimulation simulation, int stage) => simulation.Records.Where(r => r.Stage == stage).Select(r => (FlightRecord?)r).FirstOrDefault();
 
     // The pilot holds on to the booster and commits as soon as everything is in order.
-    private static void Commit(FlightSimulation simulation) {
+    internal static void Commit(FlightSimulation simulation) {
 
         if (simulation.Focus is { } focus && simulation.CanChoose(focus) && simulation.Checks(focus).All) {
 

@@ -569,9 +569,17 @@ public sealed class GameApp : IDisposable {
 
         var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
+        var padSteam = new SteamRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
+        var padWater = new WaterRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
+
+        _renderer.AddPass(padSteam);
         _renderer.AddPass(puffRenderer);
+        _renderer.AddPass(padSteam.BeyondPass);
+        _renderer.AddPass(padWater);
         _renderer.AddPass(_plumeRenderer.BroadPass);
         _renderer.AddPass(_plumeRenderer);
+        _renderer.AddPass(padWater.FrontPass);
+        _renderer.AddPass(padSteam.BeforePass);
         _renderer.AddPass(puffRenderer.FrontPass);
 
         _plasma = new PlasmaSystem(_flight.Simulation, _origin, _exhaust, _lighting.SiteLights);

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Brutal.Numerics;
 using FullThrust.Core.Scatter;
 
@@ -145,6 +146,8 @@ public sealed class LaunchMountData {
 
     public TowerCatchData? Catch { get; set; }
 
+    public List<PadWaterData> Water { get; set; } = [];
+
     // Where a camera on the ground follows flights from, in the pad's axes.
     public double[]? Camera { get; set; }
 
@@ -188,6 +191,11 @@ public sealed class TowerCatchData {
     // Where a stage that is not to be caught comes down instead.
     public double[] Divert { get; set; } = [0, 0, 0];
 
+    // Share of the pad's water that runs under a stage coming in, and the seconds before the catch it starts.
+    public double Water { get; set; }
+
+    public double WaterLead { get; set; } = 5;
+
 }
 
 public sealed class PadVentData {
@@ -196,6 +204,12 @@ public sealed class PadVentData {
 
     // The moving part whose leaving shuts it, if any.
     public string? Channel { get; set; }
+
+    // The water it blows for, when it is no vehicle's: the gas that drives the deluge.
+    public string? With { get; set; }
+
+    // Times the vapour of a common vent.
+    public double Rate { get; set; } = 1;
 
 }
 
@@ -224,9 +238,8 @@ public sealed class FlameTrenchData {
     // How far the mount roofs it over to either side of the ridge.
     public double Cover { get; set; }
 
-    public double Floor { get; set; }
-
-    public double Ridge { get; set; }
+    // Its bed, the same to both sides: pairs of distance from the ridge and height, outwards from the ridge.
+    public List<double[]> Profile { get; set; } = [];
 
     // Top of the trench's walls.
     public double Rim { get; set; }
@@ -235,6 +248,69 @@ public sealed class FlameTrenchData {
     public double Deck { get; set; }
 
     public double[] DeckHalf { get; set; } = [0, 0];
+
+    public double Ridge => Profile[0][1];
+
+    public double HeightAt(double z) {
+
+        var along = Math.Abs(z);
+
+        for (var i = 1; i < Profile.Count; i++) {
+
+            if (along < Profile[i][0]) {
+
+                return double.Lerp(Profile[i - 1][1], Profile[i][1], (along - Profile[i - 1][0]) / (Profile[i][0] - Profile[i - 1][0]));
+
+            }
+
+        }
+
+        return Profile[^1][1];
+
+    }
+
+}
+
+public enum PadWaterShape {
+
+    // Thrown clear in flat sheets.
+    Fan,
+
+    // Runs down the trench's bed.
+    Run,
+
+    // Drops alone.
+    Spray,
+
+}
+
+// One of the pad's water systems, fed through its own channel.
+public sealed class PadWaterData {
+
+    public string Channel { get; set; } = "";
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public PadWaterShape Shape { get; set; }
+
+    // Share of the pad's whole supply that it throws.
+    public double Share { get; set; }
+
+    // Seconds over which it drains once shut.
+    public double Drain { get; set; } = 3;
+
+    public List<PadJetData> Jets { get; set; } = [];
+
+}
+
+public sealed class PadJetData {
+
+    public double[] Position { get; set; } = [0, 0, 0];
+
+    // Metres a second it leaves at.
+    public double[] Velocity { get; set; } = [0, 0, 0];
+
+    // Metres it is wide to either side, level and square to its way.
+    public double HalfWidth { get; set; }
 
 }
 
