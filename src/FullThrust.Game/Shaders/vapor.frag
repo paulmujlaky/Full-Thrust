@@ -20,9 +20,6 @@ layout(push_constant) uniform Push {
 
 layout(location = 0) out vec4 outColor;
 
-// Metres aft for each outward at which air round the hull first feels its edge. Mirrors AeroSystem.
-const float ShellSlope = 1.05;
-
 // Light its droplets send on by how it turns: most goes on ahead, a little comes back.
 float DropletPhase(float mu) {
 
@@ -39,24 +36,77 @@ float Condensed(float suction, float deepest) {
 
 }
 
-// Pressure round the hull, falling behind the first wave off its edge and brought back by the shock. x runs down the hull, away outward from it.
-float ShellSuction(Vapor v, vec3 side, float r, float x) {
+// What droplets have had to grow in by a place along the air: metres since it first clouded over, each by how far the pressure there is past that, less those since it came back. The pressure falls to deep over fall, is least where run is 0, and comes back over recovery.
+float Grown(float deep, float run, float fall, float recovery) {
 
+    // Where on the way down it clouds over: a smoothstep solved for its place.
+    float first = 0.5 - sin(asin(1.0 - 2.0 / deep) / 3.0);
+    float at = clamp(run / fall + 1.0, first, 1.0);
+    vec2 cube = vec2(at * at * at, first * first * first);
+    vec2 sum = cube - 0.5 * cube * vec2(at, first);
+    float after = max(run, 0.0);
+
+    return max(fall * (deep * (sum.x - sum.y) - (at - first)) + deep * recovery * (1.0 - exp(-after / recovery)) - after, 0.0);
+
+}
+
+// Extinction per metre round the hull, x metres down it: the pressure falls along waves that lean back from where the hull turns away from the air, and a shock brings it back.
+float ShellCloud(Vapor v, vec3 rel, float x, float slant, float stride) {
+
+    vec3 axis = v.axisLength.xyz;
+    vec3 right = v.rightReach.xyz;
+    vec3 side = rel - axis * x;
+    float r = max(length(side), 0.01);
     float radius = v.originRadius.w;
-    float away = max(r - radius, 0.0);
-    float lean = v.look.y;
-    float behind = x - away * (ShellSlope + lean) + 0.1 * radius;
-    float before = v.suction.z + away * lean - x;
 
-    if (behind <= 0.0 || before <= -v.suction.w) {
+    // The hull narrows ahead of here to the point of the nose.
+    float narrowed = v.fall.x > 0.0 ? clamp(-x / v.fall.x, 0.0, 1.0) : 0.0;
+    float away = max(r - radius * (1.0 - narrowed * narrowed), 0.0);
+    float run = x - away * v.fall.w;
+    float deep = v.suction.x * pow(1.0 + away / radius, -v.suction.y) * (1.0 + dot(side, v.lee.xyz) / r);
+
+    if (deep <= 1.0 || run <= -v.fall.y) {
 
         return 0.0;
 
     }
 
-    float deep = pow(max(r / radius, 1.0), -v.suction.y) * (1.0 + dot(side / max(r, 0.1), v.lee.xyz));
+    vec2 around = vec2(dot(side, right), dot(side, cross(axis, right))) / r;
+    vec4 broad = textureLod(cloudNoise, vec3(around * 0.17 + v.look.z, 0.004 * x + v.look.w), 0.0);
 
-    return v.suction.x * deep * smoothstep(0.0, 0.45 * radius, behind) * smoothstep(-v.suction.w, 0.0, before);
+    // The shock trembles, and stands a little askew.
+    float askew = 0.13 * r * dot(around, vec2(cos(v.look.z * 6.2832), sin(v.look.z * 6.2832)));
+    float past = x - v.suction.z - away * v.look.y - askew - (broad.b - 0.47) * 0.6 * radius;
+
+    // No sharper than the steps that cross it.
+    float soft = v.suction.w + stride * (abs(slant) + 0.15);
+
+    if (past >= soft) {
+
+        return 0.0;
+
+    }
+
+    // It is seldom whole: gusts and what stands out from the hull upstream break it into arcs.
+    deep = 1.0 + (deep - 1.0) * 1.25 * smoothstep(0.56 - 0.42 * v.torn.y, 0.76 - 0.34 * v.torn.y, broad.g);
+
+    if (deep <= 1.001) {
+
+        return 0.0;
+
+    }
+
+    // Streaks finer than the steps of the march would only be grain.
+    float blur = max(log2(0.6 * stride / r * float(textureSize(cloudNoise, 0).x)), 0.0);
+    float streak = textureLod(cloudNoise, vec3(around * 1.1 + 0.02 * away + v.look.z * 3.0, x / StreakLength - v.look.w), blur).g;
+    float grown = v.look.x * Grown(deep, run, v.fall.y, v.fall.z);
+
+    grown *= mix(1.0, 1.7 * smoothstep(0.34, 0.62, streak), v.torn.x);
+
+    // Air that rubs along the skin is warmed by it.
+    grown *= mix(0.25, 1.0, smoothstep(0.0, 0.3 * radius, away));
+
+    return v.torn.w * (1.0 - exp(-grown / v.torn.w)) * (1.0 - smoothstep(0.0, soft, past));
 
 }
 
@@ -81,12 +131,57 @@ vec4 Stream(Vapor v, vec2 across, float x, float times) {
 
 }
 
-float Suction(Vapor v, vec3 rel, float x, out vec3 side, out vec2 across) {
+vec2 Across(Vapor v, vec3 rel) {
 
-    side = rel - v.axisLength.xyz * x;
-    across = vec2(dot(side, v.rightReach.xyz), dot(side, cross(v.axisLength.xyz, v.rightReach.xyz)));
+    return vec2(dot(rel, v.rightReach.xyz), dot(rel, cross(v.axisLength.xyz, v.rightReach.xyz)));
 
-    return int(v.lee.w) == VaporShell ? ShellSuction(v, side, length(side), x) : WakeSuction(v, across, x);
+}
+
+// Extinction per metre behind a part, and in y how much of it lies towards the sun, by its shape alone.
+vec2 WakeCloud(Vapor v, vec3 rel, float x, vec3 key) {
+
+    float radius = v.originRadius.w;
+    vec2 across = Across(v, rel);
+    float suction = WakeSuction(v, across, x);
+
+    // Even the wettest streak would not cloud over here.
+    if (suction < 0.45) {
+
+        return vec2(0.0);
+
+    }
+
+    vec4 broad = Stream(v, across, x, 1.0);
+    vec4 fine = Stream(v, 1.6 * across + (broad.gb - 0.47) * 5.0, x, 3.0);
+    float lumps = broad.g * 0.45 + fine.g * 0.55 - 0.47;
+
+    // It comes and goes as the air sheds from one side and the other.
+    float burst = textureLod(cloudNoise, vec3(v.look.z * 3.7, 0.31, 0.5 * (x / StreakLength) - v.look.w), 0.0).g;
+
+    suction *= 1.0 + v.torn.x * 2.4 * lumps;
+    suction *= smoothstep(0.56 - 0.42 * v.torn.y, 0.76 - 0.34 * v.torn.y, burst + lumps * 0.7);
+
+    if (suction <= 1.0) {
+
+        return vec2(0.0);
+
+    }
+
+    // Its droplets take a few metres to grow, and nothing ends it sharply: dry air stirred in from outside eats it away in shreds.
+    float grown = 1.0 - exp(-max(x, 0.0) / (1.8 * radius));
+    float whole = (1.0 - smoothstep(0.05, 1.0, x / v.axisLength.w)) * exp(-1.4 * dot(across, across) / (radius * radius * (1.0 + 0.03 * x * x / (radius * radius))));
+    float amount = Condensed(suction, v.suction.x) * grown * smoothstep(0.15, 1.15, whole + lumps * 3.2);
+
+    if (amount < 0.01) {
+
+        return vec2(0.0);
+
+    }
+
+    vec3 sunward = rel + key * (0.35 * radius);
+    float beside = Condensed(WakeSuction(v, Across(v, sunward), dot(sunward, v.axisLength.xyz)), v.suction.x);
+
+    return v.look.x * vec2(amount * mix(1.0, 0.45 + 1.4 * smoothstep(0.32, 0.62, fine.g), 0.75 * v.torn.x), (0.5 * amount + beside) * 0.4 * radius);
 
 }
 
@@ -187,8 +282,8 @@ void main() {
     float inner = 0.0;
     float outer = 1e30;
 
-    // A shell starts at the hull and widens no faster than its first wave runs out.
-    if (shell && !IntersectFrustum(origin, direction, v.originRadius.xyz, axis, radius * (1.0 + 0.35 / ShellSlope), 1.0 / (ShellSlope + v.look.y), -VaporLead(v), v.axisLength.w, inner, outer)) {
+    // Round a hull it widens no faster than the first wave runs out.
+    if (shell && !IntersectFrustum(origin, direction, v.originRadius.xyz, axis, radius + VaporLead(v) / v.fall.w, 1.0 / v.fall.w, -VaporLead(v), v.axisLength.w, inner, outer)) {
 
         discard;
 
@@ -218,66 +313,28 @@ void main() {
         float t = from + (float(i) + dither) * stride;
         vec3 rel = origin + direction * t - v.originRadius.xyz;
         float x = dot(rel, axis);
-        vec3 side;
-        vec2 across;
-        float suction = Suction(v, rel, x, side, across);
+        float extinction;
+        float shade;
 
-        // Even the wettest streak would not cloud over here.
-        if (suction < 0.45) {
-
-            continue;
-
-        }
-
-        vec4 broad = Stream(v, across, x, 1.0);
-
-        // The shock trembles as lumps of air pass through it.
         if (shell) {
 
-            suction = min(suction, Suction(v, rel + axis * ((broad.b - 0.47) * 0.5 * radius), x + (broad.b - 0.47) * 0.5 * radius, side, across));
+            extinction = ShellCloud(v, rel, x, dot(direction, axis), stride);
+            shade = 0.5 * extinction * radius;
+
+        } else {
+
+            vec2 cloud = WakeCloud(v, rel, x, key);
+
+            extinction = cloud.x;
+            shade = cloud.y;
 
         }
 
-        vec4 fine = Stream(v, across + (broad.gb - 0.47) * 5.0, x, 3.0);
-        float lumps = broad.g * 0.55 + fine.g * 0.45 - 0.47;
-
-        suction *= 1.0 + v.torn.x * 2.4 * lumps;
-
-        if (v.torn.y < 1.0) {
-
-            // It comes and goes as the air sheds from one side and the other.
-            float burst = textureLod(cloudNoise, vec3(v.look.z * 3.7, 0.31, 0.5 * (x / StreakLength) - v.look.w), 0.0).g;
-
-            suction *= smoothstep(0.56 - 0.42 * v.torn.y, 0.76 - 0.34 * v.torn.y, burst + lumps * 0.7);
-
-        }
-
-        float amount = suction > 1.0 ? Condensed(suction, v.suction.x) : 0.0;
-
-        // Where nothing ends it sharply, dry air stirred in from outside eats it away in shreds.
-        if (v.torn.z > 0.0) {
-
-            float whole = 1.0 - smoothstep(0.05, 1.0, x / v.axisLength.w);
-
-            whole *= shell ? 1.0 : exp(-0.9 * dot(across, across) / (radius * radius * (1.0 + 0.02 * x * x / (radius * radius))));
-            amount *= mix(1.0, smoothstep(0.30, 0.75, whole + lumps * 3.2), v.torn.z);
-
-        }
-
-        if (amount < 0.01) {
+        if (extinction < 1e-4) {
 
             continue;
 
         }
-
-        float extinction = v.look.x * amount * mix(1.0, 0.45 + 1.4 * smoothstep(0.32, 0.62, fine.g), 0.75 * v.torn.x);
-
-        // How much of it lies towards the sun, by its shape alone.
-        vec3 dummySide;
-        vec2 dummyAcross;
-        vec3 sunward = rel + key * (0.35 * radius);
-        float beside = Condensed(Suction(v, sunward, dot(sunward, axis), dummySide, dummyAcross), v.suction.x);
-        float shade = v.look.x * (0.5 * amount + beside) * 0.4 * radius;
 
         float shadow = PlumeSunShadow(origin + direction * t);
 
