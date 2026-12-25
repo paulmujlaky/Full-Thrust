@@ -62,7 +62,7 @@ public sealed partial class ExhaustSystem {
 
             var length = MathF.Min(jet.Length, jet.Head);
             var width = jet.Radius + jet.Spread * length;
-            var pixels = width * 900 / (Math.Max((cameraPosition - jet.Position).Length(), 1) * Math.Tan(cameraFovYRad * 0.5));
+            var pixels = width * ReferenceHeight / (Math.Max((cameraPosition - jet.Position).Length(), 1) * Math.Tan(cameraFovYRad * 0.5));
 
             if (pixels < FaintestJet) {
 
@@ -79,7 +79,7 @@ public sealed partial class ExhaustSystem {
                 AxisLength = new float4(SpaceMath.ToFloat(axis), length),
                 RightSpread = new float4(SpaceMath.ToFloat(right), jet.Spread),
                 Shape = new float4(jet.Tail, jet.Length, 0.0f, 0.0f),
-                Flow = new float4(jet.Strength, 1.0f, jet.Seed, 1.0f),
+                Flow = new float4(jet.Strength, 1.0f, jet.Seed, 0.0f),
                 Surface = new float4(jet.Albedo, jet.Depth / jet.Radius),
                 LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Jet, JetStepCount),
                 HullRange = new int4(0, 0, 0, 1),

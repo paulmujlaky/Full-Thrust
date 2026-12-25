@@ -34,7 +34,7 @@ public struct GpuPlumeVolume {
     // Haze: x how wide the gas spreads before the air holds it (m).
     public float4 Shape;
 
-    // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w ignition transient progress (0..1).
+    // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w unused.
     public float4 Flow;
 
     // xyz surface strike normal in render-local space, w distance along axis to strike plane (0 if no ground strike).
@@ -49,7 +49,7 @@ public struct GpuPlumeVolume {
     // x first hull index in hullIndices, y hull count, z engines feeding the column (0 if none), w 1 if any layer scatters/absorbs light.
     public int4 HullRange;
 
-    // Cone that holds every layer out to where it has faded: x radius at the exit, y slope (dr/dx).
+    // Cone that holds every layer out to where it has faded: x radius at the exit, y slope (dr/dx); z 1 to be drawn at half size, w how far the jets have joined into one (0..1).
     public float4 Bounds;
 
     // Axis of the body standing in the exhaust, nearest end first: xyz render-local ends; w its radius (0 if none), then how far behind the exit the gas seems to spread from.

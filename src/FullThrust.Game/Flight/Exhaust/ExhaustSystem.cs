@@ -61,6 +61,9 @@ public sealed partial class ExhaustSystem {
     // Mirrors PlumeMaxCurrents in plume_common.glsl.
     public const int MaxCurrents = 8;
 
+    // Pixels down a screen, by which sizes on it are judged whatever the real one has.
+    private const double ReferenceHeight = 900;
+
     // Physical HDR radiance reference calibrated so the plume body shows rich colour, shock cells, and turbulent
     // filaments while Mach-diamond peaks and the throat punch cleanly into HDR bloom.
     private const float BaseRadiance = 3.2e5f;
@@ -116,8 +119,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // A set of engines as one jet, about as wide as a circle of Radius. Long is the way across, from Right towards Axis x Right, that it is widest, and Aspect its narrowest over its widest.
-    // Lit counts engines by how hard they burn next to the rest.
+    // Engines as one jet: Long points where it is widest, from Right towards Axis x Right, Aspect is its narrowest over its widest, and Lit counts engines by how hard they burn.
     private readonly record struct Bundle(double3 Exit, double3 Axis, double3 Right, float2 Long, float Radius, float Aspect, float Thrust, float Level, float Throttle, float Lit, float Flare, int Dominant) {
 
         // Across the axis, two places where an engine is missing from the middle of the rest, and how empty each is.
@@ -1009,7 +1011,7 @@ public sealed partial class ExhaustSystem {
         var baseLength = dominant.ExitRadius * MathF.Pow(column.Lit, LengthGrowth) * float.Lerp(clusterEffect.LengthSeaLevel, clusterEffect.LengthVacuum, thinning) * MathF.Sqrt(MathF.Max(meanLevel, 0.05f));
 
         var cameraDist = (cameraPosition - clusterExit).Length();
-        var pixelScale = Math.Max(cameraDist * Math.Tan(cameraFovYRad * 0.5) * 2.0 / 900.0, 1e-4);
+        var pixelScale = Math.Max(cameraDist * Math.Tan(cameraFovYRad * 0.5) * 2.0 / ReferenceHeight, 1e-4);
         var approxNozzlePixels = dominant.ExitRadius * 2.0 / pixelScale;
         var approxPlumePixels = baseLength / pixelScale;
         var bells = Debug.ShowEngineLayer && approxNozzlePixels >= 2.5;
@@ -1101,7 +1103,7 @@ public sealed partial class ExhaustSystem {
                     AxisLength = new float4(clusterAxisF, MathF.Max(boundLength, 0.5f)),
                     RightSpread = new float4(clusterRightF, effectiveSpread),
                     Shape = new float4(mergeStart, mergeEnd, clusterCellSpacing, clusterMismatch * (1.0f - thinning)),
-                    Flow = new float4(meanLevel, thinning, (vessel.Id * 17 + first.StageIndex * 7) * 0.37f, 1.0f),
+                    Flow = new float4(meanLevel, thinning, (vessel.Id * 17 + first.StageIndex * 7) * 0.37f, 0.0f),
                     Strike = hasStrike ? new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance) : float4.Zero,
                     Surface = column.Gaps,
                     Footprint = new float4(column.Long * (1.0f - column.Aspect), column.Empty.X, column.Empty.Y),
@@ -1186,7 +1188,7 @@ public sealed partial class ExhaustSystem {
                         AxisLength = new float4(SpaceMath.ToFloat(strikeNormal), wallThickness),
                         RightSpread = new float4(SpaceMath.ToFloat(strikeRight), 0.0f),
                         Shape = new float4(column.Radius + strikeDistance * baseSpread, wallReach, 0.0f, 0.0f),
-                        Flow = new float4(meanLevel * wallFade, thinning, (vessel.Id * 31 + 11) * 0.29f, 1.0f),
+                        Flow = new float4(meanLevel * wallFade, thinning, (vessel.Id * 31 + 11) * 0.29f, 0.0f),
                         Strike = new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance),
                         Surface = new float4(wallReach, wallThickness, wallFade, 0.0f),
                         LayerRange = new int4(firstLayer, layerCount, (int)PlumeVolumeScope.WallJet, WallJetStepCount),
@@ -1293,7 +1295,7 @@ public sealed partial class ExhaustSystem {
                         AxisLength = new float4(SpaceMath.ToFloat(eng.WorldAxis), MathF.Max(eng.ExitRadius * 0.32f, 0.25f)),
                         RightSpread = new float4(SpaceMath.ToFloat(eng.WorldRight), 0.02f),
                         Shape = float4.Zero,
-                        Flow = new float4(eng.Level, engThinning, (eng.EngineIndex * 13.37f + vessel.Id * 5.1f) % 97.0f, 1.0f),
+                        Flow = new float4(eng.Level, engThinning, (eng.EngineIndex * 13.37f + vessel.Id * 5.1f) % 97.0f, 0.0f),
                         Strike = float4.Zero,
                         Surface = new float4(bellTint, 0.0f),
                         LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Engine, 6),
@@ -1313,7 +1315,7 @@ public sealed partial class ExhaustSystem {
                     AxisLength = new float4(SpaceMath.ToFloat(eng.WorldAxis), MathF.Max(maxLen, 0.4f)),
                     RightSpread = new float4(SpaceMath.ToFloat(eng.WorldRight), maxSpread + 0.025f),
                     Shape = new float4(mergeStart, mergeEnd, MathF.Max(engCell, 0.2f), engMismatch),
-                    Flow = new float4(eng.Level, engThinning, (eng.EngineIndex * 13.37f + vessel.Id * 5.1f) % 97.0f, 1.0f),
+                    Flow = new float4(eng.Level, engThinning, (eng.EngineIndex * 13.37f + vessel.Id * 5.1f) % 97.0f, 0.0f),
                     Strike = hasStrike ? new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance) : float4.Zero,
                     Surface = new float4(bellTint, 0.0f),
                     LayerRange = new int4(firstLayer, layerCount, (int)PlumeVolumeScope.Engine, baseEngineSteps),

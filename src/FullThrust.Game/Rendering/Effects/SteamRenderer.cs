@@ -16,12 +16,18 @@ public struct TrenchBed {
 
     private float4 _element;
 
-    // Distance from the ridge and height of each knot, the last one repeated.
+    // Distance from the ridge, height and metres run along the bed of each knot, the last one repeated; w of the first is half the trench's width.
     public static TrenchBed Of(LaunchPad pad) {
 
         var bed = new TrenchBed();
         var profile = pad.Data.Trench!.Profile;
         var run = 0.0;
+
+        if (profile.Count > Knots) {
+
+            throw new InvalidDataException($"A trench's profile holds {profile.Count} points, more than the {Knots} that are drawn.");
+
+        }
 
         for (var i = 0; i < Knots; i++) {
 
@@ -32,6 +38,8 @@ public struct TrenchBed {
             bed[i] = new float4((float)knot[0], (float)knot[1], (float)run, 0);
 
         }
+
+        bed[0].W = (float)pad.Data.Trench.HalfWidth;
 
         return bed;
 
@@ -56,7 +64,7 @@ public sealed class SteamRenderer : IRenderPass, IFrameUploader, IResizeListener
     private const int GroupSize = 8;
     private const int CellGroupSize = 4;
 
-    // Exhaust on the pad too weak to show fire.
+    // Exhaust on the pad too weak to show fire. Mirrored in Shaders/steam_march.comp.
     private const double FaintestBlast = 0.03;
 
     private static readonly int HeaderBytes = Marshal.SizeOf<SteamHeader>();
@@ -66,8 +74,7 @@ public sealed class SteamRenderer : IRenderPass, IFrameUploader, IResizeListener
     private readonly HdrTarget _target;
     private readonly PuffSystem _puffs;
 
-    private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
-    private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
+    private readonly FrameStorage _storage;
     private readonly bool[] _shown = new bool[Renderer.FramesInFlight];
 
     private readonly VkSampler _linear;
@@ -130,23 +137,13 @@ public sealed class SteamRenderer : IRenderPass, IFrameUploader, IResizeListener
         _beyond = new RenderTexture(device, "SteamBeyond", HdrTarget.ColorFormat, Half(target.Extent.Width), Half(target.Extent.Height));
         _before = new RenderTexture(device, "SteamBefore", HdrTarget.ColorFormat, Half(target.Extent.Width), Half(target.Extent.Height));
 
-        var size = new ByteSize((nuint)(HeaderBytes + SteamGrid.Count * Marshal.SizeOf<SteamCell>()));
+        _storage = new FrameStorage(device, "PadSteam", HeaderBytes + SteamGrid.Count * Marshal.SizeOf<SteamCell>());
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            _buffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
-
-                Name = $"PadSteam{i}",
-                BufferSize = size,
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
-                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-
-            });
-
-            _mapped[i] = _buffers[i].Map();
             _sets[i] = Descriptors.Allocate(device, _pool, _setLayout);
+            _storage.Bind(i, _sets[i], 0);
 
-            Descriptors.WriteStorageBuffer(device, _sets[i], 0, _buffers[i].VkBuffer, size);
             Descriptors.WriteImage(device, _sets[i], 1, _body.View, _linear, VkImageLayout.General);
             Descriptors.WriteImage(device, _sets[i], 2, _flow.View, _linear, VkImageLayout.General);
             Descriptors.WriteImage(device, _sets[i], 3, _glow.View, _linear, VkImageLayout.General);
@@ -227,7 +224,10 @@ public sealed class SteamRenderer : IRenderPass, IFrameUploader, IResizeListener
         var pad = _puffs.PadSteam.Pad;
         var blast = pad is null ? 0 : _puffs.BlastOn(pad);
 
-        _shown[frame.FrameIndex] = pad is not null && (_puffs.PadSteam.Active || blast > FaintestBlast);
+        var (center, turn) = _puffs.PadFrame;
+        var inView = Frustum.FromMatrix(frame.View * frame.Projection).Intersects(center + turn * (SteamGrid.Corner + SteamGrid.Size * 0.5f), SteamGrid.Size.Length() * 0.5f);
+
+        _shown[frame.FrameIndex] = pad is not null && inView && (_puffs.PadSteam.Active || blast > FaintestBlast);
 
         if (pad is null || !_shown[frame.FrameIndex]) {
 
@@ -238,8 +238,7 @@ public sealed class SteamRenderer : IRenderPass, IFrameUploader, IResizeListener
         // A different pixel of each two by two every frame, for anti-aliasing to gather into the full picture.
         _place = (_place + 1) % Places.Length;
 
-        var bytes = _mapped[frame.FrameIndex].AsSpan<byte>();
-        var (center, turn) = _puffs.PadFrame;
+        var bytes = _storage.AsSpan<byte>(frame.FrameIndex);
 
         MemoryMarshal.Write(bytes, new SteamHeader {
 
@@ -338,13 +337,7 @@ public sealed class SteamRenderer : IRenderPass, IFrameUploader, IResizeListener
 
         }
 
-        for (var i = 0; i < Renderer.FramesInFlight; i++) {
-
-            _mapped[i].Dispose();
-            _buffers[i].Dispose();
-
-        }
-
+        _storage.Dispose();
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);
         _device.DestroySampler(_linear, null);

@@ -1,5 +1,8 @@
 // Glow of hot surfaces and what the air's heat did to a stage, part or engine. Used by mesh.frag.
 
+// Mirrors HeatSkins.MaxHinges.
+const int MaxHinges = 4;
+
 // Mirrors GpuHeat in Flight/Entry/HeatSkins.cs, where the fields are explained.
 struct HeatSkin {
 
@@ -11,7 +14,7 @@ struct HeatSkin {
     vec4 peaks;
     vec4 along;
     vec4 part;
-    vec4 hinges[8];
+    vec4 hinges[MaxHinges * 2];
 
 };
 

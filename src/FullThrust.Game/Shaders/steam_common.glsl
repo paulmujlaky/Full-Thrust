@@ -1,5 +1,7 @@
 // The steam close about a launch pad, in cells fixed to it.
 
+#include "trench_bed.glsl"
+
 // Mirrors SteamGrid in Flight/Effects/SteamGrid.cs.
 const ivec3 SteamCells = ivec3(32, 24, 72);
 const float SteamCellSize = 4.0;
@@ -16,8 +18,8 @@ struct SteamHeader {
     // x how hard exhaust beats on the pad, y share of it that boils water, zw the scene pixel each marched one stands on this frame, within its two by two.
     vec4 state;
 
-    // The trench's bed: distance from the ridge and height.
-    vec4 bed[12];
+    // The trench's bed: distance from the ridge, height, and metres run along it; w of the first is half its width.
+    vec4 bed[BedKnots];
 
 };
 
@@ -33,7 +35,7 @@ float SteamBed(SteamHeader h, float z) {
 
     float along = abs(z);
 
-    for (int i = 1; i < 12; i++) {
+    for (int i = 1; i < BedKnots; i++) {
 
         if (along < h.bed[i].x) {
 
@@ -43,6 +45,6 @@ float SteamBed(SteamHeader h, float z) {
 
     }
 
-    return h.bed[11].y;
+    return h.bed[BedKnots - 1].y;
 
 }

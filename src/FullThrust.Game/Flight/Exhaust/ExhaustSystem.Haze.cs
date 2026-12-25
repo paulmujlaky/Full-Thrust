@@ -90,7 +90,7 @@ public sealed partial class ExhaustSystem {
         // A cone that touches the bell-shaped haze from outside.
         var bounds = new float2(1.4f * (radius + 0.24f * spread), 0.51f);
 
-        Motions.Track(vessel.Id, 50 + stage, origin, axis, bounds.X, bounds.Y, length);
+        Motions.Track(vessel.Id, GasMotions.HazeSource + stage, origin, axis, bounds.X, bounds.Y, length);
 
         _volumes[_volumeCount++] = new GpuPlumeVolume {
 
@@ -98,7 +98,7 @@ public sealed partial class ExhaustSystem {
             AxisLength = new float4(axis, length),
             RightSpread = new float4(SpaceMath.ToFloat(double3.Normalize(double3.Cross(column.Axis, vessel.Rotation * double3.UnitZ))), 0.0f),
             Shape = new float4(spread, 0.0f, 0.0f, 0.0f),
-            Flow = new float4((float)shown, 1.0f, vessel.Id * 0.31f + stage * 0.17f, 1.0f),
+            Flow = new float4((float)shown, 1.0f, vessel.Id * 0.31f + stage * 0.17f, 0.0f),
             Surface = new float4(0.80f, 0.90f, 1.0f, (float)(ice / (Math.PI * 0.5))),
             LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Haze, HazeStepCount),
             HullRange = new int4(0, 0, 0, 1),

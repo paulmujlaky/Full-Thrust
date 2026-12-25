@@ -1,15 +1,12 @@
 using Brutal.Numerics;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Vehicles;
+using FullThrust.Game.Flight.Exhaust;
 
 namespace FullThrust.Game.Flight.Effects;
 
 // What leaves the ports in the hull and holds together: short white puffs of chilled vapour in thick air, and ice crystals off a propellant dump in space.
 public sealed partial class PuffSystem {
-
-    // Ambient pressures, in pascals, between which a jet turns from a wide clear fan into a puff of vapour.
-    private const double ThinAir = 1_500;
-    private const double ThickAir = 9_000;
 
     // Puffs a second from an open thruster, the most of them at once, and crystals a second from an open dump vent.
     private const double SpurtRate = 34;
@@ -26,7 +23,7 @@ public sealed partial class PuffSystem {
 
         foreach (var vessel in _simulation.Vessels) {
 
-            var thickness = Math.Clamp((vessel.Environment.Air.Pressure - ThinAir) / (ThickAir - ThinAir), 0, 1);
+            var thickness = Math.Clamp((vessel.Environment.Air.Pressure - ExhaustSystem.PuffOnset) / (ExhaustSystem.PuffFull - ExhaustSystem.PuffOnset), 0, 1);
 
             for (var p = 0; p < vessel.Valves.Length; p++) {
 
@@ -89,8 +86,7 @@ public sealed partial class PuffSystem {
 
     private Puff FromPort(Vessel vessel, PortSlot port, double speed, double spread) {
 
-        var stray = new double3(Range(-1, 1), Range(-1, 1), Range(-1, 1)) * spread;
-        var velocity = vessel.Rotation * (double3.Normalize(port.Direction + stray) * speed);
+        var velocity = vessel.Rotation * (double3.Normalize(port.Direction + Stray() * spread) * speed);
 
         return new Puff {
 
@@ -107,29 +103,15 @@ public sealed partial class PuffSystem {
     // A crystal flashes when one of its faces turns the sun our way, and is all but gone in between.
     private void TumbleCrystals() {
 
-        _spurtCount = 0;
-        _crystalCount = 0;
-
         for (var i = 0; i < _count; i++) {
 
             ref var puff = ref _puffs[i];
 
-            if (!puff.Vented) {
+            if (puff.Vented && puff.Solid) {
 
-                continue;
-
-            }
-
-            if (!puff.Solid) {
-
-                _spurtCount++;
-
-                continue;
+                puff.Albedo = Ice * (0.25f + 700 * MathF.Pow(MathF.Abs(MathF.Sin(puff.Age * puff.Spin + puff.Seed * 40)), 60));
 
             }
-
-            _crystalCount++;
-            puff.Albedo = Ice * (0.25f + 700 * MathF.Pow(MathF.Abs(MathF.Sin(puff.Age * puff.Spin + puff.Seed * 40)), 60));
 
         }
 

@@ -67,7 +67,7 @@ float HingeGlow(HeatSkin h, vec3 p, float ragged) {
 
     float glow = 0.0;
 
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MaxHinges; i++) {
 
         vec4 middle = h.hinges[i * 2];
 
@@ -100,7 +100,18 @@ void ApplyHeat(inout Surface s, HeatSkin h, vec3 n) {
     vec2 mark = material.wear.z > 0.0 ? TileMark(vUv) : fine.gb;
 
     // Towards the engines the heat comes from the end of the stage, whichever way its skin faces.
-    float aft = stage && h.wash.z > 0.0 ? exp(-pow(max(p.y, 0.0) * 1.6 / h.wash.z, 2.0)) * (0.70 + 0.60 * broad.g) : h.walls.w > 1.5 ? mix(0.30, 1.0, smoothstep(-0.8, -2.6, p.y)) : 0.0;
+    float aft = 0.0;
+
+    if (stage && h.wash.z > 0.0) {
+
+        aft = exp(-pow(max(p.y, 0.0) * 1.6 / h.wash.z, 2.0)) * (0.70 + 0.60 * broad.g);
+
+    } else if (h.walls.w > 1.5) {
+
+        aft = mix(0.30, 1.0, smoothstep(-0.8, -2.6, p.y));
+
+    }
+
     float rim = h.walls.w > 0.5 && h.walls.w < 1.5 ? smoothstep(0.25, 0.75, 1.0 - abs(dot(n, h.part.xyz))) : 0.0;
 
     float facing = dot(n, h.flow.xyz);

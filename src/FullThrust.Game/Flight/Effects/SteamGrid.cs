@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using Brutal.Numerics;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Flight;
 
 namespace FullThrust.Game.Flight.Effects;
@@ -32,7 +33,7 @@ public sealed class SteamGrid {
     public const float CellSize = 4;
 
     // Metres inside the grid's faces over which a puff goes over from one to the other.
-    private const float Handover = 18;
+    public const float Handover = 18;
 
     // Least metres across of what a cell can hold without beating against its neighbours.
     private const float Smallest = 1.35f * CellSize;
@@ -70,9 +71,8 @@ public sealed class SteamGrid {
         var low = place - Corner;
         var high = Corner + Size - place;
         var gap = Math.Min(Math.Min(Math.Min(low.X, high.X), Math.Min(low.Z, high.Z)), high.Y) - radius * 0.55f;
-        var share = Math.Clamp(gap / Handover, 0, 1);
 
-        return share * share * (3 - 2 * share);
+        return (float)AirPhysics.SmoothStep(0, Handover, gap);
 
     }
 
@@ -85,10 +85,8 @@ public sealed class SteamGrid {
         var value = Vector256.Create(1, heat, sun, sky, flow.X, flow.Y, flow.Z, fire) * strength;
         var cells = MemoryMarshal.Cast<SteamCell, Vector256<float>>(_cells.AsSpan());
 
-        var x0 = Math.Max((int)MathF.Ceiling(at.X - span), 0);
         var y0 = Math.Max((int)MathF.Ceiling(at.Y - span), 0);
         var z0 = Math.Max((int)MathF.Ceiling(at.Z - span), 0);
-        var x1 = Math.Min((int)(at.X + span), CellsX - 1);
         var y1 = Math.Min((int)(at.Y + span), CellsY - 1);
         var z1 = Math.Min((int)(at.Z + span), CellsZ - 1);
         var scale = 1 / (span * span);
@@ -99,16 +97,15 @@ public sealed class SteamGrid {
 
                 var row = (z * CellsY + y) * CellsX;
                 var aside = (z - at.Z) * (z - at.Z) + (y - at.Y) * (y - at.Y);
+                var half = MathF.Sqrt(MathF.Max(span * span - aside, 0));
+                var x0 = Math.Max((int)MathF.Ceiling(at.X - half), 0);
+                var x1 = Math.Min((int)MathF.Floor(at.X + half), CellsX - 1);
 
                 for (var x = x0; x <= x1; x++) {
 
-                    var weight = 1 - (aside + (x - at.X) * (x - at.X)) * scale;
+                    var weight = MathF.Max(1 - (aside + (x - at.X) * (x - at.X)) * scale, 0);
 
-                    if (weight > 0) {
-
-                        cells[row + x] += value * (weight * weight);
-
-                    }
+                    cells[row + x] += value * (weight * weight);
 
                 }
 

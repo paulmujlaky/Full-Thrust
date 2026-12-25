@@ -12,7 +12,7 @@ layout(location = 4) flat in vec3 vSun;
 layout(location = 5) flat in vec3 vAmbient;
 layout(location = 6) flat in vec3 vGlow;
 layout(location = 7) flat in vec3 vGlowDirection;
-layout(location = 8) flat in vec4 vOwn;
+layout(location = 8) flat in vec3 vOwn;
 layout(location = 9) flat in vec3 vClear;
 layout(location = 10) flat in vec3 vHaze;
 
@@ -115,7 +115,7 @@ void main() {
     vec3 glow = vGlow * (dot(normal, glowDirection) * 0.40 + 0.60);
 
     // Fire shows through the thick of a puff.
-    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn.rgb * chord * 1.2;
+    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn * chord * 1.2;
     vec3 shaded = (radiance * vClear + vHaze) * opacity;
 
     // Same blend as the plumes: what is left of the background in alpha.

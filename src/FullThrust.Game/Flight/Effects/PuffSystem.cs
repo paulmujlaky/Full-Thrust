@@ -43,9 +43,6 @@ public sealed partial class PuffSystem {
     // Largest step the motion stays sensible over; warp beyond it clears the air.
     private const double LongestStep = 0.25;
 
-    private const double SeaLevelDensity = 1.225;
-    private const double SeaLevelPressure = 101_325;
-
     private const double WhitenTime = 12;
 
     private const double DustRate = 72;
@@ -262,6 +259,9 @@ public sealed partial class PuffSystem {
 
         _dustCount = 0;
         _padCount = 0;
+        _engineCount = 0;
+        _spurtCount = 0;
+        _crystalCount = 0;
 
         for (var i = 0; i < _count; i++) {
 
@@ -278,7 +278,7 @@ public sealed partial class PuffSystem {
             if (puff.Vessel is { } vessel) {
 
                 var environment = vessel.Environment;
-                var thickness = environment.Air.Density / SeaLevelDensity;
+                var thickness = environment.Air.Density / EngineDefinition.SeaLevelDensity;
                 var air = -environment.AirVelocity + ToDouble(Wind) * Math.Min(thickness, 1);
                 var weight = double.Lerp(1, puff.Weight, Math.Clamp(thickness * 20, 0, 1));
 
@@ -333,6 +333,9 @@ public sealed partial class PuffSystem {
 
             }
 
+            _engineCount += puff.Engine ? 1 : 0;
+            _spurtCount += puff.Vented && !puff.Solid ? 1 : 0;
+            _crystalCount += puff.Vented && puff.Solid ? 1 : 0;
             _puffs[kept++] = puff;
 
         }
@@ -373,7 +376,7 @@ public sealed partial class PuffSystem {
             }
 
             var share = body.HasAtmosphere ? SteamShare(body, up) : 0;
-            var power = strike.Strength * Math.Clamp(Math.Sqrt(strike.Thrust / 5e7), 0.25, 1.2);
+            var power = strike.Strength * Math.Clamp(Math.Sqrt(strike.Thrust / FullExhaust), 0.25, 1.2);
             var east = double3.Normalize(double3.Cross(Math.Abs(up.Y) < 0.9 ? double3.UnitY : double3.UnitX, up));
             var north = double3.Cross(up, east);
 
@@ -499,7 +502,7 @@ public sealed partial class PuffSystem {
 
             }
 
-            if (lost <= 0 || environment.Air.Pressure < SeaLevelPressure / 7) {
+            if (lost <= 0 || environment.Air.Pressure < EngineDefinition.SeaLevelPressure / 7) {
 
                 continue;
 
@@ -624,7 +627,10 @@ public sealed partial class PuffSystem {
 
             }
 
-            if (puff.Pad is not null && puff.Pad == PadSteam.Pad ? SteamGrid.Hides(padEye, padPlace) : IsBehind(columns, eye, local, distance)) {
+            // Only what stands at the steam's faces is hidden by all of it; mist deep inside goes by the exhaust.
+            var beside = puff.Pad is not null && puff.Pad == PadSteam.Pad && (puff.Opacity >= ThinnestBillow || SteamGrid.Share(padPlace, 0) < 1);
+
+            if (beside ? SteamGrid.Hides(padEye, padPlace) : IsBehind(columns, eye, local, distance)) {
 
                 _behindKeys[BehindCount] = -distance;
                 _behind[BehindCount++] = gpu;
@@ -690,6 +696,9 @@ public sealed partial class PuffSystem {
     private int Births(double expected) => (int)Math.Floor(expected + _random.NextDouble());
 
     private double Range(double low, double high) => low + (high - low) * _random.NextDouble();
+
+    // Anywhere in the cube from -1 to 1.
+    private double3 Stray() => new(Range(-1, 1), Range(-1, 1), Range(-1, 1));
 
     private static double3 ToDouble(float3 value) => new(value.X, value.Y, value.Z);
 

@@ -1300,6 +1300,17 @@ void main() {
     float meanDist = distWeight > 1e-6 ? weightedDist / distWeight : 0.5 * (tEnter + tExit);
     vec3 meanPos = rayOrigin + rayDir * meanDist;
     vec3 shaded = ApplyAerialPerspective(radiance, meanPos, pixel, 1.0 - transmittance);
+
+    // Haze and jets can hang far beyond the clouds, which are drawn before them.
+    if (scope == PlumeScopeHaze || scope == PlumeScopeJet) {
+
+        float shows = CloudClear(pixel, meanDist);
+
+        shaded *= shows;
+        transmittance = mix(1.0, transmittance, shows);
+
+    }
+
     vec3 exposed = min(shaded * frame.exposure.x, vec3(64000.0));
 
     // Discard invisible outer frustum fragments (low threshold so faint vacuum wisps dissolve smoothly into black space).

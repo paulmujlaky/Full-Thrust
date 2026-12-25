@@ -10,14 +10,11 @@ namespace FullThrust.Game.Rendering.Effects;
 // Soft lit sprites for dust, steam, vapor and ice. This pass draws those behind the exhaust; FrontPass, added after the plumes, the rest.
 public sealed class PuffRenderer : IRenderPass, IFrameUploader, IResizeListener {
 
-    private static readonly int PuffBytes = Marshal.SizeOf<GpuPuff>();
-
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
     private readonly PuffSystem _puffs;
 
-    private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
-    private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
+    private readonly FrameStorage _storage;
     private readonly int2[] _counts = new int2[Renderer.FramesInFlight];
 
     private readonly VkSampler _sampler;
@@ -59,23 +56,12 @@ public sealed class PuffRenderer : IRenderPass, IFrameUploader, IResizeListener 
 
         ]);
 
-        var size = new ByteSize((nuint)(PuffSystem.Capacity * PuffBytes));
+        _storage = new FrameStorage(device, "Puffs", PuffSystem.Capacity * Marshal.SizeOf<GpuPuff>());
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            _buffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
-
-                Name = $"Puffs{i}",
-                BufferSize = size,
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
-                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-
-            });
-
-            _mapped[i] = _buffers[i].Map();
             _sets[i] = Descriptors.Allocate(device, _pool, _setLayout);
-
-            Descriptors.WriteStorageBuffer(device, _sets[i], 1, _buffers[i].VkBuffer, size);
+            _storage.Bind(i, _sets[i], 1);
 
         }
 
@@ -133,7 +119,7 @@ public sealed class PuffRenderer : IRenderPass, IFrameUploader, IResizeListener 
 
     public void Upload(in FrameContext frame) {
 
-        var target = _mapped[frame.FrameIndex].AsSpan<GpuPuff>();
+        var target = _storage.AsSpan<GpuPuff>(frame.FrameIndex);
 
         _counts[frame.FrameIndex] = new int2(_puffs.BehindCount, _puffs.FrontCount);
         _puffs.Behind.CopyTo(target);
@@ -175,14 +161,7 @@ public sealed class PuffRenderer : IRenderPass, IFrameUploader, IResizeListener 
 
         _device.DestroyPipeline(_pipeline, null);
         _device.DestroyPipelineLayout(_layout, null);
-
-        for (var i = 0; i < Renderer.FramesInFlight; i++) {
-
-            _mapped[i].Dispose();
-            _buffers[i].Dispose();
-
-        }
-
+        _storage.Dispose();
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);
         _device.DestroySampler(_sampler, null);

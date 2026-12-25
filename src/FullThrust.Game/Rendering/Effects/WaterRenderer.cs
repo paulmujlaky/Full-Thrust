@@ -49,7 +49,8 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
 
     // Mirrored in Shaders/water_common.glsl and Shaders/water.vert.
     private const double Sample = 0.0625;
-    private const int SheetVertices = 8 * 30 * 6;
+    private const int Across = 8;
+    private const int Along = 30;
     private const int Layers = 3;
     private const int DropsPerJet = 190;
 
@@ -57,14 +58,12 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
     private const int MaxSystems = 3;
 
     private static readonly int HeaderBytes = Marshal.SizeOf<WaterHeader>();
-    private static readonly int JetBytes = Marshal.SizeOf<WaterJet>();
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
     private readonly PuffSystem _puffs;
 
-    private readonly BufferEx[] _buffers = new BufferEx[Renderer.FramesInFlight];
-    private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
+    private readonly FrameStorage _storage;
     private readonly int[] _jets = new int[Renderer.FramesInFlight];
 
     private readonly VkSampler _sampler;
@@ -110,23 +109,12 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
 
         ]);
 
-        var size = new ByteSize((nuint)(HeaderBytes + MaxJets * JetBytes));
+        _storage = new FrameStorage(device, "PadWater", HeaderBytes + MaxJets * Marshal.SizeOf<WaterJet>());
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            _buffers[i] = device.CreateBuffer(new BufferEx.CreateInfo {
-
-                Name = $"PadWater{i}",
-                BufferSize = size,
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
-                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-
-            });
-
-            _mapped[i] = _buffers[i].Map();
             _sets[i] = Descriptors.Allocate(device, _pool, _setLayout);
-
-            Descriptors.WriteStorageBuffer(device, _sets[i], 0, _buffers[i].VkBuffer, size);
+            _storage.Bind(i, _sets[i], 0);
 
         }
 
@@ -180,7 +168,7 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
     // What the water has done to the ground, for the shaders that draw it.
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
-        var pad = enabled ? _puffs.PadSteam.Pad : null;
+        var pad = enabled ? _puffs.WetPad : null;
 
         uniforms.PadPlace = pad is { Wetness: > 0 } ? new float4(_puffs.PadFrame.Center, (float)pad.Spread) : float4.Zero;
         uniforms.PadWater = pad is null ? float4.Zero : new float4((float)pad.Wetness, (float)pad.Runoff, 0, 0);
@@ -209,7 +197,7 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
 
         }
 
-        var bytes = _mapped[frame.FrameIndex].AsSpan<byte>();
+        var bytes = _storage.AsSpan<byte>(frame.FrameIndex);
         var jets = MemoryMarshal.Cast<byte, WaterJet>(bytes[HeaderBytes..]);
         var (center, turn) = _puffs.PadFrame;
         var count = 0;
@@ -244,7 +232,7 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
 
             Center = new float4(center, _puffs.Seconds),
             Turn = new float4(turn.X, turn.Y, turn.Z, turn.W),
-            State = new float4((float)_puffs.BlastOn(pad), (float)(_puffs.Seconds - _sampled), (float)pad.Data.Trench!.Rim, count),
+            State = new float4((float)_puffs.BlastOn(pad), (float)(_puffs.Seconds - _sampled), (float)pad.Data.Trench!.Rim, 0),
             Wind = new float4(floatQuat.Conjugate(turn) * _puffs.Wind, 0),
             Bed = TrenchBed.Of(pad),
             History = _history,
@@ -275,7 +263,7 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frame.FrameSet, []);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 1, _sets[frame.FrameIndex], []);
         cmd.PushConstants(_layout, Both, ByteSize.Zero, new float4(0, before, 0, 0));
-        cmd.Draw(SheetVertices, jets * Layers, 0, 0);
+        cmd.Draw(Across * Along * 6, jets * Layers, 0, 0);
         cmd.PushConstants(_layout, Both, ByteSize.Zero, new float4(1, before, 0, 0));
         cmd.Draw(6, jets * DropsPerJet, 0, 0);
 
@@ -367,14 +355,7 @@ public sealed class WaterRenderer : IRenderPass, IFrameUploader, IResizeListener
 
         _device.DestroyPipeline(_pipeline, null);
         _device.DestroyPipelineLayout(_layout, null);
-
-        for (var i = 0; i < Renderer.FramesInFlight; i++) {
-
-            _mapped[i].Dispose();
-            _buffers[i].Dispose();
-
-        }
-
+        _storage.Dispose();
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);
         _device.DestroySampler(_sampler, null);

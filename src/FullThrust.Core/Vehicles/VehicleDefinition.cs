@@ -8,6 +8,8 @@ public sealed class EngineDefinition {
 
     public const double SeaLevelPressure = 101325;
 
+    public const double SeaLevelDensity = 1.225;
+
     public EngineDefinition(EngineData data) {
 
         Data = data;

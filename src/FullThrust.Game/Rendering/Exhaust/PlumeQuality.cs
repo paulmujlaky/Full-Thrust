@@ -53,6 +53,22 @@ public static class PlumePresets {
 
         };
 
+        exhaust.JetStepCount = quality switch {
+
+            PlumeQuality.High => 14,
+            PlumeQuality.Medium => 10,
+            _ => 7,
+
+        };
+
+        exhaust.HazeStepCount = quality switch {
+
+            PlumeQuality.High => 28,
+            PlumeQuality.Medium => 20,
+            _ => 12,
+
+        };
+
     }
 
 }

@@ -5,7 +5,7 @@
 [
   {
     "id": "methalox-staged",
-    "description": "CH4/LOX full-flow staged combustion (Raptor 3, BE-4). Near-zero soot: clear violet-blue jets with sharp Mach diamonds below each nozzle, their spare methane burning pink to orange at the edges and in the tail; many engines merge into one bright column. Opens into a wide ghostly lavender bell in vacuum. Lights green, then orange, and dies in a fuel-rich orange puff. Lengths are in exit radii of a lone engine.",
+    "description": "CH4/LOX full-flow staged combustion (Raptor 3, BE-4). Near-zero soot: clear violet-blue jets with sharp Mach diamonds below each nozzle, their spare methane burning pink to orange at the edges and in the tail; many engines merge into one bright column. Opens into a wide ghostly lavender bell in vacuum. Lights green, then orange, and dies in a fuel-rich orange puff.",
     "lightColor": [1.0, 0.70, 0.70],
     "lightPower": 1.05,
     "smokeSoot": 0.04,

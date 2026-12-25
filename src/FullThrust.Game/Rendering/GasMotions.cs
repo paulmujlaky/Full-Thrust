@@ -8,6 +8,12 @@ public sealed class GasMotions {
     // Mirrors the size of plumes in common.glsl, at four vectors each.
     public const int Capacity = 8;
 
+    // Sources of each kind of gas, the stage or the place added. No two may meet; exhaust counts from 0, two for each stage.
+    public const int HazeSource = 50;
+    public const int HeatSource = 100;
+    public const int AeroSource = 200;
+    public const int PortSource = 400;
+
     private readonly float4[] _columns = new float4[Capacity * 4];
 
     private Dictionary<(int Vessel, int Source), (float3 Origin, float3 Axis)> _now = [];

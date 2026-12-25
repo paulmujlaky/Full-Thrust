@@ -67,7 +67,7 @@ public sealed partial class PuffSystem {
 
     }
 
-    private void ShedFrom(Vessel vessel, Pose pose,(double3 Middle, double3 Axis, double Half) line, double worst, double deltaTime) {
+    private void ShedFrom(Vessel vessel, Pose pose, (double3 Middle, double3 Axis, double Half) line, double worst, double deltaTime) {
 
         var gas = -vessel.Environment.AirVelocity / Math.Max(vessel.Environment.AirSpeed, 1);
 
@@ -75,7 +75,7 @@ public sealed partial class PuffSystem {
 
             var scrap = _random.NextDouble() < 0.12;
             var place = pose.Position + pose.Rotation * (line.Middle + line.Axis * (line.Half * Range(-1, 1)));
-            var loose = new double3(Range(-1, 1), Range(-1, 1), Range(-1, 1));
+            var loose = Stray();
 
             // Small drops are whipped away at once; scraps have weight behind them and trail out.
             Add(new Puff {
