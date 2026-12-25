@@ -36,7 +36,7 @@ float Condensed(float suction, float deepest) {
 
 }
 
-// What droplets have had to grow in by a place along the air: metres since it first clouded over, each by how far the pressure there is past that, less those since it came back. The pressure falls to deep over fall, is least where run is 0, and comes back over recovery.
+// Metres of growth its droplets have had by here, by how far the pressure is past clouding.
 float Grown(float deep, float run, float fall, float recovery) {
 
     // Where on the way down it clouds over: a smoothstep solved for its place.
@@ -50,11 +50,16 @@ float Grown(float deep, float run, float fall, float recovery) {
 
 }
 
+vec2 Across(Vapor v, vec3 rel) {
+
+    return vec2(dot(rel, v.rightReach.xyz), dot(rel, cross(v.axisLength.xyz, v.rightReach.xyz)));
+
+}
+
 // Extinction per metre round the hull, x metres down it: the pressure falls along waves that lean back from where the hull turns away from the air, and a shock brings it back.
 float ShellCloud(Vapor v, vec3 rel, float x, float slant, float stride) {
 
     vec3 axis = v.axisLength.xyz;
-    vec3 right = v.rightReach.xyz;
     vec3 side = rel - axis * x;
     float r = max(length(side), 0.01);
     float radius = v.originRadius.w;
@@ -71,7 +76,7 @@ float ShellCloud(Vapor v, vec3 rel, float x, float slant, float stride) {
 
     }
 
-    vec2 around = vec2(dot(side, right), dot(side, cross(axis, right))) / r;
+    vec2 around = Across(v, side) / r;
     vec4 broad = textureLod(cloudNoise, vec3(around * 0.17 + v.look.z, 0.004 * x + v.look.w), 0.0);
 
     // The shock trembles, and stands a little askew.
@@ -128,12 +133,6 @@ float WakeSuction(Vapor v, vec2 across, float x) {
 vec4 Stream(Vapor v, vec2 across, float x, float times) {
 
     return textureLod(cloudNoise, vec3(across * 0.034 + v.look.z, x / StreakLength - v.look.w) * times, 0.0);
-
-}
-
-vec2 Across(Vapor v, vec3 rel) {
-
-    return vec2(dot(rel, v.rightReach.xyz), dot(rel, cross(v.axisLength.xyz, v.rightReach.xyz)));
 
 }
 

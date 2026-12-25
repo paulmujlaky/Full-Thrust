@@ -9,9 +9,6 @@ public sealed partial class PuffSystem {
 
     private const int EngineCapacity = 280;
 
-    // Pascals below which gas scatters too fast to hang about.
-    private const double ThinnestAir = 12_000;
-
     // Births per second: for all engines chilling together, and for each spinning up, burning off or fuming.
     private const double ChillRate = 11;
     private const double SpinRate = 7;
@@ -36,7 +33,7 @@ public sealed partial class PuffSystem {
 
         foreach (var vessel in _simulation.Vessels) {
 
-            if (vessel.Environment.Air.Pressure < ThinnestAir) {
+            if (vessel.Environment.Air.Pressure < ExhaustSystem.HangingAir) {
 
                 continue;
 

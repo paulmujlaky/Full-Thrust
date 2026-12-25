@@ -43,9 +43,6 @@ public sealed class PlasmaSystem {
     public const int MapWidth = 256;
     public const int MapHeight = 128;
 
-    // Tells the plasma's cone of motion from the exhausts of the same vessel.
-    private const int MotionSource = 100;
-
     // cd/m2 through the layer below which there is nothing to see, even by night.
     private const double Faintest = 15;
 
@@ -309,7 +306,7 @@ public sealed class PlasmaSystem {
 
         var front = local - gas * reach.Z;
 
-        _motions.Track(vessel.Id, MotionSource, front, gas, reach.X + margin, 0.03f, _plasmas[index].Center.W + reach.Z);
+        _motions.Track(vessel.Id, GasMotions.HeatSource, front, gas, reach.X + margin, 0.03f, _plasmas[index].Center.W + reach.Z);
 
         // About as wide as the gap to the skin, so the glow lies evenly over it.
         var off = gas * (reach.Z + girth * LightGap);

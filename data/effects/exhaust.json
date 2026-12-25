@@ -250,7 +250,7 @@
   },
   {
     "id": "methalox-vacuum",
-    "description": "CH4/LOX through a large vacuum expansion bell (Raptor 3 Vacuum). Clean, wide translucent pale-blue and lavender cone in high altitude and vacuum, with a crisp inner shock core when fired in air or during hot-staging.",
+    "description": "CH4/LOX through a large vacuum expansion bell (Raptor 3 Vacuum). Clean, wide translucent blue fan of broad lobes in high altitude and vacuum, with a crisp inner shock core when fired in air or during hot-staging.",
     "lightColor": [0.82, 0.78, 1.0],
     "lightPower": 0.42,
     "smokeSoot": 0.02,

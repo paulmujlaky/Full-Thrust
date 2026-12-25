@@ -12,7 +12,7 @@ public sealed partial class ExhaustSystem {
     private const float FailureFlare = 3;
 
     // Pascals above which vapour hangs about as puffs instead.
-    private const double HangingAir = 12_000;
+    public const double HangingAir = 12_000;
 
     private const double BleedSight = 6000;
     private const int MostBleeds = 14;

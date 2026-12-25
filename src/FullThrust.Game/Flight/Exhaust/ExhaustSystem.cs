@@ -120,7 +120,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // Engines as one jet: Long points where it is widest, from Right towards Axis x Right, Aspect is its narrowest over its widest, and Lit counts engines by how hard they burn.
+    // Engines as one jet: Long points where it is widest, Aspect is its narrowest over its widest, Lit counts engines by how hard they burn.
     private readonly record struct Bundle(double3 Exit, double3 Axis, double3 Right, float2 Long, float Radius, float Aspect, float Thrust, float Level, float Throttle, float Lit, float Flare, int Dominant) {
 
         // Across the axis, two places where an engine is missing from the middle of the rest, and how empty each is.

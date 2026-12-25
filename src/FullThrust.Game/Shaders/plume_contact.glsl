@@ -1,9 +1,9 @@
-// Two exhausts blowing against each other: thin glowing sheets along the surface where they balance, rolled up by eddies until they double over. Included by plume.frag after its buffers.
+// Two exhausts blowing against each other: thin glowing sheets where they balance, rolled up by eddies. Included by plume.frag after its buffers.
 
 // How far eddies carry the sheet from the balance, in plume widths.
 const float ContactReach = 0.90;
 
-// A point on a ray through the contact: where the gas there was before the eddies turned it, in plume widths; how high that lies over the balance and how fast this changes per metre; how hard the exhausts press there.
+// Where the gas at a point was before the eddies turned it, in plume widths; its height over the balance, how fast that changes per metre, and how hard the exhausts press.
 struct SheetPoint {
 
     vec3 rolled;
@@ -13,7 +13,7 @@ struct SheetPoint {
 
 };
 
-// Signed distance from the balance of the two exhausts in plume widths, the way it grows, and how squarely they press on it: only that heats the gas; what slides along it does not.
+// Signed distance from the balance in plume widths, the way it grows, and how squarely the exhausts press on it.
 float ContactOffset(PlumeVolume v, vec3 p, out vec3 normal, out float pressed, out float weaker) {
 
     vec3 flowA;
@@ -116,7 +116,7 @@ SheetPoint SheetAt(PlumeVolume v, mat3 basis, vec3 p, vec3 rayDir, float time) {
 
 }
 
-// Metres of sheet a ray passes through between two points `gap` apart, and what share of the way along. Follows the height as a cubic and sums a bell-shaped sheet over it exactly, so even one far thinner than a step is neither missed nor banded.
+// Metres of sheet between two points, summed exactly so that a thin one is never missed.
 float SheetCrossed(SheetPoint a, SheetPoint b, float gap, float thin, out float where) {
 
     const int Parts = 4;

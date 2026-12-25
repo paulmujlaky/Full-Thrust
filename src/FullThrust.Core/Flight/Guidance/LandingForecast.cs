@@ -6,7 +6,7 @@ namespace FullThrust.Core.Flight.Guidance;
 // How fast a landing should be at each height, and how hard it brakes and on how many engines to be so.
 public sealed class LandingProfile {
 
-    // How much over the speed for fewer engines they may take over, and the share of their thrust that has to be enough.
+    // How much over the speed for fewer engines they may take over.
     private const double Early = 1.1;
 
     // Metres it keeps over the arms until they can bear it.
@@ -178,7 +178,7 @@ public sealed class LandingForecast {
     // Seconds until it is down.
     public double Arrival { get; private set; }
 
-    // Acceleration to ask of the engines. While it tips, or is fast enough for the first set of them, that set's floor is the least, so it falls the same way on however many are left.
+    // Acceleration to ask of the engines, never below the floor of the first set while it tips.
     public double Thrust(double up, double speed, double upright) {
 
         var least = _full[0] * _floor;

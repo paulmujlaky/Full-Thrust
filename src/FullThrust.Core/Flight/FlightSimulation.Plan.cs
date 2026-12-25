@@ -122,7 +122,7 @@ public sealed partial class FlightSimulation {
 
             vessel.Controls.Throttle = state.Throttle;
 
-            if (state.Throttle > 0 && vessel.Situation == VesselSituation.Flying && vessel.EnginesRunning(stage) == 0) {
+            if (state.Throttle > 0 && vessel.Situation == VesselSituation.Flying && (!vessel.StageLit[stage] || vessel.EnginesRunning(stage) == 0)) {
 
                 SetLit(vessel, stage, true);
 

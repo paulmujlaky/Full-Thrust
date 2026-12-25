@@ -307,7 +307,7 @@ public sealed class LandingProgram : GuideProgram {
         ReturnTarget.Report(context, ref state, place);
 
         state.Engines = Engines(context, profile, state, up * context.Mass, speed);
-        state.Throttle = Math.Clamp(forecast.Thrust(up, speed, double3.Dot(context.Nose, context.Up)) * context.Mass / EngineSelector.Thrust(vessel.Vehicle, context.Stage, state.Engines, context.Pressure), 0.01, 1);
+        state.Throttle = Math.Clamp(forecast.Thrust(up, speed, double3.Dot(context.Nose, context.Up)) * context.Mass / EngineSelector.Thrust(vessel.Vehicle, context.Stage, state.EngineOverride ? vessel.EngineCount[context.Stage] : state.Engines, context.Pressure), 0.01, 1);
 
         return false;
 
@@ -321,7 +321,7 @@ public sealed class LandingProgram : GuideProgram {
         var fewer = EngineSelector.Thrust(context.Vessel.Vehicle, context.Stage, counts[Math.Min(current + 1, counts.Count - 1)], context.Pressure);
 
         // A fixed engine that stands in for a dead one turns the hull more than it helps, so it is left out if the rest push hard enough.
-        var maimed = counts[current] > EngineSelector.Swinging(context.Vessel, context.Stage) && profile.Covers(current, context.Mass * context.Gravity, context.Mass, fewer);
+        var maimed = counts[current] > EngineSelector.Swinging(context.Vessel, context.Stage) && needed < fewer && profile.Covers(current, context.Mass * context.Gravity, context.Mass, fewer);
 
         if (maimed || context.Elapsed > 1 && profile.HandsOver(current, speed, needed, fewer)) {
 

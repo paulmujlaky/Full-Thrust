@@ -465,9 +465,7 @@ void SampleJetLayers(
 
         } else if (kind == LayerKindVacuumFan) {
 
-            // Unified curved Prandtl-Meyer high-altitude & vacuum expansion plume:
-            // Starts smoothly right at the nozzle exit plane and dissolves into space with a pure Gaussian radial
-            // profile and deep exponential axial tail — never a hard outer shell, balloon, or tangible edge.
+            // Prandtl-Meyer fan from the nozzle exit: soft across, with no shell or edge.
             float fanExitSlope = max(spread * mix(1.10, 1.65, thinning), 0.12);
             float fanMaxExpand = spread * layerLen * mix(0.60, 0.82, thinning);
             float shellR = exitR + fanMaxExpand * (1.0 - exp(-x * fanExitSlope / max(fanMaxExpand, 0.30)));
@@ -494,7 +492,7 @@ void SampleJetLayers(
             float radialGauss = exp(-shellRn * shellRn * mix(2.70, 1.40, vacuum));
             float interior = radialGauss * mix(0.84, 0.64, hollow);
 
-            // Physical 2D flux dilution + deep exponential tail so the far end melts imperceptibly into vacuum.
+            // Thins as it widens, less so in vacuum.
             float areaDilution = pow(exitR / max(shellR, exitR), mix(1.65, 0.85, vacuum)) * mix(1.0, 0.18, vacuum);
             float zEff = x + exitR * mix(0.90, 1.60, vacuum);
             float R = length(vec2(r, zEff));
@@ -642,7 +640,7 @@ void AddStruckLayers(PlumeVolume v, float field, float stagnation, float rn, ino
         col = mix(col, layer.tailColorFalloff.rgb, smoothstep(0.32, 0.85, rn));
         col = mix(col, vec3(1.0, 0.96, 0.90), stagnation * 0.50);
 
-        // Orange is fuel burning in air; with none about, the sheet keeps the violet of the exhaust.
+        // Orange is fuel burning in air; with none about, what is stopped keeps the violet of the exhaust.
         col = mix(col, vec3(0.86, 0.74, 1.0) * dot(col, vec3(0.3, 0.6, 0.1)), smoothstep(0.35, 0.75, v.flow.y) * (0.50 - 0.30 * stagnation));
 
         totalEmission += col * (layer.innerColorIntensity.w * field * 0.32);
@@ -1104,10 +1102,10 @@ void main() {
                         float streaks = 0.45 + 1.35 * smoothstep(0.36, 0.60, flareNoise.g * 0.6 + flareNoise.b * 0.4);
                         float flareStrength = proximity * wrapFactor * radialWrap * axialDilution * energyNorm * streaks * v.flow.x;
 
-                        vec3 flareEdge = mix(vec3(1.0, 0.52, 0.18), vec3(0.74, 0.56, 1.0), smoothstep(0.35, 0.75, v.flow.y));
+                        const vec3 flareEdge = vec3(1.0, 0.52, 0.18);
                         float struck = proximity * rawFacing;
 
-                        // Violet where gas only slides past, through gold to white where it is stopped.
+                        // Orange where gas only slides past, through gold to white where it is stopped.
                         vec3 flareTint = mix(mix(flareEdge, vec3(1.0, 0.70, 0.36), smoothstep(0.08, 0.45, struck)), vec3(1.0, 0.94, 0.90), smoothstep(0.45, 0.95, struck));
 
                         hullFlare = flareTint * (flareStrength * 2.3e5 * plumeHulls.items[nearestHull].meta.x);

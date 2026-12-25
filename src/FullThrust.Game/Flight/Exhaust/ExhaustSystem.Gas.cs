@@ -17,7 +17,7 @@ public sealed partial class ExhaustSystem {
     // The jet is taken up where it has already spread to this many throats across.
     private const float Mouth = 2.2f;
 
-    // Metres a second at which a jet runs out and how far, how much it widens each metre, how thick it is at the port, and metres out to which it all but hides what moves behind it.
+    // Metres a second, metres of reach, widening per metre, depth at the port, metres out to which it covers.
     private readonly record struct PortJet(float Speed, float Reach, float Spread, float Depth, float Cover);
 
     private static readonly PortJet SteerJet = new(210, 46, 0.5f, 3, 23);

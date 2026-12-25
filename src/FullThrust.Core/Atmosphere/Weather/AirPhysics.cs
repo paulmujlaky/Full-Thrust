@@ -1,3 +1,5 @@
+using FullThrust.Core.Vehicles;
+
 namespace FullThrust.Core.Atmosphere.Weather;
 
 // Moist air near the ground, what falls through it and how far one sees in it. Temperatures in Celsius, humidity 0 to 1, precipitation in millimetres of water an hour.
@@ -8,7 +10,7 @@ public static class AirPhysics {
 
     private const double HeaviestRain = 60;
 
-    private const double Freezing = 273.15;
+    public const double Freezing = 273.15;
 
     // Of air, and the power of temperature its pressure follows as it expands.
     private const double HeatRatio = 1.4;
@@ -21,7 +23,7 @@ public static class AirPhysics {
 
     private const double WaterDensity = 1000;
 
-    // In a cubic metre: the specks that wake a hundredth past saturation, the power of it by which more do (Twomey 1959), and all there are, fitted to how dense rockets near the speed of sound are seen to cloud over.
+    // Droplets in a cubic metre: woken a hundredth past saturation, the power of it by which more are (Twomey 1959), and all there can be.
     private const double FirstDroplets = 1.3e9;
     private const double Waking = 0.8;
     private const double MostDroplets = 1.6e11;
@@ -104,10 +106,10 @@ public static class AirPhysics {
     // Extinction per metre of so many kilograms of water in a cubic metre, once it is all in so many droplets.
     public static double CloudExtinction(double water, double droplets) => 2 * Math.PI * droplets * Math.Pow(3 * water / (4 * Math.PI * droplets * WaterDensity), 2.0 / 3);
 
-    // Extinction per metre that a cloud gains with every metre its air goes on with that much water more than it can hold: it passes a vessel in hundredths of a second, too soon for its droplets to take up more than a little.
+    // Extinction a cloud gains per metre: it passes too soon for its droplets to take up more than a little.
     public static double CloudGrowth(double water, double droplets, double celsius, double pressure, double speed) {
 
-        var diffusivity = 2.11e-5 * Math.Pow((celsius + Freezing) / Freezing, 1.94) * 101_325 / pressure;
+        var diffusivity = 2.11e-5 * Math.Pow((celsius + Freezing) / Freezing, 1.94) * EngineDefinition.SeaLevelPressure / pressure;
 
         return 4 * Math.PI * droplets * diffusivity * water / (WaterDensity * speed);
 

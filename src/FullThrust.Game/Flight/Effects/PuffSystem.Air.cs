@@ -28,7 +28,7 @@ public sealed partial class PuffSystem {
 
         }
 
-        var celsius = Air.TemperatureAt(environment.Altitude, environment.Air.Temperature - 273.15);
+        var celsius = Air.TemperatureAt(environment.Altitude, environment.Air.Temperature - AirPhysics.Freezing);
 
         return Math.Clamp(AirPhysics.VaporDensity(celsius, Air.HumidityAt(environment.Altitude)) / WettestAir, 0, 1);
 

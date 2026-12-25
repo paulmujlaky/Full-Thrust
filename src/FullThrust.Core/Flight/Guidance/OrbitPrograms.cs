@@ -36,6 +36,7 @@ public sealed class OrbitProgram : GuideProgram {
         state.Attitude = GuideMath.Attitude(double3.Normalize(-context.Velocity), context.Up);
         state.HasAttitude = true;
         state.Throttle = 0;
+        context.Vessel.StageLit[context.Stage] &= !state.Engaged;
         state.Engines = 0;
 
         return state.EventTime > 0 && context.Time >= state.EventTime - lead;

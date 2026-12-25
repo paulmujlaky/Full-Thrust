@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Space;
+using FullThrust.Core.Vehicles;
 using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Flight.Effects;
@@ -29,7 +30,7 @@ public struct GpuVapor {
     // xyz unit across it, away from the hull, w farthest the cloud reaches from the axis.
     public float4 RightReach;
 
-    // x suction over what the air needs to cloud, y power it falls outward with, z metres to the shock, w metres the shock takes.
+    // x suction over what the air needs to cloud; of a shell, y power it falls outward with, z metres to the shock, w metres the shock takes.
     public float4 Suction;
 
     // x extinction per metre, which a shell gains with each metre the air goes on; y how far the shock leans back per metre outward, z seed, w how far the noise has slid, in its own lengths.
@@ -55,14 +56,12 @@ public sealed class AeroSystem {
     public const int MaxVolumes = 48;
     public const int MaxShocks = 12;
 
-    // First source of its cones in GasMotions, and the most one vessel takes of them.
-    private const int MotionSource = 200;
+    // Most cones in GasMotions that one vessel takes.
     private const int MostFollowed = 3;
 
     // Optical depth below which a cloud is too faint to follow.
     private const double FollowedDepth = 0.2;
 
-    private const double SeaLevelDensity = 1.225;
     private const double ThinnestAir = 0.015;
 
     // Radii the air turns over for behind a part, while its droplets grow.
@@ -168,7 +167,7 @@ public sealed class AeroSystem {
         var humidity = Air.HumidityAt(environment.Altitude);
         var warmest = AirPhysics.TrailTemperature(environment.Air.Pressure, humidity, TrailWater, TrailHeat);
 
-        return environment.Air.Temperature - 273.15 < warmest ? Math.Clamp(0.45 + humidity, 0, 1) : 0;
+        return environment.Air.Temperature - AirPhysics.Freezing < warmest ? Math.Clamp(0.45 + humidity, 0, 1) : 0;
 
     }
 
@@ -177,7 +176,7 @@ public sealed class AeroSystem {
 
         var environment = vessel.Environment;
         var mach = environment.Mach;
-        var celsius = Air.TemperatureAt(environment.Altitude, environment.Air.Temperature - 273.15);
+        var celsius = Air.TemperatureAt(environment.Altitude, environment.Air.Temperature - AirPhysics.Freezing);
         var vacuum = Airflow.Vacuum(mach);
         var up = double3.Normalize(-environment.Gravity);
 
@@ -298,13 +297,13 @@ public sealed class AeroSystem {
         var hollow = station.Site == AirflowSite.Wake;
         var fast = hollow ? 1 : AirPhysics.SmoothStep(1.12, 1.5, mach);
         var full = station.Radius * (hollow ? 5.5 : Math.Clamp(3 + 3 * Math.Log(excess + 1), 4, 13));
-        var length = double.Lerp(station.Shock + 1.5, full, Math.Max(fast, station.Site == AirflowSite.Fin && !flow.NoseFirst ? 0.6 : 0));
+        var length = double.Lerp(station.Shock + 1.5, full, Math.Max(fast, station.Site == AirflowSite.Fin ? 0.6 : 0));
 
         return new GpuVapor {
 
             AxisLength = new float4(SpaceMath.ToFloat(flow.Downstream), (float)length),
             RightReach = new float4(Aside(station, flow), (float)(station.Radius * (1.5 + 0.35 * Math.Log(excess + 1)) + 0.12 * length)),
-            Suction = new float4((float)excess, 1.1f, (float)length, 1),
+            Suction = new float4((float)excess, 0, 0, 0),
             Lee = new float4(0, 0, 0, (float)VaporKind.Wake),
             Torn = new float4(1, (float)Math.Clamp(0.35 + 0.05 * excess, 0, 0.75), 0, 0),
 
@@ -321,9 +320,7 @@ public sealed class AeroSystem {
 
             AxisLength = new float4(SpaceMath.ToFloat(flow.Downstream), (float)length),
             RightReach = new float4(Aside(station, flow), (float)(station.Radius * 4 + 0.05 * length)),
-            Suction = new float4((float)excess, 0, (float)length, 0),
             Lee = new float4(0, 0, 0, (float)VaporKind.Rope),
-            Torn = new float4(0.6f, 1, 0, 0),
 
         };
 
@@ -349,7 +346,7 @@ public sealed class AeroSystem {
 
             var start = vessel.Position + vessel.Rotation * (axis * stretch.From);
 
-            _motions.Track(vessel.Id, MotionSource + (int)stretch.Site, _origin.ToLocal(start), SpaceMath.ToFloat(vessel.Rotation * axis), (float)stretch.Reach, 0, (float)(stretch.To - stretch.From));
+            _motions.Track(vessel.Id, GasMotions.AeroSource + (int)stretch.Site, _origin.ToLocal(start), SpaceMath.ToFloat(vessel.Rotation * axis), (float)stretch.Reach, 0, (float)(stretch.To - stretch.From));
 
         }
 
@@ -363,7 +360,7 @@ public sealed class AeroSystem {
         var bottom = vessel.LowestStage;
         var top = vessel.HighestStage;
         var downstream = vessel.Rotation * flow.Downstream;
-        var strength = Math.Sqrt(environment.Air.Density / SeaLevelDensity) * AirPhysics.SmoothStep(1.01, 1.15, mach) * Math.Pow(mach, -0.35);
+        var strength = Math.Sqrt(environment.Air.Density / EngineDefinition.SeaLevelDensity) * AirPhysics.SmoothStep(1.01, 1.15, mach) * Math.Pow(mach, -0.35);
 
         // Tangent of the Mach angle: what runs out from the hull at the speed of sound while the air goes by faster.
         var slope = 1 / Math.Sqrt(mach * mach - 1);
