@@ -138,6 +138,8 @@ public sealed class Vessel {
         Stages = new bool[vehicle.Stages.Length];
         Parts = new bool[vehicle.Parts.Length];
         Tanks = new double[vehicle.Tanks.Length];
+        Gas = new GasState[vehicle.Tanks.Length];
+        Valves = new ValveState[vehicle.Ports.Length];
         Engines = new EngineState[vehicle.Engines.Length];
         StageLit = new bool[vehicle.Stages.Length];
         EngineCount = [.. vehicle.Stages.Select(s => s.Engines.Length)];
@@ -186,6 +188,11 @@ public sealed class Vessel {
 
     // Propellant mass left, by the vehicle's tank index.
     public double[] Tanks { get; private set; }
+
+    // By the vehicle's tank index, and by its port index.
+    public GasState[] Gas { get; private set; }
+
+    public ValveState[] Valves { get; private set; }
 
     public EngineState[] Engines { get; private set; }
 
@@ -247,8 +254,13 @@ public sealed class Vessel {
     // Dumping the active stage's main tanks overboard.
     public bool Venting;
 
-    // Torque from the cold-gas thrusters this step, in the vehicle frame.
+    // What the cold-gas thrusters do this step, in the vehicle frame, and which axes they are at work on, a bit each.
+    public double3 RcsForce;
     public double3 RcsTorque;
+    public int RcsAxes;
+
+    // Seconds left of pushing the propellant to the bottom of its tanks.
+    public double Settle;
 
     public GuideState Guide;
 
@@ -427,6 +439,8 @@ public sealed class Vessel {
         copy.Stages = [.. Stages];
         copy.Parts = [.. Parts];
         copy.Tanks = [.. Tanks];
+        copy.Gas = [.. Gas];
+        copy.Valves = [.. Valves];
         copy.Engines = [.. Engines];
         copy.StageLit = [.. StageLit];
         copy.EngineCount = [.. EngineCount];

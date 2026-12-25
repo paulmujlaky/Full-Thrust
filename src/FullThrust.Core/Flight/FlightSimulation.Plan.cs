@@ -278,12 +278,6 @@ public sealed partial class FlightSimulation {
 
         }
 
-        if (phase.Get("vent", 0) > 0) {
-
-            vessel.Venting = true;
-
-        }
-
         if (phase.Checkpoint) {
 
             _checkpointsDue.Add((vessel, phase.Name));

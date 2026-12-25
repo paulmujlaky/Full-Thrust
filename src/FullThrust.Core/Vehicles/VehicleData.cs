@@ -11,6 +11,13 @@ public sealed class PropellantData {
     // kg/m^3 as loaded.
     public double Density { get; set; }
 
+    // Of its vapour: gas constant in J/kg K, ratio of specific heats, and joules to boil a kilogram.
+    public double GasConstant { get; set; } = 300;
+
+    public double HeatRatio { get; set; } = 1.4;
+
+    public double BoilingHeat { get; set; } = 300_000;
+
 }
 
 public sealed class VehicleData {
@@ -153,18 +160,36 @@ public sealed class EngineModeData {
 
 }
 
+// The gas above a stage's propellant and the ports in the hull it is let out through.
 public sealed class RcsData {
 
-    // Force of one thruster cluster, of which opposing pairs turn the stage.
-    public double Thrust { get; set; }
+    // Pascals the engines keep the tanks at.
+    public double Pressure { get; set; } = 600_000;
 
-    // Height of the thrusters above the stage's base.
-    public double Y { get; set; }
+    public List<PortData> Ports { get; set; } = [];
 
-    public double Isp { get; set; } = 70;
+}
 
-    // Gas carried; 0 never runs out.
-    public double Mass { get; set; }
+public sealed class PortData {
+
+    // steer: a thruster. bleed: opens when a tank's pressure has crept up. dump: throws propellant overboard.
+    public string Kind { get; set; } = "steer";
+
+    // The propellant whose tank it draws on, and whether that is the one held back for landing.
+    public string Propellant { get; set; } = "";
+
+    public bool Reserve { get; set; }
+
+    // Across the throat, in metres.
+    public double Diameter { get; set; }
+
+    // In the vehicle frame from the stage's base, and the way the gas leaves.
+    public double[] Position { get; set; } = [];
+
+    public double[] Direction { get; set; } = [];
+
+    // Whether there is another across the plane through the belly.
+    public bool Mirror { get; set; } = true;
 
 }
 
