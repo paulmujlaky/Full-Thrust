@@ -27,9 +27,6 @@ public static class Thrusters {
     private const double GasWeight = 0.004;
     private const double LowGas = 0.1;
 
-    // Radians per second the thrusters turn a vessel at when nothing else helps, to save gas.
-    public const double TurnRate = 0.052;
-
     private const int Sweeps = 12;
 
     // Seconds the propellant is pushed to the bottom of its tanks before engines light in free fall.
@@ -38,6 +35,9 @@ public static class Thrusters {
     // Thrust over weight from which engines settle it themselves, and felt acceleration, in m/s^2, that already has.
     private const double Settled = 0.02;
     public const double FreeFall = 0.1;
+
+    // Radians per second the thrusters turn a vessel at when nothing else helps, to save gas.
+    public static double TurnRate(Vessel vessel) => (vessel.LowestStage is >= 0 and var stage ? vessel.Vehicle.Stages[stage].Data.Rcs?.TurnRateDeg ?? 3 : 3) * Math.PI / 180;
 
     // Most torque its thrusters can make about each axis, in the vehicle frame.
     public static double3 Authority(Vessel vessel) {
@@ -74,7 +74,9 @@ public static class Thrusters {
         var ports = vessel.Vehicle.Ports;
         var ready = Ready(vessel);
         var settling = Settling(vessel, deltaTime) && ready;
-        var target = ready ? Wake(vessel, wanted, authority) : double3.Zero;
+
+        // Beside an engine that pushes there is only the roll to see to.
+        var target = ready ? Wake(vessel, vessel.UnderPower ? new double3(0, wanted.Y, 0) : wanted, authority) : double3.Zero;
 
         Span<double> duty = stackalloc double[ports.Length];
 
@@ -136,8 +138,22 @@ public static class Thrusters {
 
     }
 
-    // Never while engines burn: they steer by themselves.
-    private static bool Ready(Vessel vessel) => vessel.Controls.Rcs && !vessel.UnderPower && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
+    // Engines that burn steer by themselves, except that a lone one cannot roll.
+    private static bool Ready(Vessel vessel) => vessel.Controls.Rcs && (!vessel.UnderPower || Swinging(vessel) < 2) && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
+
+    private static int Swinging(Vessel vessel) {
+
+        var count = 0;
+
+        for (var e = 0; e < vessel.Engines.Length; e++) {
+
+            count += vessel.Vehicle.Engines[e].Gimbal && vessel.Engines[e].Thrust > 0 ? 1 : 0;
+
+        }
+
+        return count;
+
+    }
 
     // In a stack only the lowest stage steers.
     private static bool Steers(Vessel vessel, int port) => vessel.Vehicle.Ports[port].Kind == PortKind.Steer && vessel.Vehicle.Ports[port].Stage == vessel.LowestStage;

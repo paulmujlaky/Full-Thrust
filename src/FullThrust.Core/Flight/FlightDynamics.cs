@@ -8,7 +8,7 @@ namespace FullThrust.Core.Flight;
 public static class FlightDynamics {
 
     // How briskly attitude hold answers: natural frequency in rad/s and damping ratio.
-    private const double SasFrequency = 0.6;
+    public const double SasFrequency = 0.6;
     public const double SasDamping = 0.9;
 
     private const double SteerRate = 1.0;
@@ -96,7 +96,7 @@ public static class FlightDynamics {
             var engine = slot.Engine;
 
             // Below a sliver of throttle the engine stays shut down regardless of stage arming; above it, it cannot run under its floor.
-            var throttle = vessel.Controls.Throttle < 0.005 ? 0 : Math.Max(vessel.Controls.Throttle, engine.Data.MinThrottle);
+            var throttle = vessel.Controls.Throttle < 0.005 ? 0 : Math.Max(vessel.Controls.Throttle * vessel.StageThrottle[slot.Stage], engine.Data.MinThrottle);
             var wanted = vessel.StageLit[slot.Stage] && vessel.EngineOn[e] && !state.Failed && !state.Starved && throttle > 0 && (vessel.Settle <= 0 || state.Phase != EnginePhase.Off);
 
             if (wanted && state.Level <= 0 && !Fed(vessel, slot.Stage, engine.Data)) {
@@ -300,7 +300,7 @@ public static class FlightDynamics {
 
             // A long turn settles at the rate where its pull and the damping balance; on thrusters alone it is a slow one.
             var limit = vessel.TurnLimit > 0 ? vessel.TurnLimit : double.MaxValue;
-            var furthest = (steady.X < rcs.X && steady.Z < rcs.Z ? Math.Min(limit, Thrusters.TurnRate) : limit) * 2 * SasDamping / frequency;
+            var furthest = (steady.X < rcs.X && steady.Z < rcs.Z ? Math.Min(limit, Thrusters.TurnRate(vessel)) : limit) * 2 * SasDamping / frequency;
             var size = error.Length();
 
             if (size > furthest) {
@@ -535,19 +535,89 @@ public static class FlightDynamics {
 
             }
 
-            const double Probe = 0.05;
+            var push = SteerForce(vessel, part, toLocal * vessel.Environment.AirVelocity, toLocal * vessel.AngularVelocity, vessel.Environment.Air.Density, out var arm);
 
-            var axis = vessel.PartPoses[part].Rotation * double3.Normalize(VehicleDefinition.Vector(motion.Axis, "axis"));
-            var flow = toLocal * vessel.Environment.AirVelocity;
-            var spin = toLocal * vessel.AngularVelocity;
-            var forward = Plate(vessel, part, flow, spin, vessel.Environment.Air.Density, doubleQuat.CreateFromAxisAngle(axis, Probe), out var arm);
-            var back = Plate(vessel, part, flow, spin, vessel.Environment.Air.Density, doubleQuat.CreateFromAxisAngle(axis, -Probe), out _);
-
-            return double3.Cross(arm, forward - back) / (2 * Probe);
+            return double3.Cross(arm, push);
 
         }
 
         return double3.Zero;
+
+    }
+
+    // Force per radian of a steering surface's deflection in a flow.
+    private static double3 SteerForce(Vessel vessel, int part, double3 flow, double3 spin, double density, out double3 arm) {
+
+        const double Probe = 0.05;
+
+        var axis = vessel.SteerAxis[part];
+        var forward = Plate(vessel, part, flow, spin, density, doubleQuat.CreateFromAxisAngle(axis, Probe), out arm);
+        var back = Plate(vessel, part, flow, spin, density, doubleQuat.CreateFromAxisAngle(axis, -Probe), out _);
+
+        return (forward - back) / (2 * Probe);
+
+    }
+
+    // As AirForce, once the surfaces and the engines have swung to hold the vessel at that angle to the flow. The surfaces take their share of the turning, each by what it can do; the engines push `lever` metres under the centre of mass.
+    public static double3 TrimmedForce(Vessel vessel, double3 airVelocity, double density, double mach, double share, double lever) {
+
+        var force = double3.Zero;
+        var torque = double3.Zero;
+
+        Aerodynamics(vessel, airVelocity, double3.Zero, density, mach, ref force, ref torque);
+        torque.Y = 0;
+
+        var size = torque.Length();
+
+        if (size < 1e-6) {
+
+            return force;
+
+        }
+
+        var way = torque / size;
+        var able = 0.0;
+        var most = 0.0;
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            if (vessel.SteerEffect[p] == double3.Zero) {
+
+                continue;
+
+            }
+
+            var push = SteerForce(vessel, p, airVelocity, double3.Zero, density, out var arm);
+            var turn = double3.Dot(double3.Cross(arm, push), way);
+
+            able += turn * turn;
+            most += Math.Abs(turn) * vessel.Vehicle.Parts[p].SteerRange;
+
+        }
+
+        var taken = Math.Min(size * share, most);
+
+        for (var p = 0; p < vessel.Parts.Length && able > 0; p++) {
+
+            if (vessel.SteerEffect[p] == double3.Zero) {
+
+                continue;
+
+            }
+
+            var push = SteerForce(vessel, p, airVelocity, double3.Zero, density, out var arm);
+
+            force -= push * (double3.Dot(double3.Cross(arm, push), way) * taken / able);
+
+        }
+
+        if (lever > 0) {
+
+            force += double3.Cross(way, double3.UnitY) * ((size - taken) / lever);
+
+        }
+
+        return force;
 
     }
 
@@ -646,7 +716,7 @@ public static class FlightDynamics {
 
                 var push = Plate(vessel, p, flow, spin, density, doubleQuat.Identity, out var arm);
 
-                push -= flow * (0.5 * density * flow.Length() * vehicle.Parts[p].Data.Surface!.Area * vehicle.Parts[p].Data.Surface!.Drag);
+                push -= flow * (0.5 * density * flow.Length() * vehicle.Parts[p].Data.Surface!.Area * vehicle.Parts[p].Data.Surface!.Drag * vessel.GroupDeployed(vehicle.GroupIndex(vehicle.Parts[p].Data.Surface!.Requires)));
 
                 force += push;
                 torque += double3.Cross(arm, push);
@@ -667,7 +737,7 @@ public static class FlightDynamics {
 
         var radius = 0.0;
 
-        for (var s = bottom; s <= top; s++) {
+        for (var s = 0; s <= top; s++) {
 
             if (!vessel.Stages[s]) {
 
@@ -677,14 +747,22 @@ public static class FlightDynamics {
 
             var stage = vehicle.Stages[s];
 
-            radius = Math.Max(radius, stage.Radius);
+            if (vessel.Aside(s)) {
+
+                Ends(stage, stage, stage.Radius, ref force, ref torque);
+
+            } else {
+
+                radius = Math.Max(radius, stage.Radius);
+
+            }
 
             var slice = stage.Data.Length / BodySlices;
 
             // Broadside drag on each slice of the body, with the air's speed where that slice is, so tumbling is damped.
             for (var i = 0; i < BodySlices; i++) {
 
-                var middle = new double3(0, stage.Base + slice * (i + 0.5), 0);
+                var middle = stage.Axis + new double3(0, stage.Base + slice * (i + 0.5), 0);
                 var there = flow + double3.Cross(spin, middle - center);
                 var across = new double3(there.X, 0, there.Z);
                 var push = across * (-0.5 * density * CrossflowDrag * stage.WidthAt(middle.Y) * slice * across.Length());
@@ -696,22 +774,32 @@ public static class FlightDynamics {
 
         }
 
-        var direction = flow / speed;
-        var area = Math.PI * radius * radius;
-        var pressure = 0.5 * density * speed * speed;
-        // `flow` is the vessel's own velocity through the air, so +Y is nose first.
-        var noseFirst = direction.Y > 0;
-        var fineness = noseFirst ? vehicle.Stages[top].Data.NoseFineness : 0;
+        Ends(vehicle.Stages[bottom], vehicle.Stages[top], radius, ref force, ref torque);
 
-        force += double3.UnitY * (-pressure * area * AxialDrag(mach, fineness) * direction.Y * Math.Abs(direction.Y));
+        // What the air does to the two ends of a column of stages.
+        void Ends(StageDefinition lowest, StageDefinition highest, double wide, ref double3 force, ref double3 torque) {
 
-        // Slender-body lift acts on whichever end leads, and fades as the body turns broadside (Jorgensen).
-        var taper = Math.Max(vehicle.Stages[top].Data.NoseLength * 0.5, radius);
-        var lead = new double3(0, noseFirst ? vehicle.Stages[top].Top - taper : vehicle.Stages[bottom].Base + radius, 0);
-        var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * 2 * Math.Abs(direction.Y) * Math.Sqrt(0.5 * (1 + Math.Abs(direction.Y))));
+            var direction = flow / speed;
+            var area = Math.PI * wide * wide;
+            var pressure = 0.5 * density * speed * speed;
 
-        force += lift;
-        torque += double3.Cross(lead - center, lift);
+            // `flow` is the vessel's own velocity through the air, so +Y is nose first.
+            var noseFirst = direction.Y > 0;
+            var fineness = noseFirst ? highest.Data.NoseFineness : 0;
+            var drag = double3.UnitY * (-pressure * area * AxialDrag(mach, fineness) * direction.Y * Math.Abs(direction.Y));
+
+            force += drag;
+            torque += double3.Cross(lowest.Axis - Aside(center), drag);
+
+            // Slender-body lift acts on whichever end leads, and fades as the body turns broadside (Jorgensen).
+            var taper = Math.Max(highest.Data.NoseLength * 0.5, wide);
+            var lead = lowest.Axis + new double3(0, noseFirst ? highest.Top - taper : lowest.Base + wide, 0);
+            var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * 2 * Math.Abs(direction.Y) * Math.Sqrt(0.5 * (1 + Math.Abs(direction.Y))));
+
+            force += lift;
+            torque += double3.Cross(lead - center, lift);
+
+        }
 
     }
 

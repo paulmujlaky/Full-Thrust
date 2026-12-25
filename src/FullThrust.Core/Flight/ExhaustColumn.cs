@@ -289,17 +289,20 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
         }
 
         var up = target.Rotation * double3.UnitY;
+        var beside = ceiling < target.Stages.Length && (ceiling == target.LowestStage || target.Aside(ceiling));
 
         for (var s = 0; s < Math.Min(ceiling, target.Stages.Length); s++) {
 
-            if (!target.Stages[s]) {
+            // What is strapped beside a burning stage does not stand under it.
+            if (!target.Stages[s] || beside && target.Aside(s)) {
 
                 continue;
 
             }
 
             var stage = target.Vehicle.Stages[s];
-            var width = Radius + Spread * Math.Max(double3.Dot(target.Position + up * stage.Base - Exit, Axis), 0);
+            var axis = target.Rotation * stage.Axis;
+            var width = Radius + Spread * Math.Max(double3.Dot(target.Position + axis + up * stage.Base - Exit, Axis), 0);
 
             // Vents that face one way let the gas trapped above the dome push off centre.
             var vent = target.Rotation * VehicleDefinition.OnRing(stage.Data.BlastOffset, stage.Data.BlastAzimuthDeg * Math.PI / 180, 0);
@@ -312,7 +315,7 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
             for (var i = 0; i < SideSlices; i++) {
 
                 var height = stage.Base + slice * (i + 0.5);
-                var point = target.Position + up * height;
+                var point = target.Position + axis + up * height;
                 var flux = Felt(point, shields, out var flow);
                 var across = flow - up * double3.Dot(flow, up);
                 var push = across * (0.5 * CrossflowDrag * flux * across.Length() * Math.Min(stage.WidthAt(height), Math.Sqrt(Math.PI) * width) * slice);
@@ -344,7 +347,7 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
     // Gas stopped by a stage's end; returns the mean flux on it.
     private double Strike(Vessel target, StageDefinition stage, double height, double3 normal, double3 vent, double share, double3 center, ReadOnlySpan<ExhaustColumn> shields, ref double3 force, ref double3 torque) {
 
-        var middle = target.Position + target.Rotation * new double3(0, height, 0);
+        var middle = target.Position + target.Rotation * (stage.Axis + new double3(0, height, 0));
         var patch = Math.PI * stage.Radius * stage.Radius / (RimSamples + 1);
         var total = 0.0;
 

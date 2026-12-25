@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using FullThrust.Core.Flight;
 
 namespace FullThrust.Core.Vehicles;
 
@@ -179,6 +180,9 @@ public sealed class TankDefinition {
 
     public required bool Reserve { get; init; }
 
+    // Holds gas for the thrusters and no liquid.
+    public required bool Bottle { get; init; }
+
     public required PropellantData Contents { get; init; }
 
 }
@@ -224,6 +228,17 @@ public sealed class StageDefinition {
 
     public required int[] Tanks { get; init; }
 
+    // Where its axis meets the plane through the vehicle's origin.
+    public required double3 Axis { get; init; }
+
+    // Strapped to the side of the stage after it rather than standing under it.
+    public bool Side => Axis != double3.Zero;
+
+    // Lowest point of its deployed legs above its base, usually below it, and how far out they stand; zero without any.
+    public double Foot { get; set; }
+
+    public double Stance { get; set; }
+
     public double Base => Data.Base;
 
     public double Top => Data.Base + Data.Length;
@@ -254,6 +269,42 @@ public sealed class VehicleDefinition {
         Tanks = tanks;
         Ports = ports;
 
+        MeasureLegs();
+
+    }
+
+    // Where the legs reach once they are out, which takes placing every part as it will be then.
+    private void MeasureLegs() {
+
+        if (!Array.Exists(Parts, p => p.Data.Foot is not null)) {
+
+            return;
+
+        }
+
+        var standing = new Vessel(this, 0, 0, "");
+
+        Array.Fill(standing.Parts, true);
+        Array.Fill(standing.GroupTarget, 1);
+        Array.Fill(standing.GroupFraction, 1);
+        standing.UpdatePoses(0);
+
+        foreach (var part in Parts) {
+
+            if (part.Data.Foot is not { } foot) {
+
+                continue;
+
+            }
+
+            var stage = Stages[part.Stage];
+            var point = standing.PartPoses[part.Index].Position + standing.PartPoses[part.Index].Rotation * Vector(foot.Point, "foot point") - stage.Axis;
+
+            stage.Foot = Math.Min(stage.Foot, point.Y - stage.Base);
+            stage.Stance = Math.Max(stage.Stance, Math.Sqrt(point.X * point.X + point.Z * point.Z));
+
+        }
+
     }
 
     public VehicleData Data { get; }
@@ -283,7 +334,7 @@ public sealed class VehicleDefinition {
 
     public int StageIndex(string id) => Array.FindIndex(Stages, s => s.Data.Id == id);
 
-    public double LiftoffMass => Stages.Sum(s => s.Data.DryMass) + Tanks.Sum(t => t.Capacity) + Parts.Sum(p => p.Data.Mass);
+    public double LiftoffMass => Stages.Sum(s => s.Data.DryMass) + Tanks.Sum(t => t.Bottle ? 0 : t.Capacity) + Parts.Sum(p => p.Data.Mass);
 
     public static double3 OnRing(double radius, double azimuth, double y) => new(radius * Math.Cos(azimuth), y, -radius * Math.Sin(azimuth));
 
@@ -330,6 +381,7 @@ public sealed class VehicleDefinition {
             var firstEngine = engines.Count;
             var firstPart = parts.Count;
             var firstTank = tanks.Count;
+            var axis = stage.Axis is [var x, var z] ? new double3(x, 0, z) : throw new InvalidDataException($"{where} axis needs two numbers.");
 
             foreach (var mount in stage.Engines) {
 
@@ -350,7 +402,7 @@ public sealed class VehicleDefinition {
                         Engine = type,
                         Group = mount.Group,
                         Trouble = stage.Trouble.GetValueOrDefault(mount.Group),
-                        Position = OnRing(mount.RingRadius, azimuth, stage.Base + mount.Y),
+                        Position = axis + OnRing(mount.RingRadius, azimuth, stage.Base + mount.Y),
                         Azimuth = azimuth,
                         Gimbal = mount.Gimbal && type.Data.GimbalDeg > 0,
 
@@ -389,7 +441,7 @@ public sealed class VehicleDefinition {
                         Stage = s,
                         Data = part,
                         Name = part.Count > 1 ? $"{part.Id}.{i}" : part.Id,
-                        Position = OnRing(part.RingRadius, azimuth, stage.Base + part.Y),
+                        Position = axis + OnRing(part.RingRadius, azimuth, stage.Base + part.Y),
                         Rotation = doubleQuat.Normalize(AboutAxis(azimuth) * turn),
                         Azimuth = azimuth,
                         Targets = new int[part.Motions.Count],
@@ -447,13 +499,13 @@ public sealed class VehicleDefinition {
 
                 }
 
-                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve, Contents = contents });
+                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve || tank.Bottle, Bottle = tank.Bottle, Contents = contents });
 
             }
 
             foreach (var port in stage.Rcs?.Ports ?? []) {
 
-                ports.AddRange(Place(port, s, stage.Base, tanks, firstTank, where));
+                ports.AddRange(Place(port, s, axis + new double3(0, stage.Base, 0), tanks, firstTank, where));
 
             }
 
@@ -461,6 +513,7 @@ public sealed class VehicleDefinition {
 
                 Index = s,
                 Data = stage,
+                Axis = axis,
                 Engines = [.. Enumerable.Range(firstEngine, engines.Count - firstEngine)],
                 Parts = [.. Enumerable.Range(firstPart, parts.Count - firstPart)],
                 Tanks = [.. Enumerable.Range(firstTank, tanks.Count - firstTank)],
@@ -505,11 +558,21 @@ public sealed class VehicleDefinition {
 
         }
 
+        foreach (var id in data.Rules.SelectMany(r => r.Then.Select(a => a.Stage).Append(r.Stage).Append(r.When.Stage))) {
+
+            if (id is not null && !data.Stages.Any(s => s.Id == id)) {
+
+                throw new InvalidDataException($"{data.Id}: a rule names an unknown stage '{id}'.");
+
+            }
+
+        }
+
         return new VehicleDefinition(data, stages, [.. engines], [.. parts], [.. tanks], [.. ports]);
 
     }
 
-    private static IEnumerable<PortSlot> Place(PortData port, int stage, double height, List<TankDefinition> tanks, int firstTank, string where) {
+    private static IEnumerable<PortSlot> Place(PortData port, int stage, double3 origin, List<TankDefinition> tanks, int firstTank, string where) {
 
         var tank = tanks.FindIndex(firstTank, t => t.Propellant == port.Propellant && t.Reserve == port.Reserve);
 
@@ -519,7 +582,7 @@ public sealed class VehicleDefinition {
 
         }
 
-        var position = Vector(port.Position, $"{where}: port position") + new double3(0, height, 0);
+        var position = Vector(port.Position, $"{where}: port position");
         var direction = double3.Normalize(Vector(port.Direction, $"{where}: port direction"));
 
         for (var side = 1; side >= (port.Mirror ? -1 : 1); side -= 2) {
@@ -529,7 +592,7 @@ public sealed class VehicleDefinition {
                 Stage = stage,
                 Tank = tank,
                 Kind = kind,
-                Position = new double3(position.X, position.Y, position.Z * side),
+                Position = origin + new double3(position.X, position.Y, position.Z * side),
                 Direction = new double3(direction.X, direction.Y, direction.Z * side),
                 Radius = port.Diameter * 0.5,
 

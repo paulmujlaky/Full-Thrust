@@ -28,6 +28,9 @@ public sealed class CelestialSystem {
 
     }
 
+    // The same bodies with a clock of their own, for a flight worked out beside the one on screen.
+    public CelestialSystem Copy() => new(Name, _bodies, Propagator, Sun);
+
     public string Name { get; }
 
     public IOrbitPropagator Propagator { get; }

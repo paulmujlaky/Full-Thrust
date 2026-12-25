@@ -9,7 +9,7 @@ namespace FullThrust.Core.Flight;
 public sealed record PadState(double[] Values, double[] Targets, double[] Flows, double Runoff, double Wetness, double Poured, double Scorch);
 
 // A site's launch mount at work: its moving parts, its water, and what launches have left on it.
-public sealed partial class LaunchPad {
+public sealed partial class LaunchPad : LandingSpot {
 
     // Seconds of full thrust that scorch it through.
     private const double ScorchTime = 9;
@@ -28,12 +28,10 @@ public sealed partial class LaunchPad {
     private readonly double[] _paces;
     private readonly (double3 Center, double3 Half, doubleQuat Turn)[] _boxes;
 
-    public LaunchPad(CelestialBody body, TerrainSite site, LaunchMountData data) {
+    public LaunchPad(CelestialBody body, TerrainSite site, LaunchMountData data)
+        : base(site.Name, body.Index, site.Direction * (body.Radius + site.Height), SpaceMath.FromTo(double3.UnitY, site.Direction)) {
 
-        Body = body.Index;
         Data = data;
-        Center = site.Direction * (body.Radius + site.Height);
-        Frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
         _values = new double[data.Channels.Count];
         _targets = new double[data.Channels.Count];
         _paces = new double[data.Channels.Count];
@@ -44,14 +42,7 @@ public sealed partial class LaunchPad {
 
     }
 
-    public int Body { get; }
-
     public LaunchMountData Data { get; }
-
-    // The site's centre and axes, fixed to the body.
-    public double3 Center { get; }
-
-    public doubleQuat Frame { get; }
 
     public double Scorch { get; private set; }
 
@@ -82,6 +73,16 @@ public sealed partial class LaunchPad {
 
     // Heavy machinery starts and stops gently.
     public static double Ease(double share) => share * share * (3 - 2 * share);
+
+    public override double RestHeight => RailHeight;
+
+    public override double3 Divert => Data.Catch is { } tower ? Vector(tower.Divert) : double3.Zero;
+
+    public override bool Open => Data.Catch is not null;
+
+    public override bool Ready => Data.Catch is not { } tower || Value(tower.Lower) <= 0;
+
+    public override double Reach => Data.Catch?.Reach ?? 0;
 
     // Metres over the site of the rails of the tower's arms.
     public double RailHeight => Data.Catch is { } tower ? tower.Rail - tower.Travel * Ease(Value(tower.Lower)) : Data.Height;
@@ -155,10 +156,10 @@ public sealed partial class LaunchPad {
     public bool ArmsOpen => Data.Catch is { } tower && Value(tower.Close) <= 0;
 
     // From the middle of the arms' rails to the part of a vessel that lands on them, in the pad's axes.
-    public double3 CatchOffset(Vessel vessel, CelestialSystem system, double time) {
+    public override double3 Offset(Vessel vessel, CelestialSystem system, double time) {
 
         var stage = vessel.Vehicle.Stages[Math.Max(vessel.LowestStage, 0)];
-        var point = vessel.Position + vessel.Rotation * new double3(0, stage.Base + (stage.Data.Catch?.Height ?? 0), 0);
+        var point = vessel.Position + vessel.Rotation * (stage.Axis + new double3(0, stage.Base + (stage.Data.Catch?.Height ?? 0), 0));
 
         return ToPad(system.WorldToBodyFixed(Body, point, time)) - new double3(0, RailHeight, 0);
 
@@ -247,14 +248,10 @@ public sealed partial class LaunchPad {
 
     }
 
-    public double3 ToPad(double3 bodyFixed) => doubleQuat.Conjugate(Frame) * (bodyFixed - Center);
-
-    public double3 FromPad(double3 local) => Center + Frame * local;
-
     public bool InTrench(double3 local) => Data.Trench is { } t && Math.Abs(local.X) < t.HalfWidth && Math.Abs(local.Z) < t.HalfLength;
 
     // Height over the site of the highest surface under a point of the pad's frame, or null off its solid parts.
-    public double? SurfaceBelow(double3 local) {
+    public override double? SurfaceBelow(double3 local) {
 
         double? top = null;
 

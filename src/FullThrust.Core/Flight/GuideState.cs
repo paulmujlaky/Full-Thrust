@@ -26,6 +26,9 @@ public struct GuideState {
     // The next step is due.
     public bool Ready;
 
+    // The last phase has nothing left to do.
+    public bool Done;
+
     // The assist flies; otherwise it only advises.
     public bool Engaged;
 

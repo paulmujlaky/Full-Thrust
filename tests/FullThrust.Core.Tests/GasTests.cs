@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using FullThrust.Core.Flight;
+using FullThrust.Core.Physics;
 using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
 

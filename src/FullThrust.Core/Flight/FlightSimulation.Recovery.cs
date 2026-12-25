@@ -1,10 +1,16 @@
 using Brutal.Numerics;
+using FullThrust.Core.Flight.Guidance;
+using FullThrust.Core.Orbits;
+using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 
 namespace FullThrust.Core.Flight;
 
 // How one vessel's flight ended: `Miss` is metres off the middle of the arms and `Speed` how fast it came down.
 public readonly record struct FlightRecord(int Vessel, int Stage, string Name, VesselFate Fate, double Time, string Reason, double Miss, double Speed);
+
+// A payload let go, and the orbit it was left in.
+public readonly record struct Delivery(int Vessel, string Name, int Body, OrbitalElements Orbit, double Time);
 
 // Something that burst, for whoever draws it: fixed to its body, with the energy left in its tanks as a radius.
 public readonly record struct Burst(int Body, double3 Position, double3 Velocity, double Radius, double Time);
@@ -31,6 +37,9 @@ public sealed partial class FlightSimulation {
     private const double HangSeconds = 6;
     private const double SettleSeconds = 1.5;
 
+    // Seconds legs take up a landing in.
+    private const double FeetSeconds = 0.4;
+
     // A stage left standing in the water topples from this lean at this rate, and is gone after a while.
     private const double ToppleLean = 0.035;
     private const double ToppleRate = 0.45;
@@ -38,10 +47,22 @@ public sealed partial class FlightSimulation {
 
     private readonly List<FlightRecord> _records = [];
     private readonly List<Burst> _bursts = [];
+    private readonly List<Delivery> _deliveries = [];
 
     public IReadOnlyList<FlightRecord> Records => _records;
 
     public List<Burst> Bursts => _bursts;
+
+    public IReadOnlyList<Delivery> Deliveries => _deliveries;
+
+    // A payload is on its own from here.
+    private void Deliver(Vessel payload, string name) {
+
+        FlightDynamics.UpdateEnvironment(payload, _system, Time);
+        _deliveries.Add(new Delivery(payload.Id, name, payload.Environment.Body, Orbit(payload), Time));
+        Note($"{name} released.");
+
+    }
 
     private void Recover(double time, double deltaTime) {
 
@@ -60,6 +81,10 @@ public sealed partial class FlightSimulation {
             } else if (vessel.Fate == VesselFate.Splashed) {
 
                 Float(vessel, time);
+
+            } else if (vessel.Settling) {
+
+                Settle(vessel, deltaTime);
 
             }
 
@@ -110,17 +135,27 @@ public sealed partial class FlightSimulation {
 
         }
 
-        var bottom = stage.Base;
+        var deck = pad ?? DeckAt(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time));
+
+        if (deck is LandingDeck && deck == Target(vessel)) {
+
+            vessel.Guide.Offset = deck.Offset(vessel, _system, time);
+            vessel.Guide.HasOffset = true;
+
+        }
+
+        var bottom = vessel.Sole;
         var top = vessel.Vehicle.Stages[vessel.HighestStage].Top;
+        var wide = vessel.FeetDown > 0 ? stage.Stance : stage.Radius;
         var lowest = double.MaxValue;
         var wet = false;
 
         foreach (var end in (ReadOnlySpan<double>)[bottom, top]) {
 
-            var point = _system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * new double3(0, end, 0), time);
+            var point = _system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * (stage.Axis + new double3(0, end, 0)), time);
             var ground = body.GroundHeight(point);
-            var surface = pad?.SurfaceBelow(pad.ToPad(point)) is { } deck ? Math.Max(deck + pad.Center.Length() - body.Radius, ground) : ground;
-            var height = point.Length() - body.Radius - surface - stage.Radius * Math.Sin(tilt);
+            var surface = deck?.SurfaceBelow(deck.ToPad(point)) is { } level ? Math.Max(level + deck.Center.Length() - body.Radius, ground) : ground;
+            var height = point.Length() - body.Radius - surface - (end == bottom ? wide : stage.Radius) * Math.Sin(tilt);
 
             if (height < lowest) {
 
@@ -160,9 +195,9 @@ public sealed partial class FlightSimulation {
             var clear = stage.Radius * 2;
 
             // Down the hull, short of the end that is allowed to touch.
-            for (var y = bottom + clear; y < top; y += clear) {
+            for (var y = stage.Base + clear; y < top; y += clear) {
 
-                if (pad.Strikes(pad.ToPad(_system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * new double3(0, y, 0), time)), stage.Radius)) {
+                if (pad.Strikes(pad.ToPad(_system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * (stage.Axis + new double3(0, y, 0)), time)), stage.Radius)) {
 
                     Lose(vessel, "hit the tower", time);
 
@@ -191,7 +226,30 @@ public sealed partial class FlightSimulation {
 
         }
 
+        var legs = !wet && vessel.FeetDown > 0;
+
+        if (!wet && !legs && !limits.Stands || legs && GuideMath.Horizontal(environment.AirVelocity, up).Length() > limits.Slide) {
+
+            Lose(vessel, "tipped over", time);
+
+            return;
+
+        }
+
         Anchor(vessel, time);
+
+        if (legs) {
+
+            // Both feet flat: upright over the spot between them.
+            var rest = vessel.AnchorPosition + vessel.AnchorRotation * (stage.Axis + new double3(0, bottom, 0));
+            var upright = doubleQuat.Normalize(SpaceMath.FromTo(vessel.AnchorRotation * double3.UnitY, double3.Normalize(rest)) * vessel.AnchorRotation);
+
+            vessel.Settling = true;
+            vessel.RestRotation = upright;
+            vessel.RestPosition = rest - double3.Normalize(rest) * (lowest + wide * Math.Sin(tilt)) - upright * (stage.Axis + new double3(0, bottom, 0));
+
+        }
+
         End(vessel, wet ? VesselFate.Splashed : VesselFate.Landed, wet ? "splashed down" : "landed", time);
 
     }
@@ -209,7 +267,7 @@ public sealed partial class FlightSimulation {
 
         ref var state = ref vessel.Guide;
         var before = state.Offset.Y;
-        var offset = pad.CatchOffset(vessel, _system, time);
+        var offset = pad.Offset(vessel, _system, time);
         var body = _system[pad.Body];
         var velocity = doubleQuat.Conjugate(doubleQuat.Normalize(body.RotationAt(time) * pad.Frame)) * vessel.Environment.AirVelocity;
         var off = Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z);
@@ -238,6 +296,17 @@ public sealed partial class FlightSimulation {
         End(vessel, VesselFate.Caught, "caught", time);
 
         return true;
+
+    }
+
+    // Rocks a stage that has just landed onto all of its feet.
+    private static void Settle(Vessel vessel, double deltaTime) {
+
+        var share = 1 - Math.Exp(-deltaTime / FeetSeconds);
+
+        vessel.AnchorPosition += (vessel.RestPosition - vessel.AnchorPosition) * share;
+        vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.Slerp(vessel.AnchorRotation, vessel.RestRotation, share));
+        vessel.Settling = (vessel.RestPosition - vessel.AnchorPosition).Length() > 1e-3;
 
     }
 
@@ -367,7 +436,7 @@ public sealed partial class FlightSimulation {
         foreach (var vessel in _vessels) {
 
             hanging = vessel.Catcher == index ? vessel : hanging;
-            coming = vessel.HomePad == index && vessel.Fate == VesselFate.Flying && vessel.Guide.Choice == CatchChoice.Catch && vessel.Phase?.Program is "landing" or "entry" ? vessel : coming;
+            coming = Target(vessel) == pad && vessel.Fate == VesselFate.Flying && vessel.Guide.Choice == CatchChoice.Catch && vessel.Phase?.Program is "landing" or "entry" ? vessel : coming;
 
         }
 

@@ -21,8 +21,24 @@ public struct FallShape {
 
     public double Mass;
 
+    // An entry burn still to come: below a height, or sooner if it takes longer than that to be done over another, it brakes at a rate until it is down to a speed, burning mass at its exhaust's speed.
+    public double BrakeAltitude;
+    public double BrakeFloor;
+    public double BrakeSpeed;
+    public double BrakeRate;
+    public double BrakeExhaust;
+
+    // A landing burn at the end that brakes this hard, pushing straight back along the fall; 0 leaves it out.
+    public double LandRate;
+
     // Radians the lift leans from straight up, positive to the right of the path.
     public double Bank;
+
+    // Whether the entry burn has to be under way, at an altitude, a speed and a rate of descent.
+    public readonly bool Brakes(double altitude, double speed, double sink) => sink > 0 && altitude < Math.Max(BrakeAltitude, BrakeFloor + sink * Math.Max(speed - BrakeSpeed, 0) / BrakeRate * StillSinking);
+
+    // Of the descent it starts with, what is left on average while it burns.
+    private const double StillSinking = 0.9;
 
 }
 
@@ -33,6 +49,10 @@ public readonly record struct FallResult(double3 Point, double Time, double Spee
 public static class FallPredictor {
 
     private const int MaxSteps = 2500;
+
+    // Metres under which a landing burn is looked for, and the speed it ends at.
+    private const double LandingBelow = 8_000;
+    private const double Touch = 3;
 
     // Room for the longest path, and radians round the body one is followed for.
     public const int PathPoints = MaxSteps + 1;
@@ -45,6 +65,9 @@ public static class FallPredictor {
         var mu = body.GravitationalParameter;
         var spin = body.AngularVelocity;
         var ceiling = body.AtmosphereModel?.Height ?? 0;
+        var mass = shape.Mass;
+        var braking = shape.BrakeRate > 0;
+        var slowing = false;
         var peak = 0.0;
         var airTime = position.Length() - body.Radius < ceiling ? time : double.PositiveInfinity;
         var last = position;
@@ -101,7 +124,7 @@ public static class FallPredictor {
 
             }
 
-            var step = altitude > ceiling + 20_000 ? 20 : altitude > 100_000 ? 4 : altitude > 60_000 ? 1 : 0.5;
+            var step = altitude > ceiling + 20_000 ? 20 : altitude > 100_000 ? 4 : altitude > 60_000 ? 1 : shape.LandRate > 0 && altitude < LandingBelow ? 0.2 : 0.5;
             var middle = position + velocity * (step * 0.5);
             var middleRadius = middle.Length();
             var acceleration = middle * (-mu / (middleRadius * middleRadius * middleRadius));
@@ -113,7 +136,7 @@ public static class FallPredictor {
                 var air = body.SampleAtmosphere(middleRadius - body.Radius);
                 var flow = velocity - double3.Cross(spin, middle);
                 var speed = flow.Length();
-                var push = 0.5 * air.Density * speed * speed / shape.Mass;
+                var push = 0.5 * air.Density * speed * speed / mass;
 
                 if (shape.EndFirst) {
 
@@ -137,6 +160,35 @@ public static class FallPredictor {
 
                     acceleration += (lift * Math.Cos(shape.Bank) + side * Math.Sin(shape.Bank)) * (push * shape.LiftArea) - along * (drag / (1 + drag * step / speed));
                     peak = Math.Max(peak, push * Math.Sqrt(shape.DragArea * shape.DragArea + shape.LiftArea * shape.LiftArea));
+
+                }
+
+            }
+
+            if (braking && double3.Dot(position, velocity) < 0 && (slowing || shape.Brakes(altitude, (velocity - double3.Cross(spin, middle)).Length(), -double3.Dot(position, velocity) / radius))) {
+
+                var flow = velocity - double3.Cross(spin, middle);
+                var speed = flow.Length();
+
+                slowing = true;
+                var change = Math.Min(shape.BrakeRate * step, Math.Max(speed - shape.BrakeSpeed, 0));
+
+                acceleration -= flow * (change / (step * Math.Max(speed, 1)));
+                mass *= Math.Exp(-change / shape.BrakeExhaust);
+                braking = change >= shape.BrakeRate * step;
+
+            }
+
+            if (shape.LandRate > 0 && altitude < LandingBelow) {
+
+                var flow = velocity - double3.Cross(spin, middle);
+                var speed = flow.Length();
+
+                if (speed > Math.Sqrt(2 * shape.LandRate * Math.Max(radius - end, 0) + Touch * Touch)) {
+
+                    var weight = middle * (-mu / (middleRadius * middleRadius * middleRadius));
+
+                    acceleration = weight - flow / speed * (shape.LandRate + double3.Dot(weight, flow) / speed);
 
                 }
 

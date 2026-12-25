@@ -114,6 +114,18 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
                 Around(AirflowSite.Shoulder, stages[top].Top - turned, stages[top], ShoulderCurve, even, new AirflowStation { Fall = fall, Recovery = 1.5 * stages[top].Radius, Nose = turned });
 
+                for (var s = 0; s < stages.Length; s++) {
+
+                    if (vessel.Aside(s)) {
+
+                        var tip = stages[s].Data.NoseLength;
+
+                        Around(AirflowSite.Shoulder, stages[s].Top - 0.9 * tip, stages[s], ShoulderCurve, even, new AirflowStation { Fall = Math.Max(0.55 * tip, 0.5 * stages[s].Radius), Recovery = 1.5 * stages[s].Radius, Nose = 0.9 * tip });
+
+                    }
+
+                }
+
                 for (var s = bottom; s < top; s++) {
 
                     var radius = stages[s].Radius;
@@ -148,7 +160,7 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
 
         void Around(AirflowSite site, double y, StageDefinition stage, double[] curve, double share, AirflowStation shape) {
 
-            stations.Add(shape with { Site = site, Position = new double3(0, y, 0), Radius = stage.Radius, Suction = Read(curve, mach) * share, Shock = Read(ShockCurve, mach) * stage.Radius });
+            stations.Add(shape with { Site = site, Position = stage.Axis + new double3(0, y, 0), Radius = stage.Radius, Suction = Read(curve, mach) * share, Shock = Read(ShockCurve, mach) * stage.Radius });
 
         }
 
@@ -161,7 +173,7 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
         var center = VehicleDefinition.Vector(surface.Center, "center");
         var normal = double3.Normalize(VehicleDefinition.Vector(surface.Normal, "normal"));
         var middle = pose.Position + pose.Rotation * center;
-        var outward = double3.Normalize(new double3(middle.X, 0, middle.Z));
+        var outward = double3.Normalize(new double3(middle.X, 0, middle.Z) - vessel.Vehicle.Stages[vessel.Vehicle.Parts[part].Stage].Axis);
         var folds = surface.Requires is not null;
         var deployed = vessel.GroupDeployed(vessel.Vehicle.GroupIndex(surface.Requires));
 

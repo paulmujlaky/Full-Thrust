@@ -4,8 +4,11 @@ namespace FullThrust.Assets.Tests;
 
 public class SiteStructureTests {
 
-    // Built by each developer from a mod that may not be redistributed, so a fresh clone lacks them.
-    private const string Private = "site/pad-b/";
+    // Built by each developer from mods that may not be redistributed, so a fresh clone lacks them.
+    private static readonly string[] Private = ["site/pad-b/", "site/falcon/", "site/drone-ship/"];
+
+    // Metres a slab's skirt may go down into the ground.
+    private const double Foundation = 7;
 
     [Fact]
     public void SiteStructuresLoadAndStandOnTheirPlateau() {
@@ -31,7 +34,7 @@ public class SiteStructureTests {
 
             var file = Path.Combine(AppContext.BaseDirectory, "data", "models", structure.Model);
 
-            if (structure.Model.StartsWith(Private, StringComparison.Ordinal) && !File.Exists(file)) {
+            if (Array.Exists(Private, p => structure.Model.StartsWith(p, StringComparison.Ordinal)) && !File.Exists(file)) {
 
                 continue;
 
@@ -42,7 +45,7 @@ public class SiteStructureTests {
             Assert.True(model.TriangleCount > 0, structure.Model);
 
             // Nothing hangs below the terrain further than a foundation would.
-            Assert.True(structure.Position[1] + model.BoundsMin.Y > -3, $"{structure.Model} reaches {structure.Position[1] + model.BoundsMin.Y:F1} m.");
+            Assert.True(structure.Position[1] + model.BoundsMin.Y > -Foundation, $"{structure.Model} reaches {structure.Position[1] + model.BoundsMin.Y:F1} m.");
 
         }
 

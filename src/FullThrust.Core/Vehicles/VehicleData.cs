@@ -47,6 +47,31 @@ public sealed class VehicleData {
     // The flight plan; the first phase starts on the pad.
     public List<PhaseData> Phases { get; set; } = [];
 
+    public List<RuleData> Rules { get; set; } = [];
+
+    // Name of the site it stands on; empty takes the first.
+    public string Site { get; set; } = "";
+
+    // Ships sent out for its stages to land on.
+    public List<ShipData> Ships { get; set; } = [];
+
+}
+
+// A drone ship on station.
+public sealed class ShipData {
+
+    public string Name { get; set; } = "";
+
+    public double LatitudeDeg { get; set; }
+
+    public double LongitudeDeg { get; set; }
+
+    // Which way its bow points, from north through east.
+    public double HeadingDeg { get; set; }
+
+    // Only a place on the sea to come down at, with no ship there.
+    public bool Empty { get; set; }
+
 }
 
 public sealed class PadData {
@@ -99,6 +124,11 @@ public sealed class EngineData {
 
     // Relative to data/models; origin at the gimbal pivot, nozzle towards -Y.
     public string? Model { get; set; }
+
+    // How many times as wide and as long as the model its nozzle is made.
+    public double Wide { get; set; } = 1;
+
+    public double Long { get; set; } = 1;
 
     // Pascals in the main chamber at full throttle; with the thrust and exit area it fixes the pressure the exhaust leaves the nozzle at.
     public double ChamberPressure { get; set; }
@@ -189,6 +219,9 @@ public sealed class TankData {
     // Held back for landing: feeds only engines relit after the main tanks ran dry.
     public bool Reserve { get; set; }
 
+    // Compressed gas for the thrusters and nothing else; its mass counts with the stage's dry mass.
+    public bool Bottle { get; set; }
+
 }
 
 public sealed class EngineMountData {
@@ -227,6 +260,9 @@ public sealed class RcsData {
 
     // Pascals the engines keep the tanks at.
     public double Pressure { get; set; } = 600_000;
+
+    // How fast the assist lets the thrusters turn it, in degrees per second; slower saves gas.
+    public double TurnRateDeg { get; set; } = 3;
 
     public List<PortData> Ports { get; set; } = [];
 
@@ -332,9 +368,55 @@ public sealed class FootData {
 
 }
 
+// A round body from its part's origin up along +Y.
+public sealed class BodyData {
+
+    public double Length { get; set; }
+
+    public double Diameter { get; set; }
+
+    public double NoseFineness { get; set; }
+
+    public double NoseLength { get; set; }
+
+}
+
+// One piece of a stage's hull: a model fitted to the stage, or a plain shape drawn from its measurements.
+public sealed class HullPieceData {
+
+    // Relative to data/models; origin on the axis.
+    public string? Model { get; set; }
+
+    // Height of its origin above the stage's base, and its turn about the axis.
+    public double Y { get; set; }
+
+    public double YawDeg { get; set; }
+
+    // How many times as wide as the model it is made.
+    public double Wide { get; set; } = 1;
+
+    // Heights in the model, lowest first, and where each ends up above the piece's origin; straight on between and beyond them. Empty keeps them as they are.
+    public double[] From { get; set; } = [];
+
+    public double[] To { get; set; } = [];
+
+    // Without a model: barrel, skirt, interstage, adapter, nose. Diameters at its foot and head, and its length from Y up.
+    public string? Shape { get; set; }
+
+    public double Foot { get; set; }
+
+    public double Head { get; set; }
+
+    public double Length { get; set; }
+
+}
+
 public sealed class PartData {
 
     public string Id { get; set; } = "";
+
+    // Shown to the pilot once it flies alone; its id until then.
+    public string Name { get; set; } = "";
 
     // Relative to data/models.
     public string? Model { get; set; }
@@ -360,7 +442,24 @@ public sealed class PartData {
     // Group released by a jettison action, e.g. fairing.
     public string? Jettison { get; set; }
 
+    // How it is pushed off: metres and degrees per second about its own axes.
+    public double[] Push { get; set; } = [3, 0, 0];
+
+    public double[] SpinDeg { get; set; } = [0, 0, 0];
+
+    // What the flight is for: where it is let go is worth keeping.
+    public bool Payload { get; set; }
+
     public List<MotionData> Motions { get; set; } = [];
+
+    // The option of its kit it belongs to; a stage without that option goes without the part.
+    public string? Option { get; set; }
+
+    // How many times the model's own size it is; everything else here is in metres as built.
+    public double Scale { get; set; } = 1;
+
+    // For parts that stand on top of the stage: the shape the air meets.
+    public BodyData? Body { get; set; }
 
     public SurfaceData? Surface { get; set; }
 
@@ -392,6 +491,9 @@ public sealed class StageData {
     // Height of this stage's base in the vehicle frame.
     public double Base { get; set; }
 
+    // Where its axis stands off the vehicle's, x and z. A stage off the axis is strapped to the side of the one that follows it in the list.
+    public double[] Axis { get; set; } = [0, 0];
+
     // Of the body the air sees, from the base.
     public double Length { get; set; }
 
@@ -421,6 +523,9 @@ public sealed class StageData {
 
     // Relative to data/models; origin at the stage's base on the axis.
     public string? Model { get; set; }
+
+    // What the hull is put together from instead of one model.
+    public List<HullPieceData> Hull { get; set; } = [];
 
     // Speed the stages part at, shared by mass.
     public double SeparationSpeed { get; set; } = 1;
@@ -466,9 +571,25 @@ public sealed class OnboardCameraData {
 
 }
 
+// Something about a flight that comes true at some point.
+public sealed class ConditionData {
+
+    // propellant, altitude, speed, time, pressure, load, engines, arrival (seconds until a landing ends).
+    public string Of { get; set; } = "";
+
+    // propellant and engines: whose.
+    public string? Stage { get; set; }
+
+    public double Value { get; set; }
+
+    // Whether it holds above the value rather than at or below it.
+    public bool Above { get; set; }
+
+}
+
 public sealed class SequenceActionData {
 
-    // ignite, shutdown, release, separate, jettison, deploy, mode, pad.
+    // ignite, shutdown, release, separate, jettison, deploy, stow, mode, engines, throttle, step, next, manual, pad.
     public string Do { get; set; } = "";
 
     public string? Stage { get; set; }
@@ -476,14 +597,33 @@ public sealed class SequenceActionData {
     // jettison and deploy: the group. mode: the engine mode's name. pad: the channel of the launch mount, if it has it.
     public string? Group { get; set; }
 
-    // pad: where the channel goes, 0 to 1.
+    // pad: where the channel goes, 0 to 1. throttle: the share of the lever's setting that the stage's engines run at. engines: how many of them.
     public double To { get; set; } = 1;
 
     // Seconds after the step is pressed.
     public double Delay { get; set; }
 
+    // separate and jettison: the phase that what leaves takes up, if not the one the vessel's own names.
+    public string? Phase { get; set; }
+
     // separate: the pilot goes with the lower half.
     public bool FocusLower { get; set; }
+
+}
+
+// Something the pilot wants done whenever it comes true, on top of the flight plan. Each runs once.
+public sealed class RuleData {
+
+    public string Name { get; set; } = "";
+
+    // Whichever vessel carries this stage minds it, and only in this phase if it names one.
+    public string Stage { get; set; } = "";
+
+    public string? Phase { get; set; }
+
+    public ConditionData When { get; set; } = new();
+
+    public List<SequenceActionData> Then { get; set; } = [];
 
 }
 
@@ -493,6 +633,9 @@ public sealed class SequenceStepData {
 
     // Seconds the assist waits before pressing it, from the start of the phase or the step before.
     public double After { get; set; }
+
+    // What it waits for instead of the program's own cue.
+    public ConditionData? When { get; set; }
 
     public List<SequenceActionData> Actions { get; set; } = [];
 

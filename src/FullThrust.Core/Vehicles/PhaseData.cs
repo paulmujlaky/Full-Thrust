@@ -25,6 +25,12 @@ public sealed class PhaseData {
     // What each press of the step key does, in order. The phase ends with the last of them.
     public List<SequenceStepData> Steps { get; set; } = [];
 
+    // Name of the landing site it makes for, if not the tower it left from.
+    public string? Spot { get; set; }
+
+    // Who decides that it goes for the landing: ask leaves it to the pilot, checks goes if everything is in order, always goes whatever happens.
+    public string Decide { get; set; } = "ask";
+
     // Whether a retry can start from here.
     public bool Checkpoint { get; set; }
 
@@ -96,5 +102,11 @@ public sealed class LimitData {
     public double Touchdown { get; set; } = 4;
 
     public double Splashdown { get; set; } = 9;
+
+    // Metres per second sideways that legs take before the stage goes over.
+    public double Slide { get; set; } = 2.5;
+
+    // Whether it stays upright on solid ground without legs.
+    public bool Stands { get; set; } = true;
 
 }

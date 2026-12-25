@@ -19,6 +19,9 @@ public sealed class HoldProgram : GuideProgram {
 // Straight up, then a gravity turn into the plane that brings the ship home, until only the landing propellant is left.
 public sealed class AscentProgram : GuideProgram {
 
+    // Orbits that lean further than this are flown southwards.
+    private const double Steep = 60 * Math.PI / 180;
+
     public override bool Update(GuideContext context, ref GuideState state) {
 
         if (state.PlaneNormal == double3.Zero) {
@@ -27,8 +30,11 @@ public sealed class AscentProgram : GuideProgram {
 
         }
 
-        // The staging step is running: hold still for it.
-        if (state.Step > 0) {
+        // Something is parting company: hold still for it.
+        if (state.Step >= context.Phase.Steps.Count && state.Step > 0 || context.Vessel.Pending.Exists(p => p.Action.Do != "pad")) {
+
+            // Shut down on purpose, it stays that way.
+            state.Throttle = context.Vessel.StageLit[context.Stage] ? state.Throttle : 0;
 
             return false;
 
@@ -52,7 +58,7 @@ public sealed class AscentProgram : GuideProgram {
         nose = Dodge(context, nose);
 
         state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 0;
-        state.Throttle = context.Limited(phase.Get("maxG", 3.5));
+        state.Throttle = Math.Min(context.Limited(phase.Get("maxG", 3.5)), Eased(environment.DynamicPressure, phase.Get("maxQ", 0)));
 
         context.FullThrust(context.Pressure, out var flow);
         state.EventTime = flow > 0 ? context.Time + Math.Max(0, Spare(context)) / (flow * Math.Max(state.Throttle, 0.1)) : 0;
@@ -68,19 +74,22 @@ public sealed class AscentProgram : GuideProgram {
 
     public override bool Ready(GuideContext context, in GuideState state) => Spare(context) <= 0;
 
+    // Throttle that eases off as the air's pressure comes near a limit; none for 0.
+    private static double Eased(double pressure, double limit) => limit > 0 ? 1 - Math.Clamp((pressure / limit - 0.8) / 0.2, 0, 1) : 1;
+
     // Leans away from the tower as soon as it is clear of the mount, and most of the way back once past the top.
     private static double3 Dodge(GuideContext context, double3 nose) {
 
-        if (context.Pad is not { Data.Catch: { } tower }) {
+        if (context.Home is not { Data.Catch: { } tower }) {
 
             return nose;
 
         }
 
-        var height = context.Vessel.Environment.GroundAltitude - context.Vessel.Mass.CenterOfMass.Y - context.Pad.Data.Height;
+        var height = context.Vessel.Environment.GroundAltitude - context.Vessel.Mass.CenterOfMass.Y - context.Home.Data.Height;
         var lean = GuideMath.Smooth(height, 5, 60) * (1 - 0.75 * GuideMath.Smooth(height, 160, 420)) * (1 - GuideMath.Smooth(height, 500, 1500));
 
-        return double3.Normalize(nose + context.PadToWorld * tower.Away * (Math.Tan(context.Phase.Get("dodge", 0) * Math.PI / 180) * lean));
+        return double3.Normalize(nose + context.Body.RotationAt(context.Time) * (context.Home.Frame * tower.Away) * (Math.Tan(context.Phase.Get("dodge", 0) * Math.PI / 180) * lean));
 
     }
 
@@ -114,6 +123,7 @@ public sealed class AscentProgram : GuideProgram {
 
         var axis = double3.NormalizeOrZero(context.Body.AngularVelocity);
         var turn = context.Body.AngularVelocity.Length() * context.Phase.Get("returnMinutes", 0) * 60;
+        var lean = context.Phase.Get("inclination", 0) * Math.PI / 180;
 
         if (turn > 0.01) {
 
@@ -121,13 +131,27 @@ public sealed class AscentProgram : GuideProgram {
 
         }
 
-        return double3.Normalize(axis - context.Up * double3.Dot(axis, context.Up));
+        var east = double3.Normalize(double3.Cross(axis, context.Up));
+        var latitude = Math.Asin(Math.Clamp(double3.Dot(axis, context.Up), -1, 1));
+        var sine = Math.Cos(lean) / Math.Cos(latitude);
+
+        // The way to set out along for the orbit to lean this far; the sea off the Cape lies south for the steep ones, north for the rest.
+        if (lean <= Math.Abs(latitude) || Math.Abs(sine) >= 1) {
+
+            return double3.Normalize(double3.Cross(context.Up, east));
+
+        }
+
+        var north = double3.Cross(context.Up, east);
+        var way = east * sine + north * (Math.Sqrt(1 - sine * sine) * (Math.Abs(lean) > Steep ? -1 : 1));
+
+        return double3.Normalize(double3.Cross(context.Up, way));
 
     }
 
 }
 
-// Steers to a circular orbit at the asked height, reaching height, climb rate and plane together as the speed comes up.
+// Steers level into an orbit at the asked height, reaching height, climb rate and plane together as the speed comes up.
 public sealed class InsertionProgram : GuideProgram {
 
     // Guidance stops chasing position this close to the end, where small errors would swing the nose about.
@@ -174,7 +198,7 @@ public sealed class InsertionProgram : GuideProgram {
         }
 
         var push = Math.Min(full / context.Mass, limit);
-        var remaining = Math.Max(Math.Sqrt(mu / target) - along, 0);
+        var remaining = Math.Max(Math.Sqrt(mu * (2 / target - 1 / Axis(context, target))) - along, 0);
         var level = Math.Max(double3.Dot(context.Nose, downrange), 0.5);
         var left = BurnTime(remaining / level, full, flow, context.Mass, limit);
         var horizon = Math.Max(left, Settle);
@@ -203,12 +227,15 @@ public sealed class InsertionProgram : GuideProgram {
         var mu = context.Body.GravitationalParameter;
         var speed = context.Velocity.Length();
         var energy = speed * speed / 2 - mu / context.Position.Length();
-        var wanted = -mu / (2 * (context.Body.Radius + context.Phase.Get("altitude", 200_000)));
+        var wanted = -mu / (2 * Axis(context, context.Body.Radius + context.Phase.Get("altitude", 200_000)));
         var tail = vessel.Thrust / context.Mass * vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.Cycle.TailPush;
 
         return (wanted - energy) / speed <= tail;
 
     }
+
+    // Half the length of the orbit that is level at a radius and has its other end at the asked height, even under the ground.
+    private static double Axis(GuideContext context, double radius) => (radius + context.Body.Radius + context.Phase.Get("other", radius - context.Body.Radius)) / 2;
 
     private static double BurnTime(double speed, double thrust, double flow, double mass, double limit) {
 

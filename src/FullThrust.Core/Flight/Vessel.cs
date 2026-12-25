@@ -157,6 +157,8 @@ public sealed class Vessel {
         EngineCount = [.. vehicle.Stages.Select(s => s.Engines.Length)];
         EngineOn = new bool[vehicle.Engines.Length];
         Array.Fill(EngineOn, true);
+        StageThrottle = new double[vehicle.Stages.Length];
+        Array.Fill(StageThrottle, 1);
         Guide.Phase = -1;
         ReserveOpen = new bool[vehicle.Stages.Length];
         Wash = new EndState[vehicle.Stages.Length];
@@ -167,8 +169,11 @@ public sealed class Vessel {
         GroupFraction = new double[vehicle.Groups.Length];
         Steer = new double[vehicle.Parts.Length];
         SteerEffect = new double3[vehicle.Parts.Length];
+        SteerAxis = new double3[vehicle.Parts.Length];
         PartPoses = new Pose[vehicle.Parts.Length];
         EnginePoses = new Pose[vehicle.Engines.Length];
+
+        RulesRun = new bool[vehicle.Data.Rules.Count];
 
         _groupSeconds = new double[vehicle.Groups.Length];
 
@@ -217,6 +222,9 @@ public sealed class Vessel {
 
     public bool[] EngineOn { get; private set; }
 
+    // Share of the lever's setting that each stage's engines run at.
+    public double[] StageThrottle { get; private set; }
+
     // Whether the engines may draw on the stage's reserve tanks.
     public bool[] ReserveOpen { get; private set; }
 
@@ -239,6 +247,9 @@ public sealed class Vessel {
     public double[] Steer { get; private set; }
 
     public double3[] SteerEffect { get; private set; }
+
+    // What it turns about, in the vehicle frame: folding out does not carry it along.
+    public double3[] SteerAxis { get; private set; }
 
     // In the vehicle frame.
     public Pose[] PartPoses { get; private set; }
@@ -286,6 +297,9 @@ public sealed class Vessel {
     // Index of the pad it left from, or -1.
     public int HomePad = -1;
 
+    // Index of the spot it is to land on, or -1 for the pad it left from.
+    public int Spot = -1;
+
     // Has been well clear of the ground, so that touching it again means something.
     public bool Flown;
 
@@ -309,6 +323,9 @@ public sealed class Vessel {
     // Heat flux of the air on a cold edge as round as the hull, in W/m^2, and the acceleration its crew would feel, in m/s^2.
     public double HeatFlux;
     public double Load;
+
+    // Which of the pilot's rules have come true and been carried out.
+    public bool[] RulesRun { get; private set; }
 
     // Step actions waiting for their moment.
     public List<(double Time, SequenceActionData Action)> Pending { get; private set; } = [];
@@ -336,7 +353,16 @@ public sealed class Vessel {
     // Set when the vessel's motion was changed outside the rigid-body world, which must then be told.
     public bool StateDirty;
 
-    public int FeetDown;
+    // Legs that are out and locked.
+    public int FeetDown { get; private set; }
+
+    // Height in the vehicle frame of what it would stand on now: its feet once they are out, its engines until then.
+    public double Sole => Vehicle.Stages[Math.Max(LowestStage, 0)] is var stage && FeetDown > 0 ? stage.Base + stage.Foot : stage.Base;
+
+    // Where a landed vessel comes to rest, fixed to the body as its anchor is.
+    public double3 RestPosition;
+    public doubleQuat RestRotation;
+    public bool Settling;
 
     public double Thrust;
 
@@ -347,7 +373,26 @@ public sealed class Vessel {
 
     public bool IsDebris => LowestStage < 0;
 
-    public int LowestStage => Array.IndexOf(Stages, true);
+    // Of the stack itself: what is strapped to its side only counts once it flies alone.
+    public int LowestStage {
+
+        get {
+
+            for (var s = 0; s < Stages.Length; s++) {
+
+                if (Stages[s] && !Vehicle.Stages[s].Side) {
+
+                    return s;
+
+                }
+
+            }
+
+            return Array.IndexOf(Stages, true);
+
+        }
+
+    }
 
     public int HighestStage => Array.LastIndexOf(Stages, true);
 
@@ -371,12 +416,15 @@ public sealed class Vessel {
 
     }
 
-    // The stage whose engines the pilot's ignition and mode keys act on: the lowest that has any.
+    // Strapped to the side of the stack rather than part of it.
+    public bool Aside(int stage) => Stages[stage] && Vehicle.Stages[stage].Side && stage != LowestStage;
+
+    // The stage whose engines the pilot's ignition and mode keys act on: the lowest of the stack that has any.
     public int ActiveStage {
 
         get {
 
-            for (var s = 0; s < Stages.Length; s++) {
+            for (var s = Math.Max(LowestStage, 0); s < Stages.Length; s++) {
 
                 if (Stages[s] && Vehicle.Stages[s].Engines.Length > 0) {
 
@@ -412,7 +460,7 @@ public sealed class Vessel {
 
         foreach (var tank in Vehicle.Stages[stage].Tanks) {
 
-            total += Vehicle.Tanks[tank].Capacity;
+            total += Vehicle.Tanks[tank].Bottle ? 0 : Vehicle.Tanks[tank].Capacity;
 
         }
 
@@ -464,6 +512,7 @@ public sealed class Vessel {
         copy.StageLit = [.. StageLit];
         copy.EngineCount = [.. EngineCount];
         copy.EngineOn = [.. EngineOn];
+        copy.StageThrottle = [.. StageThrottle];
         copy.ReserveOpen = [.. ReserveOpen];
         copy.Wash = [.. Wash];
         copy.Frost = [.. Frost];
@@ -473,8 +522,10 @@ public sealed class Vessel {
         copy.GroupFraction = [.. GroupFraction];
         copy.Steer = [.. Steer];
         copy.SteerEffect = [.. SteerEffect];
+        copy.SteerAxis = [.. SteerAxis];
         copy.PartPoses = [.. PartPoses];
         copy.EnginePoses = [.. EnginePoses];
+        copy.RulesRun = [.. RulesRun];
         copy.Pending = [.. Pending];
         copy.Body = -1;
         copy.ShapeDirty = true;
@@ -506,6 +557,8 @@ public sealed class Vessel {
 
         }
 
+        CountFeet();
+
         for (var e = 0; e < vehicle.Engines.Length; e++) {
 
             var slot = vehicle.Engines[e];
@@ -521,6 +574,25 @@ public sealed class Vessel {
             };
 
         }
+
+    }
+
+    private void CountFeet() {
+
+        var feet = 0;
+
+        for (var p = 0; p < Parts.Length; p++) {
+
+            if (Parts[p] && Vehicle.Parts[p].Data.Foot is { } foot && Vehicle.Parts[p].Stage == LowestStage && GroupDeployed(Vehicle.GroupIndex(foot.Requires)) >= 0.99) {
+
+                feet++;
+
+            }
+
+        }
+
+        ShapeDirty |= feet != FeetDown;
+        FeetDown = feet;
 
     }
 
@@ -565,6 +637,7 @@ public sealed class Vessel {
             if (motion.Kind == "steer") {
 
                 angle = Steer[index];
+                SteerAxis[index] = rotation * double3.Normalize(VehicleDefinition.Vector(motion.Axis, "axis"));
 
             } else {
 
@@ -679,7 +752,7 @@ public sealed class Vessel {
 
     }
 
-    private static double3 DryCenter(StageDefinition stage) => new(0, stage.Base + (stage.Data.DryCenter ?? stage.Data.Length * 0.45), 0);
+    private static double3 DryCenter(StageDefinition stage) => stage.Axis + new double3(0, stage.Base + (stage.Data.DryCenter ?? stage.Data.Length * 0.45), 0);
 
     // Height of the liquid's surface in the vehicle frame.
     public double LiquidTop(int tank) {
@@ -714,7 +787,7 @@ public sealed class Vessel {
     }
 
     // The liquid settles on the tank's floor.
-    private double3 LiquidCenter(int tank) => new(0, (Vehicle.Tanks[tank].Bottom + LiquidTop(tank)) * 0.5, 0);
+    private double3 LiquidCenter(int tank) => Vehicle.Stages[Vehicle.Tanks[tank].Stage].Axis + new double3(0, (Vehicle.Tanks[tank].Bottom + LiquidTop(tank)) * 0.5, 0);
 
     public double3 PartCenter(int part) => PartPoses[part].Position + PartPoses[part].Rotation * VehicleDefinition.Vector(Vehicle.Parts[part].Data.CenterOfMass, "centerOfMass");
 

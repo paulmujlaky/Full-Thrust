@@ -12,8 +12,9 @@ public sealed class GuideContext {
     public CelestialSystem System = null!;
     public CelestialBody Body = null!;
 
-    // The pad it left from and may return to.
-    public LaunchPad? Pad;
+    // The pad it left from, and where it is to land.
+    public LaunchPad? Home;
+    public LandingSpot? Pad;
 
     public double Time;
     public double DeltaTime;
@@ -32,7 +33,7 @@ public sealed class GuideContext {
     // Turns the pad's axes into the world's at this moment.
     public doubleQuat PadToWorld;
 
-    // Of what the tower catches, from the rails of its arms, and the velocity over the ground; both along the pad's axes.
+    // Of what comes to rest there, from where it does, and the velocity over the ground; both along the pad's axes.
     public double3 Offset;
     public double3 GroundVelocity;
 
@@ -51,14 +52,16 @@ public sealed class GuideContext {
 
     public StageDefinition StageDefinition => Vessel.Vehicle.Stages[Stage];
 
-    public CatchData? Catch => StageDefinition.Data.Catch;
+    // How the tower takes hold of it, if that is where it is going.
+    public CatchData? Catch => Pad is LaunchPad ? StageDefinition.Data.Catch : null;
 
-    public void Set(Vessel vessel, PhaseData phase, CelestialSystem system, LaunchPad? pad, double time, double deltaTime) {
+    public void Set(Vessel vessel, PhaseData phase, CelestialSystem system, LaunchPad? home, LandingSpot? pad, double time, double deltaTime) {
 
         Vessel = vessel;
         Phase = phase;
         System = system;
         Body = system[vessel.Environment.Body];
+        Home = home is not null && home.Body == Body.Index ? home : null;
         Pad = pad is not null && pad.Body == Body.Index ? pad : null;
         Time = time;
         DeltaTime = deltaTime;
@@ -80,7 +83,7 @@ public sealed class GuideContext {
         }
 
         PadToWorld = doubleQuat.Normalize(Body.RotationAt(time) * Pad.Frame);
-        Offset = Pad.CatchOffset(vessel, system, time);
+        Offset = Pad.Offset(vessel, system, time);
         GroundVelocity = doubleQuat.Conjugate(PadToWorld) * AirVelocity;
 
     }
@@ -106,19 +109,31 @@ public sealed class GuideContext {
 
     }
 
-    // Full thrust of the engines now asked for, at the present pressure and in vacuum, with the mass they burn a second.
+    // Thrust at a full lever of the engines now asked for, and of what burns strapped to the side, with the mass they use a second.
     public double FullThrust(double pressure, out double massFlow) {
 
         var total = 0.0;
 
         massFlow = 0;
 
-        foreach (var e in StageDefinition.Engines) {
+        for (var s = 0; s <= Stage; s++) {
 
-            if (Vessel.EngineOn[e] && !Vessel.Engines[e].Failed) {
+            if (s != Stage && !(Vessel.Aside(s) && Vessel.StageLit[s])) {
 
-                total += Vessel.Vehicle.Engines[e].Engine.ThrustAt(pressure);
-                massFlow += Vessel.Vehicle.Engines[e].Engine.MassFlow;
+                continue;
+
+            }
+
+            foreach (var e in Vessel.Vehicle.Stages[s].Engines) {
+
+                if (Vessel.EngineOn[e] && !Vessel.Engines[e].Failed) {
+
+                    var engine = Vessel.Vehicle.Engines[e].Engine;
+
+                    total += engine.ThrustAt(pressure) * Vessel.StageThrottle[s];
+                    massFlow += engine.MassFlow * Vessel.StageThrottle[s];
+
+                }
 
             }
 

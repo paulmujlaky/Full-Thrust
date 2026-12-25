@@ -66,6 +66,9 @@ public static class GasSystem {
     // Most of what the engines burn that they can send back as gas.
     private const double FeedShare = 0.03;
 
+    // How many times the thrusters' pressure a bottle is filled to.
+    private const double BottleRatio = 40;
+
     // Room over the liquid in a full tank, as a share of it.
     private const double LeastRoom = 0.02;
 
@@ -101,7 +104,7 @@ public static class GasSystem {
             var tank = vessel.Vehicle.Tanks[t];
             var pressure = vessel.Stages[tank.Stage] ? SetPressure(vessel, tank.Stage) : 0;
 
-            vessel.Gas[t] = new GasState { Mass = MassAt(tank, pressure, vessel.Tanks[t], WallTemperature), Temperature = WallTemperature, Pressure = pressure };
+            vessel.Gas[t] = new GasState { Mass = tank.Bottle ? tank.Capacity : MassAt(tank, pressure, vessel.Tanks[t], WallTemperature), Temperature = WallTemperature, Pressure = pressure };
 
         }
 
@@ -132,6 +135,16 @@ public static class GasSystem {
             }
 
             ref var gas = ref vessel.Gas[t];
+
+            // A regulator holds the thrusters' feed steady until the bottle is nearly empty.
+            if (tank.Bottle) {
+
+                gas.Temperature += (WallTemperature - gas.Temperature) * (1 - Math.Exp(-deltaTime / WallSeconds));
+                gas.Pressure = pressure * Math.Min(gas.Mass / tank.Capacity * BottleRatio, 1);
+
+                continue;
+
+            }
 
             gas.Temperature += ((tank.Reserve ? WallTemperature : wall) - gas.Temperature) * (1 - Math.Exp(-deltaTime / WallSeconds));
 

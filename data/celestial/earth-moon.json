@@ -120,6 +120,94 @@
               { "position": [-224.3, 25.9, -153.5], "rate": 1.6 }
             ]
           }
+        }, {
+          "name": "Space Launch Complex 40", "latitudeDeg": 28.5619, "longitudeDeg": -80.5774, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6, "land": 4000, "landToward": [28.45, -80.70],
+          "clearings": [ { "points": [[0, 0]], "radius": 130, "blend": 40 } ],
+          // Converted from KSP pads by ModelGen (models/site/falcon), standing on a mound with its trench along z. The strongback leans about its foot, a little at first and all the way as the vehicle leaves.
+          "structures": [
+            { "name": "Launch Platform", "model": "site/falcon/platform.glb" },
+            { "name": "Launch Mount", "model": "site/falcon/slc-40-stand.glb" },
+            { "name": "Strongback", "model": "site/falcon/slc-40-tower.glb", "position": [0, 10.756, 4.485], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30 } ] },
+            { "name": "Left Clamp Arm", "model": "site/falcon/slc-40-arm-left.glb", "position": [1.963, 48.613, 2.374], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30, "pivot": [0, 10.756, 4.485] }, { "channel": "arms", "axis": [0, 1, 0], "degrees": 40 } ] },
+            { "name": "Right Clamp Arm", "model": "site/falcon/slc-40-arm-right.glb", "position": [-1.963, 48.613, 2.374], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30, "pivot": [0, 10.756, 4.485] }, { "channel": "arms", "axis": [0, 1, 0], "degrees": -40 } ] },
+            { "name": "Hold-down Clamp", "model": "site/falcon/slc-40-clamp.glb", "position": [0, 10.673, 3.234], "count": 4, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.29] } ] }
+          ],
+          "mount": {
+            "height": 8.851,
+            "camera": [95, 40, 300],
+            "outline": "slc-40.json",
+            "channels": [
+              { "name": "water", "label": "Deluge", "seconds": 5 },
+              { "name": "arms", "label": "Clamp arms open", "seconds": 8 },
+              { "name": "strongback", "label": "Strongback back", "seconds": 9 },
+              { "name": "clamps", "seconds": 0.6 }
+            ],
+            "trench": {
+              "halfWidth": 8.5, "halfLength": 44, "cover": 7, "rim": 9, "deck": 9.6, "deckHalf": [6.5, 6.5],
+              "profile": [[0, 4.4], [2.5, 3.2], [5, 2.1], [8, 1.3], [13, 0.8], [20, 0.7], [26, 1.4], [33, 4], [40, 7.5], [44, 9]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 5 } ],
+            "solids": [
+              { "min": [-62, 0, -44], "max": [-8.5, 9, 44] },
+              { "min": [8.5, 0, -44], "max": [62, 9, 44] },
+              { "min": [-62, 0, -70], "max": [62, 9, -44] },
+              { "min": [-62, 0, 44], "max": [62, 9, 70] }
+            ],
+            "vents": [ { "position": [-6, 14, 9], "rate": 0.6 } ]
+          }
+        }, {
+          "name": "Launch Complex 39A South", "latitudeDeg": 28.5885, "longitudeDeg": -80.5985, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6, "land": 4000, "landToward": [28.45, -80.86],
+          "clearings": [ { "points": [[0, 0]], "radius": 130, "blend": 40 } ],
+          // Converted from KSP pads by ModelGen (models/site/falcon), standing on a mound with its trench along z. The strongback leans about its foot, a little at first and all the way as the vehicle leaves.
+          "structures": [
+            { "name": "Launch Platform", "model": "site/falcon/platform.glb" },
+            { "name": "Launch Mount", "model": "site/falcon/lc-39a-stand.glb" },
+            { "name": "Strongback", "model": "site/falcon/lc-39a-tower.glb", "position": [-8.689, 10.402, 3.789], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30 } ] },
+            { "name": "Left Clamp Arm", "model": "site/falcon/lc-39a-arm-left.glb", "position": [1.245, 64.201, 1.982], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30, "pivot": [-8.689, 10.402, 3.789] }, { "channel": "arms", "axis": [0, 1, 0], "degrees": 30 } ] },
+            { "name": "Right Clamp Arm", "model": "site/falcon/lc-39a-arm-right.glb", "position": [-1.244, 64.201, 1.982], "motions": [ { "channel": "strongback", "axis": [1, 0, 0], "degrees": 30, "pivot": [-8.689, 10.402, 3.789] }, { "channel": "arms", "axis": [0, 1, 0], "degrees": -30 } ] },
+            { "name": "Hold-down Clamp S1", "model": "site/falcon/lc-39a-clamp.glb", "position": [4.038, 11.188, 1.916], "yawDeg": 0, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp S2", "model": "site/falcon/lc-39a-clamp.glb", "position": [-0.014, 11.188, 1.916], "yawDeg": 0, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp S3", "model": "site/falcon/lc-39a-clamp.glb", "position": [-4.173, 11.188, 1.916], "yawDeg": 0, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp N1", "model": "site/falcon/lc-39a-clamp.glb", "position": [4.067, 11.188, -1.975], "yawDeg": 180, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp N2", "model": "site/falcon/lc-39a-clamp.glb", "position": [0.014, 11.188, -1.976], "yawDeg": 180, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp N3", "model": "site/falcon/lc-39a-clamp.glb", "position": [-4.144, 11.188, -1.975], "yawDeg": 180, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp W", "model": "site/falcon/lc-39a-clamp.glb", "position": [-6.12, 11.188, -0.014], "yawDeg": 270, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] },
+            { "name": "Hold-down Clamp E", "model": "site/falcon/lc-39a-clamp.glb", "position": [6.02, 11.188, 0.014], "yawDeg": 90, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] }
+          ],
+          "mount": {
+            "height": 9.29,
+            "camera": [110, 45, 330],
+            "outline": "lc-39a.json",
+            "channels": [
+              { "name": "water", "label": "Deluge", "seconds": 5 },
+              { "name": "arms", "label": "Clamp arms open", "seconds": 8 },
+              { "name": "strongback", "label": "Strongback back", "seconds": 9 },
+              { "name": "clamps", "seconds": 0.6 }
+            ],
+            "trench": {
+              "halfWidth": 8.5, "halfLength": 44, "cover": 7, "rim": 9, "deck": 9.6, "deckHalf": [6.5, 6.5],
+              "profile": [[0, 4.4], [2.5, 3.2], [5, 2.1], [8, 1.3], [13, 0.8], [20, 0.7], [26, 1.4], [33, 4], [40, 7.5], [44, 9]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 5 } ],
+            "solids": [
+              { "min": [-62, 0, -44], "max": [-8.5, 9, 44] },
+              { "min": [8.5, 0, -44], "max": [62, 9, 44] },
+              { "min": [-62, 0, -70], "max": [62, 9, -44] },
+              { "min": [-62, 0, 44], "max": [62, 9, 70] }
+            ],
+            "vents": [ { "position": [-14, 16, 8], "rate": 0.6 } ]
+          }
+        }, {
+          // Round pad where boosters come back to (28.4857, -80.5444 PUB); one that gives it up falls into the sea to the east.
+          "name": "Landing Zone 1", "latitudeDeg": 28.4857, "longitudeDeg": -80.5444, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 5, "land": 2500, "landToward": [28.52, -80.62],
+          "clearings": [ { "points": [[0, 0]], "radius": 136, "blend": 30 } ],
+          "structures": [ { "name": "Landing Zone 1", "model": "site/landing/landing-zone-1.glb", "position": [0, 0.6, 0] } ],
+          "landing": { "radius": 43, "height": 0.6, "divert": [3800, 0, 0] }
+        }, {
+          "name": "Landing Zone 2", "latitudeDeg": 28.4884, "longitudeDeg": -80.5444, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 5, "land": 2500, "landToward": [28.52, -80.62],
+          "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
+          "structures": [ { "name": "Landing Zone 2", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
+          "landing": { "radius": 43, "height": 0.6, "divert": [3800, 0, 0] }
         } ],
         "canopyAlbedo": [0.042, 0.068, 0.026],
         "scatter": "earth.json",

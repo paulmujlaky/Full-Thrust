@@ -15,6 +15,8 @@ public sealed class Checkpoint {
 
     public required List<FlightRecord> Records { get; init; }
 
+    public required List<Delivery> Deliveries { get; init; }
+
     public required ulong Luck { get; init; }
 
     public required bool ArmsWorked { get; init; }
@@ -63,6 +65,7 @@ public sealed partial class FlightSimulation {
             Focus = Focus is null ? -1 : _vessels.IndexOf(Focus),
             Pads = [.. _pads.Select(p => p.Save())],
             Records = [.. _records],
+            Deliveries = [.. _deliveries],
             Luck = Failures.State,
             ArmsWorked = _armsWorked,
             WaterUntil = new(_waterUntil),
@@ -75,6 +78,7 @@ public sealed partial class FlightSimulation {
     public void Forget() {
 
         _records.Clear();
+        _deliveries.Clear();
         _checkpoints.Clear();
         _checkpointsDue.Clear();
         _bursts.Clear();
@@ -102,6 +106,8 @@ public sealed partial class FlightSimulation {
         _bursts.Clear();
         _records.Clear();
         _records.AddRange(checkpoint.Records);
+        _deliveries.Clear();
+        _deliveries.AddRange(checkpoint.Deliveries);
         _checkpoints.RemoveRange(_checkpoints.IndexOf(checkpoint) + 1, _checkpoints.Count - _checkpoints.IndexOf(checkpoint) - 1);
         _checkpointsDue.Clear();
 

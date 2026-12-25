@@ -107,7 +107,7 @@ public static class Heating {
 
             if (vessel.Stages[s]) {
 
-                WarmStage(vessel, s, stream, s == highest, s == lowest, deltaTime);
+                WarmStage(vessel, s, stream, s == highest || vessel.Aside(s), s == lowest || vessel.Aside(s), deltaTime);
 
             }
 

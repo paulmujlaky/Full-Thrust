@@ -226,7 +226,7 @@ public class MissionTests {
     }
 
     [Fact]
-    public void ThrustersRestWhileEnginesBurn() {
+    public void ThrustersRestWhileEnginesCanSteer() {
 
         var simulation = Launch();
         var burning = new HashSet<int>();
@@ -240,7 +240,10 @@ public class MissionTests {
 
                 var pushes = vessel.RcsForce != double3.Zero;
 
-                Assert.False(pushes && vessel.UnderPower && burning.Contains(vessel.Id), $"Thrusters of {vessel.Id} fired under power at {simulation.Time:F1} s.");
+                // A lone engine cannot roll the hull, so there they help.
+                var steered = vessel.Vehicle.Engines.Where((slot, e) => slot.Gimbal && vessel.Engines[e].Thrust > 0).Count() > 1;
+
+                Assert.False(pushes && steered && burning.Contains(vessel.Id), $"Thrusters of {vessel.Id} fired under power at {simulation.Time:F1} s.");
 
                 if (pushes) {
 

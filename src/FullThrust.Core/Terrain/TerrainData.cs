@@ -126,6 +126,23 @@ public sealed class SiteData {
     // The launch mount at the site's centre; without one a vehicle stands on the ground.
     public LaunchMountData? Mount { get; set; }
 
+    // A pad at the site's centre for stages to land on.
+    public LandingZoneData? Landing { get; set; }
+
+}
+
+// A round landing pad.
+public sealed class LandingZoneData {
+
+    // Of the paved part, in metres.
+    public double Radius { get; set; } = 40;
+
+    // Metres of its face over the graded ground.
+    public double Height { get; set; }
+
+    // Where a stage that stays clear of it comes down, along the site's axes.
+    public double[] Divert { get; set; } = [0, 0, 0];
+
 }
 
 // What a vehicle launches from. Its positions share the structures' frame.
@@ -299,6 +316,9 @@ public sealed class StructureMotionData {
     public double[] Axis { get; set; } = [0, 1, 0];
 
     public double Degrees { get; set; }
+
+    // The point it turns about, in the site's axes; the model's own origin if left out.
+    public double[]? Pivot { get; set; }
 
     public double[] Travel { get; set; } = [0, 0, 0];
 

@@ -46,6 +46,10 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     private readonly float[] _heights = new float[GroundSamples * GroundSamples];
 
     private readonly List<LaunchPad> _pads = [];
+
+    // Everywhere a stage can come down: the pads, then landing pads on the ground, then this flight's ships.
+    private readonly List<LandingSpot> _spots = [];
+    private readonly int _ashore;
     private readonly int[] _padBodies;
 
     // Two to a pad: the arms of its tower, which slide along a hull more than they grip it.
@@ -85,6 +89,23 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
+        _spots.AddRange(_pads);
+
+        foreach (var body in system.Bodies) {
+
+            for (var s = 0; body.TerrainData is { } data && body.Terrain is { } terrain && s < Math.Min(terrain.Sites.Count, data.Sites.Count); s++) {
+
+                if (data.Sites[s].Landing is { } zone) {
+
+                    _spots.Add(LandingDeck.Pad(body, terrain.Sites[s], zone));
+
+                }
+
+            }
+
+        }
+
+        _ashore = _spots.Count;
         _padBodies = new int[_pads.Count];
         Array.Fill(_padBodies, -1);
         _armBodies = new int[_pads.Count * 2];
@@ -93,6 +114,21 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     }
 
     public IReadOnlyList<LaunchPad> Pads => _pads;
+
+    public IReadOnlyList<LandingSpot> Spots => _spots;
+
+    // Sends a ship, or a patch of sea to aim for, somewhere else.
+    public void Moor(int body, ShipData ship) {
+
+        var at = _spots.FindIndex(_ashore, s => s.Name == ship.Name);
+
+        if (at >= 0) {
+
+            _spots[at] = LandingDeck.Ship(_system[body], ship);
+
+        }
+
+    }
 
     public PhysicsFrame Frame { get; } = new();
 
@@ -111,6 +147,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     public Vessel Spawn(VehicleDefinition vehicle, int body, double3 anchorPosition, doubleQuat anchorRotation, double time) {
 
         PadAt(body, anchorPosition)?.Reset();
+        _spots.RemoveRange(_ashore, _spots.Count - _ashore);
+        _spots.AddRange(vehicle.Data.Ships.Select(s => LandingDeck.Ship(_system[body], s)));
 
         var vessel = new Vessel(vehicle, _nextSpawn++, _nextId++, vehicle.Name) {
 
@@ -126,7 +164,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var t = 0; t < vessel.Tanks.Length; t++) {
 
-            vessel.Tanks[t] = vehicle.Tanks[t].Capacity;
+            vessel.Tanks[t] = vehicle.Tanks[t].Bottle ? 0 : vehicle.Tanks[t].Capacity;
 
             // Loading took long enough for ice to build up.
             vessel.Frost[t] = new FrostState { Amount = vehicle.Tanks[t].Reserve ? 0 : 1, Line = vessel.LiquidTop(t) };
@@ -456,25 +494,6 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     // Keeps the rigid body's shape, mass and, after a jump, its state in step with the vessel.
     private void SyncBody(Vessel vessel, bool pushState) {
 
-        var feet = 0;
-
-        for (var p = 0; p < vessel.Parts.Length; p++) {
-
-            if (vessel.Parts[p] && vessel.Vehicle.Parts[p].Data.Foot is { } foot && vessel.GroupDeployed(vessel.Vehicle.GroupIndex(foot.Requires)) >= 0.99) {
-
-                feet++;
-
-            }
-
-        }
-
-        if (feet != vessel.FeetDown) {
-
-            vessel.FeetDown = feet;
-            vessel.ShapeDirty = true;
-
-        }
-
         var state = new RigidBodyState {
 
             Position = Frame.ToLocalPosition(vessel.Position),
@@ -528,7 +547,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 var stage = vehicle.Stages[s];
 
-                shape[count++] = ShapeElement.Cylinder(new double3(0, stage.Base + stage.Data.Length * 0.5, 0), stage.Radius, stage.Data.Length * 0.5);
+                shape[count++] = ShapeElement.Cylinder(stage.Axis + new double3(0, stage.Base + stage.Data.Length * 0.5, 0), stage.Radius, stage.Data.Length * 0.5);
 
             }
 
@@ -588,6 +607,29 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         }
 
         return null;
+
+    }
+
+    // The landing pad or ship a point fixed to the body is over, or close to.
+    private LandingSpot? DeckAt(int body, double3 bodyFixed) {
+
+        var nearest = (LandingSpot?)null;
+        var least = PadRange;
+
+        for (var i = _pads.Count; i < _spots.Count; i++) {
+
+            var distance = (_spots[i].Center - bodyFixed).Length();
+
+            if (_spots[i].Body == body && distance < least) {
+
+                nearest = _spots[i];
+                least = distance;
+
+            }
+
+        }
+
+        return nearest;
 
     }
 
@@ -964,7 +1006,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             case "separate":
                 var focused = Focus == vessel;
 
-                if (Separate(vessel, stage) is { } lower && focused && action.FocusLower) {
+                if (Separate(vessel, stage, action.Phase) is { } lower && focused && action.FocusLower) {
 
                     Focus = lower;
 
@@ -976,8 +1018,44 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 Jettison(vessel, action.Group ?? "");
                 break;
 
-            case "deploy":
-                ToggleGroup(vessel, action.Group ?? "");
+            case "deploy" or "stow":
+                if (vessel.Vehicle.GroupIndex(action.Group) is >= 0 and var group) {
+
+                    vessel.GroupTarget[group] = action.Do == "deploy" ? 1 : 0;
+
+                }
+
+                break;
+
+            case "engines":
+                vessel.AskEngines(stage, (int)action.To);
+                vessel.Guide.EngineOverride = true;
+                break;
+
+            case "next":
+                if (vessel.Phase?.Next is { } next) {
+
+                    EnterPhase(vessel, next, Time);
+
+                }
+
+                break;
+
+            case "step":
+                Stage(vessel);
+                break;
+
+            case "manual":
+                Engage(vessel, false);
+                break;
+
+            case "throttle":
+                if (stage >= 0) {
+
+                    vessel.StageThrottle[stage] = Math.Clamp(action.To, 0, 1);
+
+                }
+
                 break;
 
             case "mode":
@@ -1070,8 +1148,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
     }
 
-    // Parts the stack above `stage`: that stage and everything under it fly on as a new vessel.
-    public Vessel? Separate(Vessel vessel, int stage) {
+    // Parts the stack above `stage`: that stage and everything under it fly on as a new vessel. One strapped to the side leaves alone.
+    public Vessel? Separate(Vessel vessel, int stage, string? phase = null) {
 
         if (stage < 0 || !vessel.Stages[stage] || vessel.HighestStage <= stage || vessel.Situation == VesselSituation.Held) {
 
@@ -1080,6 +1158,9 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         }
 
         var vehicle = vessel.Vehicle;
+        var aside = vessel.Aside(stage);
+
+        bool Leaves(int s) => aside ? s == stage : s <= stage;
         var lower = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Stages[stage].Data.Name) { Situation = VesselSituation.Flying, Controls = vessel.Controls };
 
         lower.Controls.Throttle = Math.Min(vessel.Controls.Throttle, vehicle.Stages[stage].Data.SeparationThrottle);
@@ -1091,9 +1172,16 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var s = 0; s <= stage; s++) {
 
+            if (!Leaves(s)) {
+
+                continue;
+
+            }
+
             lower.Stages[s] = vessel.Stages[s];
             lower.StageLit[s] = vessel.StageLit[s];
             lower.EngineCount[s] = vessel.EngineCount[s];
+            lower.StageThrottle[s] = 1;
             lower.ReserveOpen[s] = vessel.ReserveOpen[s];
             lower.Wash[s] = vessel.Wash[s];
             lower.StageHeat[s] = vessel.StageHeat[s];
@@ -1104,7 +1192,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var p = 0; p < vessel.Parts.Length; p++) {
 
-            if (vessel.Parts[p] && vehicle.Parts[p].Stage <= stage) {
+            if (vessel.Parts[p] && Leaves(vehicle.Parts[p].Stage)) {
 
                 lower.Parts[p] = true;
                 lower.Steer[p] = vessel.Steer[p];
@@ -1117,7 +1205,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var t = 0; t < vessel.Tanks.Length; t++) {
 
-            if (vehicle.Tanks[t].Stage <= stage) {
+            if (Leaves(vehicle.Tanks[t].Stage)) {
 
                 lower.Tanks[t] = vessel.Tanks[t];
                 lower.Gas[t] = vessel.Gas[t];
@@ -1131,7 +1219,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var p = 0; p < vessel.Valves.Length; p++) {
 
-            if (vehicle.Ports[p].Stage <= stage) {
+            if (Leaves(vehicle.Ports[p].Stage)) {
 
                 lower.Valves[p] = vessel.Valves[p];
                 vessel.Valves[p] = default;
@@ -1142,7 +1230,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var e = 0; e < vessel.Engines.Length; e++) {
 
-            if (vehicle.Engines[e].Stage <= stage) {
+            if (Leaves(vehicle.Engines[e].Stage)) {
 
                 lower.Engines[e] = vessel.Engines[e];
                 lower.EngineOn[e] = vessel.EngineOn[e];
@@ -1155,17 +1243,21 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         vessel.GroupTarget.CopyTo(lower.GroupTarget, 0);
         vessel.GroupFraction.CopyTo(lower.GroupFraction, 0);
 
-        Split(vessel, lower, vessel.Rotation * double3.UnitY * vehicle.Stages[stage].Data.SeparationSpeed);
+        var way = aside ? -double3.Normalize(vehicle.Stages[stage].Axis) : double3.UnitY;
+
+        Split(vessel, lower, vessel.Rotation * way * vehicle.Stages[stage].Data.SeparationSpeed);
 
         vessel.Name = vessel.HighestStage == vessel.LowestStage ? vehicle.Stages[vessel.LowestStage].Data.Name : vessel.Name;
         _vessels.Add(lower);
         lower.HomePad = vessel.HomePad;
+        lower.Spot = vessel.Spot;
         lower.Flown = vessel.Flown;
         lower.LiftoffTime = vessel.LiftoffTime;
         lower.Guide.PlaneNormal = vessel.Guide.PlaneNormal;
         lower.Guide.Engaged = vessel.Guide.Engaged;
+        vessel.RulesRun.CopyTo(lower.RulesRun, 0);
 
-        if (vessel.Phase?.Lower is { } next) {
+        if ((phase ?? vessel.Phase?.Lower) is { } next) {
 
             EnterPhase(lower, next, Time);
 
@@ -1188,18 +1280,26 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             }
 
-            var debris = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Parts[p].Name) { Situation = VesselSituation.Flying };
+            var data = vehicle.Parts[p].Data;
+            var debris = new Vessel(vehicle, vessel.Spawn, _nextId++, data.Name.Length > 0 ? data.Name : vehicle.Parts[p].Name) { Situation = VesselSituation.Flying };
 
             debris.Controls.Sas = false;
             debris.Parts[p] = true;
             debris.PartHeat[p] = vessel.PartHeat[p];
             vessel.Parts[p] = false;
 
-            var azimuth = vehicle.Parts[p].Azimuth;
+            // `Split` hands the reaction to the vessel.
+            var turn = vessel.Rotation * VehicleDefinition.AboutAxis(vehicle.Parts[p].Azimuth);
 
-            // Pushed straight out from the axis; `Split` hands the reaction to the vessel.
-            Split(debris, vessel, vessel.Rotation * new double3(Math.Cos(azimuth), 0, -Math.Sin(azimuth)) * 3.0);
+            Split(debris, vessel, turn * VehicleDefinition.Vector(data.Push, "push"));
+            debris.AngularVelocity += turn * VehicleDefinition.Vector(data.SpinDeg, "spinDeg") * (Math.PI / 180);
             _vessels.Add(debris);
+
+            if (data.Payload) {
+
+                Deliver(debris, debris.Name);
+
+            }
 
         }
 

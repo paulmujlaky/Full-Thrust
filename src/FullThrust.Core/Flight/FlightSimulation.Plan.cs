@@ -25,6 +25,9 @@ public sealed partial class FlightSimulation {
         ["orbit"] = new OrbitProgram(),
         ["deorbit"] = new DeorbitProgram(),
         ["entry"] = new EntryProgram(),
+        ["brake"] = new BrakeProgram(),
+        ["coast"] = new CoastProgram(),
+        ["transfer"] = new TransferProgram(),
 
     };
 
@@ -41,7 +44,16 @@ public sealed partial class FlightSimulation {
     // The pad a vessel left from, and may be caught at.
     public LaunchPad? HomePad(Vessel vessel) => vessel.HomePad >= 0 ? _pads[vessel.HomePad] : null;
 
+    // Where a vessel is to land.
+    public LandingSpot? Target(Vessel vessel) => vessel.Spot >= 0 && vessel.Spot < _spots.Count ? _spots[vessel.Spot] : HomePad(vessel);
+
     private void Follow(Vessel vessel, double time, double deltaTime) {
+
+        if (!vessel.IsDebris) {
+
+            Mind(vessel);
+
+        }
 
         ref var state = ref vessel.Guide;
 
@@ -89,12 +101,12 @@ public sealed partial class FlightSimulation {
 
         Choose(vessel, phase, alone);
         state.Away = state.Choice == CatchChoice.Divert || state.Choice == CatchChoice.Open && phase.Get("offshore", 0) > 0;
-        _guide.Set(vessel, phase, _system, HomePad(vessel), time, deltaTime);
+        _guide.Set(vessel, phase, _system, HomePad(vessel), Target(vessel), time, deltaTime);
 
         var done = program.Update(_guide, ref state);
         var stage = _guide.Stage;
 
-        state.Ready = state.Step < phase.Steps.Count && vessel.Pending.Count == 0 && program.Ready(_guide, state);
+        state.Ready = state.Step < phase.Steps.Count && vessel.Pending.Count == 0 && (phase.Steps[state.Step].When is { } when ? Holds(vessel, when) : program.Ready(_guide, state));
 
         if (!state.EngineOverride) {
 
@@ -136,9 +148,66 @@ public sealed partial class FlightSimulation {
 
         }
 
+        state.Done = done && phase.Next is null;
+
         if (done && phase.Next is not null) {
 
             EnterPhase(vessel, phase.Next, time + deltaTime);
+
+        }
+
+    }
+
+    // Whether something waited for has come true for a vessel.
+    private bool Holds(Vessel vessel, ConditionData condition) {
+
+        var stage = condition.Stage is null ? Math.Max(vessel.ActiveStage, 0) : vessel.Vehicle.StageIndex(condition.Stage);
+
+        if (stage < 0 || !vessel.Stages[stage]) {
+
+            return false;
+
+        }
+
+        var value = condition.Of switch {
+
+            "propellant" => vessel.Propellant(stage),
+            "altitude" => vessel.Environment.Altitude,
+            "speed" => vessel.Environment.AirSpeed,
+            "time" => Time - vessel.LiftoffTime,
+            "pressure" => vessel.Environment.DynamicPressure,
+            "load" => vessel.Load / EngineDefinition.StandardGravity,
+            "arrival" => vessel.Guide.EventTime > Time ? vessel.Guide.EventTime - Time : double.PositiveInfinity,
+            "engines" => vessel.Vehicle.Stages[stage].Engines.Count(e => vessel.Engines[e].Failed),
+            _ => throw new InvalidDataException($"{vessel.Vehicle.Id}: unknown condition '{condition.Of}'."),
+
+        };
+
+        return condition.Above ? value > condition.Value : value <= condition.Value;
+
+    }
+
+    // Carries out the pilot's rules as they come true, once the vehicle is off the pad.
+    private void Mind(Vessel vessel) {
+
+        var rules = vessel.Vehicle.Data.Rules;
+
+        for (var r = 0; r < rules.Count; r++) {
+
+            if (vessel.RulesRun[r] || vessel.Situation != VesselSituation.Flying || vessel.Fate != VesselFate.Flying || !vessel.Stages[vessel.Vehicle.StageIndex(rules[r].Stage)] || rules[r].Phase is { } phase && vessel.Phase?.Id != phase || !Holds(vessel, rules[r].When)) {
+
+                continue;
+
+            }
+
+            vessel.RulesRun[r] = true;
+            Note(rules[r].Name);
+
+            foreach (var action in rules[r].Then) {
+
+                Run(vessel, action);
+
+            }
 
         }
 
@@ -150,13 +219,17 @@ public sealed partial class FlightSimulation {
         ref var state = ref vessel.Guide;
         var below = phase.Get("decideAbove", 0);
 
-        if (below <= 0 || state.Choice != CatchChoice.Open || HomePad(vessel)?.Data.Catch is null) {
+        if (below <= 0 || state.Choice != CatchChoice.Open || Target(vessel) is not { Open: true }) {
 
             return;
 
         }
 
-        if (alone && Checks(vessel).All) {
+        if (phase.Decide == "never") {
+
+            state.Choice = CatchChoice.Divert;
+
+        } else if (phase.Decide == "always" || (alone || phase.Decide == "checks") && Checks(vessel).All) {
 
             state.Choice = CatchChoice.Catch;
 
@@ -168,7 +241,7 @@ public sealed partial class FlightSimulation {
 
     }
 
-    public bool CanChoose(Vessel vessel) => vessel.Guide.Choice == CatchChoice.Open && vessel.Phase?.Get("decideAbove", 0) > 0 && HomePad(vessel)?.Data.Catch is not null;
+    public bool CanChoose(Vessel vessel) => vessel.Guide.Choice == CatchChoice.Open && vessel.Phase?.Get("decideAbove", 0) > 0 && Target(vessel) is { Open: true };
 
     // Once diverting there is no going back: the arms stay open.
     public void Choose(Vessel vessel, CatchChoice choice) {
@@ -191,7 +264,7 @@ public sealed partial class FlightSimulation {
         var landing = vessel.Vehicle.Data.Phases.Find(p => p.Program == "landing" && Leads(vessel, p));
         var stage = vessel.ActiveStage;
 
-        if (landing is null || stage < 0 || HomePad(vessel) is not { Data.Catch: { } tower } pad) {
+        if (landing is null || stage < 0 || Target(vessel) is not { Open: true } spot) {
 
             return default;
 
@@ -205,7 +278,8 @@ public sealed partial class FlightSimulation {
 
         }
 
-        var clear = pad.Value(tower.Lower) <= 0 && !_vessels.Exists(v => v != vessel && v.Catcher >= 0 && _pads[v.Catcher] == pad);
+        var clear = spot.Ready && !_vessels.Exists(v => v != vessel && (v.Catcher >= 0 && _spots[v.Catcher] == spot || spot is LandingDeck && v.Fate == VesselFate.Landed && Target(v) == spot));
+
         // On the way back the burn itself still settles the path, and takes its share of the propellant.
         var returning = vessel.Phase?.Get("offshore", 0) > 0;
         var spent = returning ? vessel.Mass.Mass * vessel.Guide.ToGo / ReturnExhaust : 0;
@@ -273,7 +347,19 @@ public sealed partial class FlightSimulation {
 
         var phase = vessel.Vehicle.Data.Phases[index];
 
-        if (old.Choice == CatchChoice.Open && old.Phase >= 0 && vessel.Vehicle.Data.Phases[old.Phase].Get("offshore", 0) > 0) {
+        if (phase.Spot is { } spot) {
+
+            vessel.Spot = _spots.FindIndex(s => s.Name == spot);
+
+            if (vessel.Spot < 0) {
+
+                throw new InvalidDataException($"{vessel.Vehicle.Id}: phase '{phase.Id}' makes for an unknown landing site '{spot}'.");
+
+            }
+
+        }
+
+        if (old.Choice == CatchChoice.Open && old.Phase >= 0 && vessel.Vehicle.Data.Phases[old.Phase].Get("offshore", 0) > 0 && phase.Get("offshore", 0) <= 0) {
 
             vessel.Guide.Choice = CatchChoice.Divert;
 

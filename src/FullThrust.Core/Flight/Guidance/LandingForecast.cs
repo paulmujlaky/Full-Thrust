@@ -178,6 +178,9 @@ public sealed class LandingForecast {
     // Seconds until it is down.
     public double Arrival { get; private set; }
 
+    // Share of the engines' push that a lean turns into sideways motion right now: the air on the hull works against it, all of it at some speed and more above.
+    public double Authority { get; private set; }
+
     // Acceleration to ask of the engines, never below the floor of the first set while it tips.
     public double Thrust(double up, double speed, double upright) {
 
@@ -203,7 +206,7 @@ public sealed class LandingForecast {
         _grip = context.Phase.Get("grip", 1);
         _closeBelow = context.Catch?.CloseBelow ?? 0;
         _pivot = vessel.Mass.Inertia.Diagonal.X / (context.Mass * (center - engine.Position.Y));
-        _reach = stage.Base + (state.Away ? 0 : context.Catch?.Height ?? 0) - center - _pivot;
+        _reach = stage.Base + (state.Away ? stage.Foot : context.Catch?.Height ?? stage.Foot) - center - _pivot;
         _trim = nose - line;
         (_late, _burning) = Starting(context);
         _floor = engine.Engine.Data.MinThrottle;
@@ -223,7 +226,19 @@ public sealed class LandingForecast {
 
         var density = vessel.Environment.Air.Density;
         var mach = vessel.Environment.Mach;
-        var leaning = FlightDynamics.AirForce(vessel, new double3(Math.Sin(Probe), -Math.Cos(Probe), 0), density, mach) / context.Mass;
+
+        // The engines and the fins hold the lean between them, by what each can do.
+        var lever = center - engine.Position.Y;
+        var swing = Math.Max(vessel.Thrust, _full[0] * _floor * context.Mass) * Math.Sin(engine.Engine.Data.GimbalDeg * Math.PI / 180) * lever;
+        var fins = 0.0;
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            fins += Math.Abs(vessel.SteerEffect[p].Z) * vessel.Vehicle.Parts[p].SteerRange;
+
+        }
+
+        var leaning = FlightDynamics.TrimmedForce(vessel, new double3(Math.Sin(Probe), -Math.Cos(Probe), 0), density, mach, fins / Math.Max(fins + swing, 1), lever) / context.Mass;
 
         _cross = -FlightDynamics.AirForce(vessel, double3.UnitX, density, mach).X / context.Mass;
         _drag = FlightDynamics.AirForce(vessel, -double3.UnitY, density, mach).Y / context.Mass;
@@ -234,7 +249,7 @@ public sealed class LandingForecast {
         _path[0] = new Course {
 
             Count = Math.Max(counts.IndexOf(state.Engines), 0),
-            Open = state.Away ? 0 : context.Pad!.SecondsToClose(stage.Radius),
+            Open = !state.Away && context.Pad is LaunchPad tower ? tower.SecondsToClose(stage.Radius) : 0,
 
             Place = offset - nose * _reach,
             Velocity = context.GroundVelocity + double3.Cross(turn, nose) * _pivot,
@@ -367,6 +382,12 @@ public sealed class LandingForecast {
 
         course.Damping = _lift * Math.Abs(along) + 2 * _cross * across.Length();
         course.Gain = thrust * Math.Max(course.Line.Y, 0) - course.Damping * Math.Abs(along);
+
+        if (time <= 0) {
+
+            Authority = course.Gain / Math.Max(thrust, 1);
+
+        }
 
         // Only as hard as the engines' swing turns it.
         var spin = double3.NormalizeOrZero(double3.Cross(course.Line, double3.UnitY)) * (GuideMath.Angle(course.Line, double3.UnitY) * _grip * _grip) - course.Turn * (2 * FlightDynamics.SasDamping * _grip);

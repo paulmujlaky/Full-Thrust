@@ -6,12 +6,8 @@ namespace FullThrust.Core.Flight.Guidance;
 // Where a returning stage is headed and how far off it is.
 public static class ReturnTarget {
 
-    // The point aimed at on the ground, in the pad's axes: under the tower's arms, or the safe spot offshore.
-    public static double3 Point(LaunchPad pad, in GuideState state) {
-
-        return state.Away && pad.Data.Catch is { } tower ? LaunchPad.Vector(tower.Divert) : double3.Zero;
-
-    }
+    // The point aimed at on the ground, in the pad's axes: where it is to come to rest, or the safe spot aside.
+    public static double3 Point(LandingSpot pad, in GuideState state) => state.Away ? pad.Divert : double3.Zero;
 
     // From where the stage should come to rest to where it is, in the pad's axes, height included.
     public static double3 Offset(GuideContext context, in GuideState state) {
@@ -23,7 +19,7 @@ public static class ReturnTarget {
         }
 
         var vessel = context.Vessel;
-        var foot = vessel.Rotation * new double3(0, context.StageDefinition.Base - vessel.Mass.CenterOfMass.Y, 0);
+        var foot = vessel.Rotation * new double3(0, context.StageDefinition.Base + context.StageDefinition.Foot - vessel.Mass.CenterOfMass.Y, 0);
         var place = context.Pad!.ToPad(context.System.WorldToBodyFixed(context.Body.Index, vessel.CenterOfMass + foot, context.Time)) - Point(context.Pad, state);
 
         return new double3(place.X, vessel.Environment.GroundAltitude + double3.Dot(foot, context.Up), place.Z);
@@ -33,7 +29,7 @@ public static class ReturnTarget {
     // Altitude over the body's reference radius at which a predicted fall ends.
     public static double EndAltitude(GuideContext context, in GuideState state) {
 
-        return state.Away ? 0 : context.Pad!.Center.Length() - context.Body.Radius + context.Pad.RailHeight;
+        return state.Away ? 0 : context.Pad!.Center.Length() - context.Body.Radius + context.Pad.RestHeight;
 
     }
 
@@ -45,6 +41,7 @@ public static class ReturnTarget {
         if (!state.HasImpact || state.ImpactAge >= interval) {
 
             state.Shape = FallPredictor.EndFirst(context.Vessel);
+            Burns(context, ref state.Shape);
 
             var fall = FallPredictor.Run(context.Body, context.Position, context.Velocity, context.Time, EndAltitude(context, state), state.Shape);
 
@@ -63,6 +60,43 @@ public static class ReturnTarget {
         Report(context, ref state, miss);
 
         return miss;
+
+    }
+
+    // Counts in the burns still to come, or under way.
+    private static void Burns(GuideContext context, ref FallShape shape) {
+
+        var vehicle = context.Vessel.Vehicle;
+        var phase = context.Phase;
+
+        while (true) {
+
+            if (phase.Program == "brake") {
+
+                var count = phase.Engines.Count > 0 ? phase.Engines[0] : 1;
+                var engine = vehicle.Engines[context.StageDefinition.Engines[0]].Engine;
+
+                shape.BrakeAltitude = context.Phase == phase ? double.MaxValue : phase.Get("altitude", 60_000);
+                shape.BrakeFloor = phase.Get("floor", 0);
+                shape.BrakeSpeed = phase.Get("until", 800);
+                shape.BrakeRate = Math.Min(EngineSelector.Thrust(vehicle, context.Stage, count, 0) / context.Mass, phase.Get("maxG", 4) * EngineDefinition.StandardGravity);
+                shape.BrakeExhaust = engine.Data.IspVacuum * EngineDefinition.StandardGravity;
+
+            } else if (phase.Program == "landing" && phase.Get("ahead", 0) > 0) {
+
+                shape.LandRate = phase.Get("brake", Math.Max(phase.Engines.Count - 1, 0), 10);
+
+            }
+
+            if (vehicle.PhaseIndex(phase.Next) is not (>= 0 and var next)) {
+
+                return;
+
+            }
+
+            phase = vehicle.Data.Phases[next];
+
+        }
 
     }
 
@@ -133,7 +167,7 @@ public sealed class BoostbackProgram : GuideProgram {
 
             case Clear:
                 state.Engines = (int)phase.Get("turnEngines", 5);
-                state.Throttle = context.Vessel.Controls.Throttle;
+                state.Throttle = state.Engines > 0 ? context.Vessel.Controls.Throttle : 0;
 
                 if (context.Elapsed > phase.Get("clear", 3)) {
 
@@ -146,7 +180,7 @@ public sealed class BoostbackProgram : GuideProgram {
             case Turn:
                 // A few engines stay lit through the turn for their gimbals.
                 state.Engines = (int)phase.Get("turnEngines", 5);
-                state.Throttle = 0.01;
+                state.Throttle = state.Engines > 0 ? 0.01 : 0;
 
                 if (GuideMath.Angle(context.Nose, way * Math.Cos(pitch) + context.Up * Math.Sin(pitch)) < phase.Get("lightWithin", 25) * Math.PI / 180) {
 
@@ -185,6 +219,9 @@ public sealed class DescentProgram : GuideProgram {
     // Dynamic pressure below which leaning does nothing worth having.
     private const double Bite = 800;
 
+    // Seconds from the start command until engines push hard enough to count.
+    private const double Starting = 1.5;
+
     public override bool Update(GuideContext context, ref GuideState state) {
 
         if (context.Pad is null) {
@@ -197,15 +234,33 @@ public sealed class DescentProgram : GuideProgram {
         var vessel = context.Vessel;
         var environment = vessel.Environment;
         var miss = ReturnTarget.Predict(context, ref state, 0.2, phase.Get("standoff", 0));
-        var back = environment.DynamicPressure > 50 && double3.Dot(context.AirVelocity, context.Up) < 0 ? -context.AirVelocity / environment.AirSpeed : double3.Normalize(context.Up - double3.NormalizeOrZero(GuideMath.Horizontal(context.AirVelocity, context.Up)) * 0.25);
+        var next = vessel.Vehicle.PhaseIndex(phase.Next);
+
+        // With an entry burn ahead it turns its engines to the flow slowly, long before there is any.
+        var early = next >= 0 && vessel.Vehicle.Data.Phases[next].Program == "brake";
+        var back = (early || environment.DynamicPressure > 50) && double3.Dot(context.AirVelocity, context.Up) < 0 ? -context.AirVelocity / environment.AirSpeed : double3.Normalize(context.Up - double3.NormalizeOrZero(GuideMath.Horizontal(context.AirVelocity, context.Up)) * 0.25);
         var lean = double3.Zero;
 
         if (environment.DynamicPressure > Bite) {
 
             var left = Math.Clamp(state.ImpactTime - context.Time, phase.Get("quickest", 9), 60);
-            var wanted = GuideMath.Horizontal(context.PadToWorld * (miss * (-phase.Get("gain", 3.5) / (left * left))), back);
+
+            // The air takes sideways speed off again as it takes off the rest, so a push now moves the landing point by less than the time left would.
+            var fading = vessel.Load / environment.AirSpeed;
+            var lever = fading > 1e-6 ? (1 - Math.Exp(-fading * left)) / fading : left;
+            var wanted = GuideMath.Horizontal(context.PadToWorld * (miss * (-phase.Get("gain", 3.5) / (left * lever))), back);
 
             lean = wanted * (Lean(context, wanted.Length()) / Math.Max(wanted.Length(), 1e-6));
+
+        }
+
+        // The path bends down all the while, and the hull follows what it is told a moment late: enough to push it off course.
+        if (environment.DynamicPressure > Bite) {
+
+            var bend = double3.Cross(context.AirVelocity, context.Up * -context.Gravity) / (environment.AirSpeed * environment.AirSpeed);
+            var late = 2 * FlightDynamics.SasDamping / (vessel.Stiffness > 0 ? vessel.Stiffness : FlightDynamics.SasFrequency);
+
+            back += double3.Cross(bend, back) * late;
 
         }
 
@@ -216,11 +271,22 @@ public sealed class DescentProgram : GuideProgram {
         state.Engines = 0;
         state.EventTime = state.ImpactTime - phase.Get("warpMargin", 75);
 
-        var next = vessel.Vehicle.PhaseIndex(phase.Next);
-
         if (next < 0) {
 
             return false;
+
+        }
+
+        // Ahead of an entry burn there is only its height to wait for.
+        if (early) {
+
+            // Ahead of it by the time the engines take to push, their propellant settled first if it floats.
+            var sink = -double3.Dot(context.AirVelocity, context.Up);
+            var start = Starting + (vessel.Load < Thrusters.FreeFall ? Thrusters.SettleSeconds : 0);
+
+            state.EventTime = 0;
+
+            return state.Shape.BrakeRate > 0 && state.Shape.Brakes(environment.Altitude - sink * start, environment.AirSpeed, sink);
 
         }
 
@@ -235,14 +301,28 @@ public sealed class DescentProgram : GuideProgram {
     // Tangent of the lean that makes a sideways acceleration, from the hull's own lift and crossflow drag.
     private static double Lean(GuideContext context, double acceleration) {
 
-        const double Probe = 0.1;
+        const int Tries = 4;
 
-        var limit = Math.Tan(context.Phase.Get("lean", 10) * Math.PI / 180);
-        var pressure = context.Vessel.Environment.DynamicPressure;
-        var local = new double3(Math.Sin(Probe), -Math.Cos(Probe), 0);
-        var push = -FlightDynamics.AirForce(context.Vessel, local * Math.Sqrt(2), 1, context.Vessel.Environment.Mach).X / Probe;
+        var most = context.Phase.Get("lean", 10) * Math.PI / 180;
+        var needed = acceleration * context.Mass / context.Vessel.Environment.DynamicPressure;
+        var angle = most * 0.5;
 
-        return push <= 0 ? 0 : Math.Min(acceleration * context.Mass / (pressure * push), limit);
+        // The push grows faster than the angle.
+        for (var i = 0; i < Tries; i++) {
+
+            var push = -FlightDynamics.TrimmedForce(context.Vessel, new double3(Math.Sin(angle), -Math.Cos(angle), 0) * Math.Sqrt(2), 1, context.Vessel.Environment.Mach, 1, 0).X;
+
+            if (push <= 0) {
+
+                return 0;
+
+            }
+
+            angle = Math.Clamp(angle * needed / push, 1e-5, most);
+
+        }
+
+        return Math.Tan(angle);
 
     }
 
@@ -250,6 +330,13 @@ public sealed class DescentProgram : GuideProgram {
 
 // Brakes along a fixed profile of speed against height, down to a crawl between the arms or onto the water.
 public sealed class LandingProgram : GuideProgram {
+
+    // How the lean allowed grows with what it does, and the share of it always allowed.
+    private const double FullLean = 2;
+    private const double LeastLean = 0.25;
+
+    // Metres over a pad below which there is no going up again.
+    private const double CutBelow = 5;
 
     public override bool Update(GuideContext context, ref GuideState state) {
 
@@ -274,9 +361,9 @@ public sealed class LandingProgram : GuideProgram {
         var off = place.Length();
 
         // Everything is timed to arrive together; only if it does not does the vehicle wait over the arms.
-        if (!state.Away) {
+        if (!state.Away && context.Pad is LaunchPad tower) {
 
-            var gate = off > FlightSimulation.CatchRadius * 0.95 || drift > FlightSimulation.CatchDrift ? phase.Get("gate", 6) : context.Pad.ArmsClosed ? 0 : LandingProfile.Clear;
+            var gate = off > FlightSimulation.CatchRadius * 0.95 || drift > FlightSimulation.CatchDrift ? phase.Get("gate", 6) : tower.ArmsClosed ? 0 : LandingProfile.Clear;
 
             (wanted, brake) = profile.Wait(height, gate, wanted, brake);
 
@@ -298,6 +385,20 @@ public sealed class LandingProgram : GuideProgram {
         forecast.Run(context, profile, state, offset, quickest);
 
         var slope = forecast.Steer(Math.Max(forecast.Time(phase.Get("reachAt", 12)), quickest), Math.Max(forecast.Time(phase.Get("lineUpAt", 50)), quickest), state.Away);
+
+        // An engine that cannot throttle down to a hover is cut at the bottom, or it would carry the stage off again.
+        if (context.Pad is LandingDeck && height < CutBelow && velocity.Y > 0) {
+
+            vessel.StageLit[context.Stage] = false;
+            state.Throttle = 0;
+
+            return false;
+
+        }
+
+        // Leaning far while it does next to nothing only has to be undone later.
+        lean *= Math.Clamp(Math.Abs(forecast.Authority) * FullLean, LeastLean, 1);
+
         var push = GuideMath.Horizontal(context.PadToWorld * GuideMath.Clamp(slope, lean), context.Up) + context.Up;
 
         state.Attitude = GuideMath.Attitude(push, context.PadToWorld * (doubleQuat.CreateFromAxisAngle(double3.UnitY, (context.Catch?.YawDeg ?? 0) * Math.PI / 180) * double3.UnitX));
@@ -338,6 +439,38 @@ public sealed class LandingProgram : GuideProgram {
         }
 
         return counts[current];
+
+    }
+
+}
+
+// Falls engines first and brakes above the thick air, leaning to bring the end of the fall onto its mark.
+public sealed class BrakeProgram : GuideProgram {
+
+    public override bool Update(GuideContext context, ref GuideState state) {
+
+        if (context.Pad is null) {
+
+            return true;
+
+        }
+
+        var phase = context.Phase;
+        var miss = ReturnTarget.Predict(context, ref state, 0.1, 0);
+        var speed = context.Vessel.Environment.AirSpeed;
+        var left = Math.Max(speed - phase.Get("until", 800), 0);
+        var fall = Math.Max(state.ImpactTime - context.Time, 10);
+        var back = -context.AirVelocity / Math.Max(speed, 1);
+        var needed = GuideMath.Horizontal(context.PadToWorld * (miss * (-1 / fall)), back);
+        var lean = GuideMath.Clamp(needed * (phase.Get("gain", 1.5) / Math.Max(left, 50)), Math.Tan(phase.Get("lean", 14) * Math.PI / 180));
+
+        state.ToGo = left;
+        state.Attitude = GuideMath.Attitude(back + lean, context.PadToWorld * double3.UnitX);
+        state.HasAttitude = true;
+        state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 1;
+        state.Throttle = GuideMath.Angle(context.Nose, back) > 0.5 ? 0 : context.Limited(phase.Get("maxG", 4));
+
+        return left <= 0;
 
     }
 

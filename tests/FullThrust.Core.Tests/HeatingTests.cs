@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using FullThrust.Core.Atmosphere;
 using FullThrust.Core.Flight;
+using FullThrust.Core.Physics;
 
 namespace FullThrust.Core.Tests;
 
