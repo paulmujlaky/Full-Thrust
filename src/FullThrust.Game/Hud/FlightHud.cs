@@ -22,6 +22,10 @@ public sealed partial class FlightHud {
     private const double GaugeHeight = 280;
     private const double GaugeWidest = 3.9;
 
+    // Share of a tank's width that its bar fills, and metres it stands off the tank's ends.
+    private const double TankWidth = 0.78;
+    private const double Seam = 0.3;
+
     // Pixels to a metre from which a drawing has room for its finer lines.
     private const double DetailScale = 2;
 
@@ -143,9 +147,7 @@ public sealed partial class FlightHud {
 
             }
 
-            const double Seam = 0.3;
-
-            var half = tank.Radius * 0.78 * scale;
+            var half = tank.Radius * TankWidth * scale;
             var top = y - (tank.Top - Seam) * scale;
             var height = (tank.Top - tank.Bottom - Seam * 2) * scale;
             var full = height * Math.Clamp(vessel.Tanks[t] / tank.Capacity, 0, 1);

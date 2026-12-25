@@ -300,7 +300,7 @@ public sealed class ExhaustEffectData {
     // How much dark exhaust soot tints ground steam/smoke (0 clean methalox/hydrolox .. 1 heavy RP-1).
     public double SmokeSoot { get; set; }
 
-    // Base visible cluster length in equivalent exit radii, at sea level and in vacuum.
+    // Visible length of a lone engine's plume in its exit radii, at sea level and in vacuum; it grows with the number lit.
     public double LengthSeaLevel { get; set; } = 42.0;
 
     public double LengthVacuum { get; set; } = 72.0;

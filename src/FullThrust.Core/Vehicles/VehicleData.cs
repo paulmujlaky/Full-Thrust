@@ -1,3 +1,5 @@
+using FullThrust.Core.Atmosphere.Weather;
+
 namespace FullThrust.Core.Vehicles;
 
 // Serialized vehicle definitions, one file per vehicle in data/vehicles. SI units throughout; angles in degrees.
@@ -153,23 +155,15 @@ public sealed class EngineCycleData {
 
         }
 
-        var lit = Smooth((seconds - LightAt) / Math.Max(Preburn, 1e-3)) * PreburnLevel;
+        var lit = AirPhysics.SmoothStep(0, 1, (seconds - LightAt) / Math.Max(Preburn, 1e-3)) * PreburnLevel;
 
         if (seconds < FullAt) {
 
-            return lit + (1 + Overshoot - PreburnLevel) * Smooth((seconds - MainAt) / Math.Max(Rise, 1e-3));
+            return lit + (1 + Overshoot - PreburnLevel) * AirPhysics.SmoothStep(0, 1, (seconds - MainAt) / Math.Max(Rise, 1e-3));
 
         }
 
         return 1 + Overshoot * Math.Exp((FullAt - seconds) / Math.Max(Settle, 1e-3));
-
-    }
-
-    private static double Smooth(double share) {
-
-        share = Math.Clamp(share, 0, 1);
-
-        return share * share * (3 - 2 * share);
 
     }
 

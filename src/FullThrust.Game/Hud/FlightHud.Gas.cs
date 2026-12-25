@@ -79,9 +79,9 @@ public sealed partial class FlightHud {
             }
 
             // Against the tank, clear of the skin.
-            var across = x + tank.Radius * 0.78 * scale + line * 0.85;
-            var bottom = y - (tank.Bottom + 0.3) * scale;
-            var height = (tank.Top - tank.Bottom - 0.6) * scale;
+            var across = x + tank.Radius * TankWidth * scale + line * 0.85;
+            var bottom = y - (tank.Bottom + Seam) * scale;
+            var height = (tank.Top - tank.Bottom - Seam * 2) * scale;
 
             _ui.Line(across, bottom, across, bottom - height, line * 0.7, UiColor.White.Fade(0.16 * shown));
             _ui.Line(across, bottom, across, bottom - height * share, line * 0.7, (low ? UiColor.Accent : UiColor.White).Fade(shown));
