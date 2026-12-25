@@ -268,7 +268,7 @@
     {
       // 13 engines, then 5, then 3. Speeds and brakes run from the bottom up.
       "id": "landing", "name": "Landing", "program": "landing", "checkpoint": true, "engines": [13, 5, 3],
-      "turnRate": 17, "grip": 1.2, "lag": 0.1, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [45, 160], "brake": [7, 14, 48], "lean": 12, "closeLean": 3, "lineUpAt": 60, "reachAt": 11, "quickest": 9, "propellant": 35000, "reach": 3000
+      "turnRate": 17, "grip": 1.2, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [45, 160], "brake": [7, 14, 48], "lean": 12, "closeLean": 3, "lineUpAt": 60, "reachAt": 11, "quickest": 6, "propellant": 35000, "reach": 3000
     },
     {
       "id": "insertion", "name": "Orbit insertion", "program": "insertion", "next": "orbit", "engines": [6],
@@ -282,17 +282,17 @@
     {
       // Bank and angle are those of the entry it aims for.
       "id": "deorbit", "name": "Deorbit", "program": "deorbit", "next": "entry", "engines": [1],
-      "turnRate": 3, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
+      "turnRate": 3, "lead": 5, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
     },
     {
       "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 4,
       "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000,
-      "flipHeight": 670, "behind": 208, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1480, "decideAbove": 25000
+      "flipHeight": 700, "behind": 180, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1480, "decideAbove": 25000
     },
     {
       // 3 engines for the flip, then 2, then 1.
       "id": "flip", "name": "Landing", "program": "landing", "checkpoint": true, "engines": [3, 2, 1],
-      "turnRate": 40, "grip": 1.06, "lag": 0.8, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [10.5, 30], "brake": [3.0, 9.5, 13], "lean": 19, "closeLean": 4, "lineUpAt": 5, "reachAt": 15, "quickest": 8.3, "propellant": 18000, "reach": 3000
+      "turnRate": 40, "grip": 1.06, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [10.5, 30], "brake": [3.0, 9.5, 13], "lean": 22, "closeLean": 4, "lineUpAt": 5, "reachAt": 15, "quickest": 6, "propellant": 18000, "reach": 3000
     }
   ]
 }

@@ -27,10 +27,6 @@ public sealed partial class FlightSimulation {
     // Metres per second lost in one step that engines and air never take off.
     private const double KnockSpeed = 5;
 
-    // Metres from the hull at which the arms start to slow, and the share of their speed they touch it with.
-    private const double GentleGap = 1.5;
-    private const double GentlePace = 0.2;
-
     // Seconds a caught stage hangs before it is set down, and to come to rest in the arms.
     private const double HangSeconds = 6;
     private const double SettleSeconds = 1.5;
@@ -270,7 +266,7 @@ public sealed partial class FlightSimulation {
         vessel.FateTime = time;
         vessel.Controls.Throttle = 0;
         vessel.Controls.Input = double3.Zero;
-        vessel.Pending.Clear();
+        FinishPad(vessel);
         vessel.Venting = false;
         Array.Fill(vessel.StageLit, false);
         Record(vessel, fate, reason, time);
@@ -291,8 +287,26 @@ public sealed partial class FlightSimulation {
         // A fireball's width grows with the cube root of what burns.
         _bursts.Add(new Burst(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time), vessel.Environment.AirVelocity, (vessel.IsDebris ? 2 : 12) + 2.2 * Math.Cbrt(fuel), time));
         vessel.Fate = VesselFate.Lost;
+        FinishPad(vessel);
         Record(vessel, VesselFate.Lost, reason, time);
         Remove(vessel);
+
+    }
+
+    // A vessel whose flight is over takes its plans with it, but its pad still does what they had left for it, or water would run on for good.
+    private void FinishPad(Vessel vessel) {
+
+        foreach (var (_, action) in vessel.Pending.OrderBy(p => p.Time)) {
+
+            if (action.Do == "pad") {
+
+                Run(vessel, action);
+
+            }
+
+        }
+
+        vessel.Pending.Clear();
 
     }
 
@@ -373,8 +387,7 @@ public sealed partial class FlightSimulation {
             var offset = coming.Guide.Offset;
             var near = coming.Guide.HasOffset && offset.Y < (stage.Data.Catch?.CloseBelow ?? 0) && Math.Abs(offset.X) < CatchRadius * 4 && Math.Abs(offset.Z) < CatchRadius * 2;
 
-            // They swing in quickly, and slow down as they reach the hull to nudge it rather than knock it.
-            var pace = near ? Math.Clamp(pad.ArmGap(offset, stage.Radius) / GentleGap, GentlePace, 1) : 1;
+            var pace = near ? LaunchPad.ArmPace(pad.ArmGap(offset, stage.Radius)) : 1;
 
             pad.Set(lower, 0);
             pad.Set(close, near ? 1 : coming.Phase!.Program == "landing" ? tower.Waiting : 0, pace);

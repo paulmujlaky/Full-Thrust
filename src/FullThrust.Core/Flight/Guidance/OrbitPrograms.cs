@@ -122,14 +122,8 @@ public sealed class DeorbitProgram : GuideProgram {
 
         var off = GuideMath.Angle(context.Nose, backward);
 
-        if (context.Time < state.EventTime || off > 0.1) {
-
-            // A turn that comes round late takes about the same time over its last stretch.
-            if (state.Engaged && context.Time > state.EventTime - Thrusters.SettleSeconds && off < 0.2) {
-
-                context.Vessel.Settle = Thrusters.SettleSeconds;
-
-            }
+        // The engine waits while its propellant settles, and a turn that comes round late takes about as long over its last stretch.
+        if (context.Time < state.EventTime - Thrusters.SettleSeconds || off > (state.Part == 0 ? 0.2 : 0.1)) {
 
             state.Throttle = 0;
             state.ToGo = Brake(context.Position, context.Velocity, context.Body, phase);

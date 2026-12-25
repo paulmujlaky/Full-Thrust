@@ -129,9 +129,10 @@ public sealed partial class FlightController {
 
         controls.Throttle = full ? 1 : cut ? 0 : Math.Clamp(controls.Throttle + ThrottleRate * realSeconds * lever, 0, 1);
 
-        if (controls.Throttle > 0 && vessel.Situation == VesselSituation.Flying && vessel.ActiveStage is >= 0 and var stage && !vessel.StageLit[stage]) {
+        // Throttled right down its engines are off, so the next push of the lever is a relight.
+        if (vessel.Situation == VesselSituation.Flying && vessel.ActiveStage is >= 0 and var stage && vessel.StageLit[stage] != controls.Throttle > 0) {
 
-            Simulation.SetLit(vessel, stage, true);
+            Simulation.SetLit(vessel, stage, controls.Throttle > 0);
 
         }
 

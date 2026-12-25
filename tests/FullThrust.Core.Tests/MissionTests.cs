@@ -80,6 +80,19 @@ public class EngineTests {
 
     }
 
+    [Fact]
+    public void AnEngineShuttingDownNoLongerGivesOut() {
+
+        var vessel = Starship();
+        var engine = vessel.Vehicle.Stages[0].Engines[0];
+
+        vessel.Engines[engine] = new EngineState { Level = 0.5, Phase = EnginePhase.Stopping, Rolled = true, Fuse = 0.1 };
+
+        Assert.Equal(0, new EngineFailures(5) { Rate = FailureRate.Frequent }.Update(vessel, 1));
+        Assert.False(vessel.Engines[engine].Failed);
+
+    }
+
     // Engines lost in a hundred seconds of a booster burn, by group, over many burns.
     private static Dictionary<string, List<double>> Losses(FailureRate rate, bool relit, int burns) {
 
@@ -247,6 +260,50 @@ public class MissionTests {
         Assert.InRange(Record(simulation, 0)!.Value.Time - lit[0], 20, 30);
         Assert.InRange(Record(simulation, 1)!.Value.Time - lit[1], 12, 22);
         Assert.True(slack > -0.3, $"The arms went {-slack:F2} m into a hull.");
+
+    }
+
+    [Fact]
+    public void AnEngineLostInTheFlipChangesNeitherTheCatchNorItsClock() {
+
+        using var bodies = new JoltRigidBodyWorld();
+
+        var simulation = Launch(bodies: bodies);
+        var lit = 0.0;
+        var expected = 0.0;
+
+        Fly(simulation, 9000, () => simulation.Records.Count >= 2, () => {
+
+            Commit(simulation);
+
+            if (simulation.Focus is not { Phase.Program: "landing", Fate: VesselFate.Flying, LowestStage: 1 } ship) {
+
+                return;
+
+            }
+
+            if (lit == 0) {
+
+                lit = simulation.Time;
+
+            }
+
+            if (simulation.Time > lit + 3 && !ship.Engines.Any(e => e.Failed)) {
+
+                EngineFailures.Fail(ship, ship.Vehicle.Stages[1].Engines[0]);
+
+            }
+
+            if (simulation.Time > lit + 6 && expected == 0) {
+
+                expected = ship.Guide.EventTime;
+
+            }
+
+        });
+
+        Assert.Equal(VesselFate.Caught, Record(simulation, 1)?.Fate);
+        Assert.InRange(Record(simulation, 1)!.Value.Time - expected, -1, 1);
 
     }
 
