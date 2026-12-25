@@ -264,7 +264,7 @@
     {
       "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 4,
       "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000,
-      "flipHeight": 630, "behind": 214, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1600, "decideAbove": 25000
+      "flipHeight": 630, "behind": 214, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1480, "decideAbove": 25000
     },
     {
       // 3 engines for the flip, then 2, then 1.

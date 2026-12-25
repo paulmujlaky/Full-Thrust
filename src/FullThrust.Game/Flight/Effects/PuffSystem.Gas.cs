@@ -129,7 +129,7 @@ public sealed partial class PuffSystem {
             }
 
             _crystalCount++;
-            puff.Albedo = Ice * (0.25f + 45 * MathF.Pow(MathF.Abs(MathF.Sin(puff.Age * puff.Spin + puff.Seed * 40)), 60));
+            puff.Albedo = Ice * (0.25f + 180 * MathF.Pow(MathF.Abs(MathF.Sin(puff.Age * puff.Spin + puff.Seed * 40)), 60));
 
         }
 

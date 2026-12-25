@@ -29,7 +29,7 @@ public sealed partial class FlightHud {
 
             }
 
-            var edge = vehicle.Stages[port.Stage].Radius * scale + line * 2;
+            var edge = vehicle.Stages[port.Stage].Radius * scale + line * 1.4;
             var rise = y - port.Position.Y * scale;
 
             // One facing us shows on both sides.
@@ -42,8 +42,8 @@ public sealed partial class FlightHud {
                 }
 
                 var flat = Math.Abs(port.Position.Z) <= 1 || Math.Abs(port.Direction.Z) + Math.Abs(port.Direction.Y) < 0.3;
-                var across = flat ? side * 2.5 : port.Direction.Z * 5;
-                var down = flat ? 0 : -port.Direction.Y * 5;
+                var across = flat ? side * line * 3 : port.Direction.Z * line * 5;
+                var down = flat ? 0 : -port.Direction.Y * line * 5;
 
                 _ui.Line(x + edge * side, rise, x + edge * side + across, rise + down, line, UiColor.White.Fade(recent));
 
@@ -78,13 +78,13 @@ public sealed partial class FlightHud {
 
             }
 
-            // In the gap between the tank and the skin.
-            var across = x + (tank.Radius * 0.78 + vehicle.Stages[tank.Stage].Radius) * 0.5 * scale;
-            var bottom = y - tank.Bottom * scale;
-            var height = (tank.Top - tank.Bottom) * scale;
+            // Against the tank, clear of the skin.
+            var across = x + tank.Radius * 0.78 * scale + line * 0.85;
+            var bottom = y - (tank.Bottom + 0.3) * scale;
+            var height = (tank.Top - tank.Bottom - 0.6) * scale;
 
-            _ui.Line(across, bottom, across, bottom - height, line * 0.8, UiColor.White.Fade(0.16 * shown));
-            _ui.Line(across, bottom, across, bottom - height * share, line * 0.8, (low ? UiColor.Accent : UiColor.White).Fade(shown));
+            _ui.Line(across, bottom, across, bottom - height, line * 0.7, UiColor.White.Fade(0.16 * shown));
+            _ui.Line(across, bottom, across, bottom - height * share, line * 0.7, (low ? UiColor.Accent : UiColor.White).Fade(shown));
 
         }
 
