@@ -732,7 +732,14 @@ void PassTrail(inout Seen seen, float t) {
     seen.trailShare = seen.transmittance * (1.0 - seen.trailClear);
     seen.middle += seen.trailShare * seen.trail;
     seen.weight += seen.trailShare;
-    seen.front = min(seen.front, seen.trail - seen.trailWidth);
+
+    // A trace of it must not have the cloud behind taken for something close by.
+    if (seen.trailShare > 0.05) {
+
+        seen.front = min(seen.front, seen.trail - seen.trailWidth);
+
+    }
+
     seen.transmittance *= seen.trailClear;
     seen.trail = 1e12;
 

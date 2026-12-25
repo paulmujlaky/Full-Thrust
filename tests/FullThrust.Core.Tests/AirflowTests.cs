@@ -52,6 +52,22 @@ public class AirflowTests {
 
     }
 
+    // Mach 1 comes at about 6.5 km on the way up.
+    [Fact]
+    public void OnlyAnOvercastDayCloudsTheShoulderOverEasily() {
+
+        var clear = new AirColumn(26, 0.73, 0, 820, 2800, 0, 14000);
+        var overcast = clear with { CloudTop = 4000, Cover = 0.96 };
+
+        for (var altitude = 6000; altitude < 7000; altitude += 50) {
+
+            Assert.True(clear.HumidityAt(altitude) < 0.2);
+            Assert.True(AirPhysics.CloudingSuction(1, -18, overcast.HumidityAt(altitude)) < 0.5 * AirPhysics.CloudingSuction(1, -18, clear.HumidityAt(altitude)));
+
+        }
+
+    }
+
     [Fact]
     public void ExhaustLeavesATrailOnlyThroughTheColdUpperTroposphere() {
 
@@ -98,6 +114,7 @@ public class AirflowTests {
 
         Assert.False(flow.NoseFirst);
         Assert.Equal(3, stations.Count(s => s.Site == AirflowSite.Fin));
+        Assert.True(stations.Single(s => s.Site == AirflowSite.Wake).Position.Y > edge.Position.Y + 60);
 
         foreach (var station in stations) {
 

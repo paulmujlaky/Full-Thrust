@@ -37,7 +37,7 @@ public readonly record struct AirColumn(double Temperature, double Humidity, dou
 
         // Beside the clouds the air is drier than in them, and dry air sinks over the highest.
         var beside = double.Lerp(0.55, 0.95, Cover);
-        var aloft = 0.10 + 0.22 * Humidity + 0.38 * Cover;
+        var aloft = 0.03 + 0.14 * Humidity + 0.53 * Cover;
         var humidity = altitude < ceiling ? stirred : double.Lerp(stirred, Math.Min(beside, stirred), AirPhysics.SmoothStep(ceiling, ceiling + 600, altitude));
 
         humidity = double.Lerp(humidity, aloft, AirPhysics.SmoothStep(top, top + Drying, altitude));

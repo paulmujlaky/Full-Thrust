@@ -23,11 +23,11 @@ public static class ShockLines {
     public const int Capacity = AeroSystem.MaxShocks * 2;
 
     // Radians the density step of a shock turns grazing light by near the ground, and how thick the step seems, in metres.
-    private const float Bend = 1.3e-3f;
+    private const float Bend = 6e-3f;
     private const float Thickness = 0.10f;
 
     // Pixels at 1080p that no lens takes it past.
-    private const float MostBend = 2.4f;
+    private const float MostBend = 3.2f;
     private const float MostWidth = 5.0f;
 
     private const float NearPlane = -0.5f;

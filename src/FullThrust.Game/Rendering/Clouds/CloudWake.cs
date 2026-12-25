@@ -22,7 +22,8 @@ public sealed class CloudWake {
     // Craft whose trails may reach right up to them at once.
     private const int Heads = 4;
 
-    // Seconds the exhaust takes to cool and freeze.
+    // Seconds after which the first of the exhaust freezes, and all of it.
+    private const double Cooling = 0.3;
     private const double Freezing = 1.1;
 
     // Metres a second the air slides over itself from one sheet to the next, and the height of a sheet over a radian.
@@ -58,9 +59,12 @@ public sealed class CloudWake {
 
         if (gap < Spacing) {
 
-            if (_nodes[last].Ice > 0 && _heads.Count < Heads) {
+            var behind = airSpeed * Cooling;
 
-                _heads.Add(node);
+            // Its trail reaches up to where the exhaust begins to freeze, clear of the flame.
+            if (_nodes[last].Ice > 0 && gap > behind && _heads.Count < Heads) {
+
+                _heads.Add(node with { Position = double3.Lerp(position, _nodes[last].Position, behind / gap), Time = time - Cooling, Path = node.Path - behind });
 
             }
 
@@ -137,7 +141,7 @@ public sealed class CloudWake {
 
             // Its ice thins as it spreads, and the dry air it takes in eats the rest.
             var left = node.Ice > 0 ? Math.Clamp(1 - age / (Lifetime * node.Ice), 0, 1) : 0;
-            var depth = (3 + 11 * Math.Exp(-age / 70)) * Math.Sqrt(left) * AirPhysics.SmoothStep(0.2, 1, age / Freezing);
+            var depth = (3 + 11 * Math.Exp(-age / 70)) * Math.Sqrt(left) * AirPhysics.SmoothStep(Cooling, Freezing, age);
 
             wake[count] = new float4(toLocal(node.Position), (float)Math.Max(radius, 1) * (joined ? 1 : -1));
             trail[count] = new float4((float)width, (float)(depth / (2 * width)), (float)node.Path, 0);

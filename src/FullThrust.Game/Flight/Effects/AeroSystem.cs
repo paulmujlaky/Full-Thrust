@@ -52,8 +52,12 @@ public sealed class AeroSystem {
     public const int MaxVolumes = 48;
     public const int MaxShocks = 12;
 
-    // Source of its cones in GasMotions.
+    // First source of its cones in GasMotions, and the most one vessel takes of them.
     private const int MotionSource = 200;
+    private const int MostFollowed = 3;
+
+    // Optical depth below which a cloud is too faint to follow.
+    private const double FollowedDepth = 0.2;
 
     private const double SeaLevelDensity = 1.225;
     private const double ThinnestAir = 0.015;
@@ -84,6 +88,11 @@ public sealed class AeroSystem {
 
     private readonly GpuVapor[] _volumes = new GpuVapor[MaxVolumes];
     private readonly List<AirflowStation> _stations = [];
+
+    // Metres down the hull with cloud worth following, and how far it stands out from the axis.
+    private readonly record struct Stretch(AirflowSite Site, double From, double To, double Reach);
+
+    private readonly List<Stretch> _stretches = [];
 
     public AeroSystem(FlightSimulation simulation, FloatingOrigin origin, GasMotions motions) {
 
@@ -119,15 +128,11 @@ public sealed class AeroSystem {
             Airflow.Stations(vessel, _stations);
 
             var flow = Airflow.Of(vessel);
-            var first = VolumeCount;
+            var axis = new double3(0, flow.NoseFirst ? -1 : 1, 0);
 
-            Condense(vessel, flow, time);
-
-            if (VolumeCount > first) {
-
-                Follow(vessel, flow);
-
-            }
+            _stretches.Clear();
+            Condense(vessel, flow, axis, time);
+            Follow(vessel, axis);
 
             if (environment.Mach > 1.01) {
 
@@ -157,12 +162,12 @@ public sealed class AeroSystem {
 
     }
 
-    private void Condense(Vessel vessel, in Airflow flow, double time) {
+    // axis runs down the hull the way the air goes, in the vessel's own frame.
+    private void Condense(Vessel vessel, in Airflow flow, double3 axis, double time) {
 
         var environment = vessel.Environment;
         var mach = environment.Mach;
         var celsius = Air.TemperatureAt(environment.Altitude, environment.Air.Temperature - 273.15);
-        var axis = new double3(0, flow.NoseFirst ? -1 : 1, 0);
         var vacuum = Airflow.Vacuum(mach);
         var up = double3.Normalize(-environment.Gravity);
 
@@ -206,6 +211,16 @@ public sealed class AeroSystem {
                 _ => Shell(station, axis, excess, mach),
 
             };
+
+            if (extinction * station.Radius * Math.Clamp(excess - 1, 0, 1) > FollowedDepth) {
+
+                var place = double3.Dot(station.Position, axis);
+                var aside = (station.Position - axis * place).Length();
+
+                // It thins out well before its end.
+                _stretches.Add(new Stretch(station.Site, place - 0.5 * station.Radius, place + 0.7 * volume.AxisLength.W, aside + 0.8 * volume.RightReach.W));
+
+            }
 
             var lean = Math.Clamp(Math.Sin(flow.AngleOfAttack) * 2.2, 0, 0.7);
 
@@ -285,17 +300,29 @@ public sealed class AeroSystem {
 
     }
 
-    // One cone holds all of a vessel's cloud, for it all moves with the hull.
-    private void Follow(Vessel vessel, in Airflow flow) {
+    // Cones held close round what clouds over, for weather seen through one would be taken to move with the hull.
+    private void Follow(Vessel vessel, double3 axis) {
 
-        var stages = vessel.Vehicle.Stages;
-        var bottom = stages[vessel.LowestStage].Base;
-        var top = stages[vessel.HighestStage].Top;
-        var lead = new double3(0, flow.NoseFirst ? top : bottom, 0);
-        var axis = vessel.Rotation * new double3(0, flow.NoseFirst ? -1 : 1, 0);
-        var radius = stages[vessel.LowestStage].Radius;
+        _stretches.Sort((a, b) => a.From.CompareTo(b.From));
 
-        _motions.Track(vessel.Id, MotionSource, _origin.ToLocal(vessel.Position + vessel.Rotation * lead), SpaceMath.ToFloat(axis), (float)radius * 3.5f, 0.05f, (float)(top - bottom) + 30);
+        var followed = 0;
+
+        for (var i = 0; i < _stretches.Count && followed < MostFollowed; followed++) {
+
+            var stretch = _stretches[i++];
+
+            while (i < _stretches.Count && _stretches[i].From < stretch.To) {
+
+                stretch = stretch with { To = Math.Max(stretch.To, _stretches[i].To), Reach = Math.Max(stretch.Reach, _stretches[i].Reach) };
+                i++;
+
+            }
+
+            var start = vessel.Position + vessel.Rotation * (axis * stretch.From);
+
+            _motions.Track(vessel.Id, MotionSource + (int)stretch.Site, _origin.ToLocal(start), SpaceMath.ToFloat(vessel.Rotation * axis), (float)stretch.Reach, 0, (float)(stretch.To - stretch.From));
+
+        }
 
     }
 
