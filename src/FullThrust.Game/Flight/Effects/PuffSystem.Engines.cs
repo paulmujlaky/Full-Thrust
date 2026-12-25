@@ -148,14 +148,14 @@ public sealed partial class PuffSystem {
 
             AddFrom(vessel, engine, Range(0.5, 4), 0.9, new Puff {
 
-                Radius = (float)(data.ExitDiameter * Range(0.14, 0.34)),
-                Growth = (float)Range(0.2, 0.9),
+                Radius = (float)(data.ExitDiameter * Range(0.22, 0.50)),
+                Growth = (float)Range(0.3, 1.1),
                 Drag = 0.9f,
-                Weight = -0.55f,
-                Life = (float)Range(0.5, 1.1),
-                Opacity = 0.35f,
+                Weight = -0.40f,
+                Life = (float)Range(0.6, 1.3),
+                Opacity = 0.55f,
                 Albedo = Soot,
-                Heat = (float)(Range(0.12, 0.45) * (0.4 + 0.6 * left)),
+                Heat = (float)(Range(0.35, 1.1) * (0.4 + 0.6 * left)),
 
             });
 
@@ -170,7 +170,7 @@ public sealed partial class PuffSystem {
                 Drag = 0.8f,
                 Weight = -0.10f,
                 Life = (float)Range(2, 4),
-                Opacity = (float)Range(0.08, 0.17),
+                Opacity = (float)Range(0.12, 0.24),
                 Albedo = Fumes,
 
             });

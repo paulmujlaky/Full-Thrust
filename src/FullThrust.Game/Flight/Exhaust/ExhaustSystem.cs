@@ -1256,7 +1256,8 @@ public sealed partial class ExhaustSystem {
                     ref engBounds,
                     ref engHasExtinction,
                     eng.Cycle.Shutdown,
-                    eng.Cycle.Cut);
+                    eng.Cycle.Cut,
+                    flash: 0.75f + 0.5f * (eng.EngineIndex * 0.618034f % 1.0f));
 
                 var layerCount = _layerCount - firstLayer;
 
@@ -1437,7 +1438,8 @@ public sealed partial class ExhaustSystem {
         ref bool hasExtinction,
         float shutdownProgress = 1.0f,
         float cut = 0.0f,
-        float coreShare = 1.0f) {
+        float coreShare = 1.0f,
+        float flash = 1.0f) {
 
         var layers = effect.Layers;
 
@@ -1492,7 +1494,7 @@ public sealed partial class ExhaustSystem {
             }
 
             // A flash is as big as its bell makes it, however little pushes behind it.
-            var reach = layer.Kind == ExhaustLayerKind.Transient ? baseRadius * TransientReach : baseLength;
+            var reach = layer.Kind == ExhaustLayerKind.Transient ? baseRadius * TransientReach * flash : baseLength;
             var length = reach * layer.LengthScale * layer.ThrottleLength.Evaluate(throttle) * layer.AtmosphereLength.Evaluate(thinning) * layer.MachStretch.Evaluate(mach);
             var radius = baseRadius * layer.RadiusScale;
             var spread = baseSpread * layer.SpreadScale * layer.AtmosphereSpread.Evaluate(thinning);

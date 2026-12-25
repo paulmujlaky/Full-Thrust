@@ -334,7 +334,7 @@ void SampleJetLayers(
         // Physical finite-angle exit expansion (Prandtl-Meyer turning angle):
         // Sea-level jet stays smooth and monotonic (no peanut waist pinch on merged clusters);
         // as ambient pressure falls, EVERY layer widens directly from its own spread along a smooth curved bell.
-        float seaLevelWidth = exitR * (1.0 + 0.36 * (1.0 - exp(-t * 2.0))) * (1.0 - 0.32 * smoothstep(0.52, 1.0, t));
+        float seaLevelWidth = exitR * (1.0 + 0.52 * (1.0 - exp(-t * 2.0))) * (1.0 - 0.12 * smoothstep(0.60, 1.0, t));
 
         if (scope == PlumeScopeEngine) {
 
@@ -383,7 +383,8 @@ void SampleJetLayers(
 
             } else {
 
-                vec3 turb = FlowTurbulence(localPos, noiseScale, scrollSpeed, time, seed + float(i) * 7.3, filterSize);
+                // Eddies roll up into larger ones on the way down.
+                vec3 turb = FlowTurbulence(localPos, noiseScale * (1.0 + 1.3 * t), scrollSpeed, time, seed + float(i) * 7.3, filterSize);
 
                 eddy = turb.x;
                 wisp = turb.y;
@@ -398,7 +399,7 @@ void SampleJetLayers(
         float edgeOnset = smoothstep(0.05, 0.26, t);
 
         // The tail breaks up into tongues of unequal length instead of ending on a plane.
-        float tongue = clamp(t + (0.5 - eddy) * 0.30 * edgeOnset, 0.0, 1.0);
+        float tongue = clamp(t + (0.5 - eddy) * mix(0.30, 0.85, t) * edgeOnset, 0.0, 1.0);
         float axial = pow(1.0 - tongue, axialFalloff) * (1.0 - t * t) * lipFade;
         float dilution = (exitR * exitR) / max(radius * radius, 1e-4);
 
@@ -566,7 +567,7 @@ void SampleJetLayers(
                 float cellFade = exp(-cell / max(diamondCount * 0.45, 1.0));
                 float along = (phase - 0.28) / 0.34;
                 float halfWidth = mix(0.05, 0.60, clamp(along, 0.0, 1.0));
-                float head = smoothstep(0.0, 0.25, along) * (1.0 - smoothstep(1.0, 1.16, along)) * (1.0 - smoothstep(0.70, 1.10, rn / halfWidth));
+                float head = smoothstep(0.0, 0.55, along) * (1.0 - smoothstep(0.92, 1.24, along)) * (1.0 - smoothstep(0.35, 1.35, rn / halfWidth));
                 float trail = step(1.0, along) * exp(-(along - 1.0) * 2.2) * exp(-pow(rn / 0.48, 2.0));
                 float diamond = max(head, trail * 0.45) * cellFade * mismatch * (1.0 - thinning * 0.85);
 
@@ -1215,6 +1216,11 @@ void main() {
 
                     }
 
+                    // Big eddies push the tail from side to side.
+                    float reach = v.originRadius.w * 4.6;
+                    vec2 sway = sin(vec2(x / reach - time * 7.0, x / reach * 1.27 - time * 6.1 + 2.0) + v.flow.z) + 0.6 * sin(vec2(x / reach * 2.7 - time * 15.0, x / reach * 2.3 - time * 13.0) + v.flow.z * 1.7);
+
+                    sampleLocalPos.xy += sway * v.originRadius.w * 0.16 * smoothstep(0.25, 1.0, x / v.axisLength.w) * (1.0 - v.flow.y);
                     sampleR = RoundedRadius(v, sampleLocalPos.xy, x);
                     left = GapsLeft(v, sampleLocalPos.xy, x);
 
