@@ -1,7 +1,7 @@
 {
   "id": "falcon-heavy-transfer",
-  "name": "Geostationary transfer",
-  "description": "Side boosters land together, the core on a drone ship, and the satellite goes most of the way to its slot.",
+  "name": "Geostationary transfer orbit",
+  "description": "The side boosters land on land and the center core on a drone ship.",
   "site": "lc-39a-falcon",
   "climb": { "maxLoad": 4 },
   "endings": [ { "stage": "side", "do": "pad" }, { "stage": "booster", "do": "ship" }, { "stage": "upper", "do": "stay" } ],

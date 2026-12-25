@@ -1,7 +1,7 @@
 {
   "id": "starship-splashdown",
-  "name": "Test flight to the sea",
-  "description": "Both stages practise their landings over open water.",
+  "name": "Orbit and landing at sea",
+  "description": "Both stages land in the ocean.",
   "site": "lc-39a",
   "endings": [ { "stage": "booster", "do": "sea" }, { "stage": "ship", "do": "sea" } ],
   "steps": [ { "do": "reach", "perigee": 212000, "apogee": 212000 }, { "do": "return" } ]

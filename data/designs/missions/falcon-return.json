@@ -1,7 +1,7 @@
 {
   "id": "falcon-return",
-  "name": "Cargo run, booster back home",
-  "description": "A light load, so the booster flies back to land beside the launch site.",
+  "name": "Cargo to space station orbit",
+  "description": "The first stage returns to a landing pad near the launch site.",
   "site": "slc-40",
   "climb": { "maxLoad": 4 },
   "inclination": 51.6,

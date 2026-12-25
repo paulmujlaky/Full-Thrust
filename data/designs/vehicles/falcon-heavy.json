@@ -9,7 +9,7 @@
     "https://www.spacex.com/media/falcon-users-guide-2021-09.pdf"
   ],
   "stages": [
-    { "id": "booster", "name": "Centre core", "kit": "falcon-booster", "diameter": 3.66, "propellant": 410900, "engines": [ { "engine": "merlin-1d", "count": 9 } ], "options": [ "legs", "fins" ] },
+    { "id": "booster", "name": "Center core", "kit": "falcon-booster", "diameter": 3.66, "propellant": 410900, "engines": [ { "engine": "merlin-1d", "count": 9 } ], "options": [ "legs", "fins" ] },
     { "id": "upper", "name": "Second stage", "kit": "falcon-upper", "diameter": 3.66, "propellant": 107500, "engines": [ { "engine": "merlin-vac", "count": 1 } ] }
   ],
   "side": {

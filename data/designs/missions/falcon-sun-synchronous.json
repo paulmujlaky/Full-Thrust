@@ -1,7 +1,7 @@
 {
   "id": "falcon-sun-synchronous",
-  "name": "Sun-synchronous satellite",
-  "description": "Out of California into an orbit that sees every place at the same hour, the booster on a drone ship.",
+  "name": "Satellite to sun-synchronous orbit",
+  "description": "A sun-synchronous orbit from California. The first stage lands on a drone ship.",
   "site": "slc-4e",
   "climb": { "maxLoad": 4 },
   "inclination": 97.6,

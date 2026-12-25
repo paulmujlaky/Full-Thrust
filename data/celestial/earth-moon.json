@@ -70,7 +70,7 @@
             "channels": [
               { "name": "water-trench", "label": "Trench water", "seconds": 5 },
               { "name": "water-deck", "label": "Deck water", "seconds": 6 },
-              { "name": "ship-arm", "label": "Ship arm away", "seconds": 12 },
+              { "name": "ship-arm", "label": "Ship arm retracted", "seconds": 12 },
               { "name": "clamps", "seconds": 1.25 },
               { "name": "booster-qd", "seconds": 2.1 },
               { "name": "arms-close", "label": "Chopsticks closed", "seconds": 9 },
@@ -139,7 +139,7 @@
             "channels": [
               { "name": "water", "label": "Deluge", "seconds": 5 },
               { "name": "arms", "label": "Clamp arms open", "seconds": 8 },
-              { "name": "strongback", "label": "Strongback back", "seconds": 9 },
+              { "name": "strongback", "label": "Strongback retracted", "seconds": 9 },
               { "name": "clamps", "seconds": 0.6 }
             ],
             "trench": {
@@ -181,7 +181,7 @@
             "channels": [
               { "name": "water", "label": "Deluge", "seconds": 5 },
               { "name": "arms", "label": "Clamp arms open", "seconds": 8 },
-              { "name": "strongback", "label": "Strongback back", "seconds": 9 },
+              { "name": "strongback", "label": "Strongback retracted", "seconds": 9 },
               { "name": "clamps", "seconds": 0.6 }
             ],
             "trench": {

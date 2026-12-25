@@ -99,11 +99,11 @@ public class MissionChoiceTests {
 
         var lines = MissionOutline.Read(TestData.Catalog.Vehicle("falcon-9")!, mission, TestData.Library);
 
-        Assert.Equal(["Lift off", "Climb", "First stage", "Reach orbit", "Coast", "Release payload", "Coast", "Second stage", "Load > 3.5 g"], lines.Select(l => l.Title));
+        Assert.Equal(["Launch from", "Ascent", "First stage", "Reach orbit", "Coast", "Release payload", "Coast", "Second stage", "Acceleration > 3.5 g"], lines.Select(l => l.Title));
         Assert.Equal("Drone ship", lines[2].Detail);
         Assert.Equal("250 km", lines[3].Detail);
         Assert.Equal("Burn up", lines[^2].Detail);
-        Assert.Equal("Throttle 60%", lines[^1].Detail);
+        Assert.Equal("Set throttle to 60%", lines[^1].Detail);
 
     }
 

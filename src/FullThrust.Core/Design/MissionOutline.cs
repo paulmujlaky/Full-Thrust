@@ -22,8 +22,8 @@ public static class MissionOutline {
 
         var lines = new List<OutlineLine> {
 
-            new(MissionPart.Site, "Lift off", library.Site(mission.Site).Name),
-            new(MissionPart.Climb, "Climb", mission.Climb.Style == "normal" ? "" : MissionChoices.Styles.First(s => s.Id == mission.Climb.Style).Name),
+            new(MissionPart.Site, "Launch from", library.Site(mission.Site).Name),
+            new(MissionPart.Climb, "Ascent", mission.Climb.Style == "normal" ? "" : MissionChoices.Styles.First(s => s.Id == mission.Climb.Style).Name),
 
         };
 

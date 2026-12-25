@@ -1,7 +1,7 @@
 {
   "id": "falcon-expendable-transfer",
-  "name": "Transfer orbit, nothing kept",
-  "description": "Every drop of propellant goes into the climb.",
+  "name": "Expendable transfer orbit",
+  "description": "The satellite goes to a geostationary transfer orbit. No stage is recovered.",
   "site": "slc-40",
   "climb": { "maxLoad": 4 },
   "endings": [ { "stage": "booster", "do": "expend" }, { "stage": "upper", "do": "stay" } ],

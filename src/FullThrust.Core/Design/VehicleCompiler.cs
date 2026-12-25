@@ -89,7 +89,7 @@ public static class VehicleCompiler {
 
                 if (kit.Capped) {
 
-                    problems.Add($"{stage.Name} ends in a nose; nothing can stand on it.");
+                    problems.Add($"{stage.Name} has a nose, so no stage can go on top of it.");
 
                 }
 
@@ -143,7 +143,7 @@ public static class VehicleCompiler {
 
             if (cycle.MaxThrust > 0 && engines[own.Id].ThrustVacuum > cycle.MaxThrust) {
 
-                problems.Add($"{own.Name} is too big for its pumps: {cycle.Name.ToLowerInvariant()} engines stop at {cycle.MaxThrust / 1000:F0} kN.");
+                problems.Add($"{own.Name} has too much thrust: the limit for {cycle.Name.ToLowerInvariant()} is {cycle.MaxThrust / 1000:F0} kN.");
 
             }
 
@@ -206,7 +206,7 @@ public static class VehicleCompiler {
 
         if (radius * 2 * Math.Sin(Math.PI / Math.Max(sides.Count, 2)) < stage.Diameter * 1.02) {
 
-            problems.Add($"{sides.Count} side boosters do not fit round the first stage.");
+            problems.Add($"{sides.Count} side boosters do not fit around the first stage.");
 
         }
 
@@ -280,7 +280,7 @@ public static class VehicleCompiler {
 
         if (wide < top.Diameter) {
 
-            problems.Add("The fairing is narrower than the stage it stands on.");
+            problems.Add("The fairing is narrower than the stage below it.");
 
         }
 

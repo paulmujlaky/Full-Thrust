@@ -171,7 +171,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (!_site.Fits.Contains(Kit(first).Id)) {
 
-            problems.Add($"{first.Name} does not fit the mount at {_site.Name}.");
+            problems.Add($"{first.Name} does not fit the launch mount at {_site.Name}.");
 
         }
 
@@ -237,7 +237,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         if (Hop) {
 
             phase.Next = Recover(stage, Kit(stage));
-            phase.Steps.Add(new SequenceStepData { Name = "Engines off", When = new ConditionData { Of = "apogee", Value = mission.Steps[0].Apogee, Above = true }, Actions = [new SequenceActionData { Do = "shutdown", Stage = stage.Id }] });
+            phase.Steps.Add(new SequenceStepData { Name = "Shut down engines", When = new ConditionData { Of = "apogee", Value = mission.Steps[0].Apogee, Above = true }, Actions = [new SequenceActionData { Do = "shutdown", Stage = stage.Id }] });
 
             return;
 
@@ -246,7 +246,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         if (above is null) {
 
             // One stage goes all the way: out of the air it steers for the orbit.
-            phase.Steps.Add(new SequenceStepData { Name = "Upper air", When = new ConditionData { Of = "altitude", Value = phase.Get("turnEnd", 65_000), Above = true } });
+            phase.Steps.Add(new SequenceStepData { Name = "Steer for orbit", When = new ConditionData { Of = "altitude", Value = phase.Get("turnEnd", 65_000), Above = true } });
 
             return;
 
@@ -280,7 +280,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         }
 
-        phase.Steps.Add(new SequenceStepData { Name = "Separate", Actions = actions, When = first ? null : new ConditionData { Of = "propellant", Stage = stage.Id, Value = reserve } });
+        phase.Steps.Add(new SequenceStepData { Name = "Separate stage", Actions = actions, When = first ? null : new ConditionData { Of = "propellant", Stage = stage.Id, Value = reserve } });
 
     }
 
@@ -317,11 +317,11 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         }
 
         actions.Add(new SequenceActionData { Do = "throttle", Stage = core.Id, To = 1, Delay = 4 });
-        phase.Steps.Add(new SequenceStepData { Name = "Boosters away", Actions = actions, When = new ConditionData { Of = "propellant", Stage = sides[0].Id, Value = reserve } });
+        phase.Steps.Add(new SequenceStepData { Name = "Separate boosters", Actions = actions, When = new ConditionData { Of = "propellant", Stage = sides[0].Id, Value = reserve } });
 
         data.Rules.Add(new RuleData {
 
-            Name = "Core throttles down",
+            Name = "Throttle down core",
             Stage = core.Id,
             Phase = phase.Id,
             When = new ConditionData { Of = "altitude", Value = CoreEase, Above = true },
@@ -338,7 +338,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (!kit.Endings.Contains(ending.Do)) {
 
-            problems.Add($"{stage.Name} cannot end that way.");
+            problems.Add($"{stage.Name} cannot be recovered that way.");
 
             return null;
 
@@ -346,7 +346,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (ending.Do is Endings.Pad or Endings.Ship && !stage.Parts.Exists(p => p.Foot is not null)) {
 
-            problems.Add($"{stage.Name} needs legs to land.");
+            problems.Add($"{stage.Name} needs landing legs.");
 
         }
 
@@ -363,7 +363,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (ending.Do == Endings.Pad && spot is null) {
 
-            problems.Add($"{stage.Name} has no landing pad left near {_site.Name}.");
+            problems.Add($"{_site.Name} has no free landing pad for {stage.Name}.");
 
         }
 
@@ -410,8 +410,8 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         }
 
         // Fins out for the way down, and legs just before the end of it.
-        Cue(stage, legs.Find(l => l.Program == "descent")!, "Grid fins out", "time", 0, true, "fins");
-        Cue(stage, legs[^1], "Legs out", "arrival", LegsBefore, false, "legs");
+        Cue(stage, legs.Find(l => l.Program == "descent")!, "Deploy grid fins", "time", 0, true, "fins");
+        Cue(stage, legs[^1], "Deploy legs", "arrival", LegsBefore, false, "legs");
 
         return legs[0].Id;
 
@@ -544,7 +544,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
                     low = Math.Min(step.Perigee, step.Apogee);
 
-                    var burn = Phase(stage, "burn", away ? "Disposal burn" : "Orbit change", "transfer");
+                    var burn = Phase(stage, "burn", away ? "Deorbit burn" : "Orbit change", "transfer");
 
                     burn.Engines = burn.Engines.Count > 0 ? burn.Engines : [Count(stage)];
                     Set(burn, "lead", burn.Get("lead", TurnSeconds));
@@ -559,7 +559,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
                     Set(release, "seconds", 20);
                     release.Checkpoint = true;
-                    release.Steps = [new SequenceStepData { Name = "Payload away", Actions = [new SequenceActionData { Do = "jettison", Group = "fairing" }, new SequenceActionData { Do = "jettison", Group = "payload", Delay = 1 }] }];
+                    release.Steps = [new SequenceStepData { Name = "Release payload", Actions = [new SequenceActionData { Do = "jettison", Group = "fairing" }, new SequenceActionData { Do = "jettison", Group = "payload", Delay = 1 }] }];
                     Follow(release);
                     break;
 
@@ -576,7 +576,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (mission.Steps.FirstOrDefault()?.Do != "reach") {
 
-            problems.Add("The flight has no orbit to reach.");
+            problems.Add("The mission has no orbit.");
 
         }
 
@@ -589,7 +589,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         if (!kit.Endings.Contains(Endings.Tower)) {
 
-            problems.Add($"{stage.Name} cannot come back from orbit.");
+            problems.Add($"{stage.Name} cannot return from orbit.");
 
             return;
 
@@ -626,7 +626,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
             data.Rules.Add(new RuleData {
 
-                Name = "Fairing away",
+                Name = "Open fairing",
                 Stage = Top.Id,
                 When = new ConditionData { Of = "altitude", Value = mission.Climb.FairingAltitude, Above = true },
                 Then = [new SequenceActionData { Do = "jettison", Group = "fairing" }],
@@ -671,15 +671,15 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
     // What a rule does, in a word or two for the flight's log.
     private static string Say(RuleDesign rule) => rule.Then switch {
 
-        "throttle" => string.Create(CultureInfo.InvariantCulture, $"Throttle to {rule.Amount:F0}%"),
-        "engines" => string.Create(CultureInfo.InvariantCulture, $"Down to {rule.Amount:F0} engines"),
-        "fairing" => "Fairing away",
-        "payload" => "Payload away",
-        "legs" => "Legs out",
-        "fins" => "Grid fins out",
-        "separate" => "Separate",
-        "next" => "On to the next leg",
-        _ => "Controls are yours",
+        "throttle" => string.Create(CultureInfo.InvariantCulture, $"Set throttle to {rule.Amount:F0}%"),
+        "engines" => string.Create(CultureInfo.InvariantCulture, $"Set engines to {rule.Amount:F0}"),
+        "fairing" => "Open fairing",
+        "payload" => "Release payload",
+        "legs" => "Deploy legs",
+        "fins" => "Deploy grid fins",
+        "separate" => "Separate stage",
+        "next" => "Go to next step",
+        _ => "Turn autopilot off",
 
     };
 

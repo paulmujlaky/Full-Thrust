@@ -6,7 +6,7 @@ A spaceflight simulation game in the spirit of Kerbal Space Program, developed o
 ## Features
 - Realistic orbital mechanics, aerodynamics and physics simulation
 - Vehicles designed stage by stage, down to an engine's throat, nozzle, mixture and pumps
-- Missions put together from plain choices: where to land, which orbit, when to let go of the payload, and rules for the autopilot
+- Missions put together from plain choices: where to land, which orbit, when to release the payload, and rules for the autopilot
 - Starship, Falcon 9 and Falcon Heavy to start from
 - High-fidelity graphics and effects
 
@@ -39,8 +39,8 @@ The vehicles, launch pads and ships come from Kerbal Space Program mods that may
 The game does not start without them.
 
 The game opens on the hangar. Pick a vehicle and a mission with the arrow keys or the mouse and press Enter to launch, or V and M to change them.
-Changing one of the game's own designs makes a copy, which is saved as you go. Every mission is flown through beside the game first, to find what
+Changing one of the game's own designs makes a copy, which is saved as you go. Every mission is simulated in the background first, to find what
 it needs and to tell whether it works out.
 
-On the pad, press SPACE to launch. F hands over to the assist, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera.
+On the pad, press SPACE to launch. F turns the autopilot on or off, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera.
 The rest of the keys are under Esc, Settings, Keys.

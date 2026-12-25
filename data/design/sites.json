@@ -5,8 +5,8 @@
       "id": "lc-39a", "name": "Starship pad", "site": "Launch Complex 39A", "fits": [ "super-heavy" ], "tower": true, "pads": [ "Landing Zone 1", "Landing Zone 2" ],
       "countdown": [
         // The trench floods first while the ship's arm swings clear, the deck comes to full just before ignition, and both stop once the vehicle is away.
-        { "name": "Water deluge", "actions": [ { "do": "pad", "group": "water-trench" }, { "do": "pad", "group": "water-deck", "delay": 9.5 }, { "do": "pad", "group": "ship-arm" } ] },
-        { "name": "Engine start", "after": 17, "actions": [ { "do": "ignite" } ] },
+        { "name": "Start water deluge", "actions": [ { "do": "pad", "group": "water-trench" }, { "do": "pad", "group": "water-deck", "delay": 9.5 }, { "do": "pad", "group": "ship-arm" } ] },
+        { "name": "Start engines", "after": 17, "actions": [ { "do": "ignite" } ] },
         {
           "name": "Liftoff", "after": 3,
           "actions": [
@@ -23,24 +23,24 @@
       "id": "slc-40", "name": "SLC-40", "site": "Space Launch Complex 40", "yawDeg": 180, "fits": [ "falcon-booster" ], "pads": [ "Landing Zone 1", "Landing Zone 2" ],
       // The strongback leans back a little before the start and falls away as the vehicle leaves (REP); engines start three seconds before release (REP).
       "countdown": [
-        { "name": "Strongback back", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
-        { "name": "Engine start", "after": 14, "actions": [ { "do": "ignite" } ] },
+        { "name": "Retract strongback", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
+        { "name": "Start engines", "after": 14, "actions": [ { "do": "ignite" } ] },
         { "name": "Liftoff", "after": 2.8, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "strongback" }, { "do": "pad", "group": "water", "to": 0, "delay": 18 } ] }
       ]
     },
     {
       "id": "lc-39a-falcon", "name": "Falcon Heavy pad", "site": "Launch Complex 39A South", "yawDeg": 180, "fits": [ "falcon-booster" ], "pads": [ "Landing Zone 1", "Landing Zone 2" ],
       "countdown": [
-        { "name": "Strongback back", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
-        { "name": "Engine start", "after": 14, "actions": [ { "do": "ignite" } ] },
+        { "name": "Retract strongback", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
+        { "name": "Start engines", "after": 14, "actions": [ { "do": "ignite" } ] },
         { "name": "Liftoff", "after": 3.2, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "strongback" }, { "do": "pad", "group": "water", "to": 0, "delay": 20 } ] }
       ]
     },
     {
       "id": "slc-4e", "name": "Vandenberg", "site": "Space Launch Complex 4E", "yawDeg": 180, "fits": [ "falcon-booster" ], "pads": [ "Landing Zone 4" ],
       "countdown": [
-        { "name": "Strongback back", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
-        { "name": "Engine start", "after": 14, "actions": [ { "do": "ignite" } ] },
+        { "name": "Retract strongback", "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "strongback", "to": 0.08, "delay": 3 }, { "do": "pad", "group": "water", "delay": 9 } ] },
+        { "name": "Start engines", "after": 14, "actions": [ { "do": "ignite" } ] },
         { "name": "Liftoff", "after": 2.8, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "strongback" }, { "do": "pad", "group": "water", "to": 0, "delay": 18 } ] }
       ]
     }

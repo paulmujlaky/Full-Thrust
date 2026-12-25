@@ -123,7 +123,7 @@ public sealed class StageBuilder {
 
         if (burning.Exists(k => k.After.Fuel != burning[0].After.Fuel)) {
 
-            _problems.Add($"{_design.Name} mixes engines that burn different fuels.");
+            _problems.Add($"{_design.Name} has engines that use different fuels.");
 
         }
 

@@ -11,22 +11,22 @@ public static class MissionChoices {
 
     public static IReadOnlyList<OrbitChoice> Orbits { get; } = [
 
-        new("Low orbit", 250_000, 250_000, null),
-        new("Station orbit", 210_000, 210_000, 51.6),
+        new("Low Earth orbit", 250_000, 250_000, null),
+        new("Space station orbit", 210_000, 210_000, 51.6),
         new("Polar orbit", 500_000, 500_000, 90),
-        new("Sun-synchronous", 550_000, 550_000, 97.6),
+        new("Sun-synchronous orbit", 550_000, 550_000, 97.6),
         new("Parking orbit", 185_000, 185_000, null),
-        new("Suborbital", 0, 180_000, null),
+        new("Suborbital flight", 0, 180_000, null),
 
     ];
 
     // Where a stage already in orbit can take itself.
     public static IReadOnlyList<OrbitChoice> Changes { get; } = [
 
-        new("Transfer orbit", 185_000, 35_786_000, null),
-        new("Geostationary", 35_786_000, 35_786_000, null),
-        new("Navigation orbit", 20_200_000, 20_200_000, null),
-        new("Higher orbit", 600_000, 600_000, null),
+        new("Geostationary transfer orbit", 185_000, 35_786_000, null),
+        new("Geostationary orbit", 35_786_000, 35_786_000, null),
+        new("Navigation satellite orbit", 20_200_000, 20_200_000, null),
+        new("Higher low Earth orbit", 600_000, 600_000, null),
 
     ];
 
@@ -34,34 +34,34 @@ public static class MissionChoices {
 
         new("altitude", "Altitude", "km", 1000, 0, 300, 1, 60),
         new("speed", "Speed", "m/s", 1, 0, 8000, 50, 1500),
-        new("time", "Time", "s", 1, 0, 1200, 5, 60),
+        new("time", "Flight time", "s", 1, 0, 1200, 5, 60),
         new("propellant", "Propellant", "%", 1, 0, 100, 1, 20),
-        new("pressure", "Air pressure", "kPa", 1000, 0, 60, 1, 30),
-        new("load", "Load", "g", 1, 0, 8, 0.1, 3),
-        new("engines", "Engines lost", "", 1, 0, 9, 1, 1),
+        new("pressure", "Dynamic pressure", "kPa", 1000, 0, 60, 1, 30),
+        new("load", "Acceleration", "g", 1, 0, 8, 0.1, 3),
+        new("engines", "Failed engines", "", 1, 0, 9, 1, 1),
 
     ];
 
     public static IReadOnlyList<RuleChoice> Orders { get; } = [
 
-        new("throttle", "Throttle", "%", 1, 20, 100, 5, 70),
-        new("engines", "Engines", "", 1, 1, 33, 1, 1),
-        new("separate", "Separate"),
+        new("throttle", "Set throttle to", "%", 1, 20, 100, 5, 70),
+        new("engines", "Set engines to", "", 1, 1, 33, 1, 1),
+        new("separate", "Separate stage"),
         new("fairing", "Open fairing"),
         new("payload", "Release payload"),
-        new("legs", "Legs out"),
-        new("fins", "Grid fins out"),
-        new("next", "Next step"),
-        new("manual", "Hand over"),
+        new("legs", "Deploy legs"),
+        new("fins", "Deploy grid fins"),
+        new("next", "Go to next step"),
+        new("manual", "Turn autopilot off"),
 
     ];
 
     // Who has the last word on a landing.
-    public static IReadOnlyList<(string Id, string Name)> Deciders { get; } = [("ask", "Ask me"), ("checks", "If checks pass"), ("always", "Always land")];
+    public static IReadOnlyList<(string Id, string Name)> Deciders { get; } = [("ask", "Ask me"), ("checks", "Land if checks pass"), ("always", "Always land")];
 
     public static IReadOnlyList<(string Id, string Name)> Styles { get; } = [("steep", "Steep"), ("normal", "Normal"), ("shallow", "Shallow")];
 
-    public static IReadOnlyList<(string Id, string Name)> Places { get; } = [("now", "Right away"), ("perigee", "Lowest point"), ("apogee", "Highest point"), ("equator", "Equator")];
+    public static IReadOnlyList<(string Id, string Name)> Places { get; } = [("now", "Immediately"), ("perigee", "At lowest point"), ("apogee", "At highest point"), ("equator", "At equator")];
 
     public static string Name(string ending, bool last) => ending switch {
 
@@ -70,7 +70,7 @@ public static class MissionChoices {
         Endings.Pad => "Landing pad",
         Endings.Tower => "Tower catch",
         Endings.Stay when last => "Stay in orbit",
-        _ => last ? "Burn up" : "Expend",
+        _ => last ? "Burn up" : "Expendable",
 
     };
 

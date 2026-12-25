@@ -529,19 +529,19 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         if (flown.Orbit is null && data.Phases.Exists(p => p.Program == "insertion")) {
 
-            problems.Add("It does not reach orbit.");
+            problems.Add("The vehicle does not reach orbit.");
 
         }
 
         foreach (var stage in flown.Aground) {
 
-            problems.Add($"{data.Stages.Find(s => s.Id == stage)!.Name} comes down on dry land.");
+            problems.Add($"{data.Stages.Find(s => s.Id == stage)!.Name} falls on land.");
 
         }
 
         if (mission.Steps.Exists(s => s.Do == "release") && flown.Deliveries.Count == 0) {
 
-            problems.Add("The payload never gets to its orbit.");
+            problems.Add("The payload does not reach its orbit.");
 
         }
 

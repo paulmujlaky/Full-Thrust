@@ -1,7 +1,7 @@
 {
   "id": "falcon-drone-ship",
-  "name": "Satellite to low orbit",
-  "description": "The booster lands on a drone ship out at sea.",
+  "name": "Satellite to low Earth orbit",
+  "description": "The first stage lands on a drone ship.",
   "site": "slc-40",
   "climb": { "maxLoad": 4 },
   "inclination": 43,
