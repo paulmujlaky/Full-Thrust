@@ -676,6 +676,12 @@ public sealed partial class PuffSystem {
 
             }
 
+            if (IsSpark(puff)) {
+
+                gpu.Drift = Streak(puff);
+
+            }
+
             if (IsBehind(columns, eye, local, distance)) {
 
                 _behindKeys[BehindCount] = -distance;

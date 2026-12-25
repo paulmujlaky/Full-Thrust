@@ -87,7 +87,8 @@ float PlasmaCone(vec3 p, PlasmaHull h, out vec3 normal, out float girth) {
 
 }
 
-float PlasmaBox(vec3 p, PlasmaHull h, out vec3 normal, out float girth) {
+// `cover` falls off towards the rim, where a tapered flap no longer fills its box.
+float PlasmaBox(vec3 p, PlasmaHull h, out vec3 normal, out float girth, out float cover) {
 
     vec3 rel = p - h.aft.xyz;
     mat3 axes = mat3(h.fore.xyz, h.extra.xyz, cross(h.fore.xyz, h.extra.xyz));
@@ -102,6 +103,10 @@ float PlasmaBox(vec3 p, PlasmaHull h, out vec3 normal, out float girth) {
 
     normal = axes * (facing * sign(local));
     girth = min(half3.x, min(half3.y, half3.z)) + 0.35 * min(max(half3.x, half3.z), half3.y);
+
+    vec3 rim = smoothstep(0.45, 1.05, abs(local) / max(half3, vec3(1e-3))) * step(vec3(0.8), half3);
+
+    cover = (1.0 - 0.85 * rim.x) * (1.0 - 0.85 * rim.y) * (1.0 - 0.85 * rim.z);
 
     return away + min(max(q.x, max(q.y, q.z)), 0.0) - h.meta.w;
 

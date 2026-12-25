@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using FullThrust.Core.Flight;
+using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
 using FullThrust.Game.Flight.Entry;
 
@@ -16,7 +17,18 @@ public sealed partial class PuffSystem {
     private const double SparksFrom = 30;
     private const double SparksFull = 160;
 
+    // Seconds of its flight a spark is drawn out over, as a camera's open shutter would.
+    private const double Shutter = 0.018;
+
     private static readonly float3 Cinder = new(0.10f, 0.09f, 0.085f);
+
+    private static bool IsSpark(in Puff puff) => puff.Solid && puff.Heat > 0 && puff.Vessel is not null;
+
+    private static float4 Streak(in Puff puff) {
+
+        return new float4(SpaceMath.ToFloat(double3.NormalizeOrZero(puff.Velocity)), (float)(puff.Velocity.Length() * Shutter * 0.5 / puff.Radius));
+
+    }
 
     private void ShedSparks(double deltaTime) {
 
@@ -71,14 +83,14 @@ public sealed partial class PuffSystem {
                 Vessel = vessel,
                 Position = vessel.Rotation * (place - vessel.Mass.CenterOfMass) + loose * 0.15,
                 Velocity = gas * Range(8, 45) + loose * Range(2, 11),
-                Radius = (float)(scrap ? Range(0.07, 0.15) : Range(0.025, 0.06)),
+                Radius = (float)(scrap ? Range(0.11, 0.20) : Range(0.06, 0.12)),
                 Drag = (float)(scrap ? Range(12, 30) : Range(50, 160)),
                 Weight = 1,
                 Life = (float)Range(0.45, 1.15),
                 Opacity = 1,
                 Seed = (float)_random.NextDouble(),
                 Albedo = Cinder,
-                Heat = (float)(scrap ? Range(0.5, 1.2) : Range(1.2, 3.2)),
+                Heat = (float)(scrap ? Range(0.6, 1.4) : Range(1.0, 2.6)),
                 Solid = true,
 
             });

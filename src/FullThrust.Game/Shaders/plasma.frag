@@ -87,6 +87,7 @@ void main() {
         // Nearest skin, by how thick the layer over it would be.
         float clearance = 1e3;
         float standing = 1.0;
+        float covered = 1.0;
         vec3 normal = -gas;
 
         for (uint bits = near; bits != 0u; bits &= bits - 1u) {
@@ -94,7 +95,8 @@ void main() {
             PlasmaHull h = plasmas.hulls[plasma.runs.x + findLSB(bits)];
             vec3 facing;
             float girth;
-            float d = h.meta.z > 0.5 ? PlasmaBox(p, h, facing, girth) : PlasmaCone(p, h, facing, girth);
+            float cover = 1.0;
+            float d = h.meta.z > 0.5 ? PlasmaBox(p, h, facing, girth, cover) : PlasmaCone(p, h, facing, girth);
 
             // The shock stands closest over the stagnation line and swings away towards the shoulders.
             float turned = 1.0 - clamp(dot(facing, -gas), -0.2, 1.0);
@@ -104,6 +106,7 @@ void main() {
 
                 clearance = d;
                 standing = stand;
+                covered = cover;
                 normal = facing;
 
             }
@@ -179,7 +182,7 @@ void main() {
             float skin = smoothstep(1.0, 0.45, height);
 
             // Brightest just behind the shock, where the air has not yet broken up, and warm down by the skin.
-            glow += (plasma.shock.rgb * smoothstep(0.15, 0.70, height) + plasma.layer.rgb * (1.0 - 0.45 * height)) * (skin * (0.012 + 0.988 * squeeze) * streaked);
+            glow += (plasma.shock.rgb * smoothstep(0.15, 0.70, height) + plasma.layer.rgb * (1.0 - 0.45 * height)) * (skin * (0.012 + 0.988 * squeeze) * streaked * covered);
 
         }
 
