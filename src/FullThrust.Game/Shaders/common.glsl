@@ -18,8 +18,8 @@ layout(set = 0, binding = 0) uniform Frame {
 
     vec4 exposure;
 
-    // The sun's cascades, the planet-scale horizon map, then six cube faces for each point light.
-    mat4 shadowViewProjection[53];
+    // The sun's cascades, the planet-scale horizon map, six cube faces for each point light, then two views for each vessel in glowing air.
+    mat4 shadowViewProjection[61];
     vec4 shadowSplits;
     vec4 shadowTexel;
 
@@ -216,7 +216,10 @@ float CloudClear(vec2 pixel, float distance) {
 
     vec3 seen = CloudSeen(ivec2(pixel / VolumeScale()));
 
-    return mix(1.0, seen.g, smoothstep(seen.b - 200.0, mix(seen.b, seen.r, 0.5) + 300.0, distance));
+    // Along a cloud's ragged edge the front may be that of clear air, far beyond the middle.
+    float front = min(seen.b, seen.r);
+
+    return mix(1.0, seen.g, smoothstep(front - 200.0, mix(front, seen.r, 0.5) + 300.0, distance));
 
 }
 

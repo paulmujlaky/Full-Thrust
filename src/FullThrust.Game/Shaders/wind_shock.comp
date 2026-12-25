@@ -1,0 +1,102 @@
+#version 450
+
+#include "plasma_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Depth and size of the shock and of the skirt; then sums for the mean size of the body and the mean depth where the gas leaves its edges, each followed by its weight.
+layout(set = 1, binding = 1) uniform sampler2DArray fromSeeds;
+layout(set = 1, binding = 2) uniform sampler2DArray fromSums;
+// The same between the two passes; after the second x is the shock, y the skirt, z where the gas leaves and w the size of the body near by.
+layout(set = 1, binding = 3, rgba32f) uniform writeonly image2DArray toSeeds;
+layout(set = 1, binding = 4, rgba32f) uniform writeonly image2DArray toSums;
+
+// Texels of depth over which neighbouring shocks melt into one, and texels the means are taken over; a trace of the body counts from any distance.
+const float Melt = 0.9;
+const float Near = 8.0;
+const float Trace = 1e-5;
+
+// Adds one more paraboloid to a smooth lower envelope: x its lowest depth so far, y the sum of weights, and `carried` what goes with them.
+void Join(inout vec2 envelope, inout float carried, float depth, float value, float melt) {
+
+    float drop = (depth - envelope.x) / melt;
+
+    if (drop < 0.0) {
+
+        float kept = exp(drop);
+
+        envelope = vec2(depth, envelope.y * kept + 1.0);
+        carried = carried * kept + value;
+
+        return;
+
+    }
+
+    float weight = exp(-drop);
+
+    envelope.y += weight;
+    carried += value * weight;
+
+}
+
+// Each texel of the body stands under a paraboloid as blunt as the body is wide there; their lower envelope, found along one side and then the other, is the shock.
+void main() {
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(fromSeeds, 0).xy;
+    int layer = pc.params.x;
+    bool second = pc.params.y == 1;
+    ivec2 way = second ? ivec2(0, 1) : ivec2(1, 0);
+    float metres = 2.0 * plasmas[layer].across.w / float(size.x);
+    float melt = Melt * metres;
+    int place = second ? texel.y : texel.x;
+    int middle = (second ? size.y : size.x) / 2;
+
+    vec2 shock = vec2(NoBody, 0.0);
+    vec2 skirt = vec2(NoBody, 0.0);
+    float shockSize = 0.0;
+    float skirtSize = 0.0;
+    vec4 sums = vec4(0.0);
+
+    for (int i = max(middle - pc.params.z, 0); i < min(middle + pc.params.z, 2 * middle); i++) {
+
+        int offset = i - place;
+        ivec3 from = ivec3(texel + way * offset, layer);
+        vec4 seed = texelFetch(fromSeeds, from, 0);
+
+        if (seed.x > 0.5 * NoBody) {
+
+            continue;
+
+        }
+
+        float away = float(offset) / Near;
+
+        sums += texelFetch(fromSums, from, 0) * (exp(-0.5 * away * away) + Trace * exp(-0.5 * abs(away)));
+
+        float apart = float(offset) * metres;
+        float square = 0.5 * apart * apart;
+
+        Join(shock, shockSize, seed.x + square / seed.y, seed.y, melt);
+        Join(skirt, skirtSize, seed.z + square / seed.w, seed.w, melt);
+
+    }
+
+    if (shock.y <= 0.0) {
+
+        imageStore(toSeeds, ivec3(texel, layer), vec4(NoBody, 1.0, NoBody, 1.0));
+        imageStore(toSums, ivec3(texel, layer), vec4(0.0));
+
+        return;
+
+    }
+
+    // Texels of a flat body crowd under the envelope and would push it out; only more than those may, as in a hollow.
+    vec2 blunt = vec2(shockSize / shock.y, skirtSize / skirt.y);
+    vec2 crowd = 0.5 * log(6.2832 * melt * blunt / (metres * metres) + 1.0);
+    vec2 depth = vec2(shock.x, skirt.x) - melt * max(log(vec2(shock.y, skirt.y)) - crowd, 0.0);
+
+    imageStore(toSeeds, ivec3(texel, layer), second ? vec4(depth, sums.z / sums.w, sums.x / sums.y) : vec4(depth.x, blunt.x, depth.y, blunt.y));
+    imageStore(toSums, ivec3(texel, layer), sums);
+
+}

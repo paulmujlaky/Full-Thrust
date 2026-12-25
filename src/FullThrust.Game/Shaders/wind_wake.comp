@@ -1,0 +1,45 @@
+#version 450
+
+#include "plasma_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 1, binding = 1) uniform sampler2DArray gathered;
+layout(set = 1, binding = 5) uniform sampler3D fromOutline;
+layout(set = 1, binding = 6, r16f) uniform writeonly image3D toOutline;
+
+// Blurs the body's outline, more in each level: the wake forgets the shape that shed it the further it has run.
+void main() {
+
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
+    bool second = pc.params.y == 1;
+    int layer = pc.params.x;
+    int slice = layer * WakeLevels + texel.z;
+    float width = WakeFirst * exp2(float(texel.z));
+    int reach = int(ceil(width * 2.6));
+    vec2 size = vec2(imageSize(toOutline).xy);
+    int last = int(second ? size.y : size.x) - 1;
+    float sum = 0.0;
+    float weights = 0.0;
+
+    for (int i = -reach; i <= reach; i++) {
+
+        ivec2 at = texel.xy + (second ? ivec2(0, i) : ivec2(i, 0));
+        int along = second ? at.y : at.x;
+        float weight = exp(-0.5 * float(i * i) / (width * width));
+
+        weights += weight;
+
+        if (along < 0 || along > last) {
+
+            continue;
+
+        }
+
+        sum += weight * (second ? texelFetch(fromOutline, ivec3(at, slice), 0).r : textureLod(gathered, vec3((vec2(at) + 0.5) / size, layer), 0.0).x);
+
+    }
+
+    imageStore(toOutline, ivec3(texel.xy, slice), vec4(sum / weights));
+
+}
