@@ -44,7 +44,9 @@ public static class ReturnTarget {
 
         if (!state.HasImpact || state.ImpactAge >= interval) {
 
-            var fall = FallPredictor.Run(context.Body, context.Position, context.Velocity, context.Time, EndAltitude(context, state), FallPredictor.EndFirst(context.Vessel));
+            state.Shape = FallPredictor.EndFirst(context.Vessel);
+
+            var fall = FallPredictor.Run(context.Body, context.Position, context.Velocity, context.Time, EndAltitude(context, state), state.Shape);
 
             state.Impact = fall.Point;
             state.ImpactTime = fall.Time;

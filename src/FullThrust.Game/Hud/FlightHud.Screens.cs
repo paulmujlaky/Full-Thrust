@@ -531,7 +531,13 @@ public sealed partial class FlightHud {
         var center = _system.StateAt(body.Index, _time).Position;
         var orbit = _session.Simulation.Orbit(vessel);
 
-        if (vessel.Situation != VesselSituation.Held) {
+        var close = _session.MapClose;
+
+        if (close) {
+
+            DrawPath(center, body.Radius);
+
+        } else if (vessel.Situation != VesselSituation.Held) {
 
             DrawOrbitLine(vessel, orbit, center, body.Radius);
 
@@ -543,7 +549,11 @@ public sealed partial class FlightHud {
 
         }
 
-        if (vessel.Guide.HasImpact && Homing(vessel)) {
+        if (close && vessel.Guide.HasImpact && _session.Path.Lands) {
+
+            Mark(_session.Path.Points[^1], center, body.Radius, 4, UiColor.Accent);
+
+        } else if (!close && vessel.Guide.HasImpact && Homing(vessel)) {
 
             Mark(_system.BodyFixedToWorld(body.Index, vessel.Guide.Impact, _time).Position, center, body.Radius, 4, UiColor.Accent);
 
@@ -551,7 +561,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[40];
 
-        if (_session.NextEvent is { } next && vessel.Phase?.Program is "orbit" or "deorbit") {
+        if (!close && _session.NextEvent is { } next && vessel.Phase?.Program is "orbit" or "deorbit") {
 
             var ahead = _system.Propagator.Propagate(new Core.Simulation.StateVector(vessel.CenterOfMass - center, vessel.Velocity - _system.StateAt(body.Index, _time).Velocity), body.GravitationalParameter, _session.NextEvent!.Value - _time).Position;
 
@@ -601,6 +611,7 @@ public sealed partial class FlightHud {
 
         }
 
+        Prompt(actions.KeyName(GameAction.Camera), close ? "Planet" : "Path");
         Prompt(actions.KeyName(GameAction.Map), "Close");
         PlacePrompts(853);
 
@@ -609,6 +620,42 @@ public sealed partial class FlightHud {
             _ui.Text(Middle, 822, 15, "Auto", UiColor.Accent, UiAlign.Middle);
 
         }
+
+    }
+
+    // Points nearer together on the screen than the eye can tell are passed over.
+    private void DrawPath(double3 center, double radius) {
+
+        const float Apart = 3;
+
+        var path = _session.Path.Points;
+        var count = 0;
+
+        for (var i = 0; i < path.Length; i++) {
+
+            var seen = Seen(path[i], center, radius) && Project(path[i], out _points[count]);
+
+            if (seen && count > 0 && i < path.Length - 1 && (_points[count] - _points[count - 1]).Length() < Apart) {
+
+                continue;
+
+            }
+
+            if (seen && ++count < _points.Length) {
+
+                continue;
+
+            }
+
+            _ui.Polyline(_points.AsSpan(0, count), 1.6, UiColor.White.Fade(0.9));
+
+            // A full run goes on from where it stopped, one that went behind the body starts afresh.
+            _points[0] = _points[Math.Max(count - 1, 0)];
+            count = seen ? 1 : 0;
+
+        }
+
+        _ui.Polyline(_points.AsSpan(0, count), 1.6, UiColor.White.Fade(0.9));
 
     }
 

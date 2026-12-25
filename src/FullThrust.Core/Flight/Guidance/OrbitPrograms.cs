@@ -363,6 +363,8 @@ public sealed class EntryProgram : GuideProgram {
         state.ImpactTime = landing.Time;
         state.EventTime = landing.AirTime > context.Time ? landing.AirTime : 0;
         state.HasImpact = true;
+        state.Shape = shape;
+        state.Shape.LiftArea *= Math.Cos(state.Bank * Math.PI / 180);
         state.MissAlong = now;
 
         if (Math.Abs(slope) > 1) {

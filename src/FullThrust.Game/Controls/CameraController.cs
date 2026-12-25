@@ -65,6 +65,9 @@ public sealed class CameraController {
 
     public double3 TargetPosition { get; private set; }
 
+    // Looked at in place of the target itself, over a level horizon.
+    public double3? Middle { get; set; }
+
     public void AddTarget(CameraTarget target) => _targets.Add(target);
 
     public string TargetLabel(int index) => _targets[index].Label;
@@ -125,11 +128,11 @@ public sealed class CameraController {
 
         }
 
-        TargetPosition = world.Get<Transform>(entity).Position;
+        TargetPosition = Middle ?? world.Get<Transform>(entity).Position;
 
         var up = double3.UnitY;
 
-        if (_targets[_current].LocalUp) {
+        if (_targets[_current].LocalUp || Middle is not null) {
 
             up = TargetPosition - _system.StateAt(_system.DominantBodyAt(TargetPosition, universalTime).Index, universalTime).Position;
 

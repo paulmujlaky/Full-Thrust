@@ -48,6 +48,7 @@ public struct GuideState {
     public double ImpactTime;
     public double ImpactAge;
     public bool HasImpact;
+    public Guidance.FallShape Shape;
     public double MissAlong;
     public double MissAcross;
 

@@ -254,6 +254,7 @@ public sealed partial class FlightSimulation {
             Impact = old.Impact,
             ImpactTime = old.ImpactTime,
             HasImpact = old.HasImpact,
+            Shape = old.Shape,
             MissAlong = old.MissAlong,
             MissAcross = old.MissAcross,
 

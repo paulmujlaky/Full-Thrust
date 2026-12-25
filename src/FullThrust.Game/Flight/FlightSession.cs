@@ -34,6 +34,11 @@ public sealed class FlightSession {
     // Radii of the body the map is seen from.
     private const double MapDistance = 3.1;
 
+    // The close map: reaches of the path it is seen from, nearest and at first, and radians above level.
+    private const double PathNearest = 0.2;
+    private const double PathDistance = 2;
+    private const double PathPitch = 0.35;
+
     private readonly CelestialSystem _system;
     private readonly CelestialBody _home;
     private readonly SimulationClock _clock;
@@ -84,6 +89,11 @@ public sealed class FlightSession {
 
     public double Rate => _warp.Rate;
 
+    public MapPath Path { get; } = new();
+
+    // The map shows the path ahead from its side rather than the whole body.
+    public bool MapClose { get; private set; } = true;
+
     // How the other vehicle's flight has just ended, or null.
     public string? Notice { get; private set; }
 
@@ -110,10 +120,12 @@ public sealed class FlightSession {
 
             if (value == GameScreen.Map) {
 
-                OpenMap();
+                _chase = (_camera.Rig.Distance, _camera.Rig.Yaw, _camera.Rig.Pitch);
+                ShowMap();
 
             } else if (mapped) {
 
+                _camera.Middle = null;
                 _camera.Focus(_vesselTarget);
                 (_camera.Rig.Distance, _camera.Rig.Yaw, _camera.Rig.Pitch) = _chase;
 
@@ -194,7 +206,16 @@ public sealed class FlightSession {
 
         }
 
-        if (_screen != GameScreen.Flight || !Actions.WasPressed(GameAction.Camera)) {
+        if (!Actions.WasPressed(GameAction.Camera)) {
+
+            return;
+
+        }
+
+        if (_screen == GameScreen.Map) {
+
+            MapClose = !MapClose;
+            ShowMap();
 
             return;
 
@@ -274,6 +295,12 @@ public sealed class FlightSession {
     public void Update(double realSeconds) {
 
         Watch(realSeconds);
+
+        if (_screen == GameScreen.Map && MapClose) {
+
+            FollowPath();
+
+        }
 
         if (_screen is not (GameScreen.Flight or GameScreen.Map)) {
 
@@ -418,12 +445,10 @@ public sealed class FlightSession {
 
     }
 
-    // Over the body the vessel goes round, turned so the vessel is on this side of it.
-    private void OpenMap() {
+    // Beside the path ahead, or over the body the vessel goes round, turned so the vessel is on this side of it.
+    private void ShowMap() {
 
-        var rig = _camera.Rig;
-
-        _chase = (rig.Distance, rig.Yaw, rig.Pitch);
+        _camera.Middle = null;
 
         if (Simulation.Focus is not { } vessel) {
 
@@ -431,14 +456,50 @@ public sealed class FlightSession {
 
         }
 
+        var rig = _camera.Rig;
         var body = _system[vessel.Environment.Body];
-        var way = double3.Normalize(vessel.CenterOfMass - _system.StateAt(body.Index, _clock.UniversalTime).Position);
 
         _camera.Focus(body.Index);
+
+        if (MapClose) {
+
+            Path.Update(_system, vessel, _clock.UniversalTime);
+
+            rig.Distance = Path.Reach * PathDistance;
+            rig.Yaw = Path.Heading - Math.PI / 2;
+            rig.Pitch = PathPitch;
+
+            return;
+
+        }
+
+        var way = double3.Normalize(vessel.CenterOfMass - _system.StateAt(body.Index, _clock.UniversalTime).Position);
 
         rig.Distance = body.Radius * MapDistance;
         rig.Yaw = Math.Atan2(way.X, way.Z) - 0.5;
         rig.Pitch = Math.Clamp(Math.Asin(Math.Clamp(way.Y, -1, 1)) + 0.35, -1.2, 1.2);
+
+    }
+
+    // Keeps the path framed as it grows and turns, with whatever turn and zoom the player has given the view.
+    private void FollowPath() {
+
+        if (Simulation.Focus is not { } vessel) {
+
+            return;
+
+        }
+
+        var rig = _camera.Rig;
+        var (reach, heading) = (Path.Reach, Path.Heading);
+
+        Path.Update(_system, vessel, _clock.UniversalTime);
+
+        rig.Distance *= Path.Reach / reach;
+        rig.MinDistance = Path.Reach * PathNearest;
+        rig.Yaw += Path.Heading - heading;
+
+        _camera.Middle = Path.Middle;
 
     }
 

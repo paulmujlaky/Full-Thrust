@@ -26,16 +26,20 @@ public struct FallShape {
 
 }
 
-// `AirTime` is when it first meets the air.
-public readonly record struct FallResult(double3 Point, double Time, double Speed, double PeakLoad, bool Landed, double AirTime);
+// `AirTime` is when it first meets the air, `Points` how many of the path asked for were filled in.
+public readonly record struct FallResult(double3 Point, double Time, double Speed, double PeakLoad, bool Landed, double AirTime, int Points);
 
 // Steps a point mass down through the air to where it meets a height.
 public static class FallPredictor {
 
     private const int MaxSteps = 2500;
 
-    // `position` and `velocity` are from the body's middle along the world's axes; the point returned is fixed to the body.
-    public static FallResult Run(CelestialBody body, double3 position, double3 velocity, double time, double endAltitude, in FallShape shape) {
+    // Room for the longest path, and radians round the body one is followed for.
+    public const int PathPoints = MaxSteps + 1;
+    public const double PathArc = Math.PI / 3;
+
+    // `position` and `velocity` are from the body's middle along the world's axes; the point returned and the path, if one is wanted, are fixed to the body.
+    public static FallResult Run(CelestialBody body, double3 position, double3 velocity, double time, double endAltitude, in FallShape shape, Span<double3> path = default) {
 
         var end = body.Radius + endAltitude;
         var mu = body.GravitationalParameter;
@@ -46,6 +50,10 @@ public static class FallPredictor {
         var last = position;
         var lastRadius = position.Length();
         var lastStep = 0.0;
+
+        var start = double3.Normalize(position);
+        var lastArc = 0.0;
+        var points = 0;
 
         for (var i = 0; i < MaxSteps; i++) {
 
@@ -61,7 +69,35 @@ public static class FallPredictor {
                 // The body turns hundreds of metres in a step, so the moment matters as much as the place.
                 time -= lastStep * (1 - share);
 
-                return new FallResult(doubleQuat.Conjugate(body.RotationAt(time)) * landed, time, velocity.Length(), peak, true, airTime);
+                var point = Fixed(body, landed, time);
+
+                if (!path.IsEmpty) {
+
+                    path[points++] = point;
+
+                }
+
+                return new FallResult(point, time, velocity.Length(), peak, true, airTime, points);
+
+            }
+
+            if (!path.IsEmpty) {
+
+                var arc = Math.Acos(Math.Clamp(double3.Dot(position, start) / radius, -1, 1));
+
+                if (arc > PathArc) {
+
+                    var share = (PathArc - lastArc) / (arc - lastArc);
+                    var point = Fixed(body, double3.Lerp(last, position, share), time - lastStep * (1 - share));
+
+                    path[points++] = point;
+
+                    return new FallResult(point, time, velocity.Length(), peak, false, airTime, points);
+
+                }
+
+                path[points++] = Fixed(body, position, time);
+                lastArc = arc;
 
             }
 
@@ -115,9 +151,11 @@ public static class FallPredictor {
 
         }
 
-        return new FallResult(doubleQuat.Conjugate(body.RotationAt(time)) * position, time, velocity.Length(), peak, false, airTime);
+        return new FallResult(Fixed(body, position, time), time, velocity.Length(), peak, false, airTime, points);
 
     }
+
+    private static double3 Fixed(CelestialBody body, double3 position, double time) => doubleQuat.Conjugate(body.RotationAt(time)) * position;
 
     // The air's hold on the vessel as it is now, at an angle between its nose and the flow, belly first.
     public static FallShape At(Vessel vessel, double angle) {
