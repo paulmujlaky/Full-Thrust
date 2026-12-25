@@ -199,7 +199,18 @@ vec2 ShockBend(vec2 at, float sceneDistance) {
 
         float tremble = 0.45 + 1.1 * textureLod(cloudNoise, vec3(down * 2.3, frame.exposure.w * 1.9, float(i) * 0.37), 0.0).g;
 
-        shift += normal * (line.look.x * tremble * exp(-across * across) * (1.0 - down) * (1.0 - down));
+        vec2 bend = normal * (line.look.x * tremble * exp(-across * across) * (1.0 - down));
+
+        // The hull in front of the shock is not to be drawn again beside itself.
+        float source = textureLod(sceneDepth, (at + bend + 1.5 * sign(bend)) / vec2(imageSize(result)), 0.0).r;
+
+        if (source * distance > frame.projection[3][2]) {
+
+            continue;
+
+        }
+
+        shift += bend;
 
     }
 
