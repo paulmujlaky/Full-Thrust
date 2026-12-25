@@ -18,6 +18,7 @@ public sealed class InputState : IDisposable {
 
     private double2 _lastCursor;
     private bool _hasCursor;
+    private bool _scriptHolds;
 
     private double2 _pendingMouseDelta;
     private double _pendingScroll;
@@ -89,6 +90,24 @@ public sealed class InputState : IDisposable {
 
         _keysPressed[(int)key] = true;
         Struck = key;
+
+    }
+
+    // The mouse of a script, which clicks for a frame.
+    public void Point(double2 at, bool click) {
+
+        _lastCursor = at;
+        _buttons[(int)GlfwMouseButton.Left] = _buttonsPressed[(int)GlfwMouseButton.Left] = _scriptHolds = click;
+
+    }
+
+    public void Release() {
+
+        if (_scriptHolds) {
+
+            _buttons[(int)GlfwMouseButton.Left] = _scriptHolds = false;
+
+        }
 
     }
 

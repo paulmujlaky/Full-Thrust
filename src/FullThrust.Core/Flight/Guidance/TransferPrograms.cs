@@ -52,6 +52,9 @@ public sealed class TransferProgram : GuideProgram {
     // Below this eccentricity one place on the orbit is as good as another.
     private const double Round = 0.002;
 
+    // Above it a burn near one end of the orbit cannot move that end.
+    private const double Stretched = 0.05;
+
     public override bool Update(GuideContext context, ref GuideState state) {
 
         var phase = context.Phase;
@@ -175,7 +178,9 @@ public sealed class TransferProgram : GuideProgram {
         var mu = context.Body.GravitationalParameter;
         var period = orbit.Period(mu);
 
-        if (place == Now || !double.IsFinite(period) || place == 0 && orbit.Eccentricity < Round) {
+        var wrong = orbit.Eccentricity > Stretched && raise == context.Position.Length() > (orbit.Periapsis + orbit.Apoapsis) / 2;
+
+        if (place == Now && !wrong || !double.IsFinite(period) || place == 0 && orbit.Eccentricity < Round) {
 
             return Turn;
 

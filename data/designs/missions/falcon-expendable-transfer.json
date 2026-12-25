@@ -4,6 +4,7 @@
   "description": "The satellite goes to a geostationary transfer orbit. No stage is recovered.",
   "site": "slc-40",
   "climb": { "maxLoad": 4 },
+  "payload": 7500,
   "endings": [ { "stage": "booster", "do": "expend" }, { "stage": "upper", "do": "stay" } ],
   "steps": [ { "do": "reach", "perigee": 185000, "apogee": 185000 }, { "do": "change", "perigee": 185000, "apogee": 35786000, "at": "equator" }, { "do": "coast", "minutes": 3 }, { "do": "release" } ]
 }

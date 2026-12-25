@@ -8,7 +8,7 @@ public sealed class GlyphAtlas {
     public readonly record struct Glyph(int X, int Y, int Width, int Height, int Left, int Top);
 
     // Sizes text is drawn at, in design units.
-    public static readonly int[] Sizes = [13, 14, 15, 16, 17, 18, 26, 30];
+    public static readonly int[] Sizes = [13, 14, 15, 16, 17, 18, 20, 24, 30, 36, 48];
 
     // Shifts within a pixel, so letters keep their spacing.
     public const int Shifts = 3;

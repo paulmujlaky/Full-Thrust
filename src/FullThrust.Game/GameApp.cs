@@ -77,8 +77,8 @@ public sealed class GameOptions {
 
     public bool FlyCatch;
 
-    // Scripted runs: keys tapped at these seconds.
-    public (double Seconds, GlfwKey Key)[] Presses = [];
+    // Scripted runs: keys tapped at these seconds, or where the mouse goes then and whether it clicks there.
+    public (double Seconds, GlfwKey Key, double2? Point, bool Click)[] Presses = [];
 
     // Nobody flies from there on.
     public bool HandsOff;
@@ -233,6 +233,14 @@ public sealed class GameApp : IDisposable {
     // Metres across the column of exhaust and dragged air a launcher leaves in cloud.
     private const double WakeWidth = 9;
 
+    // Of the loading screen as the game starts: how much of it the models get, how many passes come after them, and seconds from one picture of it to the next.
+    private const double ModelsShare = 0.5;
+    private const double UsualPasses = 50;
+    private const double LoadingFrame = 0.02;
+
+    // Frames without new ground after which there is none to come.
+    private const int CalmFrames = 12;
+
     private readonly GameOptions _options;
 
     private readonly GlfwWindow _window;
@@ -286,6 +294,11 @@ public sealed class GameApp : IDisposable {
 
     private UiPass? _ui;
     private FlightHud? _hud;
+    private TonemapPass? _tonemap;
+
+    private readonly bool _showsLoading;
+    private long _shownAt;
+    private int _calmFrames;
 
     private int _vesselTarget;
     private int _scriptedStage;
@@ -404,8 +417,6 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        _modelLibrary = new ModelLibrary(_vulkan, _uploader, _models, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory));
-
         _camera = new CameraController(_input, new Camera(), _bodies);
 
         AddCameraTargets();
@@ -431,17 +442,31 @@ public sealed class GameApp : IDisposable {
         _lines = new DebugLines(_origin);
         _orbitDraw = new OrbitDebugDraw(_bodies, _lines);
 
-        CreatePasses();
+        // A player begins in the hangar.
+        var hangar = options.SmokeFrames == 0 && options.Vehicle != "none" && options.FlyTo <= 0 && _site is null;
+
+        _session.Grounded = Grounded;
+        _showsLoading = hangar || string.Equals(options.Screen, nameof(GameScreen.Loading), StringComparison.OrdinalIgnoreCase);
+        _modelLibrary = new ModelLibrary(_vulkan, _uploader, _models, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory));
+
+        using (var shaders = new ShaderLibrary(_vulkan, Path.Combine(AppContext.BaseDirectory, "Shaders"))) {
+
+            CreateInterface(shaders);
+            ShowLoading(0);
+            LoadModels();
+            CreatePasses(shaders);
+
+        }
+
+        if (hangar) {
+
+            _session.Start(1);
+
+        }
 
         _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer));
         _debugUi.AddPanel(new WorldPanel(_orbitDraw, _camera, _warp, _clock, _weather!));
         _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
-
-        if (options.SmokeFrames == 0 && options.Vehicle != "none" && options.FlyTo <= 0 && _site is null) {
-
-            _session.OpenHangar();
-
-        }
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -547,29 +572,25 @@ public sealed class GameApp : IDisposable {
 
         LightingPresets.Apply(LightingPresets.Parse(_options.LightingQuality), _renderer.Shadows, local, scattering);
 
-        _renderer.AddPass(new HierarchicalDepth(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
-        _renderer.AddPass(new SurfaceHaze(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
-        _renderer.AddPass(local);
-        _renderer.AddPass(scattering);
-        _renderer.AddPass(scattering.CompositePass);
+        Add(new HierarchicalDepth(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
+        Add(new SurfaceHaze(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
+        Add(local);
+        Add(scattering);
+        Add(scattering.CompositePass);
 
     }
 
-    private void CreatePasses() {
-
-        var shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
-
-        using var shaders = new ShaderLibrary(_vulkan, shaderRoot);
+    private void CreatePasses(ShaderLibrary shaders) {
 
         var shapes = new DebugShapePass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin);
 
         _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.Hdr, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _options.RenderScale < 1 ? Math.Min(_vulkan.SamplerAnisotropy, 4) : _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"));
 
         _terrain.ShowLevels = _options.DebugView == "levels";
-        _renderer.AddPass(_terrain);
+        Add(_terrain);
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _flight.Heat, _camera.Camera, _renderer.AdaptiveShading);
 
-        _renderer.AddPass(_meshPass);
+        Add(_meshPass);
 
         var scatterCatalog = ScatterRenderer.LoadCatalog(_terrain, Path.Combine(AppContext.BaseDirectory, "data", "scatter"));
 
@@ -577,25 +598,25 @@ public sealed class GameApp : IDisposable {
 
             _scatter = new ScatterRenderer(_vulkan, _uploader, shaders, _renderer, _terrain, scatterCatalog, _origin, _camera.Camera, Path.Combine(AppContext.BaseDirectory, _options.ModelsDirectory));
             ScatterPresets.Apply(ScatterPresets.Parse(_options.ScatterQuality), _scatter);
-            _renderer.AddPass(_scatter);
+            Add(_scatter);
 
         }
 
         _background = new BackgroundPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders);
-        _renderer.AddPass(_background);
+        Add(_background);
 
         _weather = new WeatherSystem(_bodies, _origin, _options.Weather);
-        _renderer.AddPass(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
-        _renderer.AddPass(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
+        Add(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
+        Add(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
 
         var cloudQuality = CloudQuality.For(_options.CloudQuality);
 
         _clouds = new CloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _weather, _lighting, cloudQuality);
-        _renderer.AddPass(_clouds);
-        _renderer.AddPass(_clouds.CompositePass);
-        _renderer.AddPass(new LightningPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
-        _renderer.AddPass(new SprayPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _terrain));
-        _renderer.AddPass(new RainPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
+        Add(_clouds);
+        Add(_clouds.CompositePass);
+        Add(new LightningPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
+        Add(new SprayPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _terrain));
+        Add(new RainPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _weather));
 
         var exhaustCatalog = ExhaustEffectCatalog.LoadFile(Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json"));
 
@@ -619,7 +640,7 @@ public sealed class GameApp : IDisposable {
         PlumePresets.Apply(PlumePresets.Parse(_options.PlumeQuality), _exhaust);
 
         _aero = new AeroSystem(_flight.Simulation, _origin, _gasMotions);
-        _renderer.AddPass(new AeroRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _aero, PlumePresets.Parse(_options.PlumeQuality)));
+        Add(new AeroRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _aero, PlumePresets.Parse(_options.PlumeQuality)));
 
         _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
         _session.Started += _puffs.Clear;
@@ -631,14 +652,14 @@ public sealed class GameApp : IDisposable {
 
         var padCloud = new PadCloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _padCloud, PlumePresets.Parse(_options.PlumeQuality));
 
-        _renderer.AddPass(padCloud);
-        _renderer.AddPass(puffRenderer);
-        _renderer.AddPass(padCloud.BeyondPass);
-        _renderer.AddPass(_plumeRenderer.BroadPass);
-        _renderer.AddPass(_plumeRenderer);
-        _renderer.AddPass(padCloud.BeforePass);
-        _renderer.AddPass(padCloud.WaterPass);
-        _renderer.AddPass(puffRenderer.FrontPass);
+        Add(padCloud);
+        Add(puffRenderer);
+        Add(padCloud.BeyondPass);
+        Add(_plumeRenderer.BroadPass);
+        Add(_plumeRenderer);
+        Add(padCloud.BeforePass);
+        Add(padCloud.WaterPass);
+        Add(puffRenderer.FrontPass);
 
         _plasma = new PlasmaSystem(_flight.Simulation, _origin, _flight, _modelLibrary, _lighting.SiteLights, _gasMotions);
 
@@ -646,28 +667,28 @@ public sealed class GameApp : IDisposable {
         var plasmaRenderer = new PlasmaRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _plasma, windMaps, PlumePresets.Parse(_options.PlumeQuality));
 
         windMaps.AddCaster(_meshPass);
-        _renderer.AddPass(windMaps);
-        _renderer.AddPass(plasmaRenderer.MarchPass);
-        _renderer.AddPass(plasmaRenderer);
+        Add(windMaps);
+        Add(plasmaRenderer.MarchPass);
+        Add(plasmaRenderer);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
         var cloudNoise = new CloudNoise(_vulkan.Device, shaders, "CloudNoise", "cloud_noise.comp");
         var cloudShapes = new CloudNoise(_vulkan.Device, shaders, "CloudShapes", "cloud_shapes.comp");
 
         _weatherRenderer = new WeatherRenderer(_uploader, shaders, _renderer.Frames, cloudNoise, cloudShapes, _weather, _bodies);
-        _renderer.AddPass(_weatherRenderer);
+        Add(_weatherRenderer);
 
         var cloudColumns = new CloudColumns(_vulkan.Device, shaders, _renderer.Frames, _weather);
 
-        _renderer.AddPass(cloudColumns);
-        _renderer.AddPass(new SkyCover(_vulkan.Device, shaders, _renderer.Frames, _weather));
-        _renderer.AddPass(new CloudLight(_vulkan.Device, shaders, _renderer.Frames, _weather, cloudColumns.Grid));
+        Add(cloudColumns);
+        Add(new SkyCover(_vulkan.Device, shaders, _renderer.Frames, _weather));
+        Add(new CloudLight(_vulkan.Device, shaders, _renderer.Frames, _weather, cloudColumns.Grid));
 
         // Cloud shadows come before the rest of the preparation passes: the aerial perspective table shades its haze with them.
-        _renderer.AddPass(new CloudShadows(_vulkan.Device, shaders, _renderer.Frames, _weather, cloudQuality));
+        Add(new CloudShadows(_vulkan.Device, shaders, _renderer.Frames, _weather, cloudQuality));
 
         _atmosphere = new AtmosphereRenderer(_vulkan.Device, shaders, _renderer.Frames, _bodies, _origin);
-        _renderer.AddPass(_atmosphere);
+        Add(_atmosphere);
 
         _occlusion = new AmbientOcclusion(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { ShowOcclusion = _options.DebugView == "ao" };
 
@@ -681,11 +702,11 @@ public sealed class GameApp : IDisposable {
 
         _renderer.Shadows.ShowCascades = _options.DebugView == "cascades";
         AddLightingPasses(shaders);
-        _renderer.AddPass(_occlusion);
+        Add(_occlusion);
 
         if (_renderer.AdaptiveShading) {
 
-            _renderer.AddPass(new AdaptiveShading(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
+            Add(new AdaptiveShading(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
 
         }
 
@@ -702,27 +723,33 @@ public sealed class GameApp : IDisposable {
         }
 
         _renderer.LightShadows.AddCaster(_meshPass);
-        _renderer.AddPass(shapes);
-        _renderer.AddPass(new DebugLinePass(_vulkan.Device, _renderer.SceneRenderPass, shaders, _lines));
+        Add(shapes);
+        Add(new DebugLinePass(_vulkan.Device, _renderer.SceneRenderPass, shaders, _lines));
         // Post effects chain in this order, each reading the one before; exposure, bloom and tonemapping read the last.
         _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { Active = !_options.NoTaa };
         _renderer.Jitter = _antiAliasing;
-        _renderer.AddPass(_antiAliasing);
+        Add(_antiAliasing);
 
         _postEffects = new PostEffects(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _antiAliasing);
-        _renderer.AddPass(_postEffects);
+        Add(_postEffects);
 
         _exposure = new ExposureController(_vulkan.Device, shaders, _renderer.Hdr, _lighting) { Automatic = double.IsNaN(_options.Ev100) };
         _bloom = new BloomPass(_vulkan.Device, shaders, _renderer.Hdr);
 
         var local = new LocalToneMapping(_vulkan.Device, shaders, _renderer.Hdr, _exposure);
 
-        _renderer.AddPass(_exposure);
-        _renderer.AddPass(_bloom);
-        _renderer.AddPass(local);
-        _renderer.AddPass(new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom, local) { WhiteBalance = Daylight.WhiteBalance(_bodies), EdgeFilter = _options.NoTaa });
-        AddInterface(shaders);
-        _renderer.AddPass(new ImGuiPass(_debugUi.Renderer));
+        Add(_exposure);
+        Add(_bloom);
+        Add(local);
+        _tonemap = new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom, local) { WhiteBalance = Daylight.WhiteBalance(_bodies), EdgeFilter = _options.NoTaa };
+        Add(_tonemap);
+        if (_ui is not null) {
+
+            Add(_ui);
+
+        }
+
+        Add(new ImGuiPass(_debugUi.Renderer));
 
         foreach (var pass in _renderer.Passes) {
 
@@ -737,7 +764,60 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    private void AddInterface(ShaderLibrary shaders) {
+    private void Add(IRenderPass pass) {
+
+        _renderer.AddPass(pass);
+        ShowLoading(ModelsShare + (1 - ModelsShare) * _renderer.Passes.Count / UsualPasses);
+
+    }
+
+    // Reads the models off the main thread, so that the loading screen keeps moving.
+    private void LoadModels() {
+
+        var share = 0.0;
+        var batch = Task.Run(() => _modelLibrary.Prepare([.. _models.Models], done => Volatile.Write(ref share, done)));
+
+        while (!batch.IsCompleted) {
+
+            ShowLoading(Volatile.Read(ref share) * ModelsShare);
+            Thread.Sleep(5);
+
+        }
+
+        _modelLibrary.Load(batch.GetAwaiter().GetResult());
+
+    }
+
+    // Nobody watches a scripted run load, unless it is asked to show that.
+    private void ShowLoading(double share) {
+
+        if (_ui is null || !_showsLoading || Stopwatch.GetElapsedTime(_shownAt).TotalSeconds < LoadingFrame) {
+
+            return;
+
+        }
+
+        Glfw.PollEvents();
+
+        var size = _window.FramebufferSize;
+
+        _session.Start(Math.Min(share, 1));
+        DrawInterface(size);
+        _renderer.Paint(size, _ui);
+        _shownAt = Stopwatch.GetTimestamp();
+
+    }
+
+    // Whether no more ground is being made for what the camera sees, and has not been for a few frames.
+    private bool Grounded() {
+
+        _calmFrames = _terrain is { JobsInFlight: > 0 } ? 0 : _calmFrames + 1;
+
+        return _calmFrames > CalmFrames;
+
+    }
+
+    private void CreateInterface(ShaderLibrary shaders) {
 
         if (!_options.Hud) {
 
@@ -747,12 +827,11 @@ public sealed class GameApp : IDisposable {
 
         _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(_options.TextFont)), new TrueTypeFont(File.ReadAllBytes(_options.NumberFont)), InterfaceScale(_window.FramebufferSize));
         _hud = new FlightHud(_ui.Canvas, _session, new HudArt(Path.Combine(AppContext.BaseDirectory, _options.HudDirectory)), _bodies, _origin, _camera.Camera, _input);
-        _renderer.AddPass(_ui);
 
     }
 
     // Screen pixels to a design unit, in steps: every new one means filling all letters again. The hangar's pages need the whole height.
-    private double InterfaceScale(int2 pixels) => Math.Max(Math.Round(pixels.Y / UiCanvas.DesignHeight * (_session.Screen == GameScreen.Hangar ? Math.Min(_settings.HudScale, 1) : _settings.HudScale) * 24) / 24, 0.4);
+    private double InterfaceScale(int2 pixels) => Math.Max(Math.Round(pixels.Y / UiCanvas.DesignHeight * (_session.Screen is GameScreen.Flight or GameScreen.Map ? _settings.HudScale : Math.Min(_settings.HudScale, 1)) * 24) / 24, 0.4);
 
     private void DrawInterface(int2 pixels) {
 
@@ -770,6 +849,13 @@ public sealed class GameApp : IDisposable {
         _hud.Look();
         _session.BeginDraw();
         _hud.Draw(_clock.UniversalTime);
+        _camera.Still = _hud.TakesScroll;
+
+        if (_tonemap is not null) {
+
+            _tonemap.Veil = _hud.Veil;
+
+        }
 
     }
 
@@ -965,11 +1051,16 @@ public sealed class GameApp : IDisposable {
 
         _profile.ResetAllocations();
 
-        if (Enum.TryParse<GameScreen>(_options.Screen, true, out var screen)) {
+        if (Enum.TryParse<HangarPage>(_options.Screen, true, out var page)) {
+
+            _session.Page = page;
+            _session.EnterHangar();
+
+        } else if (Enum.TryParse<GameScreen>(_options.Screen, true, out var screen)) {
 
             if (screen == GameScreen.Hangar) {
 
-                _session.OpenHangar();
+                _session.EnterHangar();
 
             }
 
@@ -1237,7 +1328,7 @@ public sealed class GameApp : IDisposable {
         _camera.Rig.Yaw += _options.CameraTurn * _options.CaptureFrameSeconds * Math.PI / 180;
 
         // Beside the hangar's drawings rather than behind them.
-        if (_session.Screen == GameScreen.Hangar) {
+        if (_session.InHangar) {
 
             var size = _window.FramebufferSize;
             var across = Math.Tan(camera.VerticalFov / 2) * size.X / Math.Max(size.Y, 1);
@@ -1291,10 +1382,21 @@ public sealed class GameApp : IDisposable {
         }
 
         _tapSeconds += realSeconds;
+        _input.Release();
 
         while (_tapped < _options.Presses.Length && _tapSeconds >= _options.Presses[_tapped].Seconds) {
 
-            _input.Tap(_options.Presses[_tapped++].Key);
+            var press = _options.Presses[_tapped++];
+
+            if (press.Point is { } point) {
+
+                _input.Point(point, press.Click);
+
+                continue;
+
+            }
+
+            _input.Tap(press.Key);
 
         }
 

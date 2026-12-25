@@ -80,6 +80,12 @@ public sealed class MuModelBuilder {
 
     public int Triangles { get; private set; }
 
+    // Stands in for materials whose textures came with the game a mod was made for rather than with the mod; by name, null for those that have their own.
+    public Func<string, MaterialData?>? Paint { get; init; }
+
+    // Where in the target model anything is taken from, or null for everywhere.
+    public (Vector3 Low, Vector3 High)? Within { get; set; }
+
     // Unity's frame with z mirrored: the plainest way into a right-handed frame, for parts kept in their own axes.
     public static readonly Matrix4x4 MirrorZ = Matrix4x4.CreateScale(1, 1, -1);
 
@@ -145,6 +151,12 @@ public sealed class MuModelBuilder {
 
             for (var i = 0; i + 2 < indices.Length; i += 3) {
 
+                if (Within is { } box && !Enumerable.Range(i, 3).All(k => Inside(mesh.Positions[indices[k]], world, box))) {
+
+                    continue;
+
+                }
+
                 // Unity's front faces wind clockwise as seen in its left-handed frame. Mirrored into a right-handed frame the
                 // picture is unchanged, so they still wind clockwise and must be turned to face outward.
                 if (mirrored) {
@@ -165,6 +177,14 @@ public sealed class MuModelBuilder {
 
     }
 
+    private static bool Inside(float3 position, Matrix4x4 world, (Vector3 Low, Vector3 High) box) {
+
+        var p = Vector3.Transform(new Vector3(position.X, position.Y, position.Z), world);
+
+        return p == Vector3.Clamp(p, box.Low, box.High);
+
+    }
+
     private int Material(MuScene scene, int index) {
 
         if (_materials.TryGetValue((scene, index), out var known)) {
@@ -175,7 +195,11 @@ public sealed class MuModelBuilder {
 
         var result = new MaterialData { Name = "ksp-default", BaseColor = new float4(0.5f, 0.5f, 0.5f, 1), Metallic = 0, Roughness = 0.6f };
 
-        if (index >= 0 && index < scene.File.Materials.Count) {
+        if (index >= 0 && index < scene.File.Materials.Count && Paint?.Invoke(scene.File.Materials[index].Name) is { } painted) {
+
+            result = painted;
+
+        } else if (index >= 0 && index < scene.File.Materials.Count) {
 
             var source = scene.File.Materials[index];
 

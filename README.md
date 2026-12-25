@@ -35,11 +35,11 @@ sh tools/run.sh
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.3 GB.
+The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.4 GB.
 The game does not start without them.
 
-The game opens on the hangar. Pick a vehicle and a mission with the arrow keys or the mouse and press Enter to launch, or V and M to change them.
-Changing one of the game's own designs makes a copy, which is saved as you go. Every mission is simulated in the background first, to find what
+The game leads from a rocket to a mission to the launch. Payload, landings and the flight plan can be changed before launching, all with the mouse.
+Every mission is simulated in the background first, to find what
 it needs and to tell whether it works out.
 
 On the pad, press SPACE to launch. F turns the autopilot on or off, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera.

@@ -215,7 +215,40 @@ public sealed class Renderer : IDisposable {
 
     }
 
-    public bool Render(int2 framebufferSize, float4x4 view, float4x4 projection) {
+    // One pass alone on black, for before there is a scene to draw.
+    public void Paint(int2 framebufferSize, IRenderPass pass) {
+
+        if (!Acquire(framebufferSize, out var imageIndex)) {
+
+            return;
+
+        }
+
+        var cmd = _commandBuffers[_frame];
+
+        cmd.Reset(VkCommandBufferResetFlags.None);
+        cmd.Begin(new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit });
+
+        BeginRenderPass(cmd, Swapchain.RenderPass, Swapchain.Framebuffer(imageIndex), Swapchain.Extent, [new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0, 0, 0, 1) } }]);
+
+        cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = Swapchain.Extent.Width, Height = Swapchain.Extent.Height, MinDepth = 0, MaxDepth = 1 }]);
+        cmd.SetScissor(0, [new VkRect2D(Swapchain.Extent)]);
+        pass.Record(new FrameContext(cmd, _frame, Hdr.Extent, Swapchain.Extent, default, default, Frames.Set(_frame)));
+
+        cmd.EndRenderPass();
+        cmd.End();
+
+        Submit(cmd, imageIndex);
+
+        // Nothing follows for a while, so it has to go out now.
+        PresentPending();
+
+    }
+
+    // Waits for the next image to draw to.
+    private bool Acquire(int2 framebufferSize, out int imageIndex) {
+
+        imageIndex = -1;
 
         if (framebufferSize.X <= 0 || framebufferSize.Y <= 0) {
 
@@ -235,10 +268,6 @@ public sealed class Renderer : IDisposable {
         var waitStart = Stopwatch.GetTimestamp();
 
         device.WaitForFences([fence], true, -1);
-
-        Profiler.Collect(_frame);
-
-        int imageIndex;
 
         try {
 
@@ -261,6 +290,32 @@ public sealed class Renderer : IDisposable {
         WaitMs = Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds;
 
         device.ResetFences([fence]);
+
+        return true;
+
+    }
+
+    private void Submit(CommandBuffer cmd, int imageIndex) {
+
+        // Presenting can block until its frame has finished on the GPU, so the last frame goes out only now, once this one is recorded and ready to follow it.
+        PresentPending();
+
+        _context.GraphicsQueue.Submit([_imageAvailable[_frame]], [VkPipelineStageFlags.ColorAttachmentOutputBit], [cmd], [_renderFinished[imageIndex]], _inFlight[_frame]);
+
+        _pendingImage = imageIndex;
+        _frame = (_frame + 1) % FramesInFlight;
+
+    }
+
+    public bool Render(int2 framebufferSize, float4x4 view, float4x4 projection) {
+
+        if (!Acquire(framebufferSize, out var imageIndex)) {
+
+            return false;
+
+        }
+
+        Profiler.Collect(_frame);
 
         var unjittered = view * projection;
         var offset = Jitter?.Offset(FramesRendered) ?? default;
@@ -348,16 +403,9 @@ public sealed class Renderer : IDisposable {
 
         cmd.End();
 
-        // Presenting can block until its frame has finished on the GPU, so the last frame goes out only now, once this one is recorded and ready to follow it.
-        PresentPending();
-
-        _context.GraphicsQueue.Submit([_imageAvailable[_frame]], [VkPipelineStageFlags.ColorAttachmentOutputBit], [cmd], [_renderFinished[imageIndex]], fence);
-
-        _pendingImage = imageIndex;
-
+        Submit(cmd, imageIndex);
         Capture.CompleteAfterSubmit();
 
-        _frame = (_frame + 1) % FramesInFlight;
         FramesRendered++;
 
         return true;

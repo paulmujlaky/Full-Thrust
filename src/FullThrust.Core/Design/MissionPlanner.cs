@@ -68,6 +68,9 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     // Seconds passed over at once where nothing happens.
     private const double Leap = 60;
 
+    // Before anything is to happen the last hour is gone through like that; all before it is passed over in one go.
+    private const double Lull = 3_600;
+
     // Degrees the climb's end is tried at either side of the last best, first and last.
     private const double WideStep = 6;
     private const double FineStep = 1.5;
@@ -83,6 +86,10 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     // Share of its dry mass a stage should have left in propellant once down, and how far off that will do.
     private const double Spare = 0.07;
     private const double Close = 0.03;
+
+    // Of the whole work, what finding the climb and the landings makes up; the last flight is the rest.
+    private const double ClimbShare = 0.4;
+    private const double TrimShare = 0.4;
 
     // Longest flight worth following, in seconds.
     private const double Longest = 3 * 86_400;
@@ -131,7 +138,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             }
 
-            last = Fly(VehicleDefinition.Build(made.Data), Extent.Whole, fresh, cancel);
+            last = Fly(VehicleDefinition.Build(made.Data), Extent.Whole, fresh, cancel, progress);
 
             // The flattest climb is no good if a booster cannot come back from it.
             if (!fresh || pitch >= usual || !last.Stages.Exists(r => Missed(made.Data, mission, r))) {
@@ -187,7 +194,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
                 var flown = Fly(VehicleDefinition.Build(VehicleCompiler.Compile(design, mission, library, trial).Data), Extent.Climb, false, cancel);
 
                 scores[pitch] = flown.Orbit is null ? double.NegativeInfinity : flown.Left;
-                progress?.Report(0.45 * (1 - Math.Pow(0.85, scores.Count)));
+                progress?.Report(ClimbShare * (1 - Math.Pow(0.85, scores.Count)));
 
             });
 
@@ -229,7 +236,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
             var flown = Fly(VehicleDefinition.Build(data), Extent.Boosters, true, cancel);
             var settled = true;
 
-            progress?.Report(0.45 + 0.45 * (flight + 1) / Trims);
+            progress?.Report(ClimbShare + TrimShare * (flight + 1) / Trims);
 
             foreach (var (stage, ship) in flown.Ships) {
 
@@ -320,7 +327,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     }
 
     // Flies a mission through once, or the part of it asked for, sending the ships to where they are needed if `moor`.
-    private Rehearsal Fly(VehicleDefinition vehicle, Extent extent, bool moor, CancellationToken cancel) {
+    private Rehearsal Fly(VehicleDefinition vehicle, Extent extent, bool moor, CancellationToken cancel, IProgress<double>? progress = null) {
 
         using var bodies = new FreeRigidBodyWorld();
 
@@ -344,7 +351,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             var step = simulation.Vessels.Any(v => v.Phase?.Program == "landing" && v.Fate == VesselFate.Flying) ? FineTick : Step;
 
-            simulation.FlyTo(simulation.Time + (Idle(simulation) ? Leap : step * 0.5), step);
+            simulation.FlyTo(simulation.Time + (Idle(simulation) ? Wait(simulation, vessel) : step * 0.5), step);
 
             if (simulation.Time <= before) {
 
@@ -380,6 +387,12 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
                 }
 
                 phases[flying.Id] = flying.Guide.Phase;
+
+                if (flying == vessel) {
+
+                    progress?.Report(1 - (1 - ClimbShare - TrimShare) * (1 - Math.Max(flying.Guide.Phase, 0) / (double)vehicle.Data.Phases.Count));
+
+                }
 
                 // Its ship goes to where it is falling now, before it starts to steer for it.
                 if (moor && flying.Phase is { Program: "brake", Spot: { } spot } && simulation.Target(flying) is LandingDeck { Kind: not DeckKind.Pad } && flying.Guide.HasImpact) {
@@ -444,6 +457,9 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
     // Whether every vessel only falls through empty space for a while.
     private static bool Idle(FlightSimulation simulation) => simulation.Allows(TimeWarpMode.Rails, 100, out _) && double.IsFinite(simulation.WarpLimit) && simulation.WarpLimit - simulation.Time > Leap * 1.5;
+
+    // How far to pass over, with the vessel the mission is about waiting for something.
+    private static double Wait(FlightSimulation simulation, Vessel vessel) => simulation.Vessels.All(v => v == vessel || v.IsDebris || v.Fate != VesselFate.Flying) ? Math.Max(simulation.WarpLimit - simulation.Time - Lull, Leap) : Leap;
 
     // Whether nothing else is close enough to feel a vessel's engines.
     private static bool Alone(FlightSimulation simulation, Vessel vessel) => simulation.Vessels.All(v => v == vessel || v.IsDebris || (v.Position - vessel.Position).Length() > Reach);

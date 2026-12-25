@@ -44,6 +44,11 @@ layout(push_constant) uniform Push {
     float sunY;
     float sunRadius;
 
+    // How dark the picture is behind the interface: all of it, its left side and its foot.
+    float veil;
+    float veilSide;
+    float veilFoot;
+
 } pc;
 
 layout(location = 0) out vec4 outColor;
@@ -267,6 +272,17 @@ vec3 NightVision(vec3 color) {
 
 }
 
+const vec3 VeilColor = vec3(0.024, 0.027, 0.039);
+
+float Veil(vec2 uv) {
+
+    float side = pc.veilSide * (1.0 - smoothstep(0.0, 1.0, smoothstep(0.12, 0.72, uv.x)));
+    float foot = pc.veilFoot * smoothstep(0.7, 1.05, uv.y);
+
+    return 1.0 - (1.0 - pc.veil) * (1.0 - side) * (1.0 - foot);
+
+}
+
 void main() {
 
     vec2 centred = vUv - 0.5;
@@ -318,7 +334,10 @@ void main() {
     vec3 mapped = HueKeepingAces(color);
 
     // The swapchain encodes sRGB, so dither in (approximately) encoded space and convert back.
-    vec3 encoded = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2)) + Dither(gl_FragCoord.xy) / 255.0;
+    vec3 encoded = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
+
+    // Darkened here rather than by a shade drawn over the finished picture, which would show its 8-bit steps.
+    encoded = mix(encoded, VeilColor, Veil(vUv)) + Dither(gl_FragCoord.xy) / 255.0;
 
     outColor = vec4(pow(max(encoded, vec3(0.0)), vec3(2.2)), 1.0);
 

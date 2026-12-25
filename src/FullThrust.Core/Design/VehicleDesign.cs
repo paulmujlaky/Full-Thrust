@@ -82,6 +82,12 @@ public sealed class VehicleDesign {
 
     public CargoDesign? Cargo { get; set; }
 
+    // Another vehicle that this is only a way of flying, so it is not offered beside it.
+    public string Variant { get; set; } = "";
+
+    // Kilograms its maker says it takes to low orbit when nothing of it is recovered.
+    public double Capacity { get; set; }
+
     // The mission it was last flown on.
     public string Mission { get; set; } = "";
 

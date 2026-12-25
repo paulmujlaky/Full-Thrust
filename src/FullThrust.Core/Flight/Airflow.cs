@@ -187,7 +187,7 @@ public readonly record struct Airflow(double3 Downstream, bool NoseFirst, double
         var deployed = vessel.GroupDeployed(vessel.Vehicle.GroupIndex(surface.Requires));
 
         // Twice as far out as its middle, and as wide as its area then makes it.
-        var span = 2 * center.X;
+        var span = 2 * center.Length();
         var width = surface.Area / span;
 
         if (flow.AngleOfAttack < Across) {

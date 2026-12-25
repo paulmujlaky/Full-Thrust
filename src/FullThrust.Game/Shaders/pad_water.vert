@@ -85,7 +85,7 @@ vec3 Flown(Sheet sheet, float across, float age, out vec3 water) {
         float burst = 3.4 * (1.0 + 2.2 * uneven.g);
 
         start = vec3((aim.y * 2.0 - 1.0) * (pad.trench.x - 1.6), mix(5.0, 10.0, aim.w), sheet.side * (pad.trench.z - 1.0 + 5.0 * aim.z)) + (vec3(about.x, 0.0, 0.0) + over * about.y) * 0.8;
-        speed = (along * (mix(32.0, 25.0, aim.x) * (1.0 + 0.5 * uneven.b + 0.4 * pulse.a)) + vec3(about.x * burst, 0.0, 0.0) + over * (about.y * burst)) * sqrt(flows.x);
+        speed = (along * (mix(32.0, 25.0, aim.x) * (1.0 + 0.5 * uneven.b + 0.4 * pulse.a)) + vec3(about.x * burst, 0.0, 0.0) + over * (about.y * burst)) * (sqrt(flows.x) * pad.wind.w);
         water = vec3(about.x * 2.6, born * 29.0, about.y * 2.6 + sheet.seed * 41.0);
 
     }

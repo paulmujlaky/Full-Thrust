@@ -98,6 +98,69 @@ public static class FalconPads {
 
     }
 
+    // What stands round the pads: SLC-40's lightning towers and tanks and LC-39's water tower from Tundra's Space Center, and LC-39A's service tower from SpaceX Launch Towers.
+    public static void Grounds(string source, string modelsRoot) {
+
+        _root = modelsRoot;
+
+        var forty = new MuScene(Path.Combine(source, "tundra-space-center", "TundrasSpaceCenterV2.0.2", "GameData", "TundraSpaceCenter", "Pads", "TSC_40", "KSC-40.mu"));
+        var thirtyNine = new MuScene(Path.Combine(source, "tundra-space-center", "TundrasSpaceCenterV2.0.2", "GameData", "TundraSpaceCenter", "Pads", "TSC_39", "TSC_39B.mu"));
+        var towers = new MuScene(Path.Combine(source, "launch-towers", "Gamedata", "Science818", "Parts", "Launcher Towers", "SpaceX", "FSS", "FSS.mu"));
+        var place = Matrix4x4.CreateScale(Scale) * MuModelBuilder.MirrorZ;
+
+        Stand("site/falcon/lightning-tower", forty, forty.Find("Tower_1 (1)"), place);
+        Stand("site/falcon/sphere-tank", forty, forty.Find("ksp_pad_sphereTank_diff"), place);
+        Stand("site/falcon/cylinder-tanks", forty, forty.Find("ksp_pad_cylTank_diff"), place);
+
+        // The tank stands on legs that are drawn as one with all the pipes of the pad.
+        var foot = new Vector3(-71.45f, 5, -52.7f);
+
+        Write("site/falcon/water-tower", foot * Scale, b => {
+
+            b.Add(thirtyNine, thirtyNine.Find("ksp_pad_waterTower_diff"), place);
+            b.Within = ((foot - new Vector3(8, 1, 8)) * Scale, (foot + new Vector3(8, 40, 8)) * Scale);
+            b.Add(thirtyNine, thirtyNine.All("ksp_pad_pipes_diff").MaxBy(n => n.Mesh?.Positions.Length ?? 0)!, place);
+
+        }, Paint);
+
+        // Its crew arm stays swung away; nobody rides on what leaves from here.
+        Stand("site/falcon/service-tower", towers, towers.File.Root, MuModelBuilder.MirrorZ, "CAAdiss", Vector3.Zero);
+
+    }
+
+    // One object on its own foot, its middle at the origin unless that is given.
+    private static void Stand(string name, MuScene scene, MuObject node, Matrix4x4 place, string? without = null, Vector3? middle = null) {
+
+        var points = node.Descendants().Where(n => n.Rendered && n.Mesh is not null).SelectMany(n => n.Mesh!.Positions.Select(p => Vector3.Transform(new Vector3(p.X, p.Y, p.Z), scene.World(n) * place))).ToList();
+        var (low, high) = (points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max));
+
+        Write(name, middle ?? new Vector3((low.X + high.X) / 2, low.Y, (low.Z + high.Z) / 2), b => b.Add(scene, node, place, n => n.Name == without), Paint);
+
+    }
+
+    private static MaterialData? Paint(string material) {
+
+        MaterialData Of(float red, float green, float blue, float roughness) => new() { Name = material, BaseColor = new Brutal.Numerics.float4(red, green, blue, 1), Metallic = 0, Roughness = roughness };
+
+        return material.Split('-')[0] switch {
+
+            "ksp_pad_pipes_diff" => Of(0.48f, 0.49f, 0.49f, 0.55f),
+            "model_vab_exterior_tile_00" => Of(0.78f, 0.78f, 0.76f, 0.5f),
+            "ksp_pad_sphereTank_diff" or "ksp_pad_cylTank_diff" or "ksp_pad_waterTower_diff" => Of(0.80f, 0.81f, 0.80f, 0.42f),
+
+            // The service tower: its frame, the crew arm and rails, the arm's windows, the cladding, and the mast's foot.
+            "bumpy" => Of(0.10f, 0.105f, 0.11f, 0.6f),
+            "pexels" => Of(0.62f, 0.63f, 0.64f, 0.45f),
+            "blue" => Of(0.03f, 0.05f, 0.08f, 0.12f),
+            "swatches_rawhide_coal_black" => Of(0.022f, 0.023f, 0.026f, 0.38f),
+            "88c89cf20a6efe7fda1f4c292562c518" => Of(0.42f, 0.42f, 0.42f, 0.6f),
+
+            _ => null,
+
+        };
+
+    }
+
     public static void DroneShip(string source, string modelsRoot) {
 
         _root = modelsRoot;
@@ -187,9 +250,9 @@ public static class FalconPads {
 
     private static void Print(string name, Vector3 at) => Console.WriteLine($"  {name}: {at:F3}");
 
-    private static void Write(string name, Vector3 pivot, Action<MuModelBuilder> add) {
+    private static void Write(string name, Vector3 pivot, Action<MuModelBuilder> add, Func<string, MaterialData?>? paint = null) {
 
-        var builder = new MuModelBuilder(Textures);
+        var builder = new MuModelBuilder(Textures) { Paint = paint };
 
         add(builder);
 

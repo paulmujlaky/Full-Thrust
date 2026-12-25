@@ -2,96 +2,66 @@ using System.Globalization;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
 using FullThrust.Core.Design;
-using FullThrust.Core.Flight;
-using FullThrust.Core.Vehicles;
 using FullThrust.Game.Flight;
 using FullThrust.Game.Rendering.Ui;
 
 namespace FullThrust.Game.Hud;
 
-// The hangar: what is to fly and where to, beside the vehicle as it stands on its pad. Its pages change the vehicle, an engine and the mission.
+// The way to a flight: home, a rocket, a mission, and what can be changed about the two before the launch.
 public sealed partial class FlightHud {
 
-    private enum HangarPage {
+    // Of the rockets side by side: the room each gets, how tall the tallest in sight is drawn, and how far over the bottom they stand.
+    private const double RocketPitch = 340;
+    private const double RocketHeight = 420;
+    private const double RocketFoot = 290;
+    private const double RocketAside = 60;
 
-        Choice,
-        Vehicle,
-        Engine,
-        Mission,
-
-    }
-
-    private const double Margin = 64;
-    private const double PromptLine = 853;
-
-    // The right half of a page: what can be changed about the place chosen on the left.
-    private const double PageX = 540;
-
-    private const double LineStep = 34;
-
-    // How dark the page is behind all this, and from where to where it clears.
-    private const double Shadow = 0.74;
-    private const double ShadowEdge = 480;
-    private const double ShadowWidth = 860;
-
-    // The vehicles to choose from: where they stand, how tall the tallest is drawn, the room between them, and the most in sight.
-    private const double LineupFoot = 400;
-    private const double LineupHeight = 262;
-    private const double LineupGap = 44;
-    private const int LineupMost = 5;
-
-    private HangarPage _page;
-
-    // Chosen on the vehicle's and the mission's page.
-    private int _unit;
-    private int _line;
-
-    // The player has asked to launch, or to delete, and is waited for.
-    private bool _eager;
-    private bool _doomed;
+    private const double MissionHeight = 64;
+    private const double MissionWidth = 520;
 
     private Hangar Shed => _session.Hangar;
 
+    // The first rocket and the first mission in sight, and whose rockets are shown.
+    private int _firstRocket;
+    private int _firstMission;
+    private string _maker = "";
+
+    // The mission whose path is drawn.
+    private string _drawnMission = "";
+
     private void DrawHangar() {
 
-        if (_session.Fresh) {
+        Rise();
 
-            (_page, _eager, _doomed, _typing) = (HangarPage.Choice, false, false, null);
+        switch (_session.Page) {
 
-        }
+            case HangarPage.Home:
 
-        Tick();
-
-        _prompts = 0;
-        _ui.Down = 0;
-        _ui.Rect(0, 0, ShadowEdge, _ui.Height, UiColor.Black.Fade(Shadow));
-        _ui.Shade(ShadowEdge, 0, ShadowWidth, _ui.Height, UiColor.Black.Fade(Shadow), across: true);
-        _ui.Down = _ui.Height - UiCanvas.DesignHeight;
-        _ui.Shade(0, 660, _ui.Width, 240, UiColor.Black.Fade(0.74));
-
-        switch (_page) {
-
-            case HangarPage.Vehicle:
-
-                DrawVehiclePage();
+                DrawHome();
 
                 break;
 
-            case HangarPage.Engine:
+            case HangarPage.Rocket:
 
-                DrawEnginePage();
+                DrawRockets();
 
                 break;
 
             case HangarPage.Mission:
 
-                DrawMissionPage();
+                DrawMissions();
 
                 break;
 
-            default:
+            case HangarPage.Ready:
 
-                DrawChoicePage();
+                DrawReady();
+
+                break;
+
+            case HangarPage.Plan:
+
+                DrawPlan();
 
                 break;
 
@@ -99,390 +69,449 @@ public sealed partial class FlightHud {
 
     }
 
-    private void Turn(HangarPage page) {
+    private void DrawHome() {
 
-        (_page, _inside, _item, _typing, _doomed) = (page, page is HangarPage.Choice or HangarPage.Engine, 0, null, false);
+        var y = _ui.Height / 2 - 90;
 
-    }
+        _ui.Text(Edge, y, 48, Title, UiColor.White);
 
-    // What to fly, and the whole flight at a glance.
-    private void DrawChoicePage() {
+        if (Link(Edge, y + 80, 24, "Fly", strong: true) || Pressed(GlfwKey.Enter)) {
 
-        var hangar = Shed;
+            _session.Page = HangarPage.Rocket;
 
-        _inside = true;
-        _session.Look = null;
-
-        BeginItems();
-        Heading(Margin, 96, hangar.Vehicle.Name);
-
-        if (Lineup() is { } vehicle) {
-
-            hangar.Choose(hangar.Catalog.Vehicles[vehicle]);
-            _doomed = false;
-
-        }
-
-        var missions = hangar.Missions;
-        var pen = Margin - ArrowGap;
-
-        if (Word(ref pen, 478, [.. missions.Select(m => m.Name)], IndexOf(missions, hangar.Mission)) is { } mission) {
-
-            hangar.Choose(missions[mission]);
-            _doomed = false;
-
-        }
-
-        DrawLines(Margin + 6, 528, -1, brief: true);
-        DrawFigures();
-        DrawProblems();
-
-        var ready = hangar.Ready;
-        var flawed = hangar.Made.Problems.Count > 0;
-        var launch = -1;
-
-        if (!flawed) {
-
-            launch = _prompts;
-            Prompt("Enter", _eager ? "Launching when ready" : "Launch", ready ? -1 : Math.Max(hangar.Progress, 0.02));
-
-        }
-
-        var change = _prompts;
-
-        Prompt("V", "Vehicle");
-        Prompt("M", "Mission");
-
-        var delete = -1;
-
-        if (!hangar.Catalog.IsPreset(hangar.Vehicle.Id) || !hangar.Catalog.IsPreset(hangar.Mission.Id)) {
-
-            delete = _prompts;
-            Prompt("Del", _doomed ? "Confirm delete" : _item == 0 && !hangar.Catalog.IsPreset(hangar.Vehicle.Id) || hangar.Catalog.IsPreset(hangar.Mission.Id) ? "Delete vehicle" : "Delete mission");
-
-        }
-
-        var settings = _prompts;
-
-        Prompt("S", "Settings");
-        Prompt("Q", "Quit");
-        PlacePrompts(PromptLine);
-
-        if (launch >= 0 && Answered(launch, GlfwKey.Enter, PromptLine)) {
-
-            _eager = !_eager || ready;
-
-        } else if (Answered(change, GlfwKey.V, PromptLine)) {
-
-            Turn(HangarPage.Vehicle);
-
-        } else if (Answered(change + 1, GlfwKey.M, PromptLine)) {
-
-            Turn(HangarPage.Mission);
-
-        } else if (delete >= 0 && Answered(delete, GlfwKey.Delete, PromptLine)) {
-
-            Delete();
-
-        } else if (Answered(settings, GlfwKey.S, PromptLine)) {
+        } else if (Link(Edge, y + 142, 24, "Settings")) {
 
             _session.Screen = GameScreen.Settings;
 
-        } else if (Answered(settings + 1, GlfwKey.Q, PromptLine)) {
+        } else if (Link(Edge, y + 204, 24, "Quit")) {
 
             _session.Quit = true;
 
         }
 
-        if (_eager && hangar.Ready) {
+    }
 
-            _eager = false;
+    private void DrawRockets() {
+
+        PageTitle("Choose a rocket");
+
+        var makers = Shed.Vehicles.Select(v => v.Manufacturer).Distinct().ToList();
+
+        if (makers.Count > 1) {
+
+            var x = _ui.Width - Edge - _ui.Measure(17, string.Join("", makers)) - _ui.Measure(17, "All") - (makers.Count + 1) * 32 - 6;
+
+            if (Pills("maker", x, TitleBase - 12, ["All", .. makers], makers.IndexOf(_maker) + 1) is { } maker) {
+
+                (_maker, _firstRocket) = (maker == 0 ? "" : makers[maker - 1], 0);
+
+            }
+
+        }
+
+        var rockets = Shed.Vehicles.Where(v => _maker.Length == 0 || v.Manufacturer == _maker).ToList();
+        var now = rockets.FindIndex(v => v.Id == Shed.Vehicle.Id);
+        var fit = Math.Min((int)((_ui.Width - (Edge + RocketAside) * 2) / RocketPitch), rockets.Count);
+
+        if (_age <= _step) {
+
+            _firstRocket = now - fit / 2;
+
+        }
+
+        var next = now + (Pressed(GlfwKey.Right) ? 1 : 0) - (Pressed(GlfwKey.Left) ? 1 : 0);
+
+        if (next != now && next >= 0 && next < rockets.Count) {
+
+            Shed.Choose(rockets[next]);
+            _firstRocket = Math.Clamp(_firstRocket, next - fit + 1, next);
+
+        }
+
+        TakesScroll = true;
+        _firstRocket = Math.Clamp(_firstRocket - Math.Sign(_input.Scroll), 0, rockets.Count - fit);
+
+        var foot = _ui.Height - RocketFoot;
+        var offset = Ease("rockets", 0, _firstRocket, time: 0.12);
+        var left = Middle - fit * RocketPitch / 2;
+
+        // All to one scale, which follows the tallest in sight, so that small ones do not vanish beside each other.
+        var seen = rockets.Skip(_firstRocket).Take(fit).Select(Shed.Sketch).Where(v => v is not null).ToList();
+        var scale = Ease("rockets", 1, seen.Count == 0 ? 1 : seen.Min(v => Math.Min(RocketHeight / Tall(v!), (RocketPitch - 60) / Wide(v!))), time: 0.12);
+
+        _ui.Line(Edge, foot, _ui.Width - Edge, foot, 1.2, UiColor.White.Fade(0.22));
+
+        for (var i = Math.Max((int)offset - 1, 0); i < Math.Min(offset + fit + 1, rockets.Count); i++) {
+
+            var place = i - offset;
+            var there = Smooth(1 - Math.Max(-place, place - (fit - 1)) * 1.5);
+
+            if (there > 0) {
+
+                DrawRocket(rockets[i], i, left + (place + 0.5) * RocketPitch, foot, scale, there, i == now);
+
+            }
+
+        }
+
+        DrawScroll(rockets.Count, fit, offset, foot);
+
+        if (GoBack()) {
+
+            _session.Page = HangarPage.Home;
+
+        } else if (Primary("Continue")) {
+
+            _session.Page = HangarPage.Mission;
+
+        }
+
+    }
+
+    private void DrawRocket(VehicleDesign rocket, int index, double x, double foot, double scale, double there, bool chosen) {
+
+        var (left, top, high) = (x - RocketPitch / 2 + 10, foot - RocketHeight, RocketHeight + 130);
+        var over = Over(left, top, RocketPitch - 20, high);
+        var hover = Ease("rocket", index, over ? 1 : 0, 0, 0.1);
+        var glow = Ease("rocket lit", index, chosen ? 1 : over ? 0.6 : 0);
+        var color = UiColor.White.Fade(there * (0.55 + 0.45 * glow));
+
+        if (Shed.Sketch(rocket) is { } vehicle) {
+
+            DrawOutline(vehicle, x, foot, scale, 1.3 + 0.4 * glow, color);
+
+        }
+
+        var mark = Ease("rocket mark", index, chosen ? 1 : 0) * _ui.Measure(20, Named(rocket.Name)) / 2;
+
+        _ui.Text(x, foot + 42, 20, Named(rocket.Name), color, UiAlign.Middle);
+
+        if (mark > 0.5) {
+
+            _ui.Line(x - mark, foot + 53, x + mark, foot + 53, 2, UiColor.Accent.Fade(there));
+
+        }
+
+        if (rocket.Capacity > 0) {
+
+            _ui.Text(x, foot + 80, 16, string.Create(CultureInfo.InvariantCulture, $"Up to {rocket.Capacity / 1000:0.#} t to orbit"), UiColor.White.Fade(there * 0.62), UiAlign.Middle);
+
+        }
+
+        if (hover > 0) {
+
+            Lines(x, foot + 108 + (1 - hover) * 6, 16, rocket.Description, RocketPitch - 30, UiColor.White.Fade(there * hover * 0.8), UiAlign.Middle);
+
+        }
+
+        if (there > 0.9 && !chosen && Clicked(left, top, RocketPitch - 20, high)) {
+
+            Shed.Choose(rocket);
+
+        }
+
+    }
+
+    // Arrows at both sides, and how far along the row this is, once there are more than fit.
+    private void DrawScroll(int count, int fit, double offset, double foot) {
+
+        const double Track = 220;
+
+        if (count <= fit) {
+
+            return;
+
+        }
+
+        var y = foot - RocketHeight / 2;
+
+        foreach (var side in (ReadOnlySpan<int>)[-1, 1]) {
+
+            var x = side < 0 ? Edge + 16 : _ui.Width - Edge - 16;
+            var can = side < 0 ? _firstRocket > 0 : _firstRocket < count - fit;
+            var glow = Ease("arrow", side, !can ? -0.3 : Over(x - 34, y - 60, 68, 120) ? 1 : 0, 0);
+
+            Chevron(x, y, side, UiColor.White.Fade(0.45 + 0.55 * glow), 2.4);
+
+            if (can && Clicked(x - 34, y - 60, 68, 120)) {
+
+                _firstRocket = Math.Clamp(_firstRocket + side * Math.Max(fit - 1, 1), 0, count - fit);
+
+            }
+
+        }
+
+        var line = Bottom - ButtonHeight / 2;
+
+        _ui.Rect(Middle - Track / 2, line - 1.5, Track, 3, UiColor.White.Fade(0.18), 1.5);
+        _ui.Rect(Middle - Track / 2 + Track * offset / count, line - 1.5, Track * fit / count, 3, UiColor.White.Fade(0.8), 1.5);
+
+    }
+
+    private void DrawMissions() {
+
+        PageTitle("Choose a mission");
+
+        var missions = Shed.Missions;
+        var now = Math.Max(missions.ToList().FindIndex(m => m.Id == Shed.Mission.Id), 0);
+        var fit = Math.Min((int)((Bottom - ButtonHeight - 20 - RowsTop) / MissionHeight), missions.Count);
+        var next = now + (Pressed(GlfwKey.Down) ? 1 : 0) - (Pressed(GlfwKey.Up) ? 1 : 0);
+
+        if (next != now && next >= 0 && next < missions.Count) {
+
+            Shed.Choose(missions[next]);
+            _firstMission = Math.Clamp(_firstMission, next - fit + 1, next);
+
+        }
+
+        TakesScroll = true;
+        _firstMission = Math.Clamp(_firstMission - Math.Sign(_input.Scroll), 0, missions.Count - fit);
+
+        var offset = Ease("missions", 0, _firstMission, time: 0.1);
+        var shown = missions[now];
+
+        for (var i = 0; i < missions.Count; i++) {
+
+            var place = i - offset;
+            var there = Smooth(1 - Math.Max(-place, place - (fit - 1)) * 1.5);
+
+            if (there <= 0) {
+
+                continue;
+
+            }
+
+            var mission = missions[i];
+            var middle = RowsTop + (place + 0.5) * MissionHeight;
+            var over = Over(Edge - 24, middle - MissionHeight / 2, MissionWidth, MissionHeight);
+            var hover = Ease("mission", i, over ? 1 : 0, 0, 0.09);
+            var glow = Ease("mission lit", i, over || i == now ? 1 : 0);
+
+            // The name makes room within its own row, so that nothing else has to move.
+            _ui.Text(Edge, middle + 7 - 12 * hover, 20, Named(mission.Name), UiColor.White.Fade(there * (0.62 + 0.38 * glow)));
+
+            if (hover > 0) {
+
+                _ui.Text(Edge, middle + 21 - 3 * hover, 15, Named(mission.Description), UiColor.White.Fade(there * hover * 0.7));
+
+            }
+
+            _ui.Circle(Edge - 20, middle, 4 * Ease("mission mark", i, i == now ? 1 : 0), UiColor.Accent.Fade(there));
+            shown = over ? mission : shown;
+
+            if (i != now && there > 0.9 && Clicked(Edge - 24, middle - MissionHeight / 2, MissionWidth, MissionHeight)) {
+
+                Shed.Choose(mission);
+
+            }
+
+        }
+
+        if (shown.Id != _drawnMission) {
+
+            _drawnMission = shown.Id;
+            _eased.Remove(("path", 0));
+
+        }
+
+        var opacity = _ui.Opacity;
+
+        _ui.Opacity = opacity * Smooth(Ease("path", 0, 1, 0, 0.12));
+        DrawMissionPath(shown);
+        _ui.Opacity = opacity;
+
+        if (GoBack()) {
+
+            _session.Page = HangarPage.Rocket;
+
+        } else if (Primary("Continue")) {
+
+            _session.Page = HangarPage.Ready;
+
+        }
+
+    }
+
+    // Not to scale: from the pad to the last orbit, and how each stage comes back.
+    private void DrawMissionPath(MissionDesign mission) {
+
+        // Laid out for this much of a page, at its bottom right corner.
+        var (right, foot) = (_ui.Width - 1600, _ui.Height - 900);
+
+        float2 At(double x, double y) => new((float)(right + x), (float)(foot + y));
+
+        void Curve(float2 a, float2 b, float2 c, float2 d, double line, UiColor color, bool dashed = false) {
+
+            const int Steps = 48;
+
+            for (var i = 0; i <= Steps; i++) {
+
+                _points[i] = UiPath.Curve(a, b, c, d, i / (float)Steps);
+
+            }
+
+            _ui.Polyline(_points.AsSpan(0, Steps + 1), line, color, dash: dashed ? 6 : 0, gap: dashed ? 6 : 0);
+
+        }
+
+        var pale = UiColor.White.Fade(0.65);
+        var (pad, away) = (At(750, 755), UiPath.Curve(At(750, 755), At(800, 588), At(950, 412), At(1640, 322), 0.28f));
+
+        Curve(At(600, 900), At(775, 650), At(1125, 550), At(1640, 566), 1.6, UiColor.White.Fade(0.45));
+        Curve(pad, At(800, 588), At(950, 412), At(1640, 322), 2.2, UiColor.White);
+        _ui.Circle(pad.X, pad.Y, 6, UiColor.White);
+        _ui.Circle(away.X, away.Y, 4.5, UiColor.White);
+        _ui.Text(pad.X + 20, pad.Y + 26, 16, Named(Shed.Library.Site(mission.Site).Name), pale);
+
+        var orbits = mission.Steps.Where(s => s.Do is "reach" or "change").ToList();
+
+        if (orbits.Count > 0) {
+
+            var (first, last) = (orbits[0], orbits[^1]);
+
+            _ui.Text(right + 1530, foot + 318, 16, Named(MissionOutline.Orbit(first)), pale, UiAlign.Right);
+
+            if (last != first) {
+
+                var burn = UiPath.Curve(pad, At(800, 588), At(950, 412), At(1640, 322), 0.72f);
+
+                Curve(burn, burn + new float2(110, -34), At(1420, 270), At(1640, 130), 1.6, UiColor.White.Fade(0.8));
+                _ui.Circle(burn.X, burn.Y, 4.5, UiColor.White);
+                _ui.Text(right + 1530, foot + 160, 16, Named(MissionOutline.Orbit(last)), pale, UiAlign.Right);
+
+            }
+
+        }
+
+        var ways = Shed.Preset.Stages.SkipLast(1).Select(s => s.Id).Concat(Shed.Preset.Side is null ? [] : ["side"]).Select(id => mission.Ending(id).Do).Distinct().ToList();
+
+        foreach (var way in ways) {
+
+            var name = Named(MissionChoices.Name(way, false));
+
+            if (way is Endings.Pad or Endings.Tower) {
+
+                Curve(away, At(900, 470), At(700, 520), At(712, 790), 1.6, pale, dashed: true);
+                _ui.Line(right + 694, foot + 794, right + 732, foot + 790, 2.4, UiColor.White);
+                _ui.Text(right + 684, foot + 778, 16, name, pale, UiAlign.Right);
+
+            } else if (way is Endings.Ship or Endings.Sea) {
+
+                Curve(away, At(938, 488), At(1005, 510), At(1047, 618), 1.6, pale, dashed: true);
+
+                if (way == Endings.Ship) {
+
+                    _ui.Polyline([At(1022, 623), At(1074, 617), At(1067, 629), At(1030, 634)], 1.8, UiColor.White, closed: true);
+
+                } else {
+
+                    _ui.Circle(right + 1047, foot + 620, 4.5, UiColor.White);
+
+                }
+
+                _ui.Text(right + 1036, foot + 664, 16, name, pale);
+
+            }
+
+        }
+
+    }
+
+    private void DrawReady() {
+
+        var (vehicle, mission) = (Shed.Vehicle, Shed.Mission);
+
+        PageTitle(vehicle.Name);
+        _row = RowsTop;
+
+        if (RowLink("Mission", mission.Name)) {
+
+            _session.Page = HangarPage.Mission;
+
+        }
+
+        var most = Math.Max(vehicle.Capacity, 1000) / 1000;
+
+        if (RowSlider("Payload", (vehicle.Cargo?.Mass ?? 0) / 1000, new Limits(0, most, most > 50 ? 0.5 : 0.1), v => v > 0 ? string.Create(CultureInfo.InvariantCulture, $"{v:0.0} t") : "None") is { } mass) {
+
+            Shed.Change((v, _) => Load(v, mass * 1000));
+
+        }
+
+        if (vehicle.Side is { Count: > 0 } side) {
+
+            EditEnding(side.Count > 1 ? side.Stage.Name + "s" : side.Stage.Name, "side");
+
+        }
+
+        foreach (var stage in vehicle.Stages) {
+
+            // The last stage of most only burns up or stays: that is left to the flight plan.
+            if (stage != vehicle.Stages[^1] || Shed.Library.Kit(stage.Kit).Endings.Contains(Endings.Sea)) {
+
+                EditEnding(stage.Name, stage.Id);
+
+            }
+
+        }
+
+        var sites = Shed.Library.Sites.FindAll(s => s.Fits.Contains(vehicle.Stages[0].Kit));
+
+        if (sites.Count > 1 && RowChoice("Launch site", [.. sites.Select(s => s.Name)], sites.FindIndex(s => s.Id == mission.Site)) is { } site) {
+
+            Shed.Change((_, m) => m.Site = sites[site].Id);
+
+        }
+
+        if (RowLink("Flight plan", $"{Events().Count} steps")) {
+
+            _session.Page = HangarPage.Plan;
+
+        }
+
+        var problems = Shed.Problems;
+
+        for (var i = 0; i < Math.Min(problems.Count, 3); i++) {
+
+            _ui.Text(_ui.Width - Edge, Bottom - ButtonHeight - 24 - (Math.Min(problems.Count, 3) - 1 - i) * 26, 17, problems[i], UiColor.Accent, UiAlign.Right);
+
+        }
+
+        if (GoBack()) {
+
+            _session.Page = HangarPage.Mission;
+
+        } else if (Primary("Launch", Shed.Made.Problems.Count == 0)) {
+
             _session.Launch();
 
         }
 
     }
 
-    // The vehicles side by side to one scale. Returns the place of the one that is chosen instead, if any.
-    private int? Lineup() {
+    private void EditEnding(string label, string stage) {
 
-        var vehicles = Shed.Catalog.Vehicles;
-        var now = IndexOf(vehicles, Shed.Vehicle);
-        var from = Math.Clamp(now - LineupMost / 2, 0, Math.Max(vehicles.Count - LineupMost, 0));
-        var shown = vehicles.Skip(from).Take(LineupMost).Select(v => (Vehicle: Shed.Sketch(v), At: 0.0, Half: 0.0)).ToArray();
-        var tallest = 1.0;
+        var last = Shed.Vehicle.Stages[^1].Id == stage;
+        var ways = MissionChoices.For(Shed.Preset, Shed.Mission, stage, Shed.Library);
+        var now = ways.IndexOf(EndingOf(stage));
 
-        foreach (var (vehicle, _, _) in shown) {
+        if (RowChoice(label, [.. ways.Select(w => MissionChoices.Name(w, last))], now) is { } way) {
 
-            tallest = Math.Max(tallest, vehicle is null ? 0 : Tall(vehicle));
-
-        }
-
-        var scale = LineupHeight / tallest;
-        var x = Margin;
-
-        for (var i = 0; i < shown.Length; i++) {
-
-            shown[i].Half = Math.Max(shown[i].Vehicle is { } vehicle ? Wide(vehicle) * scale / 2 : 0, 14);
-            shown[i].At = x + shown[i].Half;
-            x += shown[i].Half * 2 + LineupGap;
-
-        }
-
-        var (_, chosen) = Item(Margin - 16, LineupFoot - LineupHeight - 14, x - LineupGap - Margin + 32, LineupHeight + 50);
-        int? next = chosen && _nudge != 0 && now + Math.Sign(_nudge) is var beside && beside >= 0 && beside < vehicles.Count ? beside : null;
-
-        for (var i = 0; i < shown.Length; i++) {
-
-            var (vehicle, at, half) = shown[i];
-            var here = from + i == now;
-
-            if (vehicle is not null) {
-
-                DrawOutline(vehicle, at, LineupFoot, scale, here ? 1.5 : 1.1, UiColor.White.Fade(here ? 1 : 0.35));
-
-            }
-
-            if (here) {
-
-                _ui.Circle(at, LineupFoot + 18, chosen ? 5 : 3.5, chosen ? UiColor.Accent : UiColor.White);
-
-            } else if (Clicked(at - half - LineupGap / 2, LineupFoot - LineupHeight - 14, half * 2 + LineupGap, LineupHeight + 50)) {
-
-                next = from + i;
-
-            }
-
-        }
-
-        // There are more than are in sight.
-        if (from > 0) {
-
-            Chevron(Margin - 30, LineupFoot - 60, -1, UiColor.White.Fade(0.5));
-
-        }
-
-        if (from + shown.Length < vehicles.Count) {
-
-            Chevron(x - LineupGap + 24, LineupFoot - 60, 1, UiColor.White.Fade(0.5));
-
-        }
-
-        return next;
-
-    }
-
-    private static double Tall(VehicleDefinition vehicle) => vehicle.CrownOn(vehicle.Stages.Length - 1)?.Top ?? vehicle.Stages[^1].Top;
-
-    private static double Wide(VehicleDefinition vehicle) => vehicle.Stages.Max(s => Math.Abs(Beside(vehicle, s.Index)) + s.Radius) * 2;
-
-    // A whole vehicle in lines, standing at a height.
-    private void DrawOutline(VehicleDefinition vehicle, double x, double foot, double scale, double line, UiColor color) {
-
-        var art = _art.For(vehicle);
-
-        foreach (var stage in vehicle.Stages) {
-
-            DrawStage(art[stage.Index], x + Beside(vehicle, stage.Index) * scale, foot - stage.Base * scale, scale, line, color);
-
-        }
-
-        if (vehicle.CrownOn(vehicle.Stages.Length - 1) is { } crown) {
-
-            DrawCrown(crown, x, foot, scale, line, color);
+            Shed.Change((_, m) => MissionChoices.End(m, stage, ways[way], last));
 
         }
 
     }
 
-    // Asks once more first.
-    private void Delete() {
+    private string EndingOf(string stage) => Shed.Vehicle.Stages[^1].Id == stage ? MissionChoices.Finish(Shed.Mission, stage) : Shed.Mission.Ending(stage).Do;
 
-        if (!_doomed) {
+    private void Load(VehicleDesign vehicle, double mass) {
 
-            _doomed = true;
+        var cargo = vehicle.Cargo ??= new CargoDesign();
+        var usual = Shed.Preset.Cargo?.Payload ?? "";
 
-            return;
-
-        }
-
-        _doomed = false;
-
-        if (_item == 0 && !Shed.Catalog.IsPreset(Shed.Vehicle.Id) || Shed.Catalog.IsPreset(Shed.Mission.Id)) {
-
-            Shed.Delete();
-
-        } else {
-
-            Shed.DeleteMission();
-
-        }
-
-    }
-
-    private static int IndexOf<T>(IReadOnlyList<T> list, T item) where T : class {
-
-        for (var i = 0; i < list.Count; i++) {
-
-            if (ReferenceEquals(list[i], item)) {
-
-                return i;
-
-            }
-
-        }
-
-        return -1;
-
-    }
-
-    // The mission from the pad down the page, with what its rehearsal found; in brief, only where things go. Returns the line that was clicked, or -1.
-    private int DrawLines(double x, double y, int chosen, bool brief = false) {
-
-        var lines = Shed.Lines;
-        var clicked = -1;
-        var shown = 0;
-
-        for (var i = 0; i < lines.Count; i++) {
-
-            var line = lines[i];
-
-            if (brief && (line.Part is MissionPart.Climb or MissionPart.Rule || line.Part == MissionPart.Step && Shed.Mission.Steps[line.Index].Do == "coast")) {
-
-                continue;
-
-            }
-
-            var row = y + (brief ? shown * LineStep : LineOffset(i));
-            var (result, wrong) = Result(line, brief ? " t propellant left" : " t left");
-
-            if (shown++ > 0 && line.Part != MissionPart.Rule) {
-
-                _ui.Line(x, row - LineStep + 2, x, row - 14, 1.4, UiColor.White.Fade(0.3));
-
-            }
-
-            if (Place(x, row, line.Part == MissionPart.Rule ? 440 : 350, line.Title, line.Detail, i == chosen, wrong: wrong)) {
-
-                clicked = i;
-
-            }
-
-            if (result.Length > 0) {
-
-                _ui.Text(x + 362, row, 15, result, wrong ? UiColor.Accent : UiColor.White.Fade(0.45));
-
-            }
-
-        }
-
-        return clicked;
-
-    }
-
-    // Rules stand apart from what happens in any case.
-    private double LineOffset(int line) => line * LineStep + (line < Shed.Lines.Count && Shed.Lines[line].Part == MissionPart.Rule ? LineStep * 0.6 : 0);
-
-    // What the rehearsal says about a line, and whether that is bad.
-    private (string Text, bool Wrong) Result(OutlineLine line, string left) {
-
-        if (Shed.Plan is not { } plan || line.Part != MissionPart.Ending) {
-
-            return ("", false);
-
-        }
-
-        var last = Shed.Vehicle.Stages[^1].Id == line.Stage;
-        var how = last ? MissionChoices.Finish(Shed.Mission, line.Stage) : Shed.Mission.Ending(line.Stage).Do;
-
-        if (how is Endings.Stay or Endings.Expend) {
-
-            return last && plan.Rehearsal.Rest > 0 ? (Tonnes(plan.Rehearsal.Rest) + left, false) : ("", false);
-
-        }
-
-        var least = double.PositiveInfinity;
-
-        foreach (var report in plan.Rehearsal.Stages) {
-
-            if (report.Stage != line.Stage && !(line.Stage == "side" && report.Stage.StartsWith("side-", StringComparison.Ordinal))) {
-
-                continue;
-
-            }
-
-            if (report.Fate == VesselFate.Lost) {
-
-                return (report.Reason, true);
-
-            }
-
-            least = Math.Min(least, report.Left);
-
-        }
-
-        return double.IsInfinity(least) ? ("", false) : (Tonnes(least) + left, false);
-
-    }
-
-    private static string Tonnes(double kilograms) => string.Create(CultureInfo.InvariantCulture, $"{kilograms / 1000:N1}");
-
-    private void DrawProblems() {
-
-        var problems = Shed.Problems;
-
-        for (var i = 0; i < Math.Min(problems.Count, 4); i++) {
-
-            _ui.Text(Margin, PromptLine - 46 - (Math.Min(problems.Count, 4) - 1 - i) * 24, 16, problems[i], UiColor.Accent);
-
-        }
-
-    }
-
-    // The vehicle as a whole, at the right edge.
-    private void DrawFigures() {
-
-        if (Shed.Figures is not { } figures) {
-
-            return;
-
-        }
-
-        Span<char> text = stackalloc char[16];
-
-        var y = PromptLine - 155;
-
-        Figure(y, Write(text, figures.Height, 0), "m tall");
-        Figure(y + 37, Write(text, figures.Mass / 1000, 0), "t at liftoff");
-
-        text.TryWrite(CultureInfo.InvariantCulture, $"{figures.Lift:N2}", out var length);
-        Figure(y + 74, text[..length], "thrust-to-weight ratio", figures.Lift < 1.05);
-
-        text.TryWrite(CultureInfo.InvariantCulture, $"{figures.Speed / 1000:N1}", out length);
-        Figure(y + 111, text[..length], "km/s delta-v");
-
-    }
-
-    private void Figure(double y, ReadOnlySpan<char> number, string unit, bool wrong = false) {
-
-        var end = _ui.Width - Margin;
-        var width = _ui.Text(end, y, 15, unit, UiColor.White.Fade(0.75), UiAlign.Right);
-
-        _ui.Text(end - width - 7, y, 30, number, wrong ? UiColor.Accent : UiColor.White, UiAlign.Right);
-
-    }
-
-    private void Remake(Action<VehicleDesign> change) {
-
-        change(Shed.Edit());
-        Shed.Changed();
-
-    }
-
-    private void Replan(Action<MissionDesign> change) {
-
-        change(Shed.EditMission());
-        Shed.Changed();
+        cargo.Mass = mass;
+        cargo.Payload = mass <= 0 ? "" : usual.Length > 0 ? usual : Shed.Library.Payloads[0].Id;
 
     }
 

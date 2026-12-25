@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetches the Kerbal Space Program mods that the vehicles, launch pads and ships come from into external/, which git ignores, and converts them.
 # Their art is not ours to pass on, so every clone does this for itself, and the game does not start before. Needs curl, unzip and the .NET SDK,
-# about 1.3 GB to download and some minutes to convert.
+# about 1.4 GB to download and some minutes to convert.
 set -e
 
 cd "$(dirname "$0")/.."
@@ -33,6 +33,8 @@ fetch tundra 223 7.2.0
 fetch kre 841 2.9.3
 fetch landing-zones 2941 3.00
 fetch kk 269 6.5
+fetch tundra-space-center 1831 2.0.2
+fetch launch-towers 626 1.7.3
 
 for part in vehicles pad-b falcon recovery falcon-pads; do
 

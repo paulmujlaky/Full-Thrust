@@ -4,7 +4,7 @@ using FullThrust.Assets;
 namespace FullThrust.ModelGen;
 
 // Site structures framed from struts and slabs and skinned with photographed texture sets; origin at the base centre, +X towards the pad.
-public static class Structures {
+public static partial class Structures {
 
     private const float Column = 0.6f;
     private const float Girt = 0.35f;
@@ -92,8 +92,14 @@ public static class Structures {
         var mesh = new MeshBuilder();
         var tile = (float)recipe.TileMetres;
         var top = mesh.AddMaterial(TextureSets.Load(mesh, "top", Folder(recipe, "top", modelsRoot), recipe.MaxTextureSize));
-        var wall = mesh.AddMaterial(TextureSets.Load(mesh, "wall", Folder(recipe, "wall", modelsRoot), recipe.MaxTextureSize));
-        var steel = mesh.AddMaterial(new MaterialData { Name = "rail", BaseColor = new float4(0.55f, 0.45f, 0.08f, 1), Metallic = 0.2f, Roughness = 0.6f });
+        var concrete = TextureSets.Load(mesh, "wall", Folder(recipe, "wall", modelsRoot), recipe.MaxTextureSize);
+        var wall = mesh.AddMaterial(concrete);
+        var steel = mesh.AddMaterial(new MaterialData { Name = "rail", BaseColor = new float4(0.30f, 0.31f, 0.31f, 1), Metallic = 0.3f, Roughness = 0.6f });
+        // Years of exhaust have burnt the trench darker than the walls beside it.
+        var burnt = mesh.AddMaterial(new MaterialData { Name = "burnt", BaseColor = new float4(0.42f, 0.39f, 0.36f, 1), BaseColorTexture = concrete.BaseColorTexture, MetallicRoughnessTexture = concrete.MetallicRoughnessTexture, NormalTexture = concrete.NormalTexture, OcclusionTexture = concrete.OcclusionTexture });
+        var slope = mesh.AddMaterial(TextureSets.Load(mesh, "bank", Folder(recipe, "bank", modelsRoot), recipe.MaxTextureSize));
+        var road = mesh.AddMaterial(TextureSets.Load(mesh, "road", Folder(recipe, "road", modelsRoot), recipe.MaxTextureSize));
+        var paint = mesh.AddMaterial(new MaterialData { Name = "paint", BaseColor = new float4(0.72f, 0.73f, 0.72f, 1), Metallic = 0, Roughness = 0.45f });
 
         var half = new float2((float)recipe.Half[0], (float)recipe.Half[1]);
         var gap = (float)recipe.TrenchHalf;
@@ -116,7 +122,7 @@ public static class Structures {
 
             var next = (i + 1) % 4;
 
-            Face(outer[i], outer[next], inner[next], inner[i], wall);
+            Face(outer[i], outer[next], inner[next], inner[i], slope);
 
         }
 
@@ -128,9 +134,9 @@ public static class Structures {
                 var (a, b) = (bed[i - 1], bed[i]);
                 var (near, far) = side > 0 ? (a, b) : (b, a);
 
-                Face(new float3(-gap, near.Y, side * near.X), new float3(-gap, far.Y, side * far.X), new float3(gap, far.Y, side * far.X), new float3(gap, near.Y, side * near.X), wall);
-                Face(new float3(-gap, far.Y, side * far.X), new float3(-gap, near.Y, side * near.X), new float3(-gap, height, side * near.X), new float3(-gap, height, side * far.X), wall);
-                Face(new float3(gap, near.Y, side * near.X), new float3(gap, far.Y, side * far.X), new float3(gap, height, side * far.X), new float3(gap, height, side * near.X), wall);
+                Face(new float3(-gap, near.Y, side * near.X), new float3(-gap, far.Y, side * far.X), new float3(gap, far.Y, side * far.X), new float3(gap, near.Y, side * near.X), burnt);
+                Face(new float3(-gap, far.Y, side * far.X), new float3(-gap, near.Y, side * near.X), new float3(-gap, height, side * near.X), new float3(-gap, height, side * far.X), burnt);
+                Face(new float3(gap, near.Y, side * near.X), new float3(gap, far.Y, side * far.X), new float3(gap, height, side * far.X), new float3(gap, height, side * near.X), burnt);
 
             }
 
@@ -160,6 +166,8 @@ public static class Structures {
             }
 
         }
+
+        Furnish(mesh, half, height, gap, top, road, steel, paint);
 
         return mesh.Build(recipe.Output);
 

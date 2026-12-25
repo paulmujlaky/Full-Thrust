@@ -1251,7 +1251,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         var way = aside ? -double3.Normalize(vehicle.Stages[stage].Axis) : double3.UnitY;
 
-        Split(vessel, lower, vessel.Rotation * way * vehicle.Stages[stage].Data.SeparationSpeed);
+        Split(vessel, vessel, lower, vessel.Rotation * way * vehicle.Stages[stage].Data.SeparationSpeed);
 
         vessel.Name = vessel.HighestStage == vessel.LowestStage ? vehicle.Stages[vessel.LowestStage].Data.Name : vessel.Name;
         _vessels.Add(lower);
@@ -1294,10 +1294,9 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             debris.PartHeat[p] = vessel.PartHeat[p];
             vessel.Parts[p] = false;
 
-            // `Split` hands the reaction to the vessel.
             var turn = vessel.Rotation * VehicleDefinition.AboutAxis(vehicle.Parts[p].Azimuth);
 
-            Split(debris, vessel, turn * VehicleDefinition.Vector(data.Push, "push"));
+            Split(vessel, debris, vessel, turn * VehicleDefinition.Vector(data.Push, "push"));
             debris.AngularVelocity += turn * VehicleDefinition.Vector(data.SpinDeg, "spinDeg") * (Math.PI / 180);
             _vessels.Add(debris);
 
@@ -1312,9 +1311,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     }
 
     // Gives two halves of what was one body their own states: each keeps the motion its centre of mass had, and they part at `speed` (the first along it), sharing it by mass.
-    private static void Split(Vessel first, Vessel second, double3 speed) {
+    private static void Split(Vessel original, Vessel first, Vessel second, double3 speed) {
 
-        var original = first.Body >= 0 ? first : second;
         var center = original.CenterOfMass;
         var velocity = original.Velocity;
         var spin = original.AngularVelocity;

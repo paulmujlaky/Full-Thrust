@@ -160,6 +160,43 @@ public class FlightTests {
 
     }
 
+    // Watched from a booster long gone, the vehicle it left has no rigid body of its own.
+    [Fact]
+    public void StagesPartFarFromTheOneInFocus() {
+
+        var (simulation, vessel, _) = OnPad(TestData.Vehicle("falcon-heavy"));
+        var core = vessel.Vehicle.StageIndex("booster");
+
+        simulation.Release(vessel);
+        simulation.Step(Step, Step);
+
+        var side = simulation.Separate(vessel, vessel.Vehicle.StageIndex("side-1"))!;
+
+        simulation.Focus = side;
+        vessel.Position += double3.UnitY * 10_000;
+        vessel.StateDirty = true;
+        Fly(simulation, Step * 2);
+
+        Assert.True(vessel.Body < 0);
+
+        var place = vessel.CenterOfMass;
+        var speed = vessel.Velocity;
+        var lower = simulation.Separate(vessel, core)!;
+
+        foreach (var half in (Vessel[])[vessel, lower]) {
+
+            Assert.InRange((half.CenterOfMass - place).Length(), 0, 100);
+            Assert.InRange((half.Velocity - speed).Length(), 0, 20);
+
+        }
+
+        Fly(simulation, 1);
+
+        Assert.Equal(VesselFate.Flying, vessel.Fate);
+        Assert.Equal(VesselFate.Flying, lower.Fate);
+
+    }
+
     [Theory]
     [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
     public void StagingWithoutThrottleArmsWithoutRunningEngines(string id) {

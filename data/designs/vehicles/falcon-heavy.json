@@ -2,7 +2,7 @@
   "id": "falcon-heavy",
   "name": "Falcon Heavy",
   "manufacturer": "SpaceX",
-  "description": "Three Falcon first stages side by side under one upper stage.",
+  "description": "Three first stages side by side.",
   "sources": [
     "https://www.spacex.com/vehicles/falcon-heavy/",
     "https://en.wikipedia.org/wiki/Falcon_Heavy",
@@ -17,5 +17,6 @@
     "stage": { "id": "side", "name": "Side booster", "kit": "falcon-side", "diameter": 3.66, "propellant": 410900, "engines": [ { "engine": "merlin-1d", "count": 9 } ], "options": [ "legs", "fins" ] }
   },
   "cargo": { "payload": "satellite", "mass": 6500, "fairing": "standard", "fairingDiameter": 5.33 },
+  "capacity": 63800,
   "mission": "falcon-heavy-transfer"
 }

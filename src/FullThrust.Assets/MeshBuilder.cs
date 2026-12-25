@@ -259,6 +259,22 @@ public sealed class MeshBuilder {
 
     }
 
+    // A straight pipe between two points, open at its ends.
+    public void Pipe(float3 from, float3 to, float radius, int material, int segments = 12) {
+
+        var axis = to - from;
+        var length = axis.Length();
+
+        if (length < 1e-5f) {
+
+            return;
+
+        }
+
+        Cylinder(radius, 0, length, material, segments, float4x4.CreateFromQuaternion(floatQuat.Normalize(FromTo(float3.UnitY, axis / length))) * float4x4.CreateTranslation(from), caps: false);
+
+    }
+
     private static floatQuat FromTo(float3 from, float3 to) {
 
         var dot = float3.Dot(from, to);

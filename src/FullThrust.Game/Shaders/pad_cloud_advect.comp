@@ -47,7 +47,10 @@ void Blast(vec3 p, inout vec3 v, inout vec4 s) {
         float climb = smoothstep(18.0, 30.0, along) * 0.42;
         float amount = 1.8 * boiled;
 
-        Throw(v, s, vec3(gusts.b * 60.0, climb * speed, side * speed), amount * vec4(1.0, clamp(1.0 + 1.5 * gusts.a, 0.0, 1.2), clamp(0.35 + 2.0 * gusts.b, 0.0, 1.0), 1.0), mouth * min(power, 1.0));
+        // The deluge puts out most of a smaller exhaust.
+        float fire = mix(0.40, 1.0, smoothstep(0.45, 0.95, pad.step.z));
+
+        Throw(v, s, vec3(gusts.b * 60.0, climb * speed, side * speed), amount * vec4(1.0, fire * clamp(1.0 + 1.5 * gusts.a, 0.0, 1.2), clamp(0.35 + 2.0 * gusts.b, 0.0, 1.0), 1.0), mouth * min(power, 1.0));
 
     }
 

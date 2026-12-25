@@ -20,6 +20,18 @@ public enum GameScreen {
     Keys,
     Lost,
     Summary,
+    Loading,
+
+}
+
+// The way to a flight, in order; the plan is a step aside from the last.
+public enum HangarPage {
+
+    Home,
+    Rocket,
+    Mission,
+    Ready,
+    Plan,
 
 }
 
@@ -43,6 +55,18 @@ public sealed class FlightSession {
     private const double PathDistance = 2;
     private const double PathPitch = 0.35;
 
+    // Real seconds the loading screen takes to close over what was shown and to lift again, the least it then stays, and the most it waits for the ground.
+    private const double CoverTime = 0.2;
+    private const double LiftTime = 0.4;
+    private const double LeastWait = 0.5;
+    private const double MostWait = 12;
+
+    // How long the ground usually takes, and how much of the filling its rehearsal and the game's own start get.
+    private const double GroundTime = 2;
+    private const double RehearsalShare = 0.75;
+    private const double StartShare = 0.85;
+    private const double FillEase = 0.15;
+
     private readonly CelestialSystem _system;
     private readonly CelestialBody _home;
     private readonly SimulationClock _clock;
@@ -62,6 +86,16 @@ public sealed class FlightSession {
     // What the hangar's camera is easing towards has the player's own turn and zoom on top.
     private double _middle;
     private double _zoom = 1;
+
+    // What the loading screen leads to, what is done once it has closed, how full it was before the ground's turn, and for how long it has waited.
+    private GameScreen _next;
+    private Action? _then;
+    private double _filled;
+    private double _waited;
+
+    // The mission is still being flown through for a launch, and its player has seen what is wrong with it.
+    private bool _launching;
+    private bool _warned;
 
     public FlightSession(FlightController flight, Hangar hangar, CelestialSystem system, CelestialBody home, SimulationClock clock, TimeWarpController warp, CameraController camera, int vesselTarget, ActionMap actions, GameSettings settings) {
 
@@ -100,6 +134,18 @@ public sealed class FlightSession {
 
     public double Rate => _warp.Rate;
 
+    // How far the loading screen has closed, how much of its drawing is to be seen, and how full that is; from 0 to 1.
+    public double Cover { get; private set; }
+
+    public double Shown { get; private set; }
+
+    public double Loaded { get; private set; }
+
+    // Whether the ground in sight has all been made.
+    public Func<bool>? Grounded { get; set; }
+
+    public bool InHangar => (_screen == GameScreen.Loading ? _next : _screen) == GameScreen.Hangar;
+
     public MapPath Path { get; } = new();
 
     // The map shows the path ahead from its side rather than the whole body.
@@ -132,7 +178,7 @@ public sealed class FlightSession {
             }
 
             _screen = value;
-            _clock.Paused = value is GameScreen.Pause or GameScreen.Settings or GameScreen.Keys;
+            _clock.Paused = value is GameScreen.Pause or GameScreen.Settings or GameScreen.Keys or GameScreen.Loading;
             _changed = true;
 
             if (value == GameScreen.Map) {
@@ -151,6 +197,8 @@ public sealed class FlightSession {
         }
 
     }
+
+    public HangarPage Page { get; set; }
 
     // Where the settings go back to.
     public GameScreen Behind { get; private set; } = GameScreen.Pause;
@@ -184,6 +232,16 @@ public sealed class FlightSession {
     }
 
     public void HandleKeys(InputState input, double realSeconds) {
+
+        if (_screen == GameScreen.Loading && _launching && input.WasPressed(GlfwKey.Escape)) {
+
+            _launching = false;
+            _then = null;
+            Screen = GameScreen.Hangar;
+
+            return;
+
+        }
 
         if (_screen is GameScreen.Flight or GameScreen.Map) {
 
@@ -319,6 +377,16 @@ public sealed class FlightSession {
 
         Watch(realSeconds);
 
+        if (_screen == GameScreen.Loading) {
+
+            Wait(realSeconds);
+
+            return;
+
+        }
+
+        Cover = Math.Max(Cover - realSeconds / LiftTime, 0);
+
         if (_screen == GameScreen.Hangar) {
 
             Hangar.Update(realSeconds);
@@ -400,6 +468,101 @@ public sealed class FlightSession {
     // Whether a vessel has done all it was to do, and is in orbit or on its way out of one: nothing much happens to it any more.
     private bool Delivered(Vessel vessel) => vessel.Spent && Simulation.Orbit(vessel) is { IsClosed: true } orbit && orbit.Apoapsis + orbit.Periapsis > _system[vessel.Environment.Body].Radius * 2;
 
+    // The game itself is loading, and is this far; a player goes on to the hangar.
+    public void Start(double loaded) {
+
+        Screen = GameScreen.Loading;
+        (_next, _then) = (GameScreen.Hangar, EnterHangar);
+        (Cover, Shown, Loaded, _filled) = (1, 1, loaded * StartShare, StartShare);
+
+    }
+
+    // Closes the loading screen, does something behind it, and lifts it from the screen that leads to.
+    private void Load(Action then) {
+
+        if (_screen == GameScreen.Loading) {
+
+            return;
+
+        }
+
+        (_next, _then, _waited, _filled, _launching) = (_screen, then, 0, 0, false);
+        (Shown, Loaded) = (0, 0);
+        Screen = GameScreen.Loading;
+
+    }
+
+    private void Wait(double realSeconds) {
+
+        Cover = Math.Min(Cover + realSeconds / CoverTime, 1);
+
+        if (Cover < 1) {
+
+            return;
+
+        }
+
+        Shown = Math.Min(Shown + realSeconds / LiftTime, 1);
+
+        if (_launching) {
+
+            Hangar.Update(realSeconds);
+            Fill(Hangar.Progress * RehearsalShare, realSeconds);
+
+            if (!Hangar.Ready) {
+
+                return;
+
+            }
+
+            _launching = false;
+            _filled = RehearsalShare;
+
+            // Only the rehearsal could tell, so the player decides again.
+            if (Hangar.Problems.Count > 0 && !_warned) {
+
+                _then = null;
+                Screen = GameScreen.Hangar;
+
+                return;
+
+            }
+
+        }
+
+        if (_then is { } then) {
+
+            _then = null;
+            then();
+            _next = _screen == GameScreen.Loading ? _next : _screen;
+            _waited = 0;
+            Screen = GameScreen.Loading;
+
+        }
+
+        if (InHangar) {
+
+            Frame(realSeconds);
+
+        }
+
+        _waited += realSeconds;
+
+        var ready = _waited > MostWait || _waited > LeastWait && Grounded?.Invoke() != false;
+
+        Fill(ready ? 1 : _filled + (0.95 - _filled) * (1 - Math.Exp(-_waited / GroundTime)), realSeconds);
+
+        if (ready && Loaded > 0.99) {
+
+            Screen = _next;
+
+        }
+
+    }
+
+    // It never goes back.
+    private void Fill(double share, double realSeconds) => Loaded += Math.Max(share - Loaded, 0) * (1 - Math.Exp(-realSeconds / FillEase));
+
     // Moves the hangar's camera to the part of the vehicle that is being worked on.
     private void Frame(double realSeconds) {
 
@@ -465,16 +628,16 @@ public sealed class FlightSession {
     // Takes what has happened so far as known.
     public void Settle() => _records = Simulation.Records.Count;
 
-    public void Restart(Checkpoint checkpoint) {
+    public void Restart(Checkpoint checkpoint) => Load(() => {
 
         Flight.Restore(checkpoint);
         _clock.Set(checkpoint.Time);
         Begin();
 
-    }
+    });
 
     // Back on the pad with the same vehicle and flight plan.
-    public void NewFlight() {
+    public void NewFlight() => Load(() => {
 
         if (Flight.Vehicle is { } vehicle) {
 
@@ -484,10 +647,18 @@ public sealed class FlightSession {
 
         }
 
+    });
+
+    // Flies the hangar's mission once it has been rehearsed.
+    public void Launch() {
+
+        Load(Fly);
+        (_launching, _warned) = (true, Hangar.Problems.Count > 0);
+
     }
 
-    // Flies the hangar's mission; its vehicle stands on the pad already and only takes over the rehearsed plan.
-    public void Launch() {
+    // The vehicle stands on the pad already and only takes over the rehearsed plan.
+    private void Fly() {
 
         if (Hangar.Plan is { } plan) {
 
@@ -512,7 +683,15 @@ public sealed class FlightSession {
 
     }
 
-    public void OpenHangar() {
+    // From a flight, to change it.
+    public void OpenHangar() => Load(() => {
+
+        Page = HangarPage.Ready;
+        EnterHangar();
+
+    });
+
+    public void EnterHangar() {
 
         _warp.Cancel();
 
@@ -546,7 +725,7 @@ public sealed class FlightSession {
         _records = Simulation.Records.Count;
         Notice = null;
 
-        if (_screen == GameScreen.Hangar) {
+        if (_next == GameScreen.Hangar) {
 
             Flight.FocusLift = 0;
             _camera.Rig.Distance = Views.FitDistance;

@@ -12,5 +12,6 @@
     { "id": "upper", "name": "Second stage", "kit": "falcon-upper", "diameter": 3.66, "propellant": 107500, "engines": [ { "engine": "merlin-vac", "count": 1 } ] }
   ],
   "cargo": { "payload": "satellite", "mass": 7500, "fairing": "standard", "fairingDiameter": 5.33 },
+  "variant": "falcon-9", "capacity": 22800,
   "mission": "falcon-expendable-transfer"
 }

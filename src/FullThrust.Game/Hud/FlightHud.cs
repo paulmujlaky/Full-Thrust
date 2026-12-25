@@ -40,6 +40,9 @@ public sealed partial class FlightHud {
     private const double ArcGap = 11;
     private const double Abreast = 1.3;
 
+    // How far the light parts of a drawing are filled where it stands on its own.
+    private const double BodyFill = 0.16;
+
     // Height over the ground under which a returning stage is flown in metres.
     private const double CloseHeight = 1500;
 
@@ -78,6 +81,7 @@ public sealed partial class FlightHud {
     public void Draw(double time) {
 
         _time = time;
+        BeginPage();
 
         switch (_session.Screen) {
 
@@ -107,6 +111,8 @@ public sealed partial class FlightHud {
 
         }
 
+        DrawCover();
+
     }
 
     private void DrawFlight() {
@@ -118,7 +124,6 @@ public sealed partial class FlightHud {
         }
 
         _ui.Down = _ui.Height - UiCanvas.DesignHeight;
-        _ui.Shade(0, 630, _ui.Width, 270, UiColor.Black.Fade(0.74));
 
         DrawGauge(vessel);
         DrawNumbers(vessel);
@@ -149,7 +154,7 @@ public sealed partial class FlightHud {
 
             if (vessel.Stages[s]) {
 
-                DrawStage(art[s], x + Beside(vessel, s) * scale, y - vessel.Vehicle.Stages[s].Base * scale, scale, line, UiColor.White);
+                DrawStage(art[s], x + Beside(vessel, s) * scale, y - vessel.Vehicle.Stages[s].Base * scale, scale, line, UiColor.White, hangs: s == vessel.LowestStage);
 
             }
 
@@ -214,49 +219,75 @@ public sealed partial class FlightHud {
     }
 
     // The fairing, or what it held.
-    private void DrawCrown(in Crown crown, double x, double y, double scale, double line, UiColor color) {
+    private void DrawCrown(in Crown crown, double x, double y, double scale, double line, UiColor color, double body = 0) {
 
-        const int Steps = 10;
+        if (crown.NoseLength > 0 && _art.Fairing(crown.Length, crown.Radius * 2) is { } fairing) {
 
-        var count = 0;
+            DrawStage(fairing, x, y - crown.Foot * scale, scale, line, color, body: body);
 
-        void Add(double across, double height) => _points[count++] = new float2((float)(x + across * scale), (float)(y - height * scale));
-
-        Add(-crown.Radius, crown.Foot);
-
-        for (var i = -Steps; i <= Steps && crown.NoseLength > 0; i++) {
-
-            var turn = i / (double)Steps * Math.PI / 2;
-
-            Add(crown.Radius * Math.Sin(turn), crown.Top - crown.NoseLength * (1 - Math.Cos(turn)));
+            return;
 
         }
 
-        if (crown.NoseLength <= 0) {
-
-            Add(-crown.Radius, crown.Top);
-            Add(crown.Radius, crown.Top);
-
-        }
-
-        Add(crown.Radius, crown.Foot);
-        _ui.Polyline(_points.AsSpan(0, count), line, color, closed: true);
+        _ui.Frame(x - crown.Radius * scale, y - crown.Top * scale, crown.Radius * 2 * scale, crown.Length * scale, Math.Min(crown.Radius * scale * 0.2, 4), line, color);
 
     }
 
-    private void DrawStage(StageArt art, double x, double y, double scale, double line, UiColor color) {
+    // `hangs` shows the nozzle that the stage below would hide, and `body` is how far its light parts are filled.
+    private void DrawStage(StageArt art, double x, double y, double scale, double line, UiColor color, bool hangs = false, double body = 0) {
 
         var place = UiPlace.At(x, y, scale);
+
+        if (body > 0 && art.Body is { } light) {
+
+            _ui.Fill(light, place, color.Fade(body));
+
+        }
+
+        if (body > 0 && art.Facing is { } facing) {
+
+            _ui.Stroke(facing, place, line * 0.8, color.Fade(0.7));
+
+        }
+
+        if (hangs && art.Nozzle is { } nozzle) {
+
+            _ui.Stroke(nozzle, place, line, color);
+
+        }
 
         _ui.Stroke(art.Front, place, line, color);
 
         if (art.Details is { } details && scale > DetailScale) {
 
-            _ui.Stroke(details, place, line * 0.8, color);
+            _ui.Stroke(details, place, line * 0.8, color.Fade(0.6));
 
         }
 
     }
+
+    // A whole vehicle in lines, standing at a height.
+    private void DrawOutline(VehicleDefinition vehicle, double x, double foot, double scale, double line, UiColor color) {
+
+        var art = _art.For(vehicle);
+
+        foreach (var stage in vehicle.Stages) {
+
+            DrawStage(art[stage.Index], x + Beside(vehicle, stage.Index) * scale, foot - stage.Base * scale, scale, line, color, hangs: stage.Index == 0, BodyFill);
+
+        }
+
+        if (vehicle.CrownOn(vehicle.Stages.Length - 1) is { } crown) {
+
+            DrawCrown(crown, x, foot, scale, line, color, BodyFill);
+
+        }
+
+    }
+
+    private static double Tall(VehicleDefinition vehicle) => vehicle.CrownOn(vehicle.Stages.Length - 1)?.Top ?? vehicle.Stages[^1].Top;
+
+    private static double Wide(VehicleDefinition vehicle) => vehicle.Stages.Max(s => Math.Abs(Beside(vehicle, s.Index)) + s.Radius) * 2;
 
     private void DrawNumbers(Vessel vessel) {
 
@@ -299,7 +330,40 @@ public sealed partial class FlightHud {
         Span<char> text = stackalloc char[24];
 
         _ui.Text(x, y - 19, 14, name, UiColor.White.Fade(0.6), align);
-        _ui.Text(x, y, 17, double.IsFinite(value) ? Written(text, value, unit, format, null, room) : "Escape", UiColor.White, align);
+        _ui.Text(x, y, 17, double.IsFinite(value) ? Written(text, value, unit, format, room) : "Escape", UiColor.White, align);
+
+    }
+
+    // Names keep their words on one line.
+    private static string Named(string name) => name.Replace(' ', GlyphAtlas.Joint);
+
+    // A number and its unit, which stays where it is as long as there is room for the digits.
+    private static ReadOnlySpan<char> Written(Span<char> text, double value, string unit, string format, int room = 0) {
+
+        value.TryFormat(text, out var length, format, CultureInfo.InvariantCulture);
+
+        if (length < room) {
+
+            text[..length].CopyTo(text[(room - length)..]);
+            text[..(room - length)].Fill(GlyphAtlas.Blank);
+            length = room;
+
+        }
+
+        if (unit.Length > 0) {
+
+            if (unit is not ("%" or "°")) {
+
+                text[length++] = ' ';
+
+            }
+
+            unit.CopyTo(text[length..]);
+            length += unit.Length;
+
+        }
+
+        return text[..length];
 
     }
 
@@ -476,20 +540,20 @@ public sealed partial class FlightHud {
         Span<char> text = stackalloc char[24];
 
         var clock = Clock(text, SinceLiftoff(vessel));
-        var before = clock[0] == '−' ? 1 : 0;
+        var auto = vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held;
+        var end = Middle - (_ui.Measure(16, clock) + (auto ? 18 + _ui.Measure(16, "Auto") : 0)) * 0.5;
 
-        // The digits stay in the middle when the sign before them goes, and what stands beside them keeps clear of the longest clock.
-        var width = _ui.Text(Middle, 867, 16, clock[before..], UiColor.White.Fade(0.85), UiAlign.Middle);
+        end += _ui.Text(end, 867, 16, clock, UiColor.White.Fade(0.85));
 
-        _ui.Text(Middle - width / 2, 867, 16, clock[..before], UiColor.White.Fade(0.85), UiAlign.Right);
+        if (auto) {
 
-        if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held) {
+            _ui.Circle(end + 9, 861.5, 1.8, UiColor.White.Fade(0.6));
 
-            _ui.Text(Middle - ClockReach - 12, 867, 16, "Autopilot", UiColor.Accent, UiAlign.Right);
+            end += 18 + _ui.Text(end + 18, 867, 16, "Auto", UiColor.Accent);
 
         }
 
-        DrawRate(Middle + ClockReach + 12, 867);
+        DrawRate(end + 10, 867);
 
     }
 

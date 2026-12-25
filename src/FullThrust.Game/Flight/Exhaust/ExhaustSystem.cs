@@ -1395,10 +1395,17 @@ public sealed partial class ExhaustSystem {
 
         const float Rise = 0.24f;
 
+        // Newtons that fill a trench with fire.
+        const float FullTrench = 5e7f;
+
         var trench = pad.Data.Trench!;
         var strength = strike.Strength;
-        var radius = (float)trench.HalfWidth * 0.78f;
-        var length = (float)trench.HalfLength * float.Lerp(0.6f, 1.3f, strength);
+        // A smaller launcher's fire is drowned by the deluge before it gets far.
+        var heft = MathF.Min(MathF.Sqrt(strike.Thrust / FullTrench), 1.0f);
+        var drowned = 1.0f - 0.6f * (float)pad.Boiling() * (1.0f - heft);
+
+        var radius = (float)trench.HalfWidth * 0.78f * float.Lerp(0.55f, 1.0f, heft);
+        var length = (float)trench.HalfLength * float.Lerp(0.6f, 1.3f, strength) * float.Lerp(0.35f, 1.0f, heft) * drowned;
         var rotation = doubleQuat.Normalize(_bodies[body].RotationAt(universalTime) * pad.Frame);
         var center = _bodies.BodyFixedToWorld(body, pad.Center, universalTime).Position;
         var flicker = 0.9f + 0.1f * MathF.Sin((float)(universalTime * 31.0));

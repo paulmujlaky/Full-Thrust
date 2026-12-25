@@ -2,7 +2,7 @@
   "id": "falcon-9",
   "name": "Falcon 9",
   "manufacturer": "SpaceX",
-  "description": "Kerolox launcher whose first stage lands on legs.",
+  "description": "The first stage lands and flies again.",
   "sources": [
     "https://www.spacex.com/vehicles/falcon-9/",
     "https://en.wikipedia.org/wiki/Falcon_9_Block_5",
@@ -14,5 +14,6 @@
     { "id": "upper", "name": "Second stage", "kit": "falcon-upper", "diameter": 3.66, "propellant": 107500, "engines": [ { "engine": "merlin-vac", "count": 1 } ] }
   ],
   "cargo": { "payload": "satellite", "mass": 13000, "fairing": "standard", "fairingDiameter": 5.33 },
+  "capacity": 22800,
   "mission": "falcon-drone-ship"
 }

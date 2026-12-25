@@ -52,8 +52,8 @@ public static class ShockLines {
             var aside = across.Length();
             var cosine = front.Slope * along / MathF.Max(aside, 1e-3f);
 
-            // From within the cone, or down its axis, no edge of it shows.
-            if (MathF.Abs(cosine) >= 0.999f) {
+            // From within the cone, or down its axis, no edge of it shows. Written so that NaN is left out too: one such line blanks the whole view.
+            if (!(MathF.Abs(cosine) < 0.999f)) {
 
                 continue;
 

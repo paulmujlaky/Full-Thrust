@@ -11,6 +11,25 @@ public class AirflowTests {
     private static readonly AirColumn Humid = new(28, 0.8, 0, 700, 6500, 0.6, 14000);
     private static readonly AirColumn Dry = new(24, 0.25, 0, 3000, 3000, 0, 14000);
 
+    // One station that is not a number blanks the whole view once its shock is drawn.
+    [Theory]
+    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    public void AirRoundEveryVehicleIsMadeOfNumbers(string id) {
+
+        foreach (var angle in new[] { 0.0, 8, 60 }) {
+
+            foreach (var station in Read(NoseFirst: true, mach: 1.05, angle, out _, out _, id)) {
+
+                Assert.True(double.IsFinite(station.Position.Length() + station.Outward.Length()));
+                Assert.True(double.IsFinite(station.Suction + station.Shock + station.Fall + station.Recovery));
+                Assert.True(station.Radius is > 0 and < 20);
+
+            }
+
+        }
+
+    }
+
     // Isentropic expansion worked out by hand for air at -27 C.
     [Theory]
     [InlineData(1.0, 0.8, 0.055)]
@@ -217,9 +236,9 @@ public class AirflowTests {
     }
 
     // A vessel at 5 km, turned by an angle in degrees from flying straight; falling, it is the lone booster.
-    private static List<AirflowStation> Read(bool NoseFirst, double mach, double angle, out Vessel vessel, out Airflow flow) {
+    private static List<AirflowStation> Read(bool NoseFirst, double mach, double angle, out Vessel vessel, out Airflow flow, string id = "starship-v3") {
 
-        var vehicle = TestData.Vehicle("starship-v3");
+        var vehicle = TestData.Vehicle(id);
         var air = TestData.EarthMoon().Find("Earth")!.SampleAtmosphere(5000);
 
         vessel = new Vessel(vehicle, 0, 0, "test");

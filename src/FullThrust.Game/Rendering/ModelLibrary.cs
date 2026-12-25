@@ -95,8 +95,6 @@ public sealed class ModelLibrary : IDisposable {
         _whiteSrgb = new GpuTexture(uploader, "WhiteSrgb", [255, 255, 255, 255], 1, 1, srgb: true);
         _flatNormal = new GpuTexture(uploader, "FlatNormal", [128, 128, 255, 255], 1, 1, srgb: false);
 
-        Load(Prepare([.. catalog.Models]));
-
     }
 
     public VkDescriptorSetLayout MaterialLayout { get; }
@@ -108,14 +106,20 @@ public sealed class ModelLibrary : IDisposable {
     public long Triangles { get; private set; }
 
     // Reads and fits whichever of these definitions' models are not loaded yet; safe off the main thread while nothing else loads.
-    public Batch Prepare(IReadOnlyList<ModelDefinition> definitions) {
+    public Batch Prepare(IReadOnlyList<ModelDefinition> definitions, Action<double>? progress = null) {
 
         var batch = new Batch();
         var files = definitions.Where(d => !_models.ContainsKey(d.File)).GroupBy(d => d.File, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         var cooked = new CookedModel[files.Count];
+        var read = 0;
 
         // Cooking a model from scratch holds all its images at once, so only a few go together.
-        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => cooked[i] = ModelCooker.Load(files[i], _root));
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => {
+
+            cooked[i] = ModelCooker.Load(files[i], _root);
+            progress?.Invoke(Interlocked.Increment(ref read) / (double)files.Count);
+
+        });
 
         for (var i = 0; i < files.Count; i++) {
 

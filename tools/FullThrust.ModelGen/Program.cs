@@ -60,6 +60,38 @@ if (args.Length >= 2 && args[0] == "mu-nodes") {
 
 }
 
+if (args.Length >= 2 && args[0] == "mu-bounds") {
+
+    // Lists a KSP part model's objects that are drawn, to `depth` levels (default 2): the box they fill in the part's frame with z mirrored, triangles and materials.
+    var scene = new FullThrust.ModelGen.Ksp.MuScene(args[1]);
+
+    void List(FullThrust.ModelGen.Ksp.MuObject node, int level, int depth) {
+
+        var drawn = node.Descendants().Where(n => n.Rendered && n.Mesh is not null).ToList();
+        var points = drawn.SelectMany(n => n.Mesh!.Positions.Select(p => System.Numerics.Vector3.Transform(new System.Numerics.Vector3(p.X, p.Y, p.Z), scene.World(n) * FullThrust.ModelGen.Ksp.MuModelBuilder.MirrorZ))).ToList();
+
+        if (points.Count == 0) {
+
+            return;
+
+        }
+
+        Console.WriteLine($"{new string(' ', level * 2)}{node.Name}: {points.Aggregate(System.Numerics.Vector3.Min):F1} .. {points.Aggregate(System.Numerics.Vector3.Max):F1}, {drawn.Sum(n => n.Mesh!.Submeshes.Sum(s => s.Length / 3))}t, materials {string.Join(",", drawn.SelectMany(n => n.Materials).Distinct())}");
+
+        foreach (var child in level < depth ? node.Children : []) {
+
+            List(child, level + 1, depth);
+
+        }
+
+    }
+
+    List(scene.File.Root, 0, args.Length >= 3 ? int.Parse(args[2]) : 2);
+
+    return;
+
+}
+
 if (args.Length >= 1 && args[0] == "vehicles") {
 
     VehicleModels.Build(Path.Combine(repository, "data"), modelsRoot, args.Length >= 2 ? args[1] : null);
@@ -104,6 +136,7 @@ if (args.Length >= 1 && args[0] == "falcon-pads") {
 
         (Path.Combine(parts, "tundra", "GameData", "TundraExploration", "Parts", "FALCON_CLAMP"), FalconPads.Stands),
         (Path.Combine(parts, "kk", "GameData", "Launchers Pack", "Rockets", "SpaceX_ASDS"), FalconPads.DroneShip),
+        (parts, FalconPads.Grounds),
         (Path.Combine(parts, "landing-zones", "GameData", "Fossil Industries", "SpaceX Landing Pads"), FalconPads.LandingZones),
 
     }) {

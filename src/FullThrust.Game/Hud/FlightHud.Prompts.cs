@@ -116,9 +116,10 @@ public sealed partial class FlightHud {
 
             var (key, label, _, width, due) = _prompt[i];
 
+            _prompt[i].X = x;
+
             var keyWidth = Key(x, y, key);
 
-            _prompt[i].X = x;
             Border(x, y, keyWidth, due);
             _ui.Text(x + keyWidth + LabelGap, y, 17, label, UiColor.White);
             x += width + PromptGap;
@@ -126,21 +127,6 @@ public sealed partial class FlightHud {
         }
 
     }
-
-    // Whether a prompt just drawn was answered, by its key or with the mouse.
-    private bool Answered(int prompt, GlfwKey key, double y) {
-
-        if (_session.Fresh || prompt >= _prompts) {
-
-            return false;
-
-        }
-
-        return !_wrote && _input.WasPressed(key) || Hit(prompt, y);
-
-    }
-
-    private bool Hit(int prompt, double y) => Clicked(_prompt[prompt].X - 6, y - 24, _prompt[prompt].Width + 12, 38);
 
     private bool Over(double x, double y, double width, double height) {
 

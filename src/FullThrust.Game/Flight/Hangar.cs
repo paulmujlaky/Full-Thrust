@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Brutal.Logging;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Design;
@@ -14,6 +15,9 @@ public sealed class Hangar {
     private const double Settle = 0.35;
 
     private static readonly LogCategory Log = LogCategory.Make("Hangar");
+
+    // The flight as it was last set up, kept between runs.
+    private sealed record Setup(VehicleDesign Vehicle, MissionDesign Mission);
 
     // A vehicle whose models are being got ready.
     private sealed record Dressing(VehicleDefinition Vehicle, VehicleModels Models, Task<ModelLibrary.Batch> Batch);
@@ -57,8 +61,22 @@ public sealed class Hangar {
 
         }
 
-        Vehicle = Catalog.Vehicle(settings.Vehicle) ?? Catalog.Vehicles[0];
-        Mission = Catalog.Mission(settings.Mission) ?? Usual(Vehicle);
+        Vehicles = [.. Catalog.Vehicles.Where(v => Catalog.IsPreset(v.Id) && v.Variant.Length == 0)];
+
+        var asked = Catalog.Vehicle(settings.Vehicle);
+
+        // Only a script gets to see one that is not offered.
+        var chosen = settings.Scripted && asked is not null ? asked : Vehicles.FirstOrDefault(v => v.Id == asked?.Id || v.Id == asked?.Variant) ?? Vehicles[0];
+
+        Vehicle = StageBuilder.Copy(chosen);
+        Mission = StageBuilder.Copy(Catalog.Mission(settings.Mission) is { } known && Catalog.IsPreset(known.Id) ? known : Usual(chosen));
+
+        if (!settings.Scripted && Remembered() is { } last && last.Vehicle.Id == Vehicle.Id && last.Mission.Id == Mission.Id) {
+
+            (Vehicle, Mission) = (last.Vehicle, last.Mission);
+
+        }
+
         Reckon();
 
     }
@@ -67,6 +85,10 @@ public sealed class Hangar {
 
     public DesignCatalog Catalog { get; }
 
+    // What there is to choose from.
+    public IReadOnlyList<VehicleDesign> Vehicles { get; }
+
+    // The player's own copies of the two that were chosen, to change.
     public VehicleDesign Vehicle { get; private set; }
 
     public MissionDesign Mission { get; private set; }
@@ -74,13 +96,10 @@ public sealed class Hangar {
     // The two as they are now, before any rehearsal.
     public CompiledVehicle Made { get; private set; } = null!;
 
-    // The mission in words, the vehicle in figures, null while it cannot be put together, and the missions it could fly.
-    public IReadOnlyList<OutlineLine> Lines { get; private set; } = [];
-
-    public VehicleFigures? Figures { get; private set; }
-
+    // Null while it cannot be put together.
     public VehicleDefinition? Drawn { get; private set; }
 
+    // Those the vehicle could fly.
     public IReadOnlyList<MissionDesign> Missions { get; private set; } = [];
 
     // How the mission will be flown, once it has been rehearsed.
@@ -103,50 +122,40 @@ public sealed class Hangar {
 
     public void Choose(VehicleDesign vehicle) {
 
-        Vehicle = vehicle;
-        Mission = Usual(vehicle);
+        Vehicle = StageBuilder.Copy(vehicle);
+        Mission = StageBuilder.Copy(Usual(vehicle));
         Changed();
 
     }
 
     public void Choose(MissionDesign mission) {
 
-        Mission = mission;
+        Mission = StageBuilder.Copy(mission);
+
+        if (Vehicle.Cargo is { } cargo && Preset.Cargo is { } usual) {
+
+            (cargo.Payload, cargo.Mass) = (usual.Payload, mission.Payload > 0 ? mission.Payload : usual.Mass);
+
+        }
+
         Changed();
 
     }
 
-    // The vehicle, to change: a copy of its own if it came with the game.
-    public VehicleDesign Edit() {
+    public void Change(Action<VehicleDesign, MissionDesign> change) {
 
-        if (Catalog.IsPreset(Vehicle.Id)) {
-
-            Vehicle = StageBuilder.Copy(Vehicle);
-            Vehicle.Name = Fresh(Vehicle.Name, Catalog.Vehicles.Select(v => v.Name));
-            Vehicle.Id = Catalog.NewId(Vehicle.Name);
-
-        }
-
-        return Vehicle;
+        change(Vehicle, Mission);
+        Changed();
 
     }
 
-    public MissionDesign EditMission() {
-
-        if (Catalog.IsPreset(Mission.Id)) {
-
-            Mission = StageBuilder.Copy(Mission);
-            Mission.Name = Fresh(Mission.Name, Catalog.Missions.Select(m => m.Name));
-            Mission.Id = Catalog.NewId(Mission.Name);
-
-        }
-
-        return Mission;
-
-    }
+    // The vehicle as it came with the game.
+    public VehicleDesign Preset => Catalog.Vehicle(Vehicle.Id)!;
 
     // Something about the vehicle or the mission is different from before.
-    public void Changed() {
+    private void Changed() {
+
+        Fit();
 
         _quiet = 0;
         _rehearsing?.Cancel.Cancel();
@@ -158,34 +167,30 @@ public sealed class Hangar {
 
     }
 
-    // Another mission, if the vehicle has become one that cannot fly this one.
-    public void Suit() {
+    // Whether it is written for a vehicle with side boosters if this one has any, and for one without if not.
+    private bool Concerns(MissionDesign mission) => mission.Endings.Exists(e => e.Stage == "side") == (Preset.Side is { Count: > 0 });
 
-        if (MissionChoices.Suits(Vehicle, Mission, Library)) {
+    // A stage that is not to come back goes without its legs and fins.
+    private void Fit() {
 
-            return;
+        for (var i = 0; i < Vehicle.Stages.Count - 1; i++) {
+
+            Fit(Vehicle.Stages[i], Preset.Stages[i], Vehicle.Stages[i].Id);
 
         }
 
-        bool Stands(MissionDesign mission) => Library.Sites.Find(s => s.Id == mission.Site)?.Fits.Contains(Vehicle.Stages[0].Kit) == true;
+        if (Vehicle.Side is { } side) {
 
-        // One that at least leaves from the right pad, if there is more wrong with the vehicle than its mission.
-        if ((Catalog.Missions.FirstOrDefault(m => MissionChoices.Suits(Vehicle, m, Library)) ?? (Stands(Mission) ? null : Catalog.Missions.FirstOrDefault(Stands))) is { } other) {
-
-            Choose(other);
+            Fit(side.Stage, Preset.Side!.Stage, "side");
 
         }
 
     }
 
+    private void Fit(StageDesign stage, StageDesign usual, string id) => stage.Options = Mission.Ending(id).Do == Endings.Expend ? [] : [.. usual.Options];
+
     // A vehicle of the catalog to draw beside the others, or null if it cannot be put together.
     public VehicleDefinition? Sketch(VehicleDesign vehicle) {
-
-        if (ReferenceEquals(vehicle, Vehicle)) {
-
-            return Drawn;
-
-        }
 
         if (!_sketches.TryGetValue(vehicle.Id, out var sketch)) {
 
@@ -219,38 +224,9 @@ public sealed class Hangar {
 
     private void Reckon() {
 
-        _sketches.Remove(Vehicle.Id);
         Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
-        Lines = MissionOutline.Read(Vehicle, Mission, Library);
-        Missions = [.. Catalog.Missions.Where(m => m.Id == Mission.Id || MissionChoices.Suits(Vehicle, m, Library))];
+        Missions = [.. Catalog.Missions.Where(m => m.Id == Mission.Id || Catalog.IsPreset(m.Id) && Concerns(m) && MissionChoices.Suits(Preset, m, Library))];
         Drawn = Build(Made);
-        Figures = Drawn is { } vehicle ? VehicleFigures.Of(vehicle) : null;
-
-    }
-
-    public void Delete() {
-
-        if (Catalog.IsPreset(Vehicle.Id)) {
-
-            return;
-
-        }
-
-        Catalog.Delete(Vehicle.Id);
-        Choose(Catalog.Vehicles[0]);
-
-    }
-
-    public void DeleteMission() {
-
-        if (Catalog.IsPreset(Mission.Id)) {
-
-            return;
-
-        }
-
-        Catalog.Delete(Mission.Id);
-        Choose(Usual(Vehicle));
 
     }
 
@@ -345,21 +321,23 @@ public sealed class Hangar {
 
     private MissionDesign Usual(VehicleDesign vehicle) => Catalog.Mission(vehicle.Mission) ?? Catalog.Missions[0];
 
-    private static string Fresh(string name, IEnumerable<string> taken) {
+    private static string SetupPath => Path.Combine(GameSettings.Folder, "flight.json");
 
-        for (var n = 2; ; n++) {
+    // Null if there is none, or it is from an older game and does not hold together any more.
+    private Setup? Remembered() {
 
-            if (!taken.Contains($"{name} ({n})")) {
+        try {
 
-                return $"{name} ({n})";
+            return JsonSerializer.Deserialize<Setup>(File.ReadAllText(SetupPath), DesignLibrary.Options) is { } setup && Holds(setup.Vehicle, setup.Mission) ? setup : null;
 
-            }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) {
+
+            return null;
 
         }
 
     }
 
-    // The player's own designs are kept as they change; those of the game never do.
     private void Save() {
 
         if (_settings.Scripted) {
@@ -370,22 +348,12 @@ public sealed class Hangar {
 
         try {
 
-            if (!Catalog.IsPreset(Vehicle.Id)) {
-
-                Vehicle.Mission = Mission.Id;
-                Catalog.Save(Vehicle);
-
-            }
-
-            if (!Catalog.IsPreset(Mission.Id)) {
-
-                Catalog.Save(Mission);
-
-            }
+            Directory.CreateDirectory(GameSettings.Folder);
+            File.WriteAllText(SetupPath, JsonSerializer.Serialize(new Setup(Vehicle, Mission), DesignLibrary.Options));
 
         } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
 
-            Log.Info($"The design could not be saved: {error.Message}");
+            Log.Info($"The flight could not be saved: {error.Message}");
 
         }
 

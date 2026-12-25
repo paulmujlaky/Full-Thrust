@@ -27,6 +27,7 @@ layout(std430, set = 1, binding = 0) readonly buffer PadState {
     // x steam still rising off the trench, y height of the deck, z of the bells, w seconds since the newest sample of the flows.
     vec4 state;
 
+    // w how fast the trench throws its water, 1 for fountains.
     vec4 wind;
 
     // The folds of the smoke drift whole with the bank they are on, one bank out of each end of the trench: x how far they have come up, y outwards; z which pixel of each two by two the rays go through; w 1 when last frame's smoke is at hand.

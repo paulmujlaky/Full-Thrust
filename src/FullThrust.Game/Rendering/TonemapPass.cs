@@ -42,6 +42,10 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
         public float SunY;
         public float SunRadius;
 
+        public float Veil;
+        public float VeilSide;
+        public float VeilFoot;
+
     }
 
     private readonly DeviceEx _device;
@@ -136,6 +140,9 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     // A last edge filter for when no temporal resolve has anti-aliased the image; over one it only blurs.
     public bool EdgeFilter { get; set; }
 
+    // How dark the picture is behind the interface, from 0 to 1: all of it, its left side and its foot.
+    public float3 Veil { get; set; }
+
     public void OnResize(VkExtent2D extent) {
 
         Descriptors.WriteImage(_device, _set, 0, _target.PostView, _sampler, _target.PostLayout);
@@ -181,6 +188,10 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             SunX = sun.X,
             SunY = sun.Y,
             SunRadius = sun.Z,
+
+            Veil = Veil.X,
+            VeilSide = Veil.Y,
+            VeilFoot = Veil.Z,
 
         };
 

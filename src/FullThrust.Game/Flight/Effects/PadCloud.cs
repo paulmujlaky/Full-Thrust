@@ -71,6 +71,10 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     private const double BankRun = 20;
     private const double BankRest = 7;
 
+    // How hard the water of a pad with a single system runs beside one that has several, and how fast it is thrown.
+    private const float LoneFlow = 0.45f;
+    private const float LoneReach = 0.55f;
+
     private readonly float2[] _flows = new float2[FlowSamples];
 
     private double _sinceFlow;
@@ -280,6 +284,13 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
         var boiled = Math.Min(_blast, 1);
         var flow = systems > 0 ? new float2((float)(pad.Flow(0) * (1 - 0.6 * boiled)), (float)(pad.Flow(systems - 1) * (1 - 0.2 * boiled))) : float2.Zero;
 
+        // One alone only pours into the trench, and leaves it as a torrent rather than in fountains.
+        if (systems == 1) {
+
+            flow = new float2(flow.X * LoneFlow, 0);
+
+        }
+
         for (_sinceFlow += deltaTime; _sinceFlow >= FlowInterval; _sinceFlow -= FlowInterval) {
 
             Array.Copy(_flows, 0, _flows, 1, FlowSamples - 1);
@@ -314,7 +325,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             Exhaust = new float4((float)_foot.X, (float)_foot.Z, (float)_reach, (float)_through),
             State = new float4((float)steaming, (float)trench.Deck, (float)_bells, (float)_sinceFlow),
 
-            Wind = new float4(wind, 0),
+            Wind = new float4(wind, pad.Data.Water.Count == 1 ? LoneReach : 1),
             Folds = new float4((float)_foldPlace.X, (float)_foldPlace.Y, 0, 0),
             Drift = new float4((float)_foldSpeed.X, (float)_foldSpeed.Y, (float)_blown.X, (float)_blown.Y),
             Trench = new float4((float)trench.HalfWidth, (float)trench.HalfLength, (float)trench.Cover, (float)trench.Rim),

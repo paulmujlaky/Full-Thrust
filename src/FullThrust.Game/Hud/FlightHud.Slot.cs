@@ -367,7 +367,7 @@ public sealed partial class FlightHud {
 
         Arc(Middle, 790, 60, sunk, sunk + side * Math.Min(angle, 170), 1.4, UiColor.White.Fade(0.6));
 
-        _ui.Text(Middle + 72, 762, 17, Written(text, angle, "°", "N0", null, 3), UiColor.White);
+        _ui.Text(Middle + 72, 762, 17, Written(text, angle, "°", "N0", 3), UiColor.White);
 
     }
 

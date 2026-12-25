@@ -8,8 +8,8 @@ using FullThrust.Game.Rendering.Ui;
 
 namespace FullThrust.Game.Hud;
 
-// Outlines of one stage: from the front, with finer lines for where there is room, and from the side with its belly to the right.
-public sealed record StageArt(UiPath Front, UiPath? Details, UiPath? Side, UiPath? SideParts);
+// Outlines of one stage: from the front, with finer lines for where there is room, what of it is light, what faces the eye in the larger drawings, and the nozzle that hangs into the stage under it; and from the side with its belly to the right.
+public sealed record StageArt(UiPath Front, UiPath? Details, UiPath? Body, UiPath? Facing, UiPath? Nozzle, UiPath? Side, UiPath? SideParts);
 
 // The launch tower and mount from the south, and one of its arms from above.
 public sealed record PadArt(UiPath Tower, UiPath Bracing, UiPath Arms, UiPath Mount, UiPath Arm, double HingeX, double HingeY, double CloseDeg, double Back);
@@ -26,11 +26,14 @@ public sealed class HudArt {
 
         public string[] Front { get; set; } = [];
         public string[]? Details { get; set; }
+        public string[]? Body { get; set; }
+        public string[]? Nozzle { get; set; }
         public string[]? Side { get; set; }
         public string[]? SideParts { get; set; }
 
         // Shapes for what a stage may go without, by the option's name.
         public Dictionary<string, string[]> Options { get; set; } = [];
+        public Dictionary<string, string[]> Facing { get; set; } = [];
 
     }
 
@@ -60,6 +63,7 @@ public sealed class HudArt {
     private readonly ConditionalWeakTable<VehicleDefinition, StageArt[]> _vehicles = [];
     private readonly Dictionary<string, StageFile?> _stages = [];
     private readonly Dictionary<string, PadArt?> _pads = [];
+    private readonly Dictionary<(double Length, double Diameter), StageArt?> _fairings = [];
 
     public HudArt(string directory) {
 
@@ -68,6 +72,19 @@ public sealed class HudArt {
     }
 
     public StageArt[] For(VehicleDefinition vehicle) => _vehicles.GetValue(vehicle, v => [.. v.Stages.Select(Draw)]);
+
+    // A closed fairing of any size, or null where there is no drawing of one.
+    public StageArt? Fairing(double length, double diameter) {
+
+        if (!_fairings.TryGetValue((length, diameter), out var art)) {
+
+            _fairings[(length, diameter)] = art = Read("fairing.json") is { } file ? Shape(file, length, diameter, [], []) : null;
+
+        }
+
+        return art;
+
+    }
 
     public PadArt? Pad(string? name) {
 
@@ -99,6 +116,20 @@ public sealed class HudArt {
 
         }
 
+        if (Read(name) is not { } file) {
+
+            return Plain(stage);
+
+        }
+
+        string[] Fitted(Dictionary<string, string[]> shapes) => [.. shapes.Where(o => stage.Data.Parts.Exists(p => p.Option == o.Key)).SelectMany(o => o.Value)];
+
+        return Shape(file, stage.Data.Length, stage.Data.Diameter, Fitted(file.Options), Fitted(file.Facing));
+
+    }
+
+    private StageFile? Read(string name) {
+
         if (!_stages.TryGetValue(name, out var file)) {
 
             var path = Path.Combine(_directory, name);
@@ -107,33 +138,31 @@ public sealed class HudArt {
 
         }
 
-        if (file is null) {
+        return file;
 
-            return Plain(stage);
+    }
 
-        }
+    private static StageArt Shape(StageFile file, double length, double diameter, string[] options, string[] facing) {
 
-        var wide = stage.Data.Diameter / file.Diameter;
+        var wide = diameter / file.Diameter;
         var (foot, shoulder) = (file.Straight[0], file.Straight[1]);
-        var barrel = (stage.Data.Length - (file.Length - shoulder + foot) * wide) / (shoulder - foot);
+        var barrel = (length - (file.Length - shoulder + foot) * wide) / (shoulder - foot);
 
         // Too short for the ends to keep their shape.
-        var even = barrel < 0.05 ? stage.Data.Length / file.Length : 0;
+        var even = barrel < 0.05 ? length / file.Length : 0;
 
         float2 Move(float2 point) {
 
             var height = -point.Y;
-            var to = height <= 0 ? height * wide : even > 0 ? height * even : height <= foot ? height * wide : height <= shoulder ? foot * wide + (height - foot) * barrel : stage.Data.Length - (file.Length - height) * wide;
+            var to = height <= 0 ? height * wide : even > 0 ? height * even : height <= foot ? height * wide : height <= shoulder ? foot * wide + (height - foot) * barrel : length - (file.Length - height) * wide;
 
             return new float2((float)(point.X * wide), (float)-to);
 
         }
 
-        UiPath? Read(string[]? shapes) => shapes is null ? null : new UiPath(shapes).Moved(Move);
+        UiPath? Draw(string[]? shapes) => shapes is null ? null : new UiPath(shapes).Moved(Move);
 
-        var options = file.Options.Where(o => stage.Data.Parts.Exists(p => p.Option == o.Key)).SelectMany(o => o.Value);
-
-        return new StageArt(Read([.. file.Front, .. options])!, Read(file.Details), Read(file.Side), Read(file.SideParts));
+        return new StageArt(Draw([.. file.Front, .. options])!, Draw(file.Details), Draw(file.Body), facing.Length > 0 ? Draw(facing) : null, Draw(file.Nozzle), Draw(file.Side), Draw(file.SideParts));
 
     }
 
@@ -145,7 +174,7 @@ public sealed class HudArt {
         var nose = stage.Data.NoseLength > 0 ? $"L-{r} -{shoulder}C-{r} -{top} 0 -{top} 0 -{top}C0 -{top} {r} -{top} {r} -{shoulder}" : $"L-{r} -{top}L{r} -{top}";
         var path = new UiPath($"M-{r} 0{nose}L{r} 0Z");
 
-        return new StageArt(path, null, path, null);
+        return new StageArt(path, null, path, null, null, path, null);
 
     }
 

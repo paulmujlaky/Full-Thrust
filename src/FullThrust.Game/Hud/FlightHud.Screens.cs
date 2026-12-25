@@ -10,36 +10,29 @@ using FullThrust.Game.Rendering.Ui;
 
 namespace FullThrust.Game.Hud;
 
-// The map, and what covers the flight: pause, settings, a loss and the summary. Each draws itself and answers its own keys.
+// The map, and what covers the flight: pause, settings, a loss and the summary.
 public sealed partial class FlightHud {
 
     private const int OrbitSteps = 180;
     private const int KeyRows = 14;
 
-    private static readonly double[] HudSizes = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
-    private static readonly double[] MouseSpeeds = [0.4, 0.6, 0.8, 1, 1.25, 1.6, 2];
+    // Of a menu down the left.
+    private const double MenuHeight = 62;
+
+    private static readonly string[] FailureNames = ["Off", "Realistic", "Frequent"];
 
     private int _selected;
     private bool _binding;
 
     private void DrawScreen() {
 
-        if (_session.Screen is GameScreen.Flight) {
+        if (_session.Screen is GameScreen.Flight or GameScreen.Loading) {
 
             return;
 
         }
 
-        if (_session.Fresh) {
-
-            _binding = false;
-            _selected = _session.Screen == GameScreen.Pause ? _session.Simulation.Checkpoints.Count - 1 : 0;
-
-        }
-
-        _prompts = 0;
-        _ui.Rect(0, 0, _ui.Width, _ui.Height, UiColor.Black.Fade(0.66));
-        _ui.Down = (_ui.Height - UiCanvas.DesignHeight) * 0.5f;
+        Rise();
 
         switch (_session.Screen) {
 
@@ -77,73 +70,23 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool Pressed(GlfwKey key) => !_session.Fresh && !_wrote && _input.WasPressed(key);
+    // One line of a menu down the left, at the next place in it.
+    private bool MenuItem(string text) {
 
-    private void Move(int count) {
+        var y = _row;
 
-        if (count > 0) {
+        _row += MenuHeight;
 
-            _selected = Math.Clamp(_selected + (Pressed(GlfwKey.Down) ? 1 : 0) - (Pressed(GlfwKey.Up) ? 1 : 0), 0, count - 1);
-
-        }
+        return Link(Edge, y, 24, text);
 
     }
 
     private void DrawPause() {
 
-        var checkpoints = _session.Simulation.Checkpoints;
-        var y = 340.0;
+        PageTitle("Paused");
+        _row = RowsTop + 40;
 
-        Move(checkpoints.Count);
-
-        Span<char> text = stackalloc char[24];
-
-        for (var i = 0; i < checkpoints.Count; i++) {
-
-            var checkpoint = checkpoints[i];
-            var liftoff = checkpoint.Vessels[Math.Max(checkpoint.Focus, 0)].LiftoffTime;
-            var row = y + i * 34;
-
-            if (Over(Middle - 150, row - 22, 300, 32) && _input.MouseDelta != double2.Zero || Clicked(Middle - 150, row - 22, 300, 32)) {
-
-                _selected = i;
-
-            }
-
-            var color = i == _selected ? UiColor.White : UiColor.White.Fade(0.6);
-
-            if (i < checkpoints.Count - 1) {
-
-                _ui.Line(Middle - 130, row + 1, Middle - 130, row + 20, 1.4, UiColor.White.Fade(0.4));
-
-            }
-
-            _ui.Circle(Middle - 130, row - 6, i == _selected ? 6 : 4, i == _selected ? UiColor.Accent : UiColor.White.Fade(0.7));
-            _ui.Text(Middle - 108, row, 18, checkpoint.Name, color);
-            _ui.Text(Middle + 140, row, 16, double.IsNaN(liftoff) ? "00:00" : Clock(text, checkpoint.Time - liftoff), color, UiAlign.Right);
-
-        }
-
-        y += checkpoints.Count * 34 + 26;
-
-        if (checkpoints.Count > 0) {
-
-            Prompt("Enter", "Restart here");
-
-        }
-
-        Prompt("Esc", "Resume");
-        PlacePrompts(y);
-
-        if (checkpoints.Count > 0 && Answered(0, GlfwKey.Enter, y)) {
-
-            _session.Restart(checkpoints[_selected]);
-
-            return;
-
-        }
-
-        if (Answered(_prompts - 1, GlfwKey.Escape, y)) {
+        if (MenuItem("Resume") || Pressed(GlfwKey.Escape)) {
 
             _session.Screen = GameScreen.Flight;
 
@@ -151,27 +94,27 @@ public sealed partial class FlightHud {
 
         }
 
-        y += 50;
-        _prompts = 0;
-        Prompt("S", "Settings");
-        Prompt("N", "New flight");
-        Prompt("H", "Hangar");
-        Prompt("Q", "Quit");
-        PlacePrompts(y);
+        if (MenuItem("Restart from")) {
 
-        if (Answered(0, GlfwKey.S, y)) {
+            _open = _open == "restart" ? null : "restart";
+
+        }
+
+        if (DrawRestarts()) {
+
+            return;
+
+        }
+
+        if (MenuItem("Settings")) {
 
             _session.Screen = GameScreen.Settings;
 
-        } else if (Answered(1, GlfwKey.N, y)) {
-
-            _session.NewFlight();
-
-        } else if (Answered(2, GlfwKey.H, y)) {
+        } else if (MenuItem("Change flight")) {
 
             _session.OpenHangar();
 
-        } else if (Answered(3, GlfwKey.Q, y)) {
+        } else if (MenuItem("Quit")) {
 
             _session.Quit = true;
 
@@ -179,35 +122,94 @@ public sealed partial class FlightHud {
 
     }
 
+    // Slides out from under its line of the menu. Returns whether the flight was put back.
+    private bool DrawRestarts() {
+
+        const double Width = 330;
+
+        var share = Ease("restart", 0, _open == "restart" ? 1 : 0);
+
+        if (share <= 0) {
+
+            return false;
+
+        }
+
+        var checkpoints = _session.Simulation.Checkpoints;
+        var opacity = _ui.Opacity;
+        var chosen = -2;
+
+        Span<char> text = stackalloc char[24];
+
+        for (var i = -1; i < checkpoints.Count; i++) {
+
+            var y = _row - 14 + (i + 1) * OptionHeight * share;
+            var over = Over(Edge + 18, y - 28, Width + 24, OptionHeight);
+            var color = UiColor.White.Fade(0.62 + 0.38 * Ease("restart", i + 2, over ? 1 : 0, 0));
+
+            _ui.Opacity = opacity * Smooth(share * 1.6 - 0.6);
+            _ui.Text(Edge + 30, y, 18, i < 0 ? "Launch pad" : Named(checkpoints[i].Name), color);
+
+            if (i >= 0) {
+
+                var liftoff = checkpoints[i].Vessels[Math.Max(checkpoints[i].Focus, 0)].LiftoffTime;
+
+                _ui.Text(Edge + 30 + Width, y, 18, double.IsNaN(liftoff) ? "00:00" : Clock(text, checkpoints[i].Time - liftoff), color, UiAlign.Right);
+
+            }
+
+            if (over && share > 0.9 && Clicked(Edge + 18, y - 28, Width + 24, OptionHeight)) {
+
+                chosen = i;
+
+            }
+
+        }
+
+        _ui.Opacity = opacity;
+        _row += ((checkpoints.Count + 1) * OptionHeight + 10) * share;
+
+        if (chosen == -1) {
+
+            _session.NewFlight();
+
+        } else if (chosen >= 0) {
+
+            _session.Restart(checkpoints[chosen]);
+
+        }
+
+        return chosen > -2;
+
+    }
+
     private void DrawSettings() {
 
         var settings = _session.Settings;
 
-        Span<char> text = stackalloc char[24];
+        PageTitle("Settings");
+        _row = RowsTop;
 
-        Move(4);
+        if (RowPills("Engine failures", FailureNames, (int)settings.Failures) is { } failures) {
 
-        var change = (Pressed(GlfwKey.Right) ? 1 : 0) - (Pressed(GlfwKey.Left) ? 1 : 0);
-
-        if (Row(0, 360, "Engine failures", settings.Failures switch { FailureRate.Off => "Off", FailureRate.Realistic => "Realistic", _ => "Frequent" }, change) is var failures and not 0) {
-
-            settings.Failures = (FailureRate)Math.Clamp((int)settings.Failures + failures, 0, 2);
+            settings.Failures = (FailureRate)failures;
 
         }
 
-        if (Row(1, 396, "HUD size", Percent(text, settings.HudScale), change) is var size and not 0) {
+        // Taken once the mouse lets go, as the page itself changes size with it.
+        if (RowSlider("Interface size", settings.HudScale, new Limits(0.8, 1.5, 0.05), Percent, late: true) is { } size) {
 
-            settings.HudScale = Next(HudSizes, settings.HudScale, size);
-
-        }
-
-        if (Row(2, 432, "Mouse speed", Percent(text, settings.MouseSpeed), change) is var speed and not 0) {
-
-            settings.MouseSpeed = Next(MouseSpeeds, settings.MouseSpeed, speed);
+            settings.HudScale = size;
 
         }
 
-        if (Row(3, 468, "Keys", "", 0) != 0 || _selected == 3 && Pressed(GlfwKey.Enter)) {
+        if (RowSlider("Mouse speed", settings.MouseSpeed, new Limits(0.4, 2, 0.1), Percent) is { } speed) {
+
+            settings.MouseSpeed = speed;
+
+        }
+
+        if (RowLink("Keys", "")) {
 
             _session.Screen = GameScreen.Keys;
 
@@ -216,10 +218,8 @@ public sealed partial class FlightHud {
         }
 
         _session.ApplySettings();
-        Prompt("Esc", "Back");
-        PlacePrompts(530);
 
-        if (Answered(0, GlfwKey.Escape, 530)) {
+        if (GoBack()) {
 
             settings.Save(_session.Actions);
             _session.Screen = _session.Behind;
@@ -228,126 +228,53 @@ public sealed partial class FlightHud {
 
     }
 
-    // Returns which way its value was changed.
-    private int Row(int index, double y, string label, ReadOnlySpan<char> value, int change) {
-
-        var clicked = Clicked(Middle - 190, y - 24, 380, 36);
-
-        if (clicked || Over(Middle - 190, y - 24, 380, 36) && _input.MouseDelta != double2.Zero) {
-
-            _selected = index;
-
-        }
-
-        var color = index == _selected ? UiColor.White : UiColor.White.Fade(0.6);
-
-        _ui.Text(Middle - 180, y, 18, label, color);
-
-        if (value.IsEmpty) {
-
-            Chevron(Middle + 174, y - 6, 1, color);
-
-        } else {
-
-            _ui.Text(Middle + 120, y, 18, value, color, UiAlign.Middle);
-
-            if (index == _selected) {
-
-                Chevron(Middle + 58, y - 6, -1, color);
-                Chevron(Middle + 180, y - 6, 1, color);
-
-            }
-
-        }
-
-        return clicked ? Cursor.X < Middle + 120 && !value.IsEmpty ? -1 : 1 : index == _selected ? change : 0;
-
-    }
-
-    private void Chevron(double x, double y, int side, UiColor color) {
-
-        _ui.Polyline([new float2((float)(x - side * 3), (float)y - 5), new float2((float)(x + side * 3), (float)y), new float2((float)(x - side * 3), (float)y + 5)], 1.6, color);
-
-    }
-
-    private static ReadOnlySpan<char> Percent(Span<char> buffer, double value) {
-
-        buffer.TryWrite(CultureInfo.InvariantCulture, $"{value * 100:N0}%", out var length);
-
-        return buffer[..length];
-
-    }
-
-    private static double Next(double[] steps, double value, int direction) {
-
-        var nearest = 0;
-
-        for (var i = 0; i < steps.Length; i++) {
-
-            nearest = Math.Abs(steps[i] - value) < Math.Abs(steps[nearest] - value) ? i : nearest;
-
-        }
-
-        return steps[Math.Clamp(nearest + direction, 0, steps.Length - 1)];
-
-    }
+    private static string Percent(double value) => string.Create(CultureInfo.InvariantCulture, $"{value * 100:N0}%");
 
     private void DrawKeys() {
+
+        const double Pitch = 40;
+        const double Wide = 400;
+        const double Gap = 90;
 
         var actions = _session.Actions;
         var fresh = false;
 
-        if (!_binding) {
+        if (_session.Fresh) {
 
-            Move(ActionMap.Count);
-
-            var column = (Pressed(GlfwKey.Right) ? KeyRows : 0) - (Pressed(GlfwKey.Left) ? KeyRows : 0);
-
-            if (_selected + column >= 0 && _selected + column < ActionMap.Count) {
-
-                _selected += column;
-
-            }
+            _binding = false;
 
         }
 
+        PageTitle("Keys");
+
         for (var i = 0; i < ActionMap.Count; i++) {
 
-            var x = Middle - 330 + i / KeyRows * 360;
-            var y = 180 + i % KeyRows * 34;
+            var x = Edge + i / KeyRows * (Wide + Gap);
+            var y = RowsTop + 30 + i % KeyRows * Pitch;
+            var over = !_binding && Over(x - 12, y - 26, Wide + 24, Pitch);
+            var waits = _binding && i == _selected;
 
-            if (!_binding && Clicked(x - 10, y - 24, 320, 34)) {
+            if (over && Clicked(x - 12, y - 26, Wide + 24, Pitch)) {
 
-                _selected = i;
-                _binding = fresh = true;
+                (_selected, _binding, fresh, waits) = (i, true, true, true);
 
             }
 
-            var chosen = i == _selected;
+            _ui.Text(x, y, 17, ActionMap.Label((GameAction)i), UiColor.White.Fade(0.62 + 0.38 * Ease("key", i, over || waits ? 1 : 0, 0)));
 
-            _ui.Text(x, y, 17, ActionMap.Label((GameAction)i), chosen ? UiColor.White : UiColor.White.Fade(0.6));
+            if (waits) {
 
-            if (chosen && _binding) {
-
-                _ui.Text(x + 300, y, 16, "Press a key", UiColor.Accent, UiAlign.Right);
+                _ui.Text(x + Wide, y, 16, "Press a key", UiColor.Accent, UiAlign.Right);
 
             } else {
 
                 var name = actions.KeyName((GameAction)i);
 
-                Key(x + 300 - KeyWidth(name), y, name);
-
-            }
-
-            if (chosen) {
-
-                _ui.Circle(x - 16, y - 6, 3.4, UiColor.Accent);
+                Key(x + Wide - KeyWidth(name), y, name);
 
             }
 
         }
-
-        const double Bottom = 700;
 
         if (_binding) {
 
@@ -367,23 +294,14 @@ public sealed partial class FlightHud {
 
         }
 
-        Prompt("Enter", "Change");
-        Prompt("Bksp", "Reset all");
-        Prompt("Esc", "Back");
-        PlacePrompts(Bottom);
-
-        if (Answered(0, GlfwKey.Enter, Bottom)) {
-
-            _binding = true;
-
-        } else if (Answered(1, GlfwKey.Backspace, Bottom)) {
-
-            actions.Reset();
-
-        } else if (Answered(2, GlfwKey.Escape, Bottom)) {
+        if (GoBack()) {
 
             _session.Settings.Save(actions);
             _session.Screen = GameScreen.Settings;
+
+        } else if (Link(Edge + 110, Bottom - ButtonHeight / 2 + 6, 18, "Reset all")) {
+
+            actions.Reset();
 
         }
 
@@ -417,48 +335,24 @@ public sealed partial class FlightHud {
 
         text.TryWrite(CultureInfo.InvariantCulture, $"{Named(lost.Name)} {(reason.StartsWith("hit") || reason.StartsWith("struck") || reason == "crashed" ? $"{reason} at {speed:N0} m/s" : reason)}", out var length);
 
-        _ui.Text(Middle, 420, 26, "Vehicle lost", UiColor.White, UiAlign.Middle);
-        _ui.Text(Middle, 452, 16, text[..length], UiColor.White.Fade(0.75), UiAlign.Middle);
+        PageTitle("Vehicle lost");
+        _ui.Text(Edge, TitleBase + 36, 18, text[..length], UiColor.White.Fade(0.7));
+        _row = RowsTop + 80;
 
-        var retry = _session.Retry;
-        var other = _session.Flight.Other;
-        var retried = -1;
-        var switched = -1;
+        if (_session.Retry is { } retry && (MenuItem("Retry") || Pressed(GlfwKey.Enter))) {
 
-        if (retry is not null) {
+            _session.Restart(retry);
 
-            retried = _prompts;
-            Prompt("Enter", "Retry");
-
-        }
-
-        if (other is not null) {
-
-            switched = _prompts;
-            Prompt(_session.Actions.KeyName(GameAction.SwitchVehicle), StageName(other));
-
-        }
-
-        var renewed = _prompts;
-
-        Prompt("N", "New flight");
-        Prompt("H", "Hangar");
-        PlacePrompts(516);
-
-        if (retried >= 0 && Answered(retried, GlfwKey.Enter, 516)) {
-
-            _session.Restart(retry!);
-
-        } else if (switched >= 0 && Answered(switched, _session.Actions.Key(GameAction.SwitchVehicle), 516)) {
+        } else if (_session.Flight.Other is { } other && MenuItem($"Continue with {StageName(other)}")) {
 
             _session.Flight.SwitchVehicle();
             _session.Screen = GameScreen.Flight;
 
-        } else if (Answered(renewed, GlfwKey.N, 516)) {
+        } else if (MenuItem("Fly again")) {
 
             _session.NewFlight();
 
-        } else if (Answered(renewed + 1, GlfwKey.H, 516)) {
+        } else if (MenuItem("Change flight")) {
 
             _session.OpenHangar();
 
@@ -470,7 +364,7 @@ public sealed partial class FlightHud {
 
         var records = _session.Simulation.Records;
 
-        if (_session.Simulation.Vessels.Count == 0 && _session.Flight.Vehicle is null || _session.Flight.Vehicle is not { } vehicle) {
+        if (_session.Flight.Vehicle is not { } vehicle) {
 
             return;
 
@@ -478,17 +372,10 @@ public sealed partial class FlightHud {
 
         var art = _art.For(vehicle);
         var deliveries = _session.Simulation.Deliveries;
-        var lost = 0;
-        var home = 0;
+        var lost = records.Count(r => r.Fate == VesselFate.Lost && !r.Spent);
+        var home = records.Count(r => r.Fate != VesselFate.Lost);
 
-        foreach (var record in records) {
-
-            lost += record.Fate == VesselFate.Lost && !record.Spent ? 1 : 0;
-            home += record.Fate == VesselFate.Lost ? 0 : 1;
-
-        }
-
-        _ui.Text(Middle, 230, 26, lost == 0 ? "Mission complete" : home + deliveries.Count > 0 ? "Mission partly complete" : "Mission failed", UiColor.White, UiAlign.Middle);
+        PageTitle(lost == 0 ? "Mission complete" : home + deliveries.Count > 0 ? "Mission partly complete" : "Mission failed");
 
         Span<char> text = stackalloc char[80];
 
@@ -498,23 +385,29 @@ public sealed partial class FlightHud {
             var radius = _system[deliveries[i].Body].Radius;
 
             text.TryWrite(CultureInfo.InvariantCulture, $"{deliveries[i].Name} released at {(orbit.Periapsis - radius) / 1000:N0} × {(orbit.Apoapsis - radius) / 1000:N0} km", out var length);
-            _ui.Text(Middle, 264 + i * 24, 17, text[..length], UiColor.White.Fade(0.75), UiAlign.Middle);
+            _ui.Text(Edge, TitleBase + 36 + i * 26, 18, text[..length], UiColor.White.Fade(0.7));
 
         }
 
-        var step = Math.Min(300, (_ui.Width - 100) / Math.Max(records.Count, 1));
+        // All that came back or was lost stands on one line, to one scale.
+        var foot = _ui.Height - 230;
+        var step = Math.Min(400, (_ui.Width - Edge * 2) / Math.Max(records.Count, 1));
+        var scale = records.Count == 0 ? 1 : records.Min(r => Math.Min(380 / vehicle.Stages[r.Stage].Data.Length, 110 / vehicle.Stages[r.Stage].Data.Diameter));
+
+        _ui.Line(Edge, foot, _ui.Width - Edge, foot, 1.2, UiColor.White.Fade(0.22));
 
         for (var i = 0; i < records.Count; i++) {
 
             var record = records[i];
             var gone = record.Fate == VesselFate.Lost;
-            var x = Middle - (records.Count - 1) * step / 2 + i * step - 50;
-            var scale = Math.Min(Math.Min(240 / vehicle.Stages[record.Stage].Data.Length, 60 / vehicle.Stages[record.Stage].Data.Diameter), 3.6);
-            var y = 500.0;
+            var stage = vehicle.Stages[record.Stage].Data;
+            var x = Middle + (i - (records.Count - 1) / 2.0) * step - 70;
+            var beside = x + stage.Diameter * scale * 0.5 + 34;
+            var y = foot - 62.0;
 
-            DrawStage(art[record.Stage], x, 580, scale, 1.3, UiColor.White.Fade(gone ? 0.45 : 1));
-            _ui.Text(x + 60, y, 18, record.Name, UiColor.White);
-            _ui.Text(x + 60, y += 24, 16, gone && record.Spent ? "Expended" : record.Fate.ToString(), gone && !record.Spent ? UiColor.Accent : UiColor.White.Fade(0.75));
+            DrawStage(art[record.Stage], x, foot, scale, 1.6, UiColor.White.Fade(gone ? 0.42 : 1), hangs: true, BodyFill);
+            _ui.Text(beside, y, 20, Named(record.Name), UiColor.White.Fade(gone ? 0.62 : 1));
+            _ui.Text(beside, y += 26, 16, gone && record.Spent ? "Expended" : record.Fate.ToString(), gone && !record.Spent ? UiColor.Accent : UiColor.White.Fade(0.62));
 
             if (gone) {
 
@@ -525,31 +418,25 @@ public sealed partial class FlightHud {
             if (record.Miss > 0) {
 
                 text.TryWrite(CultureInfo.InvariantCulture, $"{record.Miss:N1} m from center", out var miss);
-                _ui.Text(x + 60, y += 24, 16, text[..miss], UiColor.White.Fade(0.75));
+                _ui.Text(beside, y += 24, 16, text[..miss], UiColor.White.Fade(0.62));
 
             }
 
-            text.TryWrite(CultureInfo.InvariantCulture, $"{record.Speed:N1} m/s at contact", out var speed);
-            _ui.Text(x + 60, y + 24, 16, text[..speed], UiColor.White.Fade(0.75));
-
         }
 
-        Prompt("Enter", "Fly again");
-        Prompt("H", "Hangar");
-        Prompt("Esc", "Close");
-        PlacePrompts(660);
+        var line = Bottom - ButtonHeight / 2 + 6;
 
-        if (Answered(0, GlfwKey.Enter, 660)) {
-
-            _session.NewFlight();
-
-        } else if (Answered(1, GlfwKey.H, 660)) {
+        if (Link(Edge, line, 18, "Change flight")) {
 
             _session.OpenHangar();
 
-        } else if (Answered(2, GlfwKey.Escape, 660)) {
+        } else if (Link(Edge + 160, line, 18, "Keep watching") || Pressed(GlfwKey.Escape)) {
 
             _session.Screen = GameScreen.Flight;
+
+        } else if (Primary("Fly again")) {
+
+            _session.NewFlight();
 
         }
 

@@ -87,8 +87,6 @@ public sealed class UiCanvas {
 
     private const float SharpestMitre = 0.35f;
 
-    private const int ShadeSteps = 24;
-
     private const float Solid = 0;
     private const float Stroked = 1;
     private const float Box = 2;
@@ -112,6 +110,9 @@ public sealed class UiCanvas {
     // Screen pixels to a design unit.
     public float Scale => _scale;
 
+    // Of everything drawn from here on, so that a whole page can come and go.
+    public double Opacity { get; set; } = 1;
+
     // Moves everything drawn from here on down, so a layout can hang from the bottom edge or the middle.
     public float Down {
 
@@ -134,12 +135,13 @@ public sealed class UiCanvas {
         Width = pixels.X / _scale;
         Height = pixels.Y / _scale;
         Down = 0;
+        Opacity = 1;
 
     }
 
     public void Fill(UiPath path, in UiPlace place, UiColor color) {
 
-        var blended = color.Blended;
+        var blended = Shown(color);
         var corners = path.Triangles;
 
         for (var i = 0; i < corners.Length; i++) {
@@ -208,7 +210,7 @@ public sealed class UiCanvas {
         }
 
         var half = Math.Max((float)width * _scale * 0.5f, 0.5f);
-        var blended = color.Blended;
+        var blended = Shown(color);
         var reach = half + 1;
         var segments = closed ? points.Length : points.Length - 1;
 
@@ -287,35 +289,7 @@ public sealed class UiCanvas {
         Quad(
             middle - reach, middle + new float2(reach.X, -reach.Y), middle + reach, middle + new float2(-reach.X, reach.Y),
             -reach, new float2(reach.X, -reach.Y), reach, new float2(-reach.X, reach.Y),
-            shape, color.Blended, Box);
-
-    }
-
-    // From nothing at the top to the colour at the bottom, or from the colour at the left to nothing at the right, without a kink where it starts or ends.
-    public void Shade(double x, double y, double width, double height, UiColor color, bool across = false) {
-
-        var before = color.Fade(across ? 1 : 0).Blended;
-
-        for (var i = 1; i <= ShadeSteps; i++) {
-
-            var (from, to) = ((i - 1.0) / ShadeSteps, i / (double)ShadeSteps);
-
-            // The foot of the one down the screen is at its edge, where nobody sees it end.
-            var eased = across ? to * to * to * (to * (to * 6 - 15) + 10) : to * to * (2 - to);
-            var after = color.Fade(across ? 1 - eased : eased).Blended;
-            var a = new float2((float)(across ? x + width * from : x), (float)(across ? y : y + height * from)) * _scale;
-            var b = new float2((float)(across ? x + width * to : x + width), (float)(across ? y + height : y + height * to)) * _scale;
-
-            Add(a, default, default, before, Solid);
-            Add(new float2(b.X, a.Y), default, default, across ? after : before, Solid);
-            Add(b, default, default, after, Solid);
-            Add(a, default, default, before, Solid);
-            Add(b, default, default, after, Solid);
-            Add(new float2(a.X, b.Y), default, default, across ? before : after, Solid);
-
-            before = after;
-
-        }
+            shape, Shown(color), Box);
 
     }
 
@@ -333,7 +307,7 @@ public sealed class UiCanvas {
         var index = GlyphAtlas.SizeIndex(size);
         var pen = ((float)x - (align == UiAlign.Middle ? width * 0.5f : align == UiAlign.Right ? width : 0)) * _scale;
         var baseline = MathF.Round((float)y * _scale);
-        var blended = color.Blended;
+        var blended = Shown(color);
         var number = 0;
 
         for (var i = 0; i < text.Length; i++) {
@@ -415,6 +389,8 @@ public sealed class UiCanvas {
         return end - from;
 
     }
+
+    private float4 Shown(UiColor color) => color.Fade(Opacity).Blended;
 
     private static float2 Normal(float2 a, float2 b) {
 

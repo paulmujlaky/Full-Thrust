@@ -2,7 +2,7 @@
   "id": "starship-v3",
   "name": "Starship V3",
   "manufacturer": "SpaceX",
-  "description": "Fully reusable methalox super-heavy launcher with a hot-staged upper stage.",
+  "description": "Both stages return and fly again.",
   "sources": [
     "https://en.wikipedia.org/wiki/SpaceX_Super_Heavy",
     "https://en.wikipedia.org/wiki/SpaceX_Starship_(spacecraft)",
@@ -14,5 +14,6 @@
     { "id": "booster", "name": "Super Heavy", "kit": "super-heavy", "diameter": 9, "propellant": 3650000, "engines": [ { "engine": "raptor-3", "count": 33 } ] },
     { "id": "ship", "name": "Ship", "kit": "starship", "diameter": 9, "propellant": 1571900, "engines": [ { "engine": "raptor-3", "count": 3 }, { "engine": "raptor-3-vac", "count": 3 } ] }
   ],
+  "capacity": 100000,
   "mission": "starship-return"
 }

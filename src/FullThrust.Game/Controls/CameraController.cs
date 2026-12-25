@@ -53,6 +53,9 @@ public sealed class CameraController {
 
     public OrbitCameraRig Rig { get; } = new() { MaxDistance = 2.0e9 };
 
+    // The mouse wheel turns something else.
+    public bool Still { get; set; }
+
     public float MouseSensitivity { get; set; } = 0.0035f;
 
     public float ZoomStep { get; set; } = 0.12f;
@@ -114,7 +117,7 @@ public sealed class CameraController {
 
         }
 
-        if (_input.Scroll != 0) {
+        if (_input.Scroll != 0 && !Still) {
 
             Rig.Zoom(Math.Pow(1.0 - ZoomStep, _input.Scroll));
 

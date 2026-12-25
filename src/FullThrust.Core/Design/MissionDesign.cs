@@ -105,6 +105,9 @@ public sealed class MissionDesign {
     // Degrees the orbit leans from the equator; less than the site's latitude means due east. Over 90 flies against the planet's turn.
     public double Inclination { get; set; }
 
+    // Kilograms it is usually flown with; 0 for what the vehicle comes with.
+    public double Payload { get; set; }
+
     public List<EndingDesign> Endings { get; set; } = [];
 
     public List<OrbitStepDesign> Steps { get; set; } = [];

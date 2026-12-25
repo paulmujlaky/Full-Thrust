@@ -66,7 +66,7 @@ options.Vehicle = Value("--vehicle") ?? options.Vehicle;
 options.Mission = Value("--mission") ?? options.Mission;
 options.FlyTo = Number("--fly-to", 0);
 options.FlyWith = Value("--fly-with");
-options.Presses = Value("--press")?.Split(',').Select(p => p.Split(':')).Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), Enum.Parse<Brutal.GlfwApi.GlfwKey>(p[1], true))).ToArray() ?? [];
+options.Presses = Value("--press")?.Split(',').Select(Press).ToArray() ?? [];
 options.View = Value("--view");
 options.Screen = Value("--screen");
 options.Failures = Enum.TryParse<FullThrust.Core.Flight.FailureRate>(Value("--failures"), true, out var failures) ? failures : null;
@@ -115,3 +115,20 @@ using var game = new GameApp(options);
 game.Run();
 
 return 0;
+
+// A key, as in 2:Enter; a click, as in 2:800x450; or @ before it to only put the mouse there.
+static (double, Brutal.GlfwApi.GlfwKey, Brutal.Numerics.double2?, bool) Press(string text) {
+
+    var parts = text.Split(':');
+    var seconds = double.Parse(parts[0], CultureInfo.InvariantCulture);
+    var place = parts[1].TrimStart('@').Split('x');
+
+    if (place.Length == 2 && double.TryParse(place[0], CultureInfo.InvariantCulture, out var x) && double.TryParse(place[1], CultureInfo.InvariantCulture, out var y)) {
+
+        return (seconds, default, new Brutal.Numerics.double2(x, y), parts[1][0] != '@');
+
+    }
+
+    return (seconds, Enum.Parse<Brutal.GlfwApi.GlfwKey>(parts[1], true), null, false);
+
+}

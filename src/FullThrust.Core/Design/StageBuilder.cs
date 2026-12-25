@@ -216,7 +216,10 @@ public sealed class StageBuilder {
 
             }
 
-            Step(before.Top, Volume(after) / Volume(before) / (_wide * _wide));
+            // Its foot may hang lower than where it can grow from, as a dome does into the stage under it.
+            var tall = (before.Top - before.Bottom) * Volume(after) / Volume(before) / (_wide * _wide);
+
+            Step(before.Top, Math.Max(tall + Height(before.Bottom) - to, 0.05) / (before.Top - from));
             after.Bottom = Height(before.Bottom);
             after.Top = Height(before.Top);
 
