@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using FullThrust.Core.Orbits;
 using FullThrust.Core.Simulation;
+using FullThrust.Core.Space;
 
 namespace FullThrust.Core.Flight.Guidance;
 
@@ -119,7 +120,16 @@ public sealed class DeorbitProgram : GuideProgram {
         state.HasAttitude = true;
         state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 1;
 
-        if (context.Time < state.EventTime || GuideMath.Angle(context.Nose, backward) > 0.1) {
+        var off = GuideMath.Angle(context.Nose, backward);
+
+        if (context.Time < state.EventTime || off > 0.1) {
+
+            // A turn that comes round late takes about the same time over its last stretch.
+            if (state.Engaged && context.Time > state.EventTime - Thrusters.SettleSeconds && off < 0.2) {
+
+                context.Vessel.Settle = Thrusters.SettleSeconds;
+
+            }
 
             state.Throttle = 0;
             state.ToGo = Brake(context.Position, context.Velocity, context.Body, phase);
@@ -213,6 +223,9 @@ public sealed class EntryProgram : GuideProgram {
     // As a slope: the flaps can barely hold the nose above level.
     private const double LeastDip = 0.09;
 
+    // Share of the turn rate it asks for, so there is some left to catch up with.
+    private const double TurnShare = 0.9;
+
     // The hull with its landing propellant only and its flaps out, as it will be when it matters.
     public static FallShape Shape(Vessel vessel, double angle, double flatSpeed = 0) {
 
@@ -267,6 +280,7 @@ public sealed class EntryProgram : GuideProgram {
 
         if (context.First) {
 
+            state.Attitude = vessel.Rotation;
             state.Part = Coast;
             state.Bank = phase.Get("bank", 50);
             state.BankSign = 0;
@@ -287,6 +301,14 @@ public sealed class EntryProgram : GuideProgram {
 
             }
 
+            // What is left in the main tanks goes overboard just before the air is met: its weight would pull the tail down.
+            if (state.PartStart <= 0 && phase.Get("vent", 0) is > 0 and var ahead && (state.Part == Bank || state.EventTime > 0 && context.Time > state.EventTime - ahead)) {
+
+                state.PartStart = context.Time;
+                vessel.Venting = true;
+
+            }
+
             if (state.ImpactAge <= 0) {
 
                 Steer(context, ref state, angle, along, side);
@@ -299,7 +321,7 @@ public sealed class EntryProgram : GuideProgram {
             var lean = state.Bank * Math.PI / 180 * state.BankSign;
             var pull = lift * Math.Cos(lean) + side * Math.Sin(lean);
 
-            state.Attitude = GuideMath.Attitude(along * Math.Cos(angle) + pull * Math.Sin(angle), along * Math.Sin(angle) - pull * Math.Cos(angle));
+            state.Attitude = Turn(context, state.Attitude, GuideMath.Attitude(along * Math.Cos(angle) + pull * Math.Sin(angle), along * Math.Sin(angle) - pull * Math.Cos(angle)));
 
             if (state.Part == Bank && (environment.AirSpeed < phase.Get("glideSpeed", 300) || environment.Altitude < phase.Get("glideAltitude", 12_000))) {
 
@@ -418,6 +440,23 @@ public sealed class EntryProgram : GuideProgram {
         state.Attitude = GuideMath.Attitude(nose * Math.Cos(dip) - up * Math.Sin(dip), -up * Math.Cos(dip) - nose * Math.Sin(dip));
 
         return height <= 0;
+
+    }
+
+    // Rolls the attitude over at a steady rate, carried along as the flow swings round. The hold keeps close behind it, and so keeps the belly to the flow all the way.
+    private static doubleQuat Turn(GuideContext context, doubleQuat from, doubleQuat to) {
+
+        if (context.Vessel.Heading != double3.Zero && context.Vessel.Environment.AirSpeed > 1) {
+
+            from = doubleQuat.Normalize(SpaceMath.FromTo(context.Vessel.Heading, context.AirVelocity / context.Vessel.Environment.AirSpeed) * from);
+
+        }
+
+        var near = doubleQuat.Dot(from, to);
+        var angle = 2 * Math.Acos(Math.Min(Math.Abs(near), 1));
+        var most = context.Phase.Get("turnRate", 5) * TurnShare * Math.PI / 180 * context.DeltaTime;
+
+        return angle <= most ? to : doubleQuat.Normalize(doubleQuat.Slerp(from, near < 0 ? new doubleQuat(-to.X, -to.Y, -to.Z, -to.W) : to, most / angle));
 
     }
 

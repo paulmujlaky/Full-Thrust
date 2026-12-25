@@ -155,6 +155,8 @@ public sealed partial class FlightHud {
 
         }
 
+        DrawGas(vessel, x, y, scale, line);
+
     }
 
     private void DrawStage(StageArt art, double x, double y, double scale, double line, UiColor color) {

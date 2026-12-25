@@ -129,7 +129,34 @@ public sealed class FlightPanel : IDebugPanel {
             ImGui.Text($"{stage.Data.Name}: {vessel.Propellant(s) / 1000:F1} t  {running}/{vessel.EngineCount[s]} of {stage.Engines.Length} engines{armed}");
             ImGui.ProgressBar((float)(vessel.Propellant(s) / capacity), new float2(-1, 6), ""u8);
 
+            foreach (var t in stage.Tanks) {
+
+                var gas = vessel.Gas[t];
+
+                ImGui.Text($"  {vehicle.Tanks[t].Propellant}{(vehicle.Tanks[t].Reserve ? " reserve" : "")} gas: {gas.Pressure / 1e5:F2} bar  {gas.Mass:F0} kg  {gas.Temperature:F0} K");
+
+            }
+
+            ImGui.Text($"  Open:{Open(vessel, s)}");
+
         }
+
+    }
+
+    // The ports open now, by index and what they are for.
+    private static string Open(Vessel vessel, int stage) {
+
+        var text = "";
+
+        for (var p = 0; p < vessel.Valves.Length; p++) {
+
+            var port = vessel.Vehicle.Ports[p];
+
+            text += port.Stage == stage && vessel.Valves[p].Level > 0 ? $" {port.Kind}{p}" : "";
+
+        }
+
+        return text;
 
     }
 

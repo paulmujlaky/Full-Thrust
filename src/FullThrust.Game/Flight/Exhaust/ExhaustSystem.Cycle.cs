@@ -12,7 +12,7 @@ public sealed partial class ExhaustSystem {
     private const float FailureFlare = 3;
 
     // Pascals above which vapour hangs about as puffs instead.
-    private const double ThickAir = 12_000;
+    private const double HangingAir = 12_000;
 
     private const double BleedSight = 6000;
     private const int MostBleeds = 14;
@@ -65,7 +65,7 @@ public sealed partial class ExhaustSystem {
 
             }
 
-            var thick = vessel.Environment.Air.Pressure > ThickAir;
+            var thick = vessel.Environment.Air.Pressure > HangingAir;
             var bleeding = 0;
 
             for (var e = 0; e < vessel.Engines.Length; e++) {

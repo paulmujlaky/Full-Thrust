@@ -16,9 +16,9 @@
   ],
   "pad": { "yawDeg": 0 },
   "propellants": [
-    // Subcooled densities, EST.
-    { "name": "LOX", "density": 1230 },
-    { "name": "CH4", "density": 445 }
+    // Subcooled densities, EST. Vapour figures are textbook ones.
+    { "name": "LOX", "density": 1230, "gasConstant": 259.8, "heatRatio": 1.4, "boilingHeat": 213000 },
+    { "name": "CH4", "density": 445, "gasConstant": 518.3, "heatRatio": 1.3, "boilingHeat": 510000 }
   ],
   "engines": [
     {
@@ -78,8 +78,26 @@
         "inner": { "burn": 0.001, "peak": 70, "spread": 45, "relight": 0.004 },
         "outer": { "burn": 0.0012, "peak": 70, "spread": 45, "relight": 0.008 }
       },
-      // Cold-gas thrusters fed from tank ullage (REP); thrust EST.
-      "rcs": { "thrust": 40000, "y": 66, "isp": 70 },
+      // Cold-gas thrusters fed from tank ullage (REP), 6 bar from the 2020 test tanks (REP). Places and directions are the openings on the model (SEP); throats and feeds EST.
+      // The ring under the hot-stage truss pitches and yaws; the cowbells below the common dome roll in diagonal pairs. Vents work in opposed pairs, so they do not push.
+      "rcs": {
+        "pressure": 600000,
+        "ports": [
+          { "propellant": "CH4", "diameter": 0.18, "position": [4.49, 67.59, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "CH4", "diameter": 0.18, "position": [2.639, 67.59, 3.632], "direction": [0.588, 0, 0.809] },
+          { "propellant": "CH4", "diameter": 0.18, "position": [0, 67.59, 4.49], "direction": [0, 0, 1] },
+          { "propellant": "CH4", "diameter": 0.18, "position": [-4.27, 67.59, 1.387], "direction": [-0.951, 0, 0.309] },
+          { "propellant": "LOX", "diameter": 0.26, "position": [1.05, 45.27, 4.36], "direction": [0.28, -0.95, 0.1] },
+          { "propellant": "LOX", "diameter": 0.26, "position": [-1.05, 45.27, 4.36], "direction": [-0.28, -0.95, 0.1] },
+          { "kind": "bleed", "propellant": "LOX", "diameter": 0.1, "position": [-3.538, 45.97, -2.764], "direction": [-0.788, 0, -0.616], "mirror": false },
+          { "kind": "bleed", "propellant": "LOX", "diameter": 0.1, "position": [3.586, 45.97, 2.702], "direction": [0.788, 0, 0.616], "mirror": false },
+          { "kind": "bleed", "propellant": "CH4", "diameter": 0.1, "position": [4.49, 67.59, 0], "direction": [1, 0, 0], "mirror": false },
+          { "kind": "bleed", "propellant": "CH4", "diameter": 0.1, "position": [-4.49, 67.59, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "kind": "dump", "propellant": "LOX", "diameter": 0.2, "position": [-2.946, 45.97, -3.389], "direction": [-0.656, 0, -0.755], "mirror": false },
+          { "kind": "dump", "propellant": "LOX", "diameter": 0.2, "position": [2.946, 45.97, 3.389], "direction": [0.656, 0, 0.755], "mirror": false },
+          { "kind": "dump", "propellant": "CH4", "diameter": 0.2, "position": [0, 67.59, 4.49], "direction": [0, 0, 1] }
+        ]
+      },
       // At hot staging the ship's exhaust tips the nose towards the rudder fin, which turns the one side without a grid fin into the plume; blocked vents on the hot-stage ring set the side (REP), offset EST.
       "blastOffset": 0.28, "blastAzimuthDeg": 0,
       // The side grid fins land on the arms; their undersides are 0.28 m below their stations (SEP). Limits EST.
@@ -134,7 +152,28 @@
         "sea": { "burn": 0.0008, "peak": 150, "spread": 140, "relight": 0.002 },
         "vac": { "burn": 0.0008, "peak": 150, "spread": 140, "relight": 0.002 }
       },
-      "rcs": { "thrust": 25000, "y": 34, "isp": 70 },
+      // The redesigned V3 set (REP) at the openings on the model (SEP), throats and feeds EST: roll pairs and a yaw port on the payload bay, doublers down the lee side,
+      // side ports, and outlets through the aft flap hinges, which pitch both ways on the longest lever and settle the propellant when all four fire.
+      "rcs": {
+        "pressure": 600000,
+        "ports": [
+          { "propellant": "LOX", "diameter": 0.18, "position": [-0.27, 37.09, 4.51], "direction": [0.5, 0, 0.86] },
+          { "propellant": "LOX", "diameter": 0.18, "position": [-0.27, 37.09, 4.51], "direction": [-0.86, 0, 0.5] },
+          { "propellant": "CH4", "diameter": 0.11, "position": [-1.45, 38.85, 4.26], "direction": [-0.35, 0.04, 0.94] },
+          { "propellant": "CH4", "diameter": 0.11, "position": [-0.27, 32.21, 4.5], "direction": [0, -0.82, 0.57] },
+          { "propellant": "CH4", "diameter": 0.1, "position": [-3.396, 30, 2.952], "direction": [-0.755, 0, 0.656] },
+          { "propellant": "CH4", "diameter": 0.1, "position": [-3.857, 30, 2.318], "direction": [-0.857, 0, 0.515] },
+          { "propellant": "CH4", "diameter": 0.12, "position": [0, 27.43, 4.51], "direction": [0, 0, 1] },
+          { "propellant": "LOX", "diameter": 0.12, "position": [0, 15.57, 4.51], "direction": [0, 0, 1] },
+          { "propellant": "LOX", "diameter": 0.12, "position": [0.46, 0.05, 4.59], "direction": [0.77, -0.64, 0] },
+          { "propellant": "CH4", "diameter": 0.12, "position": [0.21, 0.05, 4.59], "direction": [-0.77, -0.64, 0] },
+          { "kind": "bleed", "propellant": "LOX", "diameter": 0.08, "position": [-3.126, 21.57, 3.237], "direction": [0, 0, 1] },
+          { "kind": "bleed", "propellant": "CH4", "diameter": 0.08, "position": [0, 33.57, 4.51], "direction": [0, 0, 1] },
+          { "kind": "bleed", "propellant": "LOX", "reserve": true, "diameter": 0.02, "position": [-2.24, 49.02, 0], "direction": [-0.5, -0.87, 0], "mirror": false },
+          { "kind": "dump", "propellant": "LOX", "diameter": 0.16, "position": [0, 15.57, 4.51], "direction": [0, 0, 1] },
+          { "kind": "dump", "propellant": "CH4", "diameter": 0.16, "position": [0, 27.43, 4.51], "direction": [0, 0, 1] }
+        ]
+      },
       // Hardpoints under the forward flaps (REP); height EST from the flap stations.
       // The aft flaps have to be below the arms before they close.
       "catch": { "height": 41.5, "closeBelow": 18 },
@@ -246,9 +285,9 @@
       "turnRate": 3, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000
     },
     {
-      "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 1,
+      "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 4,
       "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000,
-      "flipHeight": 670, "behind": 208, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -2500, "decideAbove": 25000
+      "flipHeight": 670, "behind": 208, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -1480, "decideAbove": 25000
     },
     {
       // 3 engines for the flip, then 2, then 1.

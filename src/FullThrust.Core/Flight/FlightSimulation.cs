@@ -133,6 +133,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
+        GasSystem.Fill(vessel);
         vessel.UpdatePoses(0);
         vessel.UpdateMass();
         FollowAnchor(vessel, time);
@@ -424,7 +425,9 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
     private void Vent(Vessel vessel, double deltaTime) {
 
-        if (!vessel.Venting || FlightDynamics.Vent(vessel, deltaTime)) {
+        GasSystem.Update(vessel, deltaTime);
+
+        if (GasSystem.Dump(vessel, deltaTime) || !vessel.Venting) {
 
             return;
 
@@ -796,6 +799,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             EngineCycle.Rest(vessel, time - Time);
             Vent(vessel, time - Time);
+            Thrusters.Shut(vessel, time - Time);
             vessel.UpdateMass();
             FlightDynamics.UpdateSkin(vessel, time - Time);
             Heating.Update(vessel, time - Time);
@@ -1012,6 +1016,12 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
+        if (vessel.Situation == VesselSituation.Flying && vessel.Thrust <= 0 && vessel.Load < Thrusters.FreeFall) {
+
+            vessel.Settle = Math.Max(vessel.Settle, Thrusters.SettleSeconds);
+
+        }
+
         var tanks = vessel.Vehicle.Tanks;
 
         // Engines relit after the main tanks ran dry burn what was held back for landing.
@@ -1099,8 +1109,21 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             if (vehicle.Tanks[t].Stage <= stage) {
 
                 lower.Tanks[t] = vessel.Tanks[t];
+                lower.Gas[t] = vessel.Gas[t];
                 lower.Frost[t] = vessel.Frost[t];
                 vessel.Tanks[t] = 0;
+                vessel.Gas[t] = default;
+
+            }
+
+        }
+
+        for (var p = 0; p < vessel.Valves.Length; p++) {
+
+            if (vehicle.Ports[p].Stage <= stage) {
+
+                lower.Valves[p] = vessel.Valves[p];
+                vessel.Valves[p] = default;
 
             }
 

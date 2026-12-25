@@ -890,17 +890,23 @@ vec3 SampleContact(PlumeVolume v, vec3 localPos, vec3 p, float r, float h, float
 
 }
 
-// Cold gas out of a port: it thins as it widens, and only the ice in it shows.
+// Cold gas out of a port, fanning from a point just behind it: it thins with the square of the distance and only the ice in it shows. Its front and its end are round.
 void SampleGasJet(PlumeVolume v, vec3 localPos, float r, float x, float time, out float extinction, out vec3 albedoSum) {
 
-    float r0 = v.originRadius.w;
-    float width = r0 + v.rightSpread.w * max(x, 0.0);
-    float across = r / width;
-    vec4 streaks = textureLod(cloudNoise, vec3(localPos.xy / width * 0.45, x * 0.035 - time * 2.4) + v.flow.z, 0.0);
+    float back = v.originRadius.w / v.rightSpread.w;
+    float away = sqrt(r * r + (x + back) * (x + back));
+    float run = away - back;
+    float across = r / (max(x + back, 1e-3) * v.rightSpread.w);
 
-    float ends = smoothstep(v.shape.x - r0, v.shape.x + 2.0 * width, x) * (1.0 - smoothstep(0.35, 1.0, x / v.shape.y)) * (1.0 - smoothstep(0.8, 1.0, x / v.axisLength.w));
+    // Most of it keeps to the middle, with a wide thin skirt that has no edge.
+    float fan = 1.0 / (1.0 + 2.4 * across * across);
 
-    extinction = v.surface.w * v.flow.x * (r0 * r0) / (width * width) * exp(-1.8 * across * across) * mix(0.55, 1.45, smoothstep(0.32, 0.64, streaks.g)) * ends;
+    fan *= fan * (1.0 - smoothstep(0.7, 1.6, across));
+
+    vec4 streaks = textureLod(cloudNoise, vec3(localPos.xy / away * 0.9, run * 0.012 - time * 1.7) + v.flow.z, 0.0);
+    float ends = smoothstep(v.shape.x * 0.55 - v.originRadius.w, v.shape.x * 1.3 + v.originRadius.w * 0.1, run) * (1.0 - smoothstep(0.45, 1.0, run / v.axisLength.w)) * exp(-2.0 * run / v.shape.y);
+
+    extinction = v.surface.w * v.flow.x * (back * back) / (away * away) * fan * mix(0.6, 1.4, smoothstep(0.32, 0.64, streaks.g)) * ends;
     albedoSum = v.surface.rgb * extinction;
 
 }
@@ -1013,9 +1019,10 @@ void main() {
         skyLight = (AmbientIrradiance(origin, vec3(0.0, 1.0, 0.0)) + AmbientIrradiance(origin, vec3(0.0, -1.0, 0.0))) / (4.0 * PI);
         phase = PlumePhaseHG(cosTheta, 0.35);
 
-        // A jet is small enough for the hull's shadow to cover it whole.
+        // A jet is small enough for the hull's shadow to cover it whole. Its ice sends most of the light straight on, so it is brightest against the sun.
         if (scope == PlumeScopeJet) {
 
+            phase = mix(PlumePhaseHG(cosTheta, 0.1), PlumePhaseHG(cosTheta, 0.78), 0.4);
             sunLight *= PlumeSunShadow(rayOrigin + rayDir * mix(tEnter, tExit, 0.35)) * PI;
 
         } else if (scope == PlumeScopeHaze) {

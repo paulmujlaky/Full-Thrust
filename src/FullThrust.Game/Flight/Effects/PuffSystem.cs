@@ -53,7 +53,6 @@ public sealed partial class PuffSystem {
     private const double GoldenAngle = 2.399963;
 
     private const double VaporRate = 30;
-    private const double VentRate = 45;
 
     // Flakes a whole tank's ice breaks into.
     private const double FlakesPerTank = 18_000;
@@ -88,6 +87,10 @@ public sealed partial class PuffSystem {
         public float Seed;
         public float3 Albedo;
         public bool Solid;
+
+        // Whether it left by a port in the hull, and the radians a second it tumbles at if it is a crystal.
+        public bool Vented;
+        public float Spin;
 
         // The launch pad whose walls and floors it runs along.
         public LaunchPad? Pad;
@@ -185,6 +188,7 @@ public sealed partial class PuffSystem {
             Burst(time);
             WorkPads(deltaTime, time, camera);
             ShedSparks(deltaTime);
+            ReleaseGas(deltaTime);
 
             foreach (var vessel in _simulation.Vessels) {
 
@@ -480,12 +484,6 @@ public sealed partial class PuffSystem {
 
             }
 
-            if (vessel.Venting && tank.Stage == vessel.ActiveStage && vessel.Tanks[t] > 0) {
-
-                VentFrom(vessel, tank, stage, deltaTime);
-
-            }
-
             var height = Math.Min(frost.Line, vessel.FrostEdge(t) - Vessel.FrostFade * 0.5) - tank.Bottom;
 
             if (height <= 0.5) {
@@ -543,41 +541,6 @@ public sealed partial class PuffSystem {
             Seed = (float)_random.NextDouble(),
 
         };
-
-    }
-
-    // Two opposed jets by the top of the tank, so they cancel out.
-    private void VentFrom(Vessel vessel, TankDefinition tank, StageDefinition stage, double deltaTime) {
-
-        var thin = 1 - Math.Clamp(vessel.Environment.Air.Density / SeaLevelDensity * 4, 0, 1);
-
-        for (var side = -1; side <= 1; side += 2) {
-
-            for (var n = Births(VentRate * deltaTime); n > 0; n--) {
-
-                var spray = new double3(Range(-1, 1), Range(-1, 1), 0) * (0.12 + 0.16 * thin);
-                var place = new double3(0, tank.Top - 1.5, side * (stage.Radius + 0.3));
-                var direction = double3.Normalize(new double3(spray.X, spray.Y, side));
-
-                Add(new Puff {
-
-                    Vessel = vessel,
-                    Position = vessel.Rotation * (place - vessel.Mass.CenterOfMass),
-                    Velocity = vessel.Rotation * direction * Range(28, 46),
-                    Radius = 0.35f,
-                    Growth = (float)(Range(5, 9) * (1 + thin)),
-                    Drag = 1.2f,
-                    Weight = 0.1f,
-                    Life = (float)Range(0.8, 1.6),
-                    Opacity = 0.34f,
-                    Seed = (float)_random.NextDouble(),
-                    Albedo = Steam,
-
-                });
-
-            }
-
-        }
 
     }
 

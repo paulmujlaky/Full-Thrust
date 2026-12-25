@@ -20,13 +20,13 @@ public static class FlightDynamics {
     private const double GlideOnset = 50;
     private const double GlidePressure = 500;
 
+    // Share of a turn that the gimbals may miss it by before thrusters step in.
+    private const double GimbalSlack = 0.1;
+
     // Turn rate a full stick asks for in a glide.
     private const double GlideRate = 0.15;
 
     private const double MixtureTrim = 0.02;
-
-    // Time to dump a full tank.
-    private const double VentSeconds = 120;
 
     // Gas striking a stage's end hard enough to make it glow, in pascals, and how fast the metal follows.
     private const double GlowFlux = 120_000;
@@ -232,8 +232,9 @@ public static class FlightDynamics {
         var vehicle = vessel.Vehicle;
         var toLocal = doubleQuat.Conjugate(vessel.Rotation);
         var center = vessel.Mass.CenterOfMass;
-        var authority = double3.Zero;
-        var rcs = double3.Zero;
+        var middle = GimbalMiddle(vessel);
+        var made = double3.Zero;
+        var gimbals = double3.Zero;
         var surfaces = double3.Zero;
 
         for (var e = 0; e < vehicle.Engines.Length; e++) {
@@ -249,27 +250,9 @@ public static class FlightDynamics {
             var side = vessel.Engines[e].Thrust * Math.Sin(slot.Engine.Data.GimbalDeg * Math.PI / 180);
             var lever = Math.Abs(slot.Position.Y - center.Y);
 
-            authority += new double3(side * lever, side * Math.Sqrt(slot.Position.X * slot.Position.X + slot.Position.Z * slot.Position.Z), side * lever);
+            gimbals += new double3(side * lever, side * Aside(slot.Position - middle).Length(), side * lever);
 
         }
-
-        if (vessel.Controls.Rcs) {
-
-            for (var s = 0; s < vessel.Stages.Length; s++) {
-
-                if (vessel.Stages[s] && vehicle.Stages[s].Data.Rcs is { } thrusters) {
-
-                    var lever = Math.Abs(vehicle.Stages[s].Base + thrusters.Y - center.Y);
-
-                    rcs += new double3(thrusters.Thrust * lever, thrusters.Thrust * vehicle.Stages[s].Radius, thrusters.Thrust * lever);
-
-                }
-
-            }
-
-        }
-
-        authority += rcs;
 
         for (var p = 0; p < vehicle.Parts.Length; p++) {
 
@@ -278,14 +261,16 @@ public static class FlightDynamics {
 
         }
 
-        authority += surfaces;
-
+        var steady = gimbals + surfaces;
+        var rcs = Thrusters.Authority(vessel);
         var command = vessel.Controls.Input;
+        var turn = new double3(command.X * Math.Max(steady.X, rcs.X), command.Y * Math.Max(steady.Y, rcs.Y), command.Z * Math.Max(steady.Z, rcs.Z));
         var piloting = command.LengthSquared() > 1e-4;
 
         if (!vessel.HasGuidance) {
 
             command = double3.Zero;
+            turn = double3.Zero;
 
         } else if (vessel.Adrift && !piloting) {
 
@@ -313,8 +298,9 @@ public static class FlightDynamics {
             var rate = toLocal * vessel.AngularVelocity - (gliding ? command * GlideRate : double3.Zero);
             var frequency = vessel.Stiffness > 0 ? vessel.Stiffness : SasFrequency;
 
-            // A long turn settles at the rate where its pull and the damping balance.
-            var furthest = vessel.TurnLimit > 0 ? vessel.TurnLimit * 2 * SasDamping / frequency : double.MaxValue;
+            // A long turn settles at the rate where its pull and the damping balance; on thrusters alone it is a slow one.
+            var limit = vessel.TurnLimit > 0 ? vessel.TurnLimit : double.MaxValue;
+            var furthest = (steady.X < rcs.X && steady.Z < rcs.Z ? Math.Min(limit, Thrusters.TurnRate) : limit) * 2 * SasDamping / frequency;
             var size = error.Length();
 
             if (size > furthest) {
@@ -324,8 +310,9 @@ public static class FlightDynamics {
             }
 
             var wanted = vessel.Mass.Inertia.Multiply(error * (frequency * frequency) - rate * (2 * SasDamping * frequency)) - TrimTorque(vessel);
-            var hold = new double3(Share(wanted.X, authority.X), Share(wanted.Y, authority.Y), Share(wanted.Z, authority.Z));
+            var hold = new double3(Share(wanted.X, steady.X), Share(wanted.Y, steady.Y), Share(wanted.Z, steady.Z));
 
+            turn = new double3(!gliding && Math.Abs(command.X) > 0.01 ? turn.X : wanted.X, !gliding && Math.Abs(command.Y) > 0.01 ? turn.Y : wanted.Y, !gliding && Math.Abs(command.Z) > 0.01 ? turn.Z : wanted.Z);
             command = new double3(!gliding && Math.Abs(command.X) > 0.01 ? command.X : hold.X, !gliding && Math.Abs(command.Y) > 0.01 ? command.Y : hold.Y, !gliding && Math.Abs(command.Z) > 0.01 ? command.Z : hold.Z);
 
         } else {
@@ -347,7 +334,7 @@ public static class FlightDynamics {
             }
 
             var limit = slot.Engine.Data.GimbalDeg * Math.PI / 180;
-            var outward = double3.NormalizeOrZero(new double3(slot.Position.X, 0, slot.Position.Z));
+            var outward = double3.NormalizeOrZero(Aside(slot.Position - middle));
 
             // Turning the thrust line about -a makes torque about +a while the engine is aft of the centre of mass; rolling tilts each engine around the ring.
             var target = (new double3(command.X, 0, command.Z) + outward * command.Y) * -limit;
@@ -364,19 +351,51 @@ public static class FlightDynamics {
             var distance = change.Length();
 
             vessel.Engines[e].Gimbal += distance > step ? change * (step / distance) : change;
+            made += double3.Cross(slot.Position - center, (Push(target) - double3.UnitY) * vessel.Engines[e].Thrust);
 
         }
 
-        // The thrusters make up whatever the surfaces fall short of.
+        // The thrusters make up whatever the gimbals and surfaces fall short of.
         var asked = new double3(command.X * surfaces.X, command.Y * surfaces.Y, command.Z * surfaces.Z);
-        var missing = asked - SteerSurfaces(vessel, asked, deltaTime);
+        var swung = new double3(command.X * gimbals.X, command.Y * gimbals.Y, command.Z * gimbals.Z);
+        var missing = turn - swung - SteerSurfaces(vessel, asked, deltaTime);
+        var stray = swung - made;
 
-        vessel.RcsTorque = new double3(
-            Math.Clamp(command.X * rcs.X + missing.X, -rcs.X, rcs.X),
-            Math.Clamp(command.Y * rcs.Y + missing.Y, -rcs.Y, rcs.Y),
-            Math.Clamp(command.Z * rcs.Z + missing.Z, -rcs.Z, rcs.Z));
+        // Few engines cannot turn one axis without stirring another; many come close enough to what was asked.
+        missing += new double3(Beyond(stray.X, GimbalSlack * Math.Abs(turn.X)), Beyond(stray.Y, GimbalSlack * Math.Abs(turn.Y)), Beyond(stray.Z, GimbalSlack * Math.Abs(turn.Z)));
+
+        Thrusters.Update(vessel, missing, rcs, deltaTime);
 
     }
+
+    // Where the engines that push and swing stand on average. They roll the hull by leaning opposite ways round it; one alone would only throw the tail aside.
+    private static double3 GimbalMiddle(Vessel vessel) {
+
+        var middle = double3.Zero;
+        var count = 0;
+
+        for (var e = 0; e < vessel.Engines.Length; e++) {
+
+            if (vessel.Vehicle.Engines[e].Gimbal && vessel.Engines[e].Thrust > 0) {
+
+                middle += vessel.Vehicle.Engines[e].Position;
+                count++;
+
+            }
+
+        }
+
+        return middle / Math.Max(count, 1);
+
+    }
+
+    private static double3 Aside(double3 vector) => new(vector.X, 0, vector.Z);
+
+    // What is left of a value past a limit either way.
+    private static double Beyond(double value, double limit) => Math.CopySign(Math.Max(Math.Abs(value) - limit, 0), value);
+
+    // Unit thrust line of an engine swung by a small rotation.
+    private static double3 Push(double3 gimbal) => double3.Normalize(double3.UnitY + double3.Cross(gimbal, double3.UnitY));
 
     // The least deflection of all surfaces together for a torque, so no axis leaks into another; returns the torque they make.
     private static double3 SteerSurfaces(Vessel vessel, double3 torque, double deltaTime) {
@@ -562,7 +581,7 @@ public static class FlightDynamics {
 
         var vehicle = vessel.Vehicle;
         var center = vessel.Mass.CenterOfMass;
-        var local = double3.Zero;
+        var local = vessel.RcsForce;
         var turning = vessel.RcsTorque;
 
         for (var e = 0; e < vehicle.Engines.Length; e++) {
@@ -718,37 +737,6 @@ public static class FlightDynamics {
         }
 
         return environment.DynamicPressure * side > (bottom == vessel.HighestStage ? limits.SideLoad : limits.StackSideLoad) ? "broke up" : null;
-
-    }
-
-    // Dumps the active stage's main tanks evenly to both sides, so it neither pushes nor turns. Reserves are kept; false once there is nothing left.
-    public static bool Vent(Vessel vessel, double deltaTime) {
-
-        var stage = vessel.ActiveStage;
-        var left = false;
-
-        if (stage < 0) {
-
-            return false;
-
-        }
-
-        foreach (var t in vessel.Vehicle.Stages[stage].Tanks) {
-
-            var tank = vessel.Vehicle.Tanks[t];
-
-            if (tank.Reserve) {
-
-                continue;
-
-            }
-
-            vessel.Tanks[t] = Math.Max(0, vessel.Tanks[t] - tank.Capacity / VentSeconds * deltaTime);
-            left |= vessel.Tanks[t] > 0;
-
-        }
-
-        return left;
 
     }
 

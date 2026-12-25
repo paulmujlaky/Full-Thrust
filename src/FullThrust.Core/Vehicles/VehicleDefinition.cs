@@ -171,6 +171,37 @@ public sealed class TankDefinition {
 
     public required bool Reserve { get; init; }
 
+    public required PropellantData Contents { get; init; }
+
+}
+
+public enum PortKind {
+
+    Steer,
+    Bleed,
+    Dump,
+
+}
+
+// One hole in the hull that gas or propellant leaves by.
+public sealed class PortSlot {
+
+    public required int Stage { get; init; }
+
+    public required int Tank { get; init; }
+
+    public required PortKind Kind { get; init; }
+
+    // Vehicle frame; the direction is the gas's.
+    public required double3 Position { get; init; }
+
+    public required double3 Direction { get; init; }
+
+    // Of the throat.
+    public required double Radius { get; init; }
+
+    public double Area => Math.PI * Radius * Radius;
+
 }
 
 public sealed class StageDefinition {
@@ -205,7 +236,7 @@ public sealed class StageDefinition {
 // A vehicle resolved from its file: rings expanded into placed engines and parts, references checked.
 public sealed class VehicleDefinition {
 
-    private VehicleDefinition(VehicleData data, StageDefinition[] stages, EngineSlot[] engines, PartSlot[] parts, TankDefinition[] tanks) {
+    private VehicleDefinition(VehicleData data, StageDefinition[] stages, EngineSlot[] engines, PartSlot[] parts, TankDefinition[] tanks, PortSlot[] ports) {
 
         Groups = [.. parts.SelectMany(p => p.Data.Motions.SelectMany(m => new[] { m.Group, m.Requires }).Append(p.Data.Surface?.Requires).Append(p.Data.Foot?.Requires)).Where(g => !string.IsNullOrEmpty(g)).Select(g => g!).Distinct()];
         Data = data;
@@ -213,6 +244,7 @@ public sealed class VehicleDefinition {
         Engines = engines;
         Parts = parts;
         Tanks = tanks;
+        Ports = ports;
 
     }
 
@@ -229,6 +261,8 @@ public sealed class VehicleDefinition {
     public PartSlot[] Parts { get; }
 
     public TankDefinition[] Tanks { get; }
+
+    public PortSlot[] Ports { get; }
 
     // Everything that deploys together: legs, fins, flaps.
     public string[] Groups { get; }
@@ -279,6 +313,7 @@ public sealed class VehicleDefinition {
         var engines = new List<EngineSlot>();
         var parts = new List<PartSlot>();
         var tanks = new List<TankDefinition>();
+        var ports = new List<PortSlot>();
 
         for (var s = 0; s < stages.Length; s++) {
 
@@ -392,7 +427,7 @@ public sealed class VehicleDefinition {
 
             foreach (var tank in stage.Tanks) {
 
-                if (!data.Propellants.Any(p => p.Name == tank.Propellant)) {
+                if (data.Propellants.Find(p => p.Name == tank.Propellant) is not { } contents) {
 
                     throw new InvalidDataException($"{where} holds an unknown propellant '{tank.Propellant}'.");
 
@@ -404,7 +439,13 @@ public sealed class VehicleDefinition {
 
                 }
 
-                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve });
+                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve, Contents = contents });
+
+            }
+
+            foreach (var port in stage.Rcs?.Ports ?? []) {
+
+                ports.AddRange(Place(port, s, stage.Base, tanks, firstTank, where));
 
             }
 
@@ -456,7 +497,37 @@ public sealed class VehicleDefinition {
 
         }
 
-        return new VehicleDefinition(data, stages, [.. engines], [.. parts], [.. tanks]);
+        return new VehicleDefinition(data, stages, [.. engines], [.. parts], [.. tanks], [.. ports]);
+
+    }
+
+    private static IEnumerable<PortSlot> Place(PortData port, int stage, double height, List<TankDefinition> tanks, int firstTank, string where) {
+
+        var tank = tanks.FindIndex(firstTank, t => t.Propellant == port.Propellant && t.Reserve == port.Reserve);
+
+        if (tank < 0 || port.Diameter <= 0 || !Enum.TryParse<PortKind>(port.Kind, true, out var kind)) {
+
+            throw new InvalidDataException($"{where}: a port needs a kind, a diameter and a tank of the stage to draw on.");
+
+        }
+
+        var position = Vector(port.Position, $"{where}: port position") + new double3(0, height, 0);
+        var direction = double3.Normalize(Vector(port.Direction, $"{where}: port direction"));
+
+        for (var side = 1; side >= (port.Mirror ? -1 : 1); side -= 2) {
+
+            yield return new PortSlot {
+
+                Stage = stage,
+                Tank = tank,
+                Kind = kind,
+                Position = new double3(position.X, position.Y, position.Z * side),
+                Direction = new double3(direction.X, direction.Y, direction.Z * side),
+                Radius = port.Diameter * 0.5,
+
+            };
+
+        }
 
     }
 
