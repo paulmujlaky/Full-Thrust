@@ -106,6 +106,9 @@ public sealed partial class PuffSystem {
         public float Sun;
         public float Sky;
 
+        // Out of an engine's bell, which counts against a share of its own.
+        public bool Engine;
+
     }
 
     // How a vessel moved since last frame.
@@ -188,6 +191,8 @@ public sealed partial class PuffSystem {
                 ShedFromTanks(vessel, deltaTime);
 
             }
+
+            BreatheEngines(deltaTime);
 
         }
 

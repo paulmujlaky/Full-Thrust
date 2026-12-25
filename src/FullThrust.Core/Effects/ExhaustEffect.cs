@@ -215,6 +215,9 @@ public sealed class ExhaustLayerData {
     // Keyed by ignition transient progress (0..1) for startup flashes/flares.
     public double[][]? IgnitionEnvelope { get; set; }
 
+    // The same for the way it dies after cutoff, from 0 to 1 over the shutdown.
+    public double[][]? ShutdownEnvelope { get; set; }
+
 }
 
 public sealed class ExhaustLayerDefinition {
@@ -277,6 +280,10 @@ public sealed class ExhaustLayerDefinition {
 
     public bool HasIgnitionEnvelope { get; init; }
 
+    public required FloatCurve ShutdownEnvelope { get; init; }
+
+    public bool HasShutdownEnvelope { get; init; }
+
 }
 
 public sealed class ExhaustEffectData {
@@ -301,6 +308,9 @@ public sealed class ExhaustEffectData {
     // Duration in seconds of startup transient effects (TEA-TEB flash, ignition flare).
     public double IgnitionDuration { get; set; } = 1.2;
 
+    // Seconds that what is left in the chamber goes on burning after cutoff.
+    public double ShutdownDuration { get; set; } = 1.0;
+
     public List<ExhaustLayerData> Layers { get; set; } = [];
 
 }
@@ -322,6 +332,8 @@ public sealed class ExhaustEffectDefinition {
     public required float LengthVacuum { get; init; }
 
     public required float IgnitionDuration { get; init; }
+
+    public required float ShutdownDuration { get; init; }
 
     public required ExhaustLayerDefinition[] Layers { get; init; }
 
@@ -404,6 +416,8 @@ public sealed class ExhaustEffectCatalog {
                     MachStretch = FloatCurve.Parse(layer.MachStretch, 1.0f),
                     IgnitionEnvelope = FloatCurve.Parse(layer.IgnitionEnvelope, 1.0f),
                     HasIgnitionEnvelope = layer.IgnitionEnvelope is { Length: > 0 },
+                    ShutdownEnvelope = FloatCurve.Parse(layer.ShutdownEnvelope, 1.0f),
+                    HasShutdownEnvelope = layer.ShutdownEnvelope is { Length: > 0 },
 
                 };
 
@@ -419,6 +433,7 @@ public sealed class ExhaustEffectCatalog {
                 LengthSeaLevel = (float)Math.Max(item.LengthSeaLevel, 2.0),
                 LengthVacuum = (float)Math.Max(item.LengthVacuum, 2.0),
                 IgnitionDuration = (float)Math.Max(item.IgnitionDuration, 0.1),
+                ShutdownDuration = (float)Math.Max(item.ShutdownDuration, 0.1),
                 Layers = layers,
 
             };

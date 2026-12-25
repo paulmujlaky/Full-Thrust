@@ -5,6 +5,7 @@ const int PlumeScopeCluster = 1;
 const int PlumeScopeWallJet = 2;
 const int PlumeScopeContact = 3;
 const int PlumeScopeJet = 4;
+const int PlumeScopeHaze = 5;
 
 // Mirrors ExhaustSystem.MaxCurrents.
 const int PlumeMaxCurrents = 8;
@@ -32,6 +33,7 @@ struct PlumeVolume {
     vec4 wakeNear;
     vec4 wakeFar;
     vec4 rival;
+    vec4 footprint;
 
 };
 

@@ -26,7 +26,9 @@
       // Throttle floor 30% EST (REP 40%, but three engines have to let a nearly empty booster sink), gimbal 15 deg, 1.3 m exit REP; pivot-to-exit length EST.
       "id": "raptor-3", "name": "Raptor 3", "thrustVacuum": 2600000, "thrustSeaLevel": 2452000, "ispVacuum": 350, "ispSeaLevel": 330,
       "minThrottle": 0.3, "gimbalDeg": 15, "gimbalRateDeg": 20, "mass": 1525, "exitDiameter": 1.3, "length": 2.89,
-      "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6, "spoolUp": 2.0, "spoolDown": 0.5,
+      "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6,
+      // About 2 s from the start command to full thrust and 1 s to run down REP; its steps EST.
+      "cycle": { "chill": 0.3, "spin": 0.4, "preburn": 0.3, "preburnLevel": 0.05, "rise": 0.7, "overshoot": 0.04, "settle": 0.3, "throttleLag": 0.12, "tailOff": 1.0, "scatter": 0.05 },
       "chamberPressure": 35.0e6, "exhaust": "methalox-staged",
       "model": "vehicles/starship-v3/raptor-3.glb"
     },
@@ -34,7 +36,8 @@
       // Vacuum thrust 275 tf PUB; Isp about 380 s REP; exit diameter 2.4 m REP (design); mass and length EST. Fixed, no gimbal.
       "id": "raptor-3-vac", "name": "Raptor 3 Vacuum", "thrustVacuum": 2697000, "ispVacuum": 380, "ispSeaLevel": 300,
       "minThrottle": 0.4, "gimbalDeg": 0, "mass": 1700, "exitDiameter": 2.3, "length": 4.37,
-      "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6, "spoolUp": 2.5, "spoolDown": 0.5,
+      "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6,
+      "cycle": { "chill": 0.35, "spin": 0.45, "preburn": 0.35, "preburnLevel": 0.05, "rise": 0.9, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.15, "tailOff": 1.2, "scatter": 0.05 },
       "chamberPressure": 35.0e6, "exhaust": "methalox-vacuum",
       "model": "vehicles/starship-v3/raptor-3-vac.glb"
     }
@@ -188,8 +191,8 @@
           "name": "Separate",
           "actions": [
             { "do": "mode", "stage": "booster", "group": "5 engines" },
-            { "do": "ignite", "stage": "ship", "delay": 0.4 },
-            { "do": "separate", "stage": "booster", "delay": 1.6, "focusLower": true }
+            { "do": "ignite", "stage": "ship", "delay": 0.3 },
+            { "do": "separate", "stage": "booster", "delay": 1.8, "focusLower": true }
           ]
         }
       ]
@@ -225,12 +228,12 @@
     {
       "id": "entry", "name": "Entry", "program": "entry", "next": "flip", "checkpoint": true, "vent": 1,
       "turnRate": 5, "angle": 65, "bank": 50, "leastBank": 15, "mostBank": 100, "band": 4, "endAltitude": 1000, "glideSpeed": 300, "glideAltitude": 12000,
-      "flipHeight": 630, "behind": 214, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -2500, "decideAbove": 25000
+      "flipHeight": 670, "behind": 208, "lean": 20, "gain": 1.7, "turnTime": 29, "quickest": 7.4, "aimLong": -2500, "decideAbove": 25000
     },
     {
       // 3 engines for the flip, then 2, then 1.
       "id": "flip", "name": "Landing", "program": "landing", "checkpoint": true, "engines": [3, 2, 1],
-      "turnRate": 40, "grip": 1.06, "lag": 0.6, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [10.5, 30], "brake": [3.4, 10.5, 13], "lean": 19, "closeLean": 4, "lineUpAt": 5, "reachAt": 15, "quickest": 8.3, "propellant": 18000, "reach": 3000
+      "turnRate": 40, "grip": 1.06, "lag": 0.8, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [10.5, 30], "brake": [3.0, 9.5, 13], "lean": 19, "closeLean": 4, "lineUpAt": 5, "reachAt": 15, "quickest": 8.3, "propellant": 18000, "reach": 3000
     }
   ]
 }

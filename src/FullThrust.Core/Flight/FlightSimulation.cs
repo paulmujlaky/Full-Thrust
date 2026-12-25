@@ -793,6 +793,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             }
 
+            EngineCycle.Rest(vessel, time - Time);
             Vent(vessel, time - Time);
             vessel.UpdateMass();
             FlightDynamics.UpdateSkin(vessel, time - Time);
@@ -868,7 +869,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         foreach (var vessel in _vessels) {
 
-            if (vessel.Thrust > 0) {
+            if (vessel.Thrust > 0 || Array.Exists(vessel.Engines, e => e.Phase == EnginePhase.Starting)) {
 
                 reason = "A vessel is under thrust.";
 
