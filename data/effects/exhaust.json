@@ -374,9 +374,9 @@
         "name": "vacuum-fan",
         "scope": "Cluster",
         "kind": "VacuumFan",
-        "innerColor": [0.88, 0.90, 1.0],
-        "outerColor": [0.74, 0.56, 0.96],
-        "tailColor": [0.46, 0.40, 0.86],
+        "innerColor": [0.34, 0.55, 1.0],
+        "outerColor": [0.16, 0.36, 1.0],
+        "tailColor": [0.08, 0.26, 1.0],
         "intensity": 0.42,
         "extinction": 0.0,
         "lengthScale": 1.28,
@@ -391,7 +391,7 @@
         "turbulenceStart": 0.22,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.04], [0.20, 0.32], [0.50, 0.80], [0.80, 0.30], [1.0, 0.07]],
+        "atmosphereIntensity": [[0.0, 0.04], [0.20, 0.32], [0.50, 0.80], [0.80, 0.30], [1.0, 0.11]],
         "atmosphereSpread": [[0.0, 0.60], [0.40, 1.15], [0.75, 1.55], [1.0, 1.85]]
       },
       {

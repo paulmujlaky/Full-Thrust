@@ -1,0 +1,229 @@
+// Two exhausts blowing against each other: thin glowing sheets along the surface where they balance, rolled up by eddies until they double over. Included by plume.frag after its buffers.
+
+// How far eddies carry the sheet from the balance, in plume widths.
+const float ContactReach = 0.90;
+
+// A point on a ray through the contact: where the gas there was before the eddies turned it, in plume widths; how high that lies over the balance and how fast this changes per metre; how hard the exhausts press there.
+struct SheetPoint {
+
+    vec3 rolled;
+    float height;
+    float climb;
+    float strength;
+
+};
+
+// Signed distance from the balance of the two exhausts in plume widths, the way it grows, and how squarely they press on it: only that heats the gas; what slides along it does not.
+float ContactOffset(PlumeVolume v, vec3 p, out vec3 normal, out float pressed, out float weaker) {
+
+    vec3 flowA;
+    vec3 flowB;
+    vec3 slopeA;
+    vec3 slopeB;
+    float a = PlumeFlux(plumeVolumes.currents[int(v.rival.x)], p, flowA, slopeA);
+    float b = PlumeFlux(plumeVolumes.currents[int(v.rival.y)], p, flowB, slopeB);
+    vec3 slope = slopeA - slopeB;
+    float steepness = max(length(slope), 1e-6);
+
+    normal = slope / steepness;
+    pressed = clamp(-dot(flowA, normal) * dot(flowB, normal), 0.0, 1.0);
+    weaker = min(a, b);
+
+    return (a - b) / (steepness * v.shape.x);
+
+}
+
+// Narrows a ray to the stretch that can hold any of the sheets, by the balance alone.
+bool ContactSpan(PlumeVolume v, vec3 rayOrigin, vec3 rayDir, inout float tEnter, inout float tExit) {
+
+    const int Probes = 7;
+
+    float stride = (tExit - tEnter) / float(Probes);
+    float first = 1e30;
+    float last = -1e30;
+
+    for (int i = 0; i < Probes; i++) {
+
+        float t = tEnter + (float(i) + 0.5) * stride;
+        vec3 normal;
+        float pressed;
+        float weaker;
+        float away = ContactOffset(v, rayOrigin + rayDir * t, normal, pressed, weaker);
+
+        // The margin covers what lies between probes.
+        if (abs(away) < ContactReach + 0.5 * stride / v.shape.x) {
+
+            first = min(first, t - 0.5 * stride);
+            last = max(last, t + 0.5 * stride);
+
+        }
+
+    }
+
+    tEnter = max(tEnter, first);
+    tExit = min(tExit, last);
+
+    return tExit > tEnter;
+
+}
+
+// Eddies of four sizes, each turning what the larger ones have already turned. `along` is a direction carried with the point.
+void RollUp(inout vec3 q, inout vec3 along, float seed, float time) {
+
+    float size = 0.46;
+    float pitch = 2.5;
+    float pace = 1.6;
+
+    for (int i = 0; i < 4; i++) {
+
+        vec3 phase = q.yzx * pitch + vec3(1.0, -0.8, 1.2) * (time * pace) + vec3(1.7, 4.1, 2.9) * (float(i) + seed);
+
+        // Sine and cosine out of parabolas, at a fraction of the cost.
+        vec3 turn = fract(phase / (2.0 * PI)) * 2.0 - 1.0;
+
+        q -= size * 4.0 * turn * (1.0 - abs(turn));
+        along -= size * pitch * (4.0 / PI) * (1.0 - 2.0 * abs(turn)) * along.yzx;
+
+        size *= 0.43;
+        pitch *= 1.95;
+        pace *= 1.6;
+
+    }
+
+}
+
+SheetPoint SheetAt(PlumeVolume v, mat3 basis, vec3 p, vec3 rayDir, float time) {
+
+    float width = v.shape.x;
+    vec3 q = (p - v.originRadius.xyz) * basis / width;
+    vec3 along = rayDir * basis / width;
+    float edge = length(q.xy) * width / v.originRadius.w;
+    float end = abs(q.z) * width / v.axisLength.w;
+
+    RollUp(q, along, v.flow.z, time);
+
+    vec3 normal;
+    float pressed;
+    float weaker;
+    SheetPoint s;
+
+    s.rolled = q;
+    s.height = ContactOffset(v, v.originRadius.xyz + basis * q * width, normal, pressed, weaker);
+    s.climb = dot(basis * along, normal);
+    s.strength = exp(0.6 * min(weaker - v.shape.y, 0.5)) * smoothstep(0.04, 0.50, pressed) * (1.0 - smoothstep(0.55, 1.0, edge)) * (1.0 - smoothstep(0.70, 1.0, end));
+
+    return s;
+
+}
+
+// Metres of sheet a ray passes through between two points `gap` apart, and what share of the way along. Follows the height as a cubic and sums a bell-shaped sheet over it exactly, so even one far thinner than a step is neither missed nor banded.
+float SheetCrossed(SheetPoint a, SheetPoint b, float gap, float thin, out float where) {
+
+    const int Parts = 4;
+
+    float rise = b.height - a.height;
+    float tangentA = a.climb * gap;
+    float tangentB = b.climb * gap;
+    float lowest = min(abs(a.height), abs(b.height));
+
+    where = 0.5;
+
+    if (a.height * b.height > 0.0 && lowest > 0.3 * max(abs(tangentA), abs(tangentB)) + 4.0 * thin) {
+
+        return 0.0;
+
+    }
+
+    float sum = 0.0;
+    float middle = 0.0;
+    float before = a.height / thin;
+
+    for (int i = 1; i <= Parts; i++) {
+
+        float u = float(i) / float(Parts);
+        float w = 1.0 - u;
+        float now = (a.height + rise * u * u * (3.0 - 2.0 * u) + u * w * (w * tangentA - u * tangentB)) / thin;
+        float change = now - before;
+        float mean = tanh(clamp(0.5 * (now + before), -9.0, 9.0));
+        float part = abs(change) > 0.05 ? (tanh(clamp(now, -9.0, 9.0)) - tanh(clamp(before, -9.0, 9.0))) / change : 1.0 - mean * mean;
+
+        sum += part;
+        middle += part * (u - 0.5 / float(Parts));
+        before = now;
+
+    }
+
+    where = middle / max(sum, 1e-6);
+
+    return sum * gap / float(Parts);
+
+}
+
+// Colour of the sheet at a point of it, and how much of it is there: torn open in places, and red where it burns out along a tear.
+vec3 SheetColor(vec3 at, float seed, float time) {
+
+    vec4 broad = textureLod(cloudNoise, at * vec3(0.24, 0.24, 0.10) + vec3(0.05, -0.04, 0.03) * time + seed * 0.31, 0.0);
+    vec4 fine = textureLod(cloudNoise, at * vec3(0.62, 0.62, 0.25) + (broad.gba - 0.47) * 0.5 + vec3(-0.12, 0.10, 0.07) * time + seed * 0.57, 0.0);
+
+    float cover = smoothstep(0.40, 0.54, broad.g * 0.65 + fine.g * 0.35);
+    vec3 color = mix(vec3(0.64, 0.25, 0.92), vec3(1.0, 0.24, 0.62), smoothstep(0.34, 0.50, fine.b * 0.4 + broad.b * 0.6));
+
+    // Embers along the tears, and here and there across the sheet.
+    float ember = max((1.0 - smoothstep(0.15, 0.75, cover)) * smoothstep(0.42, 0.52, fine.a), smoothstep(0.50, 0.58, broad.a * 0.5 + fine.b * 0.5));
+
+    return mix(color, vec3(1.0, 0.28, 0.14), ember * 0.9) * cover;
+
+}
+
+vec3 MarchContact(PlumeVolume v, vec3 rayOrigin, vec3 rayDir, float tEnter, float tExit, float sceneDistance, int steps, float jitter, float time, out float weightedDist, out float distWeight) {
+
+    mat3 basis = mat3(v.rightSpread.xyz, normalize(cross(v.axisLength.xyz, v.rightSpread.xyz)), v.axisLength.xyz);
+    float width = v.shape.x;
+    float from = tEnter;
+    SheetPoint a = SheetAt(v, basis, rayOrigin + rayDir * from, rayDir, time);
+    vec3 radiance = vec3(0.0);
+
+    weightedDist = 0.0;
+    distWeight = 0.0;
+
+    for (int i = 0; i < steps && from < tExit; i++) {
+
+        // Short steps where a sheet is near, long ones in between, and never too short to reach the end.
+        float near = 0.65 * abs(a.height) / (abs(a.climb) + 1.3 / width);
+        float gap = clamp(near, 0.06 * width, 0.34 * width) * (i == 0 ? 0.4 + 0.6 * jitter : 1.0);
+
+        gap = min(max(gap, (tExit - from) / float(steps - i)), tExit - from);
+
+        float to = from + gap;
+        SheetPoint b = SheetAt(v, basis, rayOrigin + rayDir * to, rayDir, time);
+        float where;
+        float crossed = SheetCrossed(a, b, gap, v.shape.z, where);
+        float strength = mix(a.strength, b.strength, where);
+        vec3 light = vec3(0.0);
+
+        if (crossed * strength > 1e-3 * v.shape.z * width) {
+
+            light = SheetColor(mix(a.rolled, b.rolled, where), v.flow.z, time) * crossed;
+
+        }
+
+        // Gas about the sheets, warmed by what leaks out of them.
+        float mist = exp(-3.0 * abs(0.5 * (a.height + b.height)));
+
+        light += vec3(0.70, 0.27, 0.46) * (mist * gap * v.shape.z * 2.0);
+        light *= strength * smoothstep(0.0, 0.45, sceneDistance - mix(from, to, where));
+        radiance += light;
+
+        float weight = light.r + light.b;
+
+        weightedDist += weight * mix(from, to, where);
+        distWeight += weight;
+
+        from = to;
+        a = b;
+
+    }
+
+    return radiance * v.surface.w;
+
+}

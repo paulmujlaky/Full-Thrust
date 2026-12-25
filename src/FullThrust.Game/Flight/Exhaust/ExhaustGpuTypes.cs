@@ -29,7 +29,7 @@ public struct GpuPlumeVolume {
 
     // x merge start distance (m), y merge end distance (m), z Prandtl-Meyer shock cell spacing (m), w shock mismatch strength (0..1).
     // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground).
-    // Contact: x width of the plumes where they meet, y natural log of the pressure there, z how many widths the balance has swayed.
+    // Contact: x width of the plumes where they meet, y natural log of the pressure there, z half the thickness of the sheets in widths.
     // Jet: x distance along the axis of the gas's tail, y of where it has faded out.
     // Haze: x how wide the gas spreads before the air holds it (m).
     public float4 Shape;

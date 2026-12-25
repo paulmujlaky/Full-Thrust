@@ -112,7 +112,7 @@ public sealed partial class ExhaustSystem {
 
         if (state.Cause == CutCause.Failed) {
 
-            return 0.7 * Math.Clamp(state.Clock - 0.8, 0, 1) * Math.Exp(-state.Clock / LeakSeconds * 2.5) * Math.Clamp((LeakSeconds - state.Clock) / 10, 0, 1);
+            return 0.5 * Math.Clamp(state.Clock - 0.8, 0, 1) * Math.Exp(-state.Clock / LeakSeconds * 2.5) * Math.Clamp((LeakSeconds - state.Clock) / 10, 0, 1);
 
         }
 
