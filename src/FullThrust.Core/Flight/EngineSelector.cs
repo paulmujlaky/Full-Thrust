@@ -94,6 +94,21 @@ public static class EngineSelector {
 
     }
 
+    // Engines of a stage that still work and can steer.
+    public static int Swinging(Vessel vessel, int stage) {
+
+        var count = 0;
+
+        foreach (var e in vessel.Vehicle.Stages[stage].Engines) {
+
+            count += vessel.Vehicle.Engines[e].Gimbal && !vessel.Engines[e].Failed ? 1 : 0;
+
+        }
+
+        return count;
+
+    }
+
     // Thrust of the first `count` engines the stage could light, sound or not.
     public static double Thrust(VehicleDefinition vehicle, int stage, int count, double pressure) {
 

@@ -9,7 +9,7 @@ public static class FlightDynamics {
 
     // How briskly attitude hold answers: natural frequency in rad/s and damping ratio.
     private const double SasFrequency = 0.6;
-    private const double SasDamping = 0.9;
+    public const double SasDamping = 0.9;
 
     private const double SteerRate = 1.0;
 

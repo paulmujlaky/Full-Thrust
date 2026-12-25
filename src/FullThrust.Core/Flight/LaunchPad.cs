@@ -19,6 +19,10 @@ public sealed partial class LaunchPad {
     // Height over the mount at which exhaust no longer marks it.
     private const double ScorchReach = 220;
 
+    // Metres from the hull at which the arms start to slow, and the share of their speed they touch it with.
+    private const double GentleGap = 1.5;
+    private const double GentlePace = 0.2;
+
     private readonly double[] _values;
     private readonly double[] _targets;
     private readonly double[] _paces;
@@ -117,6 +121,31 @@ public sealed partial class LaunchPad {
         }
 
         return gap;
+
+    }
+
+    // Share of their speed the arms close at, by the metres left to a hull: quickly, and slower as they reach it, to nudge it rather than knock it.
+    public static double ArmPace(double gap) => Math.Clamp(gap / GentleGap, GentlePace, 1);
+
+    // Seconds the arms still take, once they set out, until they can bear a round hull that stands in their middle.
+    public double SecondsToClose(double radius) {
+
+        const double Step = 0.1;
+
+        var tower = Data.Catch!;
+        var reach = Vector(tower.Hinge) * new double3(1, 0, 1);
+        var closed = Value(tower.Close);
+        var steps = 0;
+
+        for (; Ease(closed) < tower.Bearing; steps++) {
+
+            var gap = ArmClearance - radius + reach.Length() * Math.Sin((1 - Ease(closed)) * tower.SwingDeg * Math.PI / 180);
+
+            closed += Step * ArmPace(gap) / Data.Channels[Channel(tower.Close)].Seconds;
+
+        }
+
+        return steps * Step;
 
     }
 

@@ -1,5 +1,3 @@
-using FullThrust.Core.Flight.Guidance;
-
 namespace FullThrust.Core.Flight;
 
 // The water a pad runs of itself under a stage that comes back to its arms.
@@ -23,13 +21,14 @@ public sealed partial class FlightSimulation {
 
         foreach (var vessel in _vessels) {
 
-            if (vessel.HomePad != index || vessel.Fate != VesselFate.Flying || vessel.Guide.Choice != CatchChoice.Catch || !vessel.Guide.HasOffset || vessel.Phase is not { Program: "landing" } phase) {
+            // The landing's clock runs once its program has steered, and is the last phase's until then.
+            if (vessel.HomePad != index || vessel.Fate != VesselFate.Flying || vessel.Guide.Choice != CatchChoice.Catch || !vessel.Guide.HasAttitude || vessel.Phase is not { Program: "landing" }) {
 
                 continue;
 
             }
 
-            if (LandingProgram.Clock(phase, vessel.Guide.Offset.Y, vessel.Environment.AirSpeed) < tower.WaterLead) {
+            if (vessel.Guide.EventTime - time < tower.WaterLead) {
 
                 pad.Deluge(tower.Water);
                 _waterUntil[index] = time + WaterAfter;

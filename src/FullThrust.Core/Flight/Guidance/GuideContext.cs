@@ -38,6 +38,9 @@ public sealed class GuideContext {
 
     public int Stage;
 
+    // Working space of the landing program.
+    public readonly LandingForecast Landing = new();
+
     public double Mass => Vessel.Mass.Mass;
 
     public double Gravity => Vessel.Environment.Gravity.Length();

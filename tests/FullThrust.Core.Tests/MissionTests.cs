@@ -251,6 +251,50 @@ public class MissionTests {
     }
 
     [Fact]
+    public void AnEngineLostInTheFlipChangesNeitherTheCatchNorItsClock() {
+
+        using var bodies = new JoltRigidBodyWorld();
+
+        var simulation = Launch(bodies: bodies);
+        var lit = 0.0;
+        var expected = 0.0;
+
+        Fly(simulation, 9000, () => simulation.Records.Count >= 2, () => {
+
+            Commit(simulation);
+
+            if (simulation.Focus is not { Phase.Program: "landing", Fate: VesselFate.Flying, LowestStage: 1 } ship) {
+
+                return;
+
+            }
+
+            if (lit == 0) {
+
+                lit = simulation.Time;
+
+            }
+
+            if (simulation.Time > lit + 3 && !ship.Engines.Any(e => e.Failed)) {
+
+                EngineFailures.Fail(ship, ship.Vehicle.Stages[1].Engines[0]);
+
+            }
+
+            if (simulation.Time > lit + 6 && expected == 0) {
+
+                expected = ship.Guide.EventTime;
+
+            }
+
+        });
+
+        Assert.Equal(VesselFate.Caught, Record(simulation, 1)?.Fate);
+        Assert.InRange(Record(simulation, 1)!.Value.Time - expected, -1, 1);
+
+    }
+
+    [Fact]
     public void ItLeansOffThePadAndStagesWithTheHeatShieldUp() {
 
         var simulation = Launch();
