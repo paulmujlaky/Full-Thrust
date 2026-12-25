@@ -6,11 +6,13 @@ using FullThrust.Assets;
 using FullThrust.Core.Ecs;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Space;
+using FullThrust.Game.Flight.Entry;
+using FullThrust.Game.Rendering.Entry;
 
 namespace FullThrust.Game.Rendering;
 
 // Draws every entity with a ModelInstance using the glTF metallic-roughness materials.
-public sealed class MeshPass : IRenderPass, IDepthCaster {
+public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
 
     private readonly DeviceEx _device;
 
@@ -18,6 +20,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
     private readonly FloatingOrigin _origin;
     private readonly ModelLibrary _models;
     private readonly Camera _camera;
+    private readonly HeatBuffer _heat;
 
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _singleSided;
@@ -35,15 +38,16 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
     private Dictionary<Entity, float4x4> _previous = new(512);
     private Dictionary<Entity, float4x4> _current = new(512);
 
-    public unsafe MeshPass(DeviceEx device, VkRenderPass renderPass, VkRenderPass depthPass, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, World world, FloatingOrigin origin, ModelLibrary models, Camera camera, bool adaptive) {
+    public unsafe MeshPass(DeviceEx device, VkRenderPass renderPass, VkRenderPass depthPass, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, World world, FloatingOrigin origin, ModelLibrary models, HeatSkins heat, Camera camera, bool adaptive) {
 
         _device = device;
         _world = world;
         _origin = origin;
         _models = models;
         _camera = camera;
+        _heat = new HeatBuffer(device, heat);
 
-        _layout = device.CreatePipelineLayout([frameLayout, models.MaterialLayout], [
+        _layout = device.CreatePipelineLayout([frameLayout, models.MaterialLayout, _heat.SetLayout], [
 
             new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit, Offset = ByteSize.Zero, Size = ByteSize.Of<MeshPush>() },
 
@@ -110,12 +114,15 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
 
     public int DrawCount { get; private set; }
 
+    public void Upload(in FrameContext frame) => _heat.Upload(frame.FrameIndex);
+
     public void Record(in FrameContext frame) {
 
         var cmd = frame.CommandBuffer;
 
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, _singleSided);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, frame.FrameSet, []);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 2, _heat.Set(frame.FrameIndex), []);
 
         _models.ResetStats();
 
@@ -227,6 +234,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster {
         _device.DestroyPipeline(_lightShadow, null);
         _device.DestroyPipeline(_cutoutLightShadow, null);
         _device.DestroyPipelineLayout(_layout, null);
+        _heat.Dispose();
 
     }
 

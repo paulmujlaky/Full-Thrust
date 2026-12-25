@@ -25,11 +25,6 @@ public static class FlightDynamics {
 
     private const double MixtureTrim = 0.02;
 
-    private const double HeatConstant = 1.7415e-4;
-
-    // How squarely a heat shield must face the flow to cover the hull.
-    private const double ShieldCover = 0.35;
-
     // Time to dump a full tank.
     private const double VentSeconds = 120;
 
@@ -558,7 +553,7 @@ public static class FlightDynamics {
         var attached = Math.Max(1 - sine * sine, 0);
         var coefficient = sine * (surface.Slope * Math.Sqrt(attached) * attached + CrossflowDrag * (1 - attached));
 
-        return normal * (-0.5 * density * speed * speed * surface.Area * coefficient * vessel.GroupDeployed(vessel.Vehicle.GroupIndex(surface.Requires)));
+        return normal * (-0.5 * density * speed * speed * surface.Area * coefficient * vessel.GroupDeployed(vessel.Vehicle.GroupIndex(surface.Requires)) * (1 - vessel.PartHeat[part].Burn));
 
     }
 
@@ -700,7 +695,7 @@ public static class FlightDynamics {
     }
 
     // Loads and heating against what the structure takes; the reason it broke, or null while it holds.
-    public static string? UpdateStress(Vessel vessel, double deltaTime) {
+    public static string? Stress(Vessel vessel) {
 
         var bottom = vessel.LowestStage;
 
@@ -716,16 +711,9 @@ public static class FlightDynamics {
         var direction = environment.AirSpeed > 1 ? toLocal * environment.AirVelocity / environment.AirSpeed : double3.UnitY;
         var side = Math.Sqrt(direction.X * direction.X + direction.Z * direction.Z);
 
-        // Sutton-Graves flux on a nose the size of the hull.
-        vessel.HeatFlux = HeatConstant * Math.Sqrt(environment.Air.Density / vessel.Vehicle.Stages[bottom].Radius) * Math.Pow(environment.AirSpeed, 3);
+        if (Heating.Failure(vessel) is { } burned) {
 
-        var shielded = limits.ShieldAzimuthDeg is { } azimuth && double3.Dot(direction, VehicleDefinition.OnRing(1, azimuth * Math.PI / 180, 0)) > ShieldCover;
-
-        vessel.Heat = vessel.HeatFlux > limits.BareHeat && !shielded ? vessel.Heat + deltaTime * vessel.HeatFlux / limits.BareHeat : Math.Max(0, vessel.Heat - deltaTime);
-
-        if (vessel.Heat > limits.HeatSeconds) {
-
-            return "burned up";
+            return burned;
 
         }
 

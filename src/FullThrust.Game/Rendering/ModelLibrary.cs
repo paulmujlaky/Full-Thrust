@@ -29,7 +29,7 @@ public struct MaterialUniforms {
     // Authored finish over the material: x clear coat, y its roughness, z anisotropy, w soot.
     public float4 Layers;
 
-    // x weathering, y frost.
+    // x weathering, y frost, z hexagonal tiles across the texture.
     public float4 Wear;
 
 }

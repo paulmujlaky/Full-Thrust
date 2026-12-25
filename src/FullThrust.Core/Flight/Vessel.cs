@@ -159,6 +159,8 @@ public sealed class Vessel {
         ReserveOpen = new bool[vehicle.Stages.Length];
         Wash = new EndState[vehicle.Stages.Length];
         Frost = new FrostState[vehicle.Tanks.Length];
+        StageHeat = [.. vehicle.Stages.Select(_ => Heating.Cold)];
+        PartHeat = [.. vehicle.Parts.Select(_ => new PartHeat { Edge = Heating.Ambient, Hinge = Heating.Ambient })];
         GroupTarget = new double[vehicle.Groups.Length];
         GroupFraction = new double[vehicle.Groups.Length];
         Steer = new double[vehicle.Parts.Length];
@@ -215,6 +217,11 @@ public sealed class Vessel {
 
     // By the vehicle's tank index.
     public FrostState[] Frost { get; private set; }
+
+    // By the vehicle's stage and part indices.
+    public StageHeat[] StageHeat { get; private set; }
+
+    public PartHeat[] PartHeat { get; private set; }
 
     // Per deploy group: where it is heading and how far it has got, 0 stowed to 1 deployed.
     public double[] GroupTarget { get; private set; }
@@ -287,10 +294,7 @@ public sealed class Vessel {
     // Set down on the mount and let go of by the arms.
     public bool SetDown;
 
-    // Seconds of heating beyond what the structure takes.
-    public double Heat;
-
-    // Heat flux of the air on it now, in W/m^2, and the acceleration its crew would feel, in m/s^2.
+    // Heat flux of the air on a cold edge as round as the hull, in W/m^2, and the acceleration its crew would feel, in m/s^2.
     public double HeatFlux;
     public double Load;
 
@@ -446,6 +450,8 @@ public sealed class Vessel {
         copy.ReserveOpen = [.. ReserveOpen];
         copy.Wash = [.. Wash];
         copy.Frost = [.. Frost];
+        copy.StageHeat = [.. StageHeat];
+        copy.PartHeat = [.. PartHeat];
         copy.GroupTarget = [.. GroupTarget];
         copy.GroupFraction = [.. GroupFraction];
         copy.Steer = [.. Steer];

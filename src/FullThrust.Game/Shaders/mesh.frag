@@ -111,6 +111,8 @@ float FilteredRoughness(vec3 n, float roughness) {
 
 }
 
+#include "mesh_heat.glsl"
+
 // Mirrors PadSkin.
 const int PAD_MARKER = 1 << 30;
 
@@ -343,13 +345,7 @@ void main() {
 
     if (!onPad && vSkin.z != 0) {
 
-        float top = Unpack(vSkin.z, 16, 4095) / 32.0;
-        float fore = Unpack(vSkin.z, 0, 255) / 255.0 * smoothstep(top - 7.0, top - 4.0, vLocal.y) * (0.35 + 0.65 * clamp(vLocal.w, 0.0, 1.0));
-        float aft = Unpack(vSkin.z, 8, 255) / 255.0 * smoothstep(4.0, 0.5, vLocal.y) * (0.35 + 0.65 * clamp(-vLocal.w, 0.0, 1.0));
-        float heat = (fore + aft) * (0.65 + 0.70 * texture(cloudNoise, vLocal.xyz * 0.21).r);
-
-        // Steel shows dull red first and orange as it gets hotter.
-        s.emissive += mix(vec3(1.0, 0.10, 0.015), vec3(1.0, 0.36, 0.08), clamp(heat, 0.0, 1.0)) * (4.0e4 * heat * heat * heat);
+        ApplyHeat(s, heatSkins.items[vSkin.z - 1], geometric);
 
     }
 

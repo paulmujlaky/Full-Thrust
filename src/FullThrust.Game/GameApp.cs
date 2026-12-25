@@ -19,6 +19,7 @@ using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Flight;
 using FullThrust.Game.Flight.Effects;
+using FullThrust.Game.Flight.Entry;
 using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Hud;
 using FullThrust.Game.Platform;
@@ -26,6 +27,7 @@ using FullThrust.Game.Scatter;
 using FullThrust.Game.Rendering;
 using FullThrust.Game.Rendering.Clouds;
 using FullThrust.Game.Rendering.Effects;
+using FullThrust.Game.Rendering.Entry;
 using FullThrust.Game.Rendering.Exhaust;
 using FullThrust.Game.Rendering.Lighting;
 using FullThrust.Game.Rendering.Ocean;
@@ -247,6 +249,7 @@ public sealed class GameApp : IDisposable {
     private readonly GasMotions _gasMotions = new();
     private ExhaustSystem? _exhaust;
     private PuffSystem? _puffs;
+    private PlasmaSystem? _plasma;
     private PlumeRenderer? _plumeRenderer;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
@@ -510,7 +513,7 @@ public sealed class GameApp : IDisposable {
 
         _terrain.ShowLevels = _options.DebugView == "levels";
         _renderer.AddPass(_terrain);
-        _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _camera.Camera, _renderer.AdaptiveShading);
+        _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _flight.Heat, _camera.Camera, _renderer.AdaptiveShading);
 
         _renderer.AddPass(_meshPass);
 
@@ -570,6 +573,13 @@ public sealed class GameApp : IDisposable {
         _renderer.AddPass(_plumeRenderer.BroadPass);
         _renderer.AddPass(_plumeRenderer);
         _renderer.AddPass(puffRenderer.FrontPass);
+
+        _plasma = new PlasmaSystem(_flight.Simulation, _origin, _exhaust, _lighting.SiteLights);
+
+        var plasmaRenderer = new PlasmaRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _plasma, PlumePresets.Parse(_options.PlumeQuality));
+
+        _renderer.AddPass(plasmaRenderer.MarchPass);
+        _renderer.AddPass(plasmaRenderer);
 
         // The weather map and state come first: cloud shadows, the sky tables and every scene shader read them.
         var cloudNoise = new CloudNoise(_vulkan.Device, shaders, "CloudNoise", "cloud_noise.comp");
@@ -1007,6 +1017,7 @@ public sealed class GameApp : IDisposable {
         _weather?.AddLightningLights(_lighting.SiteLights);
         _gasMotions.Begin();
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
+        _plasma?.Update(_clock.FrameTime.DeltaTime);
 
         if (_puffs is not null) {
 

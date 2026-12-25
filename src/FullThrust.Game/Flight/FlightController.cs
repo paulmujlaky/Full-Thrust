@@ -7,6 +7,7 @@ using FullThrust.Core.Rendering;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
+using FullThrust.Game.Flight.Entry;
 using FullThrust.Physics.Jolt;
 
 namespace FullThrust.Game.Flight;
@@ -85,6 +86,8 @@ public sealed partial class FlightController : IDisposable {
     public VehicleCatalog Catalog { get; }
 
     public FlightSimulation Simulation { get; }
+
+    public HeatSkins Heat { get; } = new();
 
     // Follows the focused vessel's centre of mass, for the camera.
     public Entity FocusEntity { get; }
@@ -269,6 +272,7 @@ public sealed partial class FlightController : IDisposable {
         }
 
         Simulation.Removed.Clear();
+        Heat.Begin();
 
         var transforms = _world.Store<Transform>();
         var models = _world.Store<ModelInstance>();
@@ -297,13 +301,21 @@ public sealed partial class FlightController : IDisposable {
 
                 if (!_stages[s].IsNull) {
 
-                    models.Get(_stages[s]).Skin = StageSkin.Pack(vessel, s);
+                    models.Get(_stages[s]).Skin = StageSkin.Pack(vessel, s, Heat.AddStage(vessel, s));
 
                 }
+
+                var bells = new int3(0, 0, Heat.AddEngines(vessel, s));
 
                 foreach (var e in vehicle.Stages[s].Engines) {
 
                     Place(transforms, _engines[e], vessel, vessel.EnginePoses[e].Position, vessel.EnginePoses[e].Rotation);
+
+                    if (!_engines[e].IsNull) {
+
+                        models.Get(_engines[e]).Skin = bells;
+
+                    }
 
                 }
 
@@ -314,6 +326,12 @@ public sealed partial class FlightController : IDisposable {
                 if (vessel.Parts[p]) {
 
                     Place(transforms, _parts[p], vessel, vessel.PartPoses[p].Position, vessel.PartPoses[p].Rotation);
+
+                    if (!_parts[p].IsNull) {
+
+                        models.Get(_parts[p]).Skin = new int3(0, 0, Heat.AddPart(vessel, p));
+
+                    }
 
                 }
 

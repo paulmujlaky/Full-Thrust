@@ -92,14 +92,6 @@ public sealed class LimitData {
 
     public double StackSideLoad { get; set; } = 15_000;
 
-    // Heat flux in W/m^2 that bare skin withstands, and seconds over it before the structure goes.
-    public double BareHeat { get; set; } = 150_000;
-
-    public double HeatSeconds { get; set; } = 12;
-
-    // Azimuth of the middle of the heat shield, if it has one.
-    public double? ShieldAzimuthDeg { get; set; }
-
     // Metres per second into the ground, and into water.
     public double Touchdown { get; set; } = 4;
 

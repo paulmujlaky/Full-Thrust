@@ -9,7 +9,8 @@ public static class StageSkin {
     private const double HeightSteps = 32;
     private const double FloorSteps = 2;
 
-    public static int3 Pack(Vessel vessel, int stage) {
+    // `heat` is the place of the stage's record in HeatSkins.
+    public static int3 Pack(Vessel vessel, int stage, int heat) {
 
         var definition = vessel.Vehicle.Stages[stage];
         var ice = int2.Zero;
@@ -35,15 +36,9 @@ public static class StageSkin {
 
         }
 
-        // The glow belongs to the dome beneath an open hot-stage ring, which the main tanks reach up to.
-        var ends = vessel.Wash[stage];
-        var heat = Share(ends.ForeHeat) | (Share(ends.AftHeat) << 8);
-
-        return new int3(ice.X, ice.Y, heat == 0 ? 0 : heat | (Height(definition.Data.Length) << 16));
+        return new int3(ice.X, ice.Y, heat);
 
     }
-
-    private static int Share(double value) => (int)Math.Round(Math.Clamp(value, 0, 1) * 255);
 
     private static int Height(double metres) => (int)Math.Round(Math.Clamp(metres * HeightSteps, 0, 4095));
 

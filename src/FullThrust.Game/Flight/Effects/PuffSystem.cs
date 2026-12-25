@@ -185,6 +185,7 @@ public sealed partial class PuffSystem {
             KickUpGround(deltaTime, time);
             Burst(time);
             WorkPads(deltaTime, time, camera);
+            ShedSparks(deltaTime);
 
             foreach (var vessel in _simulation.Vessels) {
 
@@ -677,6 +678,12 @@ public sealed partial class PuffSystem {
             if (puff.Water) {
 
                 gpu.Drift = new float4(SpaceMath.ToFloat(turn * double3.NormalizeOrZero(puff.Velocity)), (float)Math.Min(puff.Velocity.Length() / 6, 3));
+
+            }
+
+            if (IsSpark(puff)) {
+
+                gpu.Drift = Streak(puff);
 
             }
 
