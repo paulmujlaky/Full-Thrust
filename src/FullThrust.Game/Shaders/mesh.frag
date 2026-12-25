@@ -196,7 +196,7 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
 
     // Soaked concrete is about half as bright as dry, whatever the weather.
     s.albedo *= mix(1.0, mix(0.50, 0.88, s.metallic), damp);
-    s.roughness = mix(s.roughness, min(s.roughness, 0.24), damp);
+    s.roughness = mix(s.roughness, min(s.roughness, 0.42), damp);
 
     float white = 0.0;
 
@@ -231,10 +231,10 @@ void ApplyPad(inout Surface s, inout SurfaceLayers layers, inout vec3 n, vec3 ge
     s.roughness = mix(s.roughness, 0.06, pool);
     n = normalize(mix(n, geometric, pool));
 
-    float gloss = max(max(damp * 0.6, film) * (1.0 - 0.8 * white), pool);
+    float gloss = max(max(damp * 0.35, film) * (1.0 - 0.8 * white), pool);
 
     layers.clearCoat = max(layers.clearCoat, gloss);
-    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, mix(0.16, 0.06, max(film, pool)), gloss);
+    layers.clearCoatRoughness = mix(layers.clearCoatRoughness, mix(0.40, 0.06, max(film, pool)), gloss);
 
 }
 
