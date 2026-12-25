@@ -68,7 +68,10 @@ public sealed partial class FlightHud {
 
         _ui.Text(x, y + DialRadius + 17, 14, label, UiColor.White.Fade(chosen ? 0.85 : 0.5), UiAlign.Middle);
 
-        return Grab(index, left, top, wide, high) ? limits.From(now, limits.At(Turned(x, y))) : Nudged(chosen, now, limits);
+        // By its rim: a click on the number or the name only picks it.
+        var rim = Math.Sqrt((Cursor.X - x) * (Cursor.X - x) + (Cursor.Y - y) * (Cursor.Y - y)) > DialRadius * 0.6 || _grabbed == index;
+
+        return rim && Grab(index, left, top, wide, DialRadius * 1.8 + 8) ? limits.From(now, limits.At(Turned(x, y))) : Nudged(chosen, now, limits);
 
     }
 
@@ -155,7 +158,7 @@ public sealed partial class FlightHud {
 
         var share = Math.Clamp((Cursor.X - x) / width, 0.01, 0.99);
 
-        return Grab(index, x - 8, y - 12, width + 16, High + 42) ? limits.From(now, limits.Settle(share / (1 - share))) : Nudged(chosen, now, limits);
+        return Grab(index, x - 8, y - 10, width + 16, High + 18) ? limits.From(now, limits.Settle(share / (1 - share))) : Nudged(chosen, now, limits);
 
     }
 

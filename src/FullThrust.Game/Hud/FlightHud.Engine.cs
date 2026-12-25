@@ -280,7 +280,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[24];
 
-        var y = PromptLine - 148;
+        var y = PromptLine - 192;
 
         Figure(y, runs ? Write(text, engine.ThrustSeaLevel / 1000, 0) : "−", runs ? "kN at sea level" : "too wide for sea level", !runs && _engineStage <= 0);
         Figure(y + 37, Write(text, engine.ThrustVacuum / 1000, 0), "kN in vacuum");

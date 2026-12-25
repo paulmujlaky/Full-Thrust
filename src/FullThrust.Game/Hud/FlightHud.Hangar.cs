@@ -450,7 +450,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[16];
 
-        var y = PromptLine - 111;
+        var y = PromptLine - 155;
 
         Figure(y, Write(text, figures.Height, 0), "m");
         Figure(y + 37, Write(text, figures.Mass / 1000, 0), "t");
