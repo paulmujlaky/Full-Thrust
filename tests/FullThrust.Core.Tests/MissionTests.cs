@@ -80,6 +80,19 @@ public class EngineTests {
 
     }
 
+    [Fact]
+    public void AnEngineShuttingDownNoLongerGivesOut() {
+
+        var vessel = Starship();
+        var engine = vessel.Vehicle.Stages[0].Engines[0];
+
+        vessel.Engines[engine] = new EngineState { Level = 0.5, Phase = EnginePhase.Stopping, Rolled = true, Fuse = 0.1 };
+
+        Assert.Equal(0, new EngineFailures(5) { Rate = FailureRate.Frequent }.Update(vessel, 1));
+        Assert.False(vessel.Engines[engine].Failed);
+
+    }
+
     // Engines lost in a hundred seconds of a booster burn, by group, over many burns.
     private static Dictionary<string, List<double>> Losses(FailureRate rate, bool relit, int burns) {
 

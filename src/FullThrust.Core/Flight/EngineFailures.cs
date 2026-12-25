@@ -73,6 +73,13 @@ public sealed class EngineFailures {
 
             }
 
+            // Once told to stop it no longer burns down its fuse.
+            if (engine.Phase == EnginePhase.Stopping) {
+
+                engine.Fuse = 0;
+
+            }
+
             if (engine.Fuse <= 0) {
 
                 continue;
