@@ -10,25 +10,6 @@ namespace FullThrust.Game.Hud;
 // The middle of the display: the route, the orbit, where a stage will come down, the tower's arms, or how the ship meets the air.
 public sealed partial class FlightHud {
 
-    // Legs of the whole flight as curves about the middle of the screen: up, booster back, booster down, ship round, ship down.
-    private static readonly float2[][] Route = [.. new float[][] {
-
-        [300, 850, 330, 800, 440, 775, 540, 765],
-        [540, 765, 630, 750, 610, 728, 520, 738],
-        [520, 738, 420, 750, 335, 790, 318, 850],
-        [540, 765, 640, 742, 760, 728, 1080, 728],
-        [1080, 728, 1200, 728, 1285, 770, 1300, 850],
-
-    }.Select(leg => Enumerable.Range(0, 4).Select(i => new float2((leg[i * 2] - 300) * 0.32f - 160, 782 + (leg[i * 2 + 1] - 728) * 0.42f)).ToArray())];
-
-    private const int Up = 0;
-    private const int Back = 1;
-    private const int Down = 2;
-    private const int Round = 3;
-    private const int Home = 4;
-
-    private const int RouteSteps = 24;
-
     // Pixels to a metre near the tower, and pixels nothing is drawn further out than.
     private const double SideScale = 0.52;
     private const double StageScale = 0.72;
@@ -37,6 +18,9 @@ public sealed partial class FlightHud {
 
     private static readonly UiPath Pointer = new("M0 0L6 8.5L-6 8.5Z");
 
+    // A drone ship on the water.
+    private static readonly UiPath Hull = new("M-20 -4L20 -4L16 1L-16 1Z");
+
     // Metres up to which heights are to scale too, and the pixels left for all above.
     private const double SideTrue = 120;
     private const double SideRoom = 40;
@@ -44,12 +28,14 @@ public sealed partial class FlightHud {
     private const double ArmScale = 3.4;
     private const double ArmReach = 13.5;
 
+    // Pixels to a metre of a pad or a deck seen from above, and the ring to come down in.
+    private const double DeckScale = 0.92;
+    private const double DeckRing = 13;
+    private const double DeckReach = 48;
+
     // Metres off the middle of the arms and over them within which they are shown.
     private const double ArmSight = 60;
     private const double ArmHeight = 100;
-
-    // The route's curves are drawn once and kept: nothing in them moves.
-    private readonly float2[] _leg = new float2[RouteSteps + 1];
 
     // Where the stage is shown coming down, eased towards where it is worked out to.
     private const double FallEase = 0.5;
@@ -60,21 +46,27 @@ public sealed partial class FlightHud {
 
     private void DrawSlot(Vessel vessel) {
 
-        var pad = _session.Simulation.HomePad(vessel);
+        var spot = _session.Simulation.Target(vessel);
         var guide = vessel.Guide;
         var program = vessel.Phase?.Program;
+        var over = vessel.Fate is VesselFate.Caught or VesselFate.Landed;
+        var close = program == "landing" && guide.Choice == CatchChoice.Catch && (over || guide.HasOffset && guide.Offset.Y < ArmHeight && Math.Abs(guide.Offset.X) + Math.Abs(guide.Offset.Z) < ArmSight);
 
-        if (vessel.Fate is not (VesselFate.Flying or VesselFate.Caught)) {
+        if (vessel.Fate != VesselFate.Flying && !over) {
 
             DrawRoute(vessel);
 
-        } else if (guide.Choice == CatchChoice.Catch && pad is not null && (guide.HasOffset && guide.Offset.Y < ArmHeight && Math.Abs(guide.Offset.X) + Math.Abs(guide.Offset.Z) < ArmSight || vessel.Fate == VesselFate.Caught) && program is "landing" && _art.Pad(pad.Data.Outline) is { } arms) {
+        } else if (close && spot is LaunchPad { Data.Catch: not null } pad && _art.Pad(pad.Data.Outline) is { } arms) {
 
             DrawArms(vessel, pad, arms);
 
-        } else if (program is "descent" or "landing" && pad is not null) {
+        } else if (close && spot is LandingDeck { Kind: not DeckKind.Water } deck) {
 
-            DrawFall(vessel, pad, _art.Pad(pad.Data.Outline));
+            DrawDeck(vessel, deck);
+
+        } else if (program is "descent" or "brake" or "landing" && spot is not null) {
+
+            DrawFall(vessel, spot);
 
         } else if (program == "entry") {
 
@@ -84,114 +76,11 @@ public sealed partial class FlightHud {
 
             DrawRoute(vessel);
 
-            if (program is "insertion" or "orbit" or "deorbit") {
+            if (program is "insertion" or "orbit" or "deorbit" or "coast" or "transfer" || vessel.Spent && InOrbit(vessel)) {
 
                 DrawOrbit(vessel);
 
             }
-
-        }
-
-    }
-
-    private void DrawRoute(Vessel vessel) {
-
-        for (var leg = 0; leg < Route.Length; leg++) {
-
-            Leg(leg, 1, UiColor.White.Fade(0.3));
-
-        }
-
-        for (var i = 0; i < _session.Simulation.Vessels.Count; i++) {
-
-            var other = _session.Simulation.Vessels[i];
-
-            if (other.IsDebris || other.Fate == VesselFate.Lost) {
-
-                continue;
-
-            }
-
-            var (leg, share) = Progress(other);
-
-            if (leg is Back or Down or Round or Home) {
-
-                Leg(Up, 1, UiColor.White);
-
-            }
-
-            if (leg is Down or Home) {
-
-                Leg(leg - 1, 1, UiColor.White);
-
-            }
-
-            Leg(leg, share, UiColor.White);
-
-            var place = UiPath.Curve(Route[leg][0], Route[leg][1], Route[leg][2], Route[leg][3], (float)share);
-
-            _ui.Circle(Middle + place.X, place.Y, other == vessel ? 5 : 3.2, UiColor.White);
-
-        }
-
-    }
-
-    private void Leg(int leg, double share, UiColor color) {
-
-        for (var i = 0; i <= RouteSteps; i++) {
-
-            _leg[i] = UiPath.Curve(Route[leg][0], Route[leg][1], Route[leg][2], Route[leg][3], (float)(share * i / RouteSteps)) + new float2((float)Middle, 0);
-
-        }
-
-        _ui.Polyline(_leg, 1.4, color);
-
-    }
-
-    private (int Leg, double Share) Progress(Vessel vessel) {
-
-        var guide = vessel.Guide;
-        var phase = vessel.Phase;
-
-        double Elapsed(double end) => end > guide.PhaseStart ? Math.Clamp((_time - guide.PhaseStart) / (end - guide.PhaseStart), 0, 1) : 0;
-
-        switch (phase?.Program) {
-
-            case "hold":
-
-                return (Up, 0);
-
-            case "ascent":
-
-                return (Up, Math.Clamp(vessel.Environment.GroundAltitude / 70_000, 0, 1));
-
-            case "boostback":
-
-                return (Back, guide.Goal > 0 ? Math.Clamp(1 - guide.ToGo / guide.Goal, 0, 1) : 0);
-
-            case "descent":
-
-                return (Down, Elapsed(guide.ImpactTime) * 0.97);
-
-            case "insertion":
-
-                return (Round, Math.Clamp((vessel.Environment.AirSpeed - 1200) / 6200, 0, 1) * 0.4);
-
-            case "orbit":
-
-                return (Round, 0.4 + 0.6 * Elapsed(guide.EventTime));
-
-            case "deorbit":
-
-                return (Round, 1);
-
-            case "entry":
-
-                return (Home, Elapsed(guide.ImpactTime) * 0.95);
-
-            default:
-
-                return (vessel.LowestStage > 0 ? Home : Down, vessel.Fate == VesselFate.Flying ? 0.98 : 1);
 
         }
 
@@ -230,9 +119,11 @@ public sealed partial class FlightHud {
 
     }
 
-    // From the south: the tower to scale, the stage, and the fall from it to where it would hit.
-    private void DrawFall(Vessel vessel, LaunchPad pad, PadArt? art) {
+    // From its side: where it is to land to scale, the stage, and the fall from it to where it would hit.
+    private void DrawFall(Vessel vessel, LandingSpot pad) {
 
+        var art = pad is LaunchPad { Data: var mount } ? _art.Pad(mount.Outline) : null;
+        var water = pad is LandingDeck { Kind: DeckKind.Water };
         var guide = vessel.Guide;
         var place = pad.ToPad(_system.WorldToBodyFixed(pad.Body, vessel.CenterOfMass, _time));
         var toPad = doubleQuat.Conjugate(doubleQuat.Normalize(_system[pad.Body].RotationAt(_time) * pad.Frame));
@@ -264,7 +155,7 @@ public sealed partial class FlightHud {
         hit = _fall;
 
         // The sea lies east; the drawing follows the stage out there.
-        var aim = away && pad.Data.Catch is { } tower ? LaunchPad.Vector(tower.Divert) : double3.Zero;
+        var aim = away ? pad.Divert : double3.Zero;
 
         _ui.Line(middle - 170, SideGround, middle + 130, SideGround, 1.4, UiColor.White.Fade(0.55));
 
@@ -276,6 +167,14 @@ public sealed partial class FlightHud {
             _ui.Stroke(art.Bracing, side, 1, UiColor.White.Fade(0.75));
             _ui.Fill(art.Arms, side, UiColor.White);
             _ui.Fill(art.Mount, side, UiColor.White);
+
+        } else if (!away && pad is LandingDeck { Kind: DeckKind.Pad } ground) {
+
+            _ui.Rect(middle - ground.Radius * SideScale, SideGround - 2, ground.Radius * 2 * SideScale, 4, UiColor.White);
+
+        } else if (!away && pad is LandingDeck { Kind: DeckKind.Ship }) {
+
+            _ui.Fill(Hull, UiPlace.At(middle, SideGround, 1), UiColor.White);
 
         }
 
@@ -300,7 +199,7 @@ public sealed partial class FlightHud {
 
         }
 
-        if (!away && Math.Abs(x - middle) > 3) {
+        if (!away && !water && Math.Abs(x - middle) > 3) {
 
             _ui.Line(Math.Min(x, middle), SideGround, Math.Max(x, middle), SideGround, 2.6, UiColor.Accent);
 
@@ -331,8 +230,15 @@ public sealed partial class FlightHud {
 
         if (away) {
 
-            "Offshore".CopyTo(text);
-            length = 8;
+            var where = pad is LandingDeck ? "Diverted" : "Offshore";
+
+            where.CopyTo(text);
+            length = where.Length;
+
+        } else if (water) {
+
+            // The open sea is as good anywhere.
+            length = 0;
 
         } else {
 
@@ -390,6 +296,48 @@ public sealed partial class FlightHud {
 
         _ui.Circle(dot.X, dot.Y, 7.5, UiColor.Black);
         _ui.Circle(dot.X, dot.Y, 6, UiColor.White);
+
+        Span<char> text = stackalloc char[24];
+
+        text.TryWrite(CultureInfo.InvariantCulture, $"{off:N0} m", out var length);
+        _ui.Text(Middle + 76, 806, 17, text[..length], UiColor.White);
+
+    }
+
+    // From above: the pad or the deck, and a dot for the stage.
+    private void DrawDeck(Vessel vessel, LandingDeck deck) {
+
+        const double Y = 800;
+
+        var offset = vessel.Guide.Offset;
+        var off = Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z);
+        var x = Middle + 18;
+        var shown = Math.Min(DeckReach / Math.Max(off * DeckScale, 1e-3), 1) * DeckScale;
+        var (dotX, dotY) = (x + offset.X * shown, Y + offset.Z * shown);
+
+        if (deck.Kind == DeckKind.Ship) {
+
+            _ui.Frame(x - LandingDeck.HalfWidth * DeckScale, Y - LandingDeck.HalfLength * DeckScale, LandingDeck.HalfWidth * 2 * DeckScale, LandingDeck.HalfLength * 2 * DeckScale, 2, 1.6, UiColor.White);
+
+        } else {
+
+            _ui.Ring(x, Y, deck.Radius * DeckScale, 1.6, UiColor.White);
+
+        }
+
+        _ui.Ring(x, Y, DeckRing, 1.8, UiColor.Accent.Fade(off < deck.Reach ? 1 : 0.6));
+
+        // Where it will be a second from now.
+        if (vessel.Fate == VesselFate.Flying) {
+
+            var drift = doubleQuat.Conjugate(doubleQuat.Normalize(_system[deck.Body].RotationAt(_time) * deck.Frame)) * vessel.Environment.AirVelocity * DeckScale;
+
+            _ui.Line(dotX, dotY, dotX + Math.Clamp(drift.X, -40, 40), dotY + Math.Clamp(drift.Z, -40, 40), 1.6, UiColor.White.Fade(0.8));
+
+        }
+
+        _ui.Circle(dotX, dotY, 6.5, UiColor.Black);
+        _ui.Circle(dotX, dotY, 5, UiColor.White);
 
         Span<char> text = stackalloc char[24];
 

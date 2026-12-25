@@ -1,0 +1,116 @@
+using FullThrust.Core.Design;
+using FullThrust.Core.Vehicles;
+
+namespace FullThrust.Core.Tests;
+
+// What the hangar offers and says.
+public class MissionChoiceTests {
+
+    private static MissionDesign Mission(string id) => StageBuilder.Copy(TestData.Catalog.Mission(id)!);
+
+    [Fact]
+    public void FiguresComeCloseToPublishedOnes() {
+
+        var falcon = VehicleFigures.Of(TestData.Vehicle("falcon-9-expendable"));
+        var heavy = VehicleFigures.Of(TestData.Vehicle("falcon-heavy"));
+
+        Assert.InRange(falcon.Height, 66, 73);
+        Assert.InRange(falcon.Mass, 540_000, 580_000);
+        Assert.InRange(falcon.Lift, 1.35, 1.5);
+        Assert.InRange(heavy.Mass, 1_350_000, 1_470_000);
+        Assert.InRange(heavy.Lift, 1.55, 1.75);
+        Assert.True(heavy.Speed > falcon.Speed);
+        Assert.InRange(falcon.Stages[0].Burn, 140, 170);
+        Assert.Equal(heavy.Speed, heavy.Stages.Skip(1).Sum(s => s.Speed), 3);
+
+    }
+
+    [Fact]
+    public void EndingsAreOnlyThoseThatCanBeFlown() {
+
+        var library = TestData.Library;
+        var heavy = TestData.Catalog.Vehicle("falcon-heavy")!;
+        var mission = Mission("falcon-heavy-transfer");
+
+        Assert.Equal([Endings.Expend, Endings.Sea, Endings.Ship, Endings.Pad], MissionChoices.For(heavy, mission, "side", library));
+
+        // The side boosters have taken both pads.
+        Assert.DoesNotContain(Endings.Pad, MissionChoices.For(heavy, mission, "booster", library));
+        Assert.Equal([Endings.Stay, Endings.Expend], MissionChoices.For(heavy, mission, "upper", library));
+        Assert.Contains(Endings.Tower, MissionChoices.For(TestData.Catalog.Vehicle("starship-v3")!, Mission("starship-return"), "ship", library));
+
+    }
+
+    [Fact]
+    public void EndingOfTheLastStageIsPartOfTheFlight() {
+
+        var mission = Mission("falcon-drone-ship");
+
+        Assert.Equal(Endings.Expend, MissionChoices.Finish(mission, "upper"));
+
+        MissionChoices.End(mission, "upper", Endings.Stay, true);
+
+        Assert.Equal(Endings.Stay, MissionChoices.Finish(mission, "upper"));
+        Assert.DoesNotContain(mission.Steps, s => s.Do == "dispose");
+
+        var back = Mission("starship-return");
+
+        MissionChoices.End(back, "ship", Endings.Sea, true);
+
+        Assert.Equal(Endings.Sea, MissionChoices.Finish(back, "ship"));
+        Assert.Single(back.Steps, s => s.Do == "return");
+        Assert.True(MissionChoices.Suits(TestData.Catalog.Vehicle("starship-v3")!, back, TestData.Library));
+
+    }
+
+    [Fact]
+    public void MissionsOnlySuitVehiclesThatFitTheirPad() {
+
+        var library = TestData.Library;
+
+        Assert.False(MissionChoices.Suits(TestData.Catalog.Vehicle("starship-v3")!, Mission("falcon-drone-ship"), library));
+        Assert.False(MissionChoices.Suits(TestData.Catalog.Vehicle("falcon-9")!, Mission("starship-return"), library));
+        Assert.True(MissionChoices.Suits(TestData.Catalog.Vehicle("falcon-9")!, Mission("falcon-return"), library));
+
+    }
+
+    [Fact]
+    public void OutlineReadsInTheOrderItIsFlown() {
+
+        var mission = Mission("falcon-drone-ship");
+
+        mission.Rules.Add(new RuleDesign { When = "load", Value = 3.5, Then = "throttle", Amount = 60 });
+
+        var lines = MissionOutline.Read(TestData.Catalog.Vehicle("falcon-9")!, mission, TestData.Library);
+
+        Assert.Equal(["Lift off", "Climb", "First stage", "Reach orbit", "Coast", "Release payload", "Coast", "Second stage", "Load > 3.5 g"], lines.Select(l => l.Title));
+        Assert.Equal("Drone ship", lines[2].Detail);
+        Assert.Equal("250 km", lines[3].Detail);
+        Assert.Equal("Burn up", lines[^2].Detail);
+        Assert.Equal("Throttle 60%", lines[^1].Detail);
+
+    }
+
+    // Every rule that can be put together compiles to something the flight knows.
+    [Fact]
+    public void EveryRuleCompiles() {
+
+        var design = TestData.Catalog.Vehicle("falcon-9")!;
+        var mission = Mission("falcon-drone-ship");
+
+        foreach (var condition in MissionChoices.Conditions) {
+
+            mission.Rules.AddRange(MissionChoices.Orders.Select(o => new RuleDesign { Stage = "booster", When = condition.Id, Value = condition.Usual * condition.Scale, Then = o.Id, Amount = o.Usual }));
+
+        }
+
+        var compiled = VehicleCompiler.Compile(design, mission, TestData.Library);
+
+        Assert.Empty(compiled.Problems);
+        Assert.True(compiled.Data.Rules.Count >= mission.Rules.Count);
+
+        VehicleDefinition.Build(compiled.Data);
+
+    }
+
+}

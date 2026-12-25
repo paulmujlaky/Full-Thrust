@@ -6,8 +6,8 @@ using FullThrust.Core.Terrain;
 
 namespace FullThrust.Core.Flight;
 
-// How one vessel's flight ended: `Miss` is metres off the middle of the arms and `Speed` how fast it came down.
-public readonly record struct FlightRecord(int Vessel, int Stage, string Name, VesselFate Fate, double Time, string Reason, double Miss, double Speed);
+// How one vessel's flight ended: `Miss` is metres off the middle of where it was to land, `Speed` how fast it came down, and `Spent` whether nothing more was asked of it.
+public readonly record struct FlightRecord(int Vessel, int Stage, string Name, VesselFate Fate, double Time, string Reason, double Miss, double Speed, bool Spent);
 
 // A payload let go, and the orbit it was left in.
 public readonly record struct Delivery(int Vessel, string Name, int Body, OrbitalElements Orbit, double Time);
@@ -388,7 +388,7 @@ public sealed partial class FlightSimulation {
 
             if (vessel.Stages[s]) {
 
-                _records.Add(new FlightRecord(vessel.Id, s, vessel.Vehicle.Stages[s].Data.Name, fate, time, reason, miss, vessel.Environment.AirSpeed));
+                _records.Add(new FlightRecord(vessel.Id, s, vessel.Vehicle.Stages[s].Data.Name, fate, time, reason, miss, vessel.Environment.AirSpeed, vessel.Spent));
 
             }
 

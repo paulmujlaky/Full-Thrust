@@ -27,6 +27,7 @@ public sealed class InputState : IDisposable {
         _window = window;
 
         _window.OnKey += HandleKey;
+        _window.OnChar += HandleChar;
         _window.OnMouseButton += HandleMouseButton;
         _window.OnCursorPos += HandleCursor;
         _window.OnScroll += HandleScroll;
@@ -42,6 +43,9 @@ public sealed class InputState : IDisposable {
 
     // The key that went down this frame, for binding an action to it.
     public GlfwKey? Struck { get; private set; }
+
+    // What was written this frame, for names.
+    public string Typed { get; private set; } = "";
 
     public double2 MouseDelta { get; private set; }
 
@@ -63,6 +67,7 @@ public sealed class InputState : IDisposable {
         Array.Clear(_keysPressed);
         Array.Clear(_buttonsPressed);
         Struck = null;
+        Typed = "";
 
     }
 
@@ -133,6 +138,16 @@ public sealed class InputState : IDisposable {
 
     }
 
+    private void HandleChar(GlfwWindow window, uint codepoint) {
+
+        if (codepoint is >= ' ' and < 0x7F) {
+
+            Typed += (char)codepoint;
+
+        }
+
+    }
+
     private void HandleMouseButton(GlfwWindow window, GlfwMouseButton button, GlfwButtonAction action, GlfwModifier mods) {
 
         if ((uint)button >= ButtonCount) {
@@ -177,6 +192,7 @@ public sealed class InputState : IDisposable {
     public void Dispose() {
 
         _window.OnKey -= HandleKey;
+        _window.OnChar -= HandleChar;
         _window.OnMouseButton -= HandleMouseButton;
         _window.OnCursorPos -= HandleCursor;
         _window.OnScroll -= HandleScroll;

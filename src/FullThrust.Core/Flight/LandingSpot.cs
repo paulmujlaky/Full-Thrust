@@ -69,8 +69,8 @@ public sealed class LandingDeck : LandingSpot {
 
     // Metres from the sea to a barge's deck, and half its width and length (models/site/drone-ship).
     public const double Freeboard = 4.2;
-    private const double HalfWidth = 25;
-    private const double HalfLength = 45;
+    public const double HalfWidth = 25;
+    public const double HalfLength = 45;
 
     // A stage that gives the ship up comes down this far abeam of it.
     private const double Abeam = 400;
@@ -87,6 +87,15 @@ public sealed class LandingDeck : LandingSpot {
 
     // Of a round pad.
     public double Radius { get; }
+
+    // Where someone would stand to watch, or null out on the water.
+    public double3? Lookout => Kind switch {
+
+        DeckKind.Ship => new double3(HalfWidth - 2, 3, HalfLength - 5),
+        DeckKind.Pad => new double3(Radius * 2.2, 2, Radius * 1.6),
+        _ => null,
+
+    };
 
     public override double RestHeight => 0;
 

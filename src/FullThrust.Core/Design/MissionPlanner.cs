@@ -426,7 +426,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
             }
 
             // Nothing left to do for the one that stays up.
-            if (vessel.Fate == VesselFate.Flying && (vessel.Phase is null || vessel.Guide.Done) && !simulation.Vessels.Any(v => v != vessel && v.Fate == VesselFate.Flying && !v.IsDebris && v.Phase is not null)) {
+            if (vessel.Fate == VesselFate.Flying && vessel.Spent && !simulation.Vessels.Any(v => v != vessel && v.Fate == VesselFate.Flying && !v.IsDebris && v.Phase is not null)) {
 
                 break;
 

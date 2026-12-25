@@ -94,7 +94,13 @@ public sealed class PlanCache {
 
     private string PathOf(VehicleDesign vehicle, MissionDesign mission) {
 
-        var designs = JsonSerializer.SerializeToUtf8Bytes(new { Vehicle = vehicle, Mission = mission });
+        // What they are called changes nothing about how they fly.
+        var (nameless, unnamed) = (StageBuilder.Copy(vehicle), StageBuilder.Copy(mission));
+
+        (nameless.Id, nameless.Name, nameless.Manufacturer, nameless.Description, nameless.Mission) = ("", "", "", "", "");
+        (unnamed.Id, unnamed.Name, unnamed.Description) = ("", "", "");
+
+        var designs = JsonSerializer.SerializeToUtf8Bytes(new { Vehicle = nameless, Mission = unnamed });
 
         return Path.Combine(_directory, Convert.ToHexString(SHA256.HashData([.. designs, .. Convert.FromHexString(_stamp)]).AsSpan(0, 12)).ToLowerInvariant() + ".json");
 

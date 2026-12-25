@@ -29,6 +29,7 @@ public sealed partial class FlightHud {
 
             }
 
+            var middle = x + Beside(vessel, port.Stage) * scale;
             var edge = vehicle.Stages[port.Stage].Radius * scale + line * 1.4;
             var rise = y - port.Position.Y * scale;
 
@@ -45,7 +46,7 @@ public sealed partial class FlightHud {
                 var across = flat ? side * line * 3 : port.Direction.Z * line * 5;
                 var down = flat ? 0 : -port.Direction.Y * line * 5;
 
-                _ui.Line(x + edge * side, rise, x + edge * side + across, rise + down, line, UiColor.White.Fade(recent));
+                _ui.Line(middle + edge * side, rise, middle + edge * side + across, rise + down, line, UiColor.White.Fade(recent));
 
             }
 
@@ -79,7 +80,7 @@ public sealed partial class FlightHud {
             }
 
             // Against the tank, clear of the skin.
-            var across = x + tank.Radius * TankWidth * scale + line * 0.85;
+            var across = x + Beside(vessel, tank.Stage) * scale + tank.Radius * TankWidth * scale + line * 0.85;
             var bottom = y - (tank.Bottom + Seam) * scale;
             var height = (tank.Top - tank.Bottom - Seam * 2) * scale;
 

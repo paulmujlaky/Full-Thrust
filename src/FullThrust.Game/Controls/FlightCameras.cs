@@ -139,13 +139,21 @@ public sealed class FlightCameras {
 
     private (int Body, double3 Point)? Station() {
 
-        if (_simulation.Focus is not { } vessel || _simulation.HomePad(vessel) is not { Data.Camera: { } place } pad) {
+        if (_simulation.Focus is not { } vessel || _simulation.Target(vessel) is not { } pad) {
 
             return null;
 
         }
 
-        var point = pad.FromPad(VehicleDefinition.Vector(place, "pad camera"));
+        var place = pad is LandingDeck deck ? deck.Lookout : pad is LaunchPad { Data.Camera: { } camera } ? VehicleDefinition.Vector(camera, "pad camera") : null;
+
+        if (place is not { } spot) {
+
+            return null;
+
+        }
+
+        var point = pad.FromPad(spot);
         var body = _system[pad.Body];
         var lowest = body.Radius + body.GroundHeight(point) + EyeHeight;
 

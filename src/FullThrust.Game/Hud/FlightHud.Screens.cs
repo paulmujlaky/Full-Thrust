@@ -77,7 +77,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool Pressed(GlfwKey key) => !_session.Fresh && _input.WasPressed(key);
+    private bool Pressed(GlfwKey key) => !_session.Fresh && !_wrote && _input.WasPressed(key);
 
     private void Move(int count) {
 
@@ -155,6 +155,7 @@ public sealed partial class FlightHud {
         _prompts = 0;
         Prompt("S", "Settings");
         Prompt("N", "New flight");
+        Prompt("H", "Hangar");
         Prompt("Q", "Quit");
         PlacePrompts(y);
 
@@ -166,7 +167,11 @@ public sealed partial class FlightHud {
 
             _session.NewFlight();
 
-        } else if (Answered(2, GlfwKey.Q, y)) {
+        } else if (Answered(2, GlfwKey.H, y)) {
+
+            _session.OpenHangar();
+
+        } else if (Answered(3, GlfwKey.Q, y)) {
 
             _session.Quit = true;
 
@@ -217,7 +222,7 @@ public sealed partial class FlightHud {
         if (Answered(0, GlfwKey.Escape, 530)) {
 
             settings.Save(_session.Actions);
-            _session.Screen = GameScreen.Pause;
+            _session.Screen = _session.Behind;
 
         }
 
@@ -436,7 +441,8 @@ public sealed partial class FlightHud {
 
         var renewed = _prompts;
 
-        Prompt("Esc", "New flight");
+        Prompt("N", "New flight");
+        Prompt("H", "Hangar");
         PlacePrompts(516);
 
         if (retried >= 0 && Answered(retried, GlfwKey.Enter, 516)) {
@@ -448,9 +454,13 @@ public sealed partial class FlightHud {
             _session.Flight.SwitchVehicle();
             _session.Screen = GameScreen.Flight;
 
-        } else if (Answered(renewed, GlfwKey.Escape, 516)) {
+        } else if (Answered(renewed, GlfwKey.N, 516)) {
 
             _session.NewFlight();
+
+        } else if (Answered(renewed + 1, GlfwKey.H, 516)) {
+
+            _session.OpenHangar();
 
         }
 
@@ -467,41 +477,65 @@ public sealed partial class FlightHud {
         }
 
         var art = _art.For(vehicle);
-        var caught = 0;
+        var deliveries = _session.Simulation.Deliveries;
+        var lost = 0;
+        var home = 0;
 
         foreach (var record in records) {
 
-            caught += record.Fate == VesselFate.Caught ? 1 : 0;
+            lost += record.Fate == VesselFate.Lost && !record.Spent ? 1 : 0;
+            home += record.Fate == VesselFate.Lost ? 0 : 1;
 
         }
 
-        _ui.Text(Middle, 250, 26, caught == vehicle.Stages.Length ? "All caught" : caught > 0 ? "Partly caught" : "Flight over", UiColor.White, UiAlign.Middle);
+        _ui.Text(Middle, 230, 26, lost == 0 ? "Mission complete" : home + deliveries.Count > 0 ? "Partly complete" : "Flight over", UiColor.White, UiAlign.Middle);
 
-        Span<char> text = stackalloc char[40];
+        Span<char> text = stackalloc char[80];
+
+        for (var i = 0; i < Math.Min(deliveries.Count, 3); i++) {
+
+            var orbit = deliveries[i].Orbit;
+            var radius = _system[deliveries[i].Body].Radius;
+
+            text.TryWrite(CultureInfo.InvariantCulture, $"{deliveries[i].Name} released at {(orbit.Periapsis - radius) / 1000:N0} × {(orbit.Apoapsis - radius) / 1000:N0} km", out var length);
+            _ui.Text(Middle, 264 + i * 24, 17, text[..length], UiColor.White.Fade(0.75), UiAlign.Middle);
+
+        }
+
+        var step = Math.Min(300, (_ui.Width - 100) / Math.Max(records.Count, 1));
 
         for (var i = 0; i < records.Count; i++) {
 
             var record = records[i];
-            var x = Middle - (records.Count - 1) * 150 + i * 300 - 50;
-            var scale = Math.Min(240 / vehicle.Stages[record.Stage].Data.Length, 3.6);
+            var gone = record.Fate == VesselFate.Lost;
+            var x = Middle - (records.Count - 1) * step / 2 + i * step - 50;
+            var scale = Math.Min(Math.Min(240 / vehicle.Stages[record.Stage].Data.Length, 60 / vehicle.Stages[record.Stage].Data.Diameter), 3.6);
+            var y = 500.0;
 
-            DrawStage(art[record.Stage], x, 570, scale, 1.3, UiColor.White.Fade(record.Fate == VesselFate.Lost ? 0.45 : 1));
-            _ui.Text(x + 60, 500, 18, record.Name, UiColor.White);
-            _ui.Text(x + 60, 524, 16, record.Fate == VesselFate.Lost ? "Lost" : record.Fate.ToString(), record.Fate == VesselFate.Lost ? UiColor.Accent : UiColor.White.Fade(0.75));
+            DrawStage(art[record.Stage], x, 580, scale, 1.3, UiColor.White.Fade(gone ? 0.45 : 1));
+            _ui.Text(x + 60, y, 18, record.Name, UiColor.White);
+            _ui.Text(x + 60, y += 24, 16, gone && record.Spent ? "Expended" : record.Fate.ToString(), gone && !record.Spent ? UiColor.Accent : UiColor.White.Fade(0.75));
 
-            if (record.Fate == VesselFate.Caught) {
+            if (gone) {
+
+                continue;
+
+            }
+
+            if (record.Miss > 0) {
 
                 text.TryWrite(CultureInfo.InvariantCulture, $"{record.Miss:N1} m off", out var miss);
-                _ui.Text(x + 60, 548, 16, text[..miss], UiColor.White.Fade(0.75));
+                _ui.Text(x + 60, y += 24, 16, text[..miss], UiColor.White.Fade(0.75));
 
             }
 
             text.TryWrite(CultureInfo.InvariantCulture, $"{record.Speed:N1} m/s", out var speed);
-            _ui.Text(x + 60, record.Fate == VesselFate.Caught ? 572 : 548, 16, text[..speed], UiColor.White.Fade(0.75));
+            _ui.Text(x + 60, y + 24, 16, text[..speed], UiColor.White.Fade(0.75));
 
         }
 
         Prompt("Enter", "Fly again");
+        Prompt("H", "Hangar");
         Prompt("Esc", "Close");
         PlacePrompts(660);
 
@@ -509,7 +543,11 @@ public sealed partial class FlightHud {
 
             _session.NewFlight();
 
-        } else if (Answered(1, GlfwKey.Escape, 660)) {
+        } else if (Answered(1, GlfwKey.H, 660)) {
+
+            _session.OpenHangar();
+
+        } else if (Answered(2, GlfwKey.Escape, 660)) {
 
             _session.Screen = GameScreen.Flight;
 
@@ -543,7 +581,7 @@ public sealed partial class FlightHud {
 
         }
 
-        if (_session.Simulation.HomePad(vessel) is { } pad) {
+        if (_session.Simulation.Target(vessel) is { } pad) {
 
             Mark(_system.BodyFixedToWorld(pad.Body, pad.Center, _time).Position, center, body.Radius, 4, UiColor.White.Fade(0.8));
 
@@ -561,7 +599,7 @@ public sealed partial class FlightHud {
 
         Span<char> text = stackalloc char[40];
 
-        if (!close && _session.NextEvent is { } next && vessel.Phase?.Program is "orbit" or "deorbit") {
+        if (!close && _session.NextEvent is { } next && vessel.Phase?.Program is "orbit" or "deorbit" or "coast" or "transfer") {
 
             var ahead = _system.Propagator.Propagate(new Core.Simulation.StateVector(vessel.CenterOfMass - center, vessel.Velocity - _system.StateAt(body.Index, _time).Velocity), body.GravitationalParameter, _session.NextEvent!.Value - _time).Position;
 

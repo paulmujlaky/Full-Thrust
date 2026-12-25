@@ -169,6 +169,12 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
     private void Countdown(StageData first) {
 
+        if (!_site.Fits.Contains(Kit(first).Id)) {
+
+            problems.Add($"{first.Name} does not fit the mount at {_site.Name}.");
+
+        }
+
         var phase = new PhaseData { Id = "pad", Name = "Launch", Program = "hold", Next = $"{first.Id}-ascent", Checkpoint = true, Steps = StageBuilder.Copy(_site.Countdown) };
 
         foreach (var step in phase.Steps) {
@@ -248,7 +254,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         var kit = Kit(stage);
         var reserve = tuning.Reserve.TryGetValue(stage.Id, out var tuned) ? tuned : kit.Reserve.GetValueOrDefault(ending) * stage.DryMass / kit.Stage.DryMass;
-        var home = ending == Endings.Expend ? null : Recover(stage, kit);
+        var home = ending is Endings.Expend or Endings.Stay ? null : Recover(stage, kit);
 
         Set(phase, "reserve", reserve);
 
@@ -303,7 +309,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         foreach (var side in sides) {
 
-            var home = ending == Endings.Expend ? null : Recover(side, kit);
+            var home = ending is Endings.Expend or Endings.Stay ? null : Recover(side, kit);
 
             actions.Add(new SequenceActionData { Do = "shutdown", Stage = side.Id });
             actions.Add(new SequenceActionData { Do = "separate", Stage = side.Id, Phase = home, Delay = 2 });

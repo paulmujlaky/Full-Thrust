@@ -32,6 +32,9 @@ public sealed class FlightSession {
 
     private const double NoticeTime = 6;
 
+    // Seconds the hangar's camera takes to get most of the way to what it looks at next.
+    private const double LookEase = 0.25;
+
     // Radii of the body the map is seen from.
     private const double MapDistance = 3.1;
 
@@ -55,6 +58,10 @@ public sealed class FlightSession {
     private double _noticeLeft;
 
     private (double Distance, double Yaw, double Pitch) _chase;
+
+    // What the hangar's camera is easing towards has the player's own turn and zoom on top.
+    private double _middle;
+    private double _zoom = 1;
 
     public FlightSession(FlightController flight, Hangar hangar, CelestialSystem system, CelestialBody home, SimulationClock clock, TimeWarpController warp, CameraController camera, int vesselTarget, ActionMap actions, GameSettings settings) {
 
@@ -118,6 +125,12 @@ public sealed class FlightSession {
 
             var mapped = _screen == GameScreen.Map;
 
+            if (value == GameScreen.Settings && _screen != GameScreen.Keys) {
+
+                Behind = _screen;
+
+            }
+
             _screen = value;
             _clock.Paused = value is GameScreen.Pause or GameScreen.Settings or GameScreen.Keys;
             _changed = true;
@@ -138,6 +151,12 @@ public sealed class FlightSession {
         }
 
     }
+
+    // Where the settings go back to.
+    public GameScreen Behind { get; private set; } = GameScreen.Pause;
+
+    // Heights over the vehicle's base that the hangar looks at, or null for all of it.
+    public (double Foot, double Top)? Look { get; set; }
 
     private bool Following => _camera.TargetIndex == _vesselTarget;
 
@@ -303,6 +322,7 @@ public sealed class FlightSession {
         if (_screen == GameScreen.Hangar) {
 
             Hangar.Update(realSeconds);
+            Frame(realSeconds);
 
             return;
 
@@ -320,7 +340,7 @@ public sealed class FlightSession {
 
         }
 
-        if (Flight.Lost is not null) {
+        if (Flight.Lost is { } lost && !_summarized) {
 
             if (_screen == GameScreen.Map) {
 
@@ -334,7 +354,22 @@ public sealed class FlightSession {
             if (_wait > LostDelay) {
 
                 _wait = 0;
-                Screen = GameScreen.Lost;
+
+                // One that was done with its flight was never to come back.
+                if (!lost.Spent) {
+
+                    Screen = GameScreen.Lost;
+
+                } else if (Flight.Other is not null) {
+
+                    Flight.SwitchVehicle();
+
+                } else {
+
+                    _summarized = true;
+                    Screen = GameScreen.Summary;
+
+                }
 
             }
 
@@ -342,7 +377,7 @@ public sealed class FlightSession {
 
         }
 
-        if (_summarized || Simulation.Records.Count == 0 || Simulation.Focus is { Fate: VesselFate.Flying, IsDebris: false } || Flight.Other is not null) {
+        if (_summarized || Simulation.Records.Count + Simulation.Deliveries.Count == 0 || Simulation.Focus is { Fate: VesselFate.Flying, IsDebris: false } focus && !Delivered(focus) || Flight.Other is not null) {
 
             _wait = 0;
 
@@ -362,6 +397,30 @@ public sealed class FlightSession {
 
     }
 
+    // Whether a vessel has done all it was to do, and is in orbit or on its way out of one: nothing much happens to it any more.
+    private bool Delivered(Vessel vessel) => vessel.Spent && Simulation.Orbit(vessel) is { IsClosed: true } orbit && orbit.Apoapsis + orbit.Periapsis > _system[vessel.Environment.Body].Radius * 2;
+
+    // Moves the hangar's camera to the part of the vehicle that is being worked on.
+    private void Frame(double realSeconds) {
+
+        if (Simulation.Focus is not { } vessel) {
+
+            return;
+
+        }
+
+        var (foot, top) = Look is { } look && look.Top > look.Foot ? look : (0, vessel.Reach);
+        var ease = 1 - Math.Exp(-realSeconds / LookEase);
+        var zoom = _zoom + (Math.Clamp((top - foot) / vessel.Reach * 1.25, 0.12, 1) - _zoom) * ease;
+
+        _middle += ((foot + top) / 2 - _middle) * ease;
+        _camera.Rig.Distance *= zoom / _zoom;
+        _zoom = zoom;
+
+        Flight.FocusLift = _middle - vessel.Mass.CenterOfMass.Y;
+
+    }
+
     private void Watch(double realSeconds) {
 
         var records = Simulation.Records;
@@ -378,7 +437,7 @@ public sealed class FlightSession {
 
             if (record.Vessel != Simulation.Focus?.Id && record.Vessel != Flight.Lost?.Id) {
 
-                Notice = $"{record.Name} {(record.Fate == VesselFate.Lost ? "lost" : record.Reason)}";
+                Notice = $"{record.Name} {(record.Fate == VesselFate.Lost && !record.Spent ? "lost" : record.Reason)}";
                 _noticeLeft = NoticeTime;
 
             }
@@ -464,6 +523,11 @@ public sealed class FlightSession {
         }
 
         Hangar.Open();
+        Look = null;
+        _zoom = 1;
+        _middle = Simulation.Focus?.Reach / 2 ?? 0;
+        _camera.Focus(_vesselTarget);
+        _camera.Rig.Distance = Views.FitDistance;
         Screen = GameScreen.Hangar;
 
     }
@@ -480,6 +544,13 @@ public sealed class FlightSession {
         _wait = 0;
         _records = Simulation.Records.Count;
         Notice = null;
+
+        if (_screen == GameScreen.Hangar) {
+
+            Flight.FocusLift = 0;
+            _camera.Rig.Distance = Views.FitDistance;
+
+        }
 
         Screen = GameScreen.Flight;
 

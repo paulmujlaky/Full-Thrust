@@ -17,7 +17,7 @@ public sealed partial class FlightHud {
     private const double KeyRadius = 4.5;
 
     // `Due` is how far along it is to being pressed by itself, or negative if it never is.
-    private readonly (string Key, string Label, double X, double Width, double Due)[] _row = new (string, string, double, double, double)[MostPrompts];
+    private readonly (string Key, string Label, double X, double Width, double Due)[] _prompt = new (string, string, double, double, double)[MostPrompts];
 
     private int _prompts;
 
@@ -99,7 +99,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private void Prompt(string key, string label, double due = -1) => _row[_prompts++] = (key, label, 0, KeyWidth(key) + LabelGap + _ui.Measure(17, label), due);
+    private void Prompt(string key, string label, double due = -1) => _prompt[_prompts++] = (key, label, 0, KeyWidth(key) + LabelGap + _ui.Measure(17, label), due);
 
     // Centres the row. Clicks land on its places from the frame before.
     private void PlacePrompts(double y) {
@@ -108,17 +108,17 @@ public sealed partial class FlightHud {
 
         for (var i = 0; i < _prompts; i++) {
 
-            x -= (_row[i].Width + PromptGap) / 2;
+            x -= (_prompt[i].Width + PromptGap) / 2;
 
         }
 
         for (var i = 0; i < _prompts; i++) {
 
-            var (key, label, _, width, due) = _row[i];
+            var (key, label, _, width, due) = _prompt[i];
 
             var keyWidth = Key(x, y, key);
 
-            _row[i].X = x;
+            _prompt[i].X = x;
             Border(x, y, keyWidth, due);
             _ui.Text(x + keyWidth + LabelGap, y, 17, label, UiColor.White);
             x += width + PromptGap;
@@ -136,9 +136,11 @@ public sealed partial class FlightHud {
 
         }
 
-        return _input.WasPressed(key) || Clicked(_row[prompt].X - 6, y - 24, _row[prompt].Width + 12, 38);
+        return !_wrote && _input.WasPressed(key) || Hit(prompt, y);
 
     }
+
+    private bool Hit(int prompt, double y) => Clicked(_prompt[prompt].X - 6, y - 24, _prompt[prompt].Width + 12, 38);
 
     private bool Over(double x, double y, double width, double height) {
 

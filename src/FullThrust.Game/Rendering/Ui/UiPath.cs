@@ -25,10 +25,20 @@ public sealed class UiPath {
 
     }
 
+    private UiPath(Contour[] contours, float2[] triangles) {
+
+        Contours = contours;
+        Triangles = triangles;
+
+    }
+
     public Contour[] Contours { get; }
 
     // Corners of the triangles that fill the closed outlines; those inside another are left out.
     public float2[] Triangles { get; }
+
+    // The same drawing with every point moved; none may pass another.
+    public UiPath Moved(Func<float2, float2> move) => new([.. Contours.Select(c => new Contour([.. c.Points.Select(move)], c.Closed))], [.. Triangles.Select(move)]);
 
     private static void Read(string text, List<Contour> contours) {
 

@@ -1,6 +1,6 @@
 {
   // Falcon 9 Block 5 first stage. PUB: SpaceX figures. REP: press and Wikipedia. EST: derived here.
-  "id": "falcon-booster", "name": "Falcon booster", "role": "booster",
+  "id": "falcon-booster", "name": "Falcon booster", "role": "booster", "beside": "falcon-side",
   "depth": 5.9, "endings": [ "expend", "sea", "ship", "pad" ],
   // Legs weigh about 2 t together (PUB, "less than 2,100 kg"), the fins and their drives EST.
   "options": [ { "id": "legs", "name": "Landing legs", "mass": 2100 }, { "id": "fins", "name": "Grid fins", "mass": 1200 } ],

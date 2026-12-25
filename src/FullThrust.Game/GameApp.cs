@@ -228,6 +228,9 @@ public sealed class GameApp : IDisposable {
     // Metres the orbit camera keeps above the ground.
     private const double CameraClearance = 2.0;
 
+    // How far right of the middle the hangar's vehicle stands, as a share of half the screen.
+    private const double HangarAside = 0.36;
+
     // Radius that covers any one moving part of a launch pad.
     private const float PadPartReach = 40;
 
@@ -442,6 +445,12 @@ public sealed class GameApp : IDisposable {
         _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer));
         _debugUi.AddPanel(new WorldPanel(_orbitDraw, _camera, _warp, _clock, _weather!));
         _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
+
+        if (options.SmokeFrames == 0 && options.Vehicle != "none" && options.FlyTo <= 0 && _site is null) {
+
+            _session.OpenHangar();
+
+        }
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -743,8 +752,8 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    // Screen pixels to a design unit, in steps: every new one means filling all letters again.
-    private double InterfaceScale(int2 pixels) => Math.Max(Math.Round(pixels.Y / UiCanvas.DesignHeight * _settings.HudScale * 24) / 24, 0.4);
+    // Screen pixels to a design unit, in steps: every new one means filling all letters again. The hangar's pages need the whole height.
+    private double InterfaceScale(int2 pixels) => Math.Max(Math.Round(pixels.Y / UiCanvas.DesignHeight * (_session.Screen == GameScreen.Hangar ? Math.Min(_settings.HudScale, 1) : _settings.HudScale) * 24) / 24, 0.4);
 
     private void DrawInterface(int2 pixels) {
 
@@ -958,6 +967,12 @@ public sealed class GameApp : IDisposable {
         _profile.ResetAllocations();
 
         if (Enum.TryParse<GameScreen>(_options.Screen, true, out var screen)) {
+
+            if (screen == GameScreen.Hangar) {
+
+                _session.OpenHangar();
+
+            }
 
             _session.Screen = screen;
 
@@ -1221,6 +1236,16 @@ public sealed class GameApp : IDisposable {
         }
 
         _camera.Rig.Yaw += _options.CameraTurn * _options.CaptureFrameSeconds * Math.PI / 180;
+
+        // Beside the hangar's drawings rather than behind them.
+        if (_session.Screen == GameScreen.Hangar) {
+
+            var size = _window.FramebufferSize;
+            var across = Math.Tan(camera.VerticalFov / 2) * size.X / Math.Max(size.Y, 1);
+
+            camera.Position -= camera.Rotation * double3.UnitX * (_camera.Rig.Distance * across * HangarAside);
+
+        }
 
         var altitude = _bodies.SurfaceAltitude(body.Index, camera.Position, time);
 

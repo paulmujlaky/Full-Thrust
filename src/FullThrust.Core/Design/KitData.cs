@@ -20,8 +20,11 @@ public sealed class KitData {
 
     public string Name { get; set; } = "";
 
-    // booster: stands on the pad or beside one that does. upper: rides on top.
+    // booster: stands on the pad. side: stands beside one that does. upper: rides on top.
     public string Role { get; set; } = "booster";
+
+    // The kit that takes its place at the side of another.
+    public string? Beside { get; set; }
 
     // Metres that the nozzle of the stage above may hang into its top.
     public double Depth { get; set; }

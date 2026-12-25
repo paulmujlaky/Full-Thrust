@@ -70,6 +70,7 @@ public sealed class StageBuilder {
 
         _stage.Id = _design.Id;
         _stage.Name = _design.Name;
+        _stage.Outline = _kit.Id + ".json";
 
         var room = _kit.Depth * _wide;
         var standard = Standard(_kit);

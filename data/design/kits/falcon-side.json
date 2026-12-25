@@ -1,6 +1,6 @@
 {
   // Falcon Heavy side booster: a Falcon 9 first stage under a nose cone. PUB: SpaceX figures. REP: press and Wikipedia. EST: derived here.
-  "id": "falcon-side", "name": "Falcon side booster", "role": "booster",
+  "id": "falcon-side", "name": "Falcon side booster", "role": "side",
   "depth": 0, "capped": true, "endings": [ "expend", "sea", "ship", "pad" ],
   // Legs weigh about 2 t together (PUB, "less than 2,100 kg"), the fins and their drives EST.
   "options": [ { "id": "legs", "name": "Landing legs", "mass": 2100 }, { "id": "fins", "name": "Grid fins", "mass": 1200 } ],

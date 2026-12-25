@@ -158,12 +158,16 @@ public sealed partial class FlightController {
 
             var vessels = Simulation.Vessels;
             var current = Lost is null ? Simulation.Focus : null;
+            var from = current is null ? -1 : IndexOf(vessels, current);
 
-            for (var i = 0; i < vessels.Count; i++) {
+            // Round the list from the one in focus, so that switching on and on comes past them all.
+            for (var i = 1; i <= vessels.Count; i++) {
 
-                if (vessels[i] != current && !vessels[i].IsDebris && vessels[i].Fate == VesselFate.Flying) {
+                var next = vessels[(from + i) % vessels.Count];
 
-                    return vessels[i];
+                if (next != current && !next.IsDebris && next.Fate == VesselFate.Flying && !next.Spent) {
+
+                    return next;
 
                 }
 
@@ -172,6 +176,22 @@ public sealed partial class FlightController {
             return null;
 
         }
+
+    }
+
+    private static int IndexOf(IReadOnlyList<Vessel> vessels, Vessel vessel) {
+
+        for (var i = 0; i < vessels.Count; i++) {
+
+            if (vessels[i] == vessel) {
+
+                return i;
+
+            }
+
+        }
+
+        return -1;
 
     }
 

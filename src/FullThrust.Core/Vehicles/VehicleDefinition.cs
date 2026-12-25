@@ -339,6 +339,27 @@ public sealed class VehicleDefinition {
 
     public double Height => Stages.Max(s => s.Top);
 
+    // What stands on a stage and meets the air in its place; `there` says which parts still are, and leaving it out means all.
+    public Crown? CrownOn(int stage, bool[]? there = null) {
+
+        var found = (Crown?)null;
+
+        foreach (var p in Crowns) {
+
+            var slot = Parts[p];
+
+            if (there?[p] != false && slot.Stage == stage && slot.Data.Body is { } body && (found is not { } other || body.Diameter / 2 > other.Radius)) {
+
+                found = new Crown(slot.Position.Y, body.Length, body.Diameter / 2, body.NoseLength, body.NoseFineness);
+
+            }
+
+        }
+
+        return found;
+
+    }
+
     public int StageIndex(string id) => Array.FindIndex(Stages, s => s.Data.Id == id);
 
     public double LiftoffMass => Stages.Sum(s => s.Data.DryMass) + Tanks.Sum(t => t.Bottle ? 0 : t.Capacity) + Parts.Sum(p => p.Data.Mass);

@@ -45,14 +45,19 @@ public sealed class Hangar {
 
         Vehicle = Catalog.Vehicle(settings.Vehicle) ?? Catalog.Vehicles[0];
         Mission = Catalog.Mission(settings.Mission) ?? Usual(Vehicle);
-        Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
 
         // A design from an older game may not hold together any more.
-        if (Build() is null) {
+        try {
+
+            Reckon();
+
+        } catch (Exception error) when (error is InvalidDataException or KeyNotFoundException) {
+
+            Log.Info($"{Vehicle.Name} cannot be put together: {error.Message}");
 
             Vehicle = Catalog.Vehicles[0];
             Mission = Usual(Vehicle);
-            Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
+            Reckon();
 
         }
 
@@ -67,7 +72,16 @@ public sealed class Hangar {
     public MissionDesign Mission { get; private set; }
 
     // The two as they are now, before any rehearsal.
-    public CompiledVehicle Made { get; private set; }
+    public CompiledVehicle Made { get; private set; } = null!;
+
+    // The mission in words, the vehicle in figures, null while it cannot be put together, and the missions it could fly.
+    public IReadOnlyList<OutlineLine> Lines { get; private set; } = [];
+
+    public VehicleFigures? Figures { get; private set; }
+
+    public VehicleDefinition? Drawn { get; private set; }
+
+    public IReadOnlyList<MissionDesign> Missions { get; private set; } = [];
 
     // How the mission will be flown, once it has been rehearsed.
     public MissionPlan? Plan { get; private set; }
@@ -139,8 +153,29 @@ public sealed class Hangar {
         _rehearsing = null;
         Plan = null;
 
-        Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
+        Reckon();
         (_settings.Vehicle, _settings.Mission) = (Vehicle.Id, Mission.Id);
+
+    }
+
+    // Another mission, if the vehicle has become one that cannot fly this one.
+    public void Suit() {
+
+        if (!MissionChoices.Suits(Vehicle, Mission, Library) && Catalog.Missions.FirstOrDefault(m => MissionChoices.Suits(Vehicle, m, Library)) is { } other) {
+
+            Choose(other);
+
+        }
+
+    }
+
+    private void Reckon() {
+
+        Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
+        Lines = MissionOutline.Read(Vehicle, Mission, Library);
+        Missions = [.. Catalog.Missions.Where(m => m.Id == Mission.Id || MissionChoices.Suits(Vehicle, m, Library))];
+        Drawn = Build();
+        Figures = Drawn is { } vehicle ? VehicleFigures.Of(vehicle) : null;
 
     }
 
@@ -265,9 +300,9 @@ public sealed class Hangar {
 
         for (var n = 2; ; n++) {
 
-            if (!taken.Contains($"{name} {n}")) {
+            if (!taken.Contains($"{name} ({n})")) {
 
-                return $"{name} {n}";
+                return $"{name} ({n})";
 
             }
 
@@ -309,7 +344,7 @@ public sealed class Hangar {
 
     private void Dress() {
 
-        if (Build() is not { } vehicle) {
+        if (Drawn is not { } vehicle) {
 
             return;
 

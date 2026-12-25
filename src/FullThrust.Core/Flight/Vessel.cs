@@ -427,30 +427,7 @@ public sealed class Vessel {
     }
 
     // What stands on the top stage and meets the air in its place: the fairing, or the bare payload once that has gone.
-    public Crown? Crown {
-
-        get {
-
-            var found = (Crown?)null;
-            var top = HighestStage;
-
-            foreach (var p in Vehicle.Crowns) {
-
-                var slot = Vehicle.Parts[p];
-
-                if (Parts[p] && slot.Stage == top && slot.Data.Body is { } body && (found is not { } other || body.Diameter / 2 > other.Radius)) {
-
-                    found = new Crown(slot.Position.Y, body.Length, body.Diameter / 2, body.NoseLength, body.NoseFineness);
-
-                }
-
-            }
-
-            return found;
-
-        }
-
-    }
+    public Crown? Crown => Vehicle.CrownOn(HighestStage, Parts);
 
     // Metres from its foot to its top, fairing and all.
     public double Reach => LowestStage < 0 ? 0 : (Crown?.Top ?? Vehicle.Stages[HighestStage].Top) - Vehicle.Stages[LowestStage].Base;
@@ -508,6 +485,9 @@ public sealed class Vessel {
     }
 
     public PhaseData? Phase => Guide.Phase >= 0 ? Vehicle.Data.Phases[Guide.Phase] : null;
+
+    // Nothing more is asked of it: its plan is flown, or never had anything for it.
+    public bool Spent => Guide.Phase < 0 || Guide.Done;
 
     // Asks for a number of engines; 0 or fewer leaves the choice as it is.
     public void AskEngines(int stage, int count) {

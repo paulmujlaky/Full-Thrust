@@ -1,0 +1,142 @@
+namespace FullThrust.Core.Design;
+
+// An orbit people ask for by name: metres over the ground, and degrees from the equator, or null for due east of the site.
+public sealed record OrbitChoice(string Name, double Perigee, double Apogee, double? Inclination);
+
+// What a rule looks at or changes: the unit it is spoken of in, how many SI units that is, and the values that make sense.
+public sealed record RuleChoice(string Id, string Name, string Unit = "", double Scale = 1, double Least = 0, double Most = 0, double Step = 1, double Usual = 0);
+
+// Everything a mission can be made of, in words.
+public static class MissionChoices {
+
+    public static IReadOnlyList<OrbitChoice> Orbits { get; } = [
+
+        new("Low orbit", 250_000, 250_000, null),
+        new("Station orbit", 210_000, 210_000, 51.6),
+        new("Polar orbit", 500_000, 500_000, 90),
+        new("Sun-synchronous", 550_000, 550_000, 97.6),
+        new("Parking orbit", 185_000, 185_000, null),
+        new("Suborbital", 0, 180_000, null),
+
+    ];
+
+    // Where a stage already in orbit can take itself.
+    public static IReadOnlyList<OrbitChoice> Changes { get; } = [
+
+        new("Transfer orbit", 185_000, 35_786_000, null),
+        new("Geostationary", 35_786_000, 35_786_000, null),
+        new("Navigation orbit", 20_200_000, 20_200_000, null),
+        new("Higher orbit", 600_000, 600_000, null),
+
+    ];
+
+    public static IReadOnlyList<RuleChoice> Conditions { get; } = [
+
+        new("altitude", "Altitude", "km", 1000, 0, 300, 1, 60),
+        new("speed", "Speed", "m/s", 1, 0, 8000, 50, 1500),
+        new("time", "Time", "s", 1, 0, 1200, 5, 60),
+        new("propellant", "Propellant", "%", 1, 0, 100, 1, 20),
+        new("pressure", "Air pressure", "kPa", 1000, 0, 60, 1, 30),
+        new("load", "Load", "g", 1, 0, 8, 0.1, 3),
+        new("engines", "Engines lost", "", 1, 0, 9, 1, 1),
+
+    ];
+
+    public static IReadOnlyList<RuleChoice> Orders { get; } = [
+
+        new("throttle", "Throttle", "%", 1, 20, 100, 5, 70),
+        new("engines", "Engines", "", 1, 1, 33, 1, 1),
+        new("separate", "Separate"),
+        new("fairing", "Open fairing"),
+        new("payload", "Release payload"),
+        new("legs", "Legs out"),
+        new("fins", "Grid fins out"),
+        new("next", "Next step"),
+        new("manual", "Hand over"),
+
+    ];
+
+    // Who has the last word on a landing.
+    public static IReadOnlyList<(string Id, string Name)> Deciders { get; } = [("ask", "Ask me"), ("checks", "If checks pass"), ("always", "Always land")];
+
+    public static IReadOnlyList<(string Id, string Name)> Styles { get; } = [("steep", "Steep"), ("normal", "Normal"), ("shallow", "Shallow")];
+
+    public static IReadOnlyList<(string Id, string Name)> Places { get; } = [("now", "Right away"), ("perigee", "Lowest point"), ("apogee", "Highest point"), ("equator", "Equator")];
+
+    public static string Name(string ending, bool last) => ending switch {
+
+        Endings.Sea => "Land at sea",
+        Endings.Ship => "Drone ship",
+        Endings.Pad => "Landing pad",
+        Endings.Tower => "Tower catch",
+        Endings.Stay when last => "Stay in orbit",
+        _ => last ? "Burn up" : "Expend",
+
+    };
+
+    // Ways a stage can end; `stage` is its id, or "side".
+    public static List<string> For(VehicleDesign vehicle, MissionDesign mission, string stage, DesignLibrary library) {
+
+        var site = library.Site(mission.Site);
+        var last = vehicle.Stages[^1].Id == stage;
+        var kit = library.Kit(stage == "side" ? vehicle.Side!.Stage.Kit : vehicle.Stages.Find(s => s.Id == stage)!.Kit);
+
+        // One stage alone goes up and lands like a first stage.
+        var orbital = last && vehicle.Stages.Count > 1;
+
+        // Each booster takes a pad of its own.
+        var pads = site.Pads.Count - (stage == "side" ? vehicle.Side!.Count - 1 : vehicle.Side is { Count: > 0 } side && mission.Ending("side").Do == Endings.Pad ? side.Count : 0);
+
+        return [.. kit.Endings.Where(e => e switch {
+
+            Endings.Tower => site.Tower,
+            Endings.Sea => !orbital || site.Tower,
+            Endings.Pad => pads > 0,
+            Endings.Stay => last,
+            _ => true,
+
+        })];
+
+    }
+
+    // How the last stage ends: that is written into the steps, as it comes down out of orbit or does not.
+    public static string Finish(MissionDesign mission, string stage) => mission.Steps.LastOrDefault()?.Do switch {
+
+        "return" => mission.Ending(stage).Do,
+        "dispose" => Endings.Expend,
+        _ => Endings.Stay,
+
+    };
+
+    public static void End(MissionDesign mission, string stage, string how, bool last) {
+
+        if (mission.Endings.Find(e => e.Stage == stage) is { } ending) {
+
+            ending.Do = how;
+
+        } else {
+
+            mission.Endings.Add(new EndingDesign { Stage = stage, Do = how });
+
+        }
+
+        if (!last) {
+
+            return;
+
+        }
+
+        mission.Steps.RemoveAll(s => s.Do is "return" or "dispose");
+
+        if (how != Endings.Stay) {
+
+            mission.Steps.Add(new OrbitStepDesign { Do = how == Endings.Expend ? "dispose" : "return" });
+
+        }
+
+    }
+
+    // Whether a mission leaves from a pad the vehicle fits, and asks nothing of it that it cannot do.
+    public static bool Suits(VehicleDesign vehicle, MissionDesign mission, DesignLibrary library) => VehicleCompiler.Compile(vehicle, mission, library).Problems.Count == 0;
+
+}

@@ -496,6 +496,9 @@ public sealed class StageData {
 
     public string Name { get; set; } = "";
 
+    // Drawing of it for the flight display, a file in data/hud.
+    public string? Outline { get; set; }
+
     // Height of this stage's base in the vehicle frame.
     public double Base { get; set; }
 

@@ -289,19 +289,19 @@ public sealed class UiCanvas {
 
     }
 
-    // From nothing at the top to the colour at the bottom.
-    public void Shade(double x, double y, double width, double height, UiColor color) {
+    // From nothing at the top to the colour at the bottom, or from the colour at the left to nothing at the right.
+    public void Shade(double x, double y, double width, double height, UiColor color, bool across = false) {
 
         var a = new float2((float)x, (float)y) * _scale;
         var b = a + new float2((float)width, (float)height) * _scale;
         var full = color.Blended;
         var none = new float4(full.X, full.Y, full.Z, 0);
 
-        Add(a, default, default, none, Solid);
+        Add(a, default, default, across ? full : none, Solid);
         Add(new float2(b.X, a.Y), default, default, none, Solid);
-        Add(b, default, default, full, Solid);
-        Add(a, default, default, none, Solid);
-        Add(b, default, default, full, Solid);
+        Add(b, default, default, across ? none : full, Solid);
+        Add(a, default, default, across ? full : none, Solid);
+        Add(b, default, default, across ? none : full, Solid);
         Add(new float2(a.X, b.Y), default, default, full, Solid);
 
     }

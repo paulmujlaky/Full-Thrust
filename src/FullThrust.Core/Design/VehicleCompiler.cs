@@ -116,8 +116,37 @@ public static class VehicleCompiler {
 
         }
 
+        CheckEngines(design, stages[0], sides?.Stage, library, engines, problems);
+
         data.Stages.AddRange(stages);
         data.Engines = [.. data.Stages.SelectMany(s => s.Engines.Select(e => e.Engine)).Distinct().Select(id => engines[id])];
+
+    }
+
+    // Engines that light on the pad have to run in thick air, and pumps have only so much to give.
+    private static void CheckEngines(VehicleDesign design, StageData first, StageDesign? side, DesignLibrary library, Dictionary<string, EngineData> engines, List<string> problems) {
+
+        foreach (var id in first.Engines.Select(e => e.Engine).Concat(side?.Engines.Where(e => e.Count > 0).Select(e => e.Engine) ?? []).Distinct()) {
+
+            if (new EngineDefinition(engines[id]).SeparationPressure < EngineDefinition.SeaLevelPressure) {
+
+                problems.Add($"{engines[id].Name}'s nozzle is too wide to run at sea level.");
+
+            }
+
+        }
+
+        foreach (var own in design.Engines.Where(e => engines.ContainsKey(e.Id))) {
+
+            var cycle = library.Cycle(own.Cycle);
+
+            if (cycle.MaxThrust > 0 && engines[own.Id].ThrustVacuum > cycle.MaxThrust) {
+
+                problems.Add($"{own.Name} is too big for its pumps: {cycle.Name.ToLowerInvariant()} engines stop at {cycle.MaxThrust / 1000:F0} kN.");
+
+            }
+
+        }
 
     }
 
