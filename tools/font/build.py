@@ -1,9 +1,10 @@
-# Draws a typeface for the interface: square letters with rounded outer corners, sharp inner ones and slanted ends. The game does not use it yet.
-# pip install fonttools skia-pathops, then python3 tools/font/build.py tools/font/FullThrust.ttf
+# Draws the interface's typeface: square letters with rounded outer corners, sharp inner ones and slanted ends.
+# pip install fonttools skia-pathops, then python3 tools/font/build.py data/fonts/FullThrust.ttf
 import math
 import sys
 
 import pathops
+from fontTools.agl import AGL2UV
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.cu2quPen import Cu2QuPen
@@ -22,8 +23,6 @@ RC, RX = 128, 116
 EASE = 10
 SQUARE = 0.60
 CUT = 34
-
-BIG = 5000
 
 
 class Shape:
@@ -66,10 +65,6 @@ class Shape:
         self.path = pathops.op(self.path, other.path, pathops.PathOp.DIFFERENCE, fix_winding=True)
         return self
 
-    def within(self, x0, y0, x1, y1):
-        self.path = pathops.op(self.path, box(x0, y0, x1, y1).path, pathops.PathOp.INTERSECTION, fix_winding=True)
-        return self
-
 
 def poly(*points):
     return Shape().contour([(x, y, 0) for x, y in points])
@@ -87,7 +82,7 @@ def join(*shapes):
 
 
 # A stroke along level and upright lines through the middle of it. A cut lengthens its left and right side at an end.
-def track(points, r, first=(0, 0), last=(0, 0), radii=None):
+def track(points, r, first=(0, 0), last=(0, 0), radii=None, pen=(V, H)):
     n = len(points)
     steps = []
 
@@ -96,7 +91,7 @@ def track(points, r, first=(0, 0), last=(0, 0), radii=None):
         steps.append(((bx - ax) / length, (by - ay) / length))
 
     def half(d):
-        return H / 2 if abs(d[0]) > 0.5 else V / 2
+        return pen[1] / 2 if abs(d[0]) > 0.5 else pen[0] / 2
 
     sides = {1: [], -1: []}
 
@@ -113,7 +108,7 @@ def track(points, r, first=(0, 0), last=(0, 0), radii=None):
             wa, wb = half(a) * s, half(b) * s
             left = a[0] * b[1] - a[1] * b[0] > 0
             outer = radii[i - 1] if radii else r
-            radius = max(outer - V, EASE) if left == (s > 0) else outer
+            radius = max(outer - pen[0], EASE) if left == (s > 0) else outer
             sides[s].append((x - a[1] * wa - b[1] * wb, y + a[0] * wa + b[0] * wb, radius if outer > 0 else 0))
 
     return Shape().contour(sides[1] + sides[-1][::-1])
@@ -173,8 +168,8 @@ def bar(x0, x1, y):
     return box(x0, y, x1, y + H)
 
 
-def ring(w, y0, y1, r):
-    return box(0, y0, w, y1, r).cut(box(V, y0 + H, w - V, y1 - H, max(r - V, EASE)))
+def ring(w, y0, y1, r, x=0, pen=(V, H)):
+    return box(x, y0, x + w, y1, r).cut(box(x + pen[0], y0 + pen[1], x + w - pen[0], y1 - pen[1], max(r - pen[0], EASE)))
 
 
 def dot(x, y):
@@ -583,30 +578,237 @@ def _():
     return join(ring(w, 280, CAP, 118), track([(w - v, 505), (w - v, h), (60, h)], RC, last=(0, CUT * 0.8)))
 
 
-# Marks that names and sentences need.
+# Marks. Those that hold much are drawn with a finer pen.
+FINE = (84, 74)
+MID = CAP / 2
 P = V + 6
 
-GLYPHS["period"] = (dot(0, 0), 46, 46)
-GLYPHS["comma"] = (poly((26, 112), (142, 112), (92, -118), (0, -118)), 34, 46)
-GLYPHS["colon"] = (join(dot(0, 0), dot(0, 392)), 58, 58)
-GLYPHS["semicolon"] = (join(poly((26, 112), (142, 112), (92, -118), (0, -118)), dot(26, 392)), 40, 58)
-GLYPHS["hyphen"] = (bar(0, 290, 282), 48, 48)
-GLYPHS["quotesingle"] = (poly((0, 770), (108, 770), (94, 520), (14, 520)), 46, 46)
-GLYPHS["quotedbl"] = (join(poly((0, 770), (108, 770), (94, 520), (14, 520)), poly((172, 770), (280, 770), (266, 520), (186, 520))), 46, 46)
-GLYPHS["parenleft"] = (track([(250, 790 - h), (v, 790 - h), (v, -130 + h), (250, -130 + h)], 128), 62, 30)
-GLYPHS["parenright"] = (track([(0, 790 - h), (250 - v, 790 - h), (250 - v, -130 + h), (0, -130 + h)], 128), 30, 62)
-GLYPHS["slash"] = (span(0, -90, 420, 790), 16, 16)
-GLYPHS["plus"] = (join(bar(0, 440, 318), box(220 - v, 145, 220 + v, 585)), 50, 50)
-GLYPHS["exclam"] = (join(dot(0, 0), poly((0, CAP), (P, CAP), (P - 12, 225), (12, 225))), 62, 62)
-GLYPHS["question"] = (join(track([(v, CAP - 206), (v, CAP - h), (510 - v, CAP - h), (510 - v, 372), (250, 372), (250, 205)], 118, first=(CUT, 0)), dot(250 - P / 2, 0)), E, E)
 
-CODES = {n: ord(n) for n in GLYPHS if len(n) == 1}
-CODES.update({n: ord("0") + k for k, n in enumerate("zero one two three four five six seven eight nine".split())})
-CODES.update(period=46, comma=44, colon=58, semicolon=59, hyphen=45, quotesingle=39, quotedbl=34, parenleft=40, parenright=41, slash=47, plus=43, exclam=33, question=63)
+def quote(x):
+    return poly((x, ASC), (x + 108, ASC), (x + 94, 520), (x + 14, 520))
 
+
+def comma(x):
+    return poly((x + 26, 112), (x + 142, 112), (x + 92, -118), (x, -118))
+
+
+def bracket(r):
+    return track([(250, 790 - h), (v, 790 - h), (v, -130 + h), (250, -130 + h)], r)
+
+
+# Opens to the right.
+def chevron():
+    w, high, tall = 440, 235, 112
+    slope = (high - tall / 2) / w
+    inner = w - (high - tall) / slope
+    return poly((w, MID + high), (0, MID + tall / 2), (0, MID - tall / 2), (w, MID - high), (w, MID - high + tall), (inner, MID), (w, MID + high - tall))
+
+
+@glyph("exclam", 62, 62)
+def _():
+    return join(dot(0, 0), poly((0, CAP), (P, CAP), (P - 12, 225), (12, 225)))
+
+
+@glyph("quotedbl", 46, 46)
+def _():
+    return join(quote(0), quote(172))
+
+
+@glyph("numbersign", 36, 36)
+def _():
+    w = 660
+    return join(slab(80, 0, 190, CAP, 88), slab(370, 0, 480, CAP, 88), box(0, 182, w - 34, 182 + 84), box(34, 464, w, 464 + 84))
+
+
+@glyph("dollar", E, O - 10)
+def _():
+    return join(GLYPHS["S"][0], box(290 - 45, CAP - 10, 290 + 45, CAP + 96), box(290 - 45, -96, 290 + 45, 10))
+
+
+@glyph("percent", 46, 46)
+def _():
+    w = 800
+    return join(ring(300, 372, CAP, 96, pen=FINE), ring(300, 0, 358, 96, x=w - 300, pen=FINE), span(150, 0, w - 150, CAP, 84))
+
+
+@glyph("ampersand", O, 30)
+def _():
+    m = 392
+    top = track([(500 - v, CAP - 190), (500 - v, CAP - h), (56 + v, CAP - h), (56 + v, m)], 112, first=(0, CUT), radii=[112, 112])
+    low = track([(640, m), (v, m), (v, h), (560 - v, h), (560 - v, m)], 0, radii=[124, 118, 118])
+    return join(top, low)
+
+
+@glyph("quotesingle", 46, 46)
+def _():
+    return quote(0)
+
+
+@glyph("parenleft", 62, 30)
+def _():
+    return bracket(128)
+
+
+@glyph("parenright", 30, 62)
+def _():
+    return mirror(bracket(128), 250)
+
+
+# Strokes that cross in the middle, turned by so many degrees each.
+def star(y, reach, wide, *turns):
+    def arm(turn):
+        a = math.radians(turn)
+        (ux, uy), (nx, ny) = (math.cos(a) * reach, math.sin(a) * reach), (-math.sin(a) * wide / 2, math.cos(a) * wide / 2)
+        return poly((nx - ux, y + ny - uy), (-nx - ux, y - ny - uy), (ux - nx, y + uy - ny), (ux + nx, y + uy + ny))
+    return join(*[arm(turn) for turn in turns])
+
+
+@glyph("asterisk", 30, 30)
+def _():
+    return star(CAP - 190, 190, 84, 90, 210, 330)
+
+
+@glyph("plus", 50, 50)
+def _():
+    return join(bar(0, 440, MID - h), box(220 - v, MID - 220, 220 + v, MID + 220))
+
+
+@glyph("comma", 34, 46)
+def _():
+    return comma(0)
+
+
+@glyph("hyphen", 48, 48)
+def _():
+    return bar(0, 290, 282)
+
+
+@glyph("period", 46, 46)
+def _():
+    return dot(0, 0)
+
+
+@glyph("slash", 16, 16)
+def _():
+    return span(0, -90, 420, 790)
+
+
+@glyph("colon", 58, 58)
+def _():
+    return join(dot(0, 0), dot(0, 392))
+
+
+@glyph("semicolon", 40, 58)
+def _():
+    return join(comma(0), dot(26, 392))
+
+
+@glyph("less", 50, 50)
+def _():
+    return chevron()
+
+
+@glyph("equal", 50, 50)
+def _():
+    return join(bar(0, 440, MID + 48), bar(0, 440, MID - 48 - H))
+
+
+@glyph("greater", 50, 50)
+def _():
+    return mirror(chevron(), 440)
+
+
+@glyph("question", E, E)
+def _():
+    w, stop = 510, 250
+    return join(track([(v, CAP - 206), (v, CAP - h), (w - v, CAP - h), (w - v, 372), (stop, 372), (stop, 205)], 118, first=(CUT, 0)), dot(stop - P / 2, 0))
+
+
+@glyph("at", O, O)
+def _():
+    w, x, foot = 900, 262, 130
+    fv, fh = FINE[0] / 2, FINE[1] / 2
+    return join(ring(350, foot, 500, 92, x=x, pen=FINE), track([(x + 350 - fv, 300), (x + 350 - fv, foot + fh), (w - fv, foot + fh), (w - fv, CAP - fh), (fv, CAP - fh), (fv, -130 + fh), (w - 90, -130 + fh)], 150, radii=[0, 92, 150, 150, 150], pen=FINE))
+
+
+@glyph("bracketleft", 66, 30)
+def _():
+    return bracket(0)
+
+
+@glyph("backslash", 16, 16)
+def _():
+    return mirror(span(0, -90, 420, 790), 420)
+
+
+@glyph("bracketright", 30, 66)
+def _():
+    return mirror(bracket(0), 250)
+
+
+@glyph("asciicircum", 40, 40)
+def _():
+    return wedge(0, 430, 420, 215, CAP, 54)
+
+
+@glyph("underscore")
+def _():
+    return bar(0, 500, -140)
+
+
+@glyph("grave", 60, 60)
+def _():
+    return poly((0, ASC), (124, ASC), (190, 610), (92, 610))
+
+
+def brace():
+    x = 86
+    return join(track([(x + 220, 790 - h), (x + v, 790 - h), (x + v, -130 + h), (x + 220, -130 + h)], 112), bar(0, x + v, 330 - h))
+
+
+@glyph("braceleft", 30, 30)
+def _():
+    return brace()
+
+
+@glyph("bar", 80, 80)
+def _():
+    return box(0, -130, V - 10, 790)
+
+
+@glyph("braceright", 30, 30)
+def _():
+    return mirror(brace(), 306)
+
+
+@glyph("asciitilde", 50, 50)
+def _():
+    up, r = 56, 46
+    line = [(0, MID - 62), (118, MID + 52), (322, MID - 52), (440, MID + 62)]
+    return Shape().contour([(x, y - up, r if 0 < k < 3 else 0) for k, (x, y) in enumerate(line)] + [(x, y + up, r if 0 < k < 3 else 0) for k, (x, y) in reversed(list(enumerate(line)))])
+
+
+@glyph("degree", 46, 46)
+def _():
+    return ring(272, CAP - 272, CAP, 100, pen=(80, 74))
+
+
+@glyph("multiply", 50, 50)
+def _():
+    return star(MID, 236, D - 4, 45, 135)
+
+
+@glyph("minus", 50, 50)
+def _():
+    return bar(0, 440, MID - h)
+
+
+CODES = {AGL2UV[n]: n for n in GLYPHS}
+
+# For other programs; the game sets letters by their widths alone.
 KERNING = """
 languagesystem DFLT dflt; languagesystem latn dflt;
-@TA=[T Y V W]; @LOW=[a c d e g o q s]; @FLAT=[m n p r u x z];
+@LOW=[a c d e g o q s]; @FLAT=[m n p r u x z];
 feature kern {
   enum pos [A] [T Y] -62; enum pos [A] [V W] -46; enum pos [T Y] [A] -62; enum pos [V W] [A] -46;
   enum pos [L] [T Y V] -62; enum pos [P F] [A] -58; enum pos [R K] [T V Y] -14;
@@ -636,7 +838,7 @@ def build(target):
 
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(order)
-    fb.setupCharacterMap({32: "space", 160: "space", **{code: name for name, code in CODES.items()}})
+    fb.setupCharacterMap({32: "space", 160: "space", **CODES})
     fb.setupGlyf(glyphs)
     fb.setupHorizontalMetrics({n: (a, fb.font["glyf"][n].xMin if fb.font["glyf"][n].numberOfContours else 0) for n, (a, _) in metrics.items()})
     fb.setupHorizontalHeader(ascent=960, descent=-240)

@@ -95,17 +95,9 @@ public sealed class GameOptions {
 
     public string HudDirectory = Path.Combine("data", "hud");
 
-    // Tried in order for the display's text.
-    public string[] Fonts = [
+    // For words and for numbers.
+    public string TextFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "FullThrust.ttf");
 
-        Path.Combine(AppContext.BaseDirectory, "data", "fonts", "ui.ttf"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "seguisb.ttf"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arialbd.ttf"),
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-
-    ];
-
-    // For the display's numbers.
     public string NumberFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "JetBrainsMono-SemiBold.ttf");
 
     // Scripted runs: deploy groups switched over at the start, e.g. legs and fins, to capture them deployed.
@@ -753,9 +745,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        var file = Array.Find(_options.Fonts, File.Exists) ?? throw new FileNotFoundException("No font for the flight display: put a TrueType one at data/fonts/ui.ttf.");
-
-        _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(file)), new TrueTypeFont(File.ReadAllBytes(_options.NumberFont)), InterfaceScale(_window.FramebufferSize));
+        _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(_options.TextFont)), new TrueTypeFont(File.ReadAllBytes(_options.NumberFont)), InterfaceScale(_window.FramebufferSize));
         _hud = new FlightHud(_ui.Canvas, _session, new HudArt(Path.Combine(AppContext.BaseDirectory, _options.HudDirectory)), _bodies, _origin, _camera.Camera, _input);
         _renderer.AddPass(_ui);
 
