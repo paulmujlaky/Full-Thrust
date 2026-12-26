@@ -120,7 +120,7 @@ public sealed partial class FlightHud {
             _drawnMaker = maker;
             _firstRocket = 0;
 
-            foreach (var key in _eased.Keys.Where(k => k.What is "rockets" or "rocket" or "rocket lit" or "rocket mark").ToList()) {
+            foreach (var key in _eased.Keys.Where(k => k.What is "rockets" or "rocket lit" or "rocket mark").ToList()) {
 
                 _eased.Remove(key);
 
@@ -238,9 +238,8 @@ public sealed partial class FlightHud {
 
     private void DrawRocket(VehicleDesign rocket, int index, double x, double foot, double scale, double there, bool chosen, bool settled) {
 
-        var (left, top, high) = (x - RocketPitch / 2 + 10, foot - RocketHeight, RocketHeight + 130);
+        var (left, top, high) = (x - RocketPitch / 2 + 10, foot - RocketHeight, RocketHeight + 100);
         var over = Over(left, top, RocketPitch - 20, high);
-        var hover = Ease("rocket", index, over ? 1 : 0, 0, 0.1);
         var glow = Ease("rocket lit", index, chosen ? 1 : over ? 0.6 : 0);
         var color = UiColor.White.Fade(there * (0.55 + 0.45 * glow));
 
@@ -263,12 +262,6 @@ public sealed partial class FlightHud {
         var reach = rocket.Capacity > 0 ? string.Create(CultureInfo.InvariantCulture, $"Up to {rocket.Capacity / 1000:0.#} t to orbit") : "Suborbital";
 
         _ui.Text(x, foot + 80, 16, reach, UiColor.White.Fade(there * 0.62), UiAlign.Middle);
-
-        if (hover > 0) {
-
-            Lines(x, foot + 108 + (1 - hover) * 6, 16, rocket.Description, RocketPitch - 30, UiColor.White.Fade(there * hover * 0.8), UiAlign.Middle);
-
-        }
 
         if (settled && there > 0.9 && !chosen && Clicked(left, top, RocketPitch - 20, high)) {
 

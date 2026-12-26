@@ -53,10 +53,10 @@
     "thunder-far": { "files": [ "thunder-far-1", "thunder-far-2", "thunder-far-3" ], "level": 158, "vary": 0.06 },
 
     // Of the interface: decibels under full scale.
-    "press": { "files": [ "press" ], "level": -19, "vary": 0.02 },
-    "confirm": { "files": [ "confirm" ], "level": -15 },
-    "back": { "files": [ "back" ], "level": -19 },
-    "warning": { "files": [ "warning" ], "level": -22 },
+    "press": { "files": [ "press" ], "level": -4, "vary": 0.02 },
+    "confirm": { "files": [ "confirm" ], "level": 2 },
+    "back": { "files": [ "back" ], "level": -5 },
+    "warning": { "files": [ "warning" ], "level": -12 },
 
   },
 

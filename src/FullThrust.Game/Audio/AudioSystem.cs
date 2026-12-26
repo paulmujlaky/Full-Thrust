@@ -38,6 +38,7 @@ public sealed partial class AudioSystem : IDisposable {
     private readonly Mixer _mixer;
     private readonly MusicPlayer _player;
     private readonly Score _score;
+    private readonly MusicMemory _heard;
     private readonly Task<SoundLibrary> _loading;
 
     private readonly FlightSession _session;
@@ -80,7 +81,8 @@ public sealed partial class AudioSystem : IDisposable {
         _loading = Task.Run(() => SoundLibrary.Load(bank, Path.Combine(data, "effects")));
 
         book.Keep(_player.Has);
-        _score = new Score(book, device.Captures ? new Random(1) : new Random());
+        _heard = session.Settings.Scripted ? new MusicMemory() : MusicMemory.LoadFile(HeardPath);
+        _score = new Score(book, device.Captures ? new Random(1) : new Random(), _heard);
         _session.Started += Clear;
 
     }
@@ -261,6 +263,7 @@ public sealed partial class AudioSystem : IDisposable {
 
     public void Dispose() {
 
+        Remember();
         _loading.Wait();
         _player.Dispose();
         _mixer.Dispose();

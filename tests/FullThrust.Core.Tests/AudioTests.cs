@@ -310,7 +310,7 @@ public class AudioTests {
 
         Pass("planning", 125);
 
-        Assert.StartsWith("misc", score.Track);
+        Assert.NotEqual("main-menu-01", score.Track);
 
     }
 
@@ -336,6 +336,7 @@ public class AudioTests {
         var moments = book.Moments.Where(m => m.Value.Tracks.Contains("main-menu-01")).Select(m => m.Key);
 
         Assert.Equal(["menu"], moments);
+        Assert.Equal([0], book.Find("main-menu-01")!.Starts);
         Assert.DoesNotContain(book.Moments["countdown"].Tracks.Concat(book.Moments["ascent"].Tracks), t => t.StartsWith("misc") || t.StartsWith("coast"));
 
     }
@@ -362,6 +363,60 @@ public class AudioTests {
         Assert.True(played.Count > 4);
         Assert.InRange(silent, 150, 1200);
         Assert.All(played.Zip(played.Skip(1)), p => Assert.NotEqual(p.First, p.Second));
+
+    }
+
+    [Theory]
+    [InlineData("countdown", 20, 5)]
+    [InlineData("countdown", 11, 5)]
+    [InlineData("staging", 50, 6)]
+    [InlineData("landing", 60, 6)]
+    public void EveryFlightBreaksToSomethingElse(string moment, double until, int least) {
+
+        for (var seed = 0; seed < 10; seed++) {
+
+            var memory = new MusicMemory();
+            var breaks = new List<(string?, double)>();
+
+            for (var flight = 0; flight < 8; flight++) {
+
+                // Each in a game started anew.
+                var score = new Score(Music(), new Random(seed * 100 + flight), memory);
+
+                for (var left = until; left > 0; left -= 0.02) {
+
+                    score.Update(moment, left, double.NaN, 0.02);
+
+                }
+
+                breaks.Add((score.Track, Math.Round(score.At)));
+
+            }
+
+            Assert.All(breaks.Zip(breaks.Skip(1)), b => Assert.NotEqual(b.First.Item1, b.Second.Item1));
+            Assert.True(breaks.Distinct().Count() >= least);
+
+        }
+
+    }
+
+    [Fact]
+    public void WhatWasHeardIsRememberedBetweenGames() {
+
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var memory = new MusicMemory();
+
+        memory.Note("mission-01", 40, 5);
+        memory.SaveFile(path);
+
+        var loaded = MusicMemory.LoadFile(path);
+
+        File.Delete(path);
+
+        Assert.Equal(0, loaded.Freshness("mission-01", 30, 50));
+        Assert.True(loaded.Freshness("mission-01", 200, 230) > 0);
+        Assert.Equal(1, loaded.Freshness("mission-02", 30, 50));
+        Assert.Equal(1, MusicMemory.LoadFile(path).Freshness("mission-01", 30, 50));
 
     }
 

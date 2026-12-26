@@ -4,7 +4,7 @@ namespace FullThrust.Core.Audio;
 public readonly record struct Cue(string? Track, double From, double FadeOut, double FadeIn);
 
 // Decides what music plays when: follows the moment, leaves silences, and starts what builds up early enough to break right on time.
-public sealed class Score(MusicBook book, Random random) {
+public sealed class Score(MusicBook book, Random random, MusicMemory? memory = null) {
 
     // Seconds a rise may be off before the music is moved, the least between two moves, and how close to it none is worth it any more.
     private const double Slack = 3;
@@ -25,11 +25,15 @@ public sealed class Score(MusicBook book, Random random) {
     // How much of its fade the last piece is through before the next may come in.
     private const double Through = 0.8;
 
+    // Seconds of a piece from where it comes in that have to be fresh.
+    private const double Opening = 30;
+
+    private readonly MusicMemory _memory = memory ?? new MusicMemory();
+
     private string _moment = "";
     private MomentData? _now;
 
     private TrackData? _track;
-    private TrackData? _last;
     private double _at;
     private double _wait;
     private double _since;
@@ -56,6 +60,12 @@ public sealed class Score(MusicBook book, Random random) {
     public Cue? Update(string moment, double until, double ends, double seconds) {
 
         Cue? cue = null;
+
+        if (_track is not null) {
+
+            _memory.Note(_track.File, _at, seconds);
+
+        }
 
         _at += seconds;
         _since += seconds;
@@ -156,10 +166,20 @@ public sealed class Score(MusicBook book, Random random) {
 
         }
 
-        var track = Pick(_now.Tracks);
-        var rises = _now.Lead > 0 ? Array.FindAll(track.Rises, r => r > _now.Lead) : [];
+        List<(TrackData Track, double Start, double Rise)> all = [];
 
-        return Play(track, rises.Length > 0 ? rises[random.Next(rises.Length)] - _now.Lead : track.Starts[random.Next(track.Starts.Length)], _now.FadeIn);
+        foreach (var name in _now.Tracks) {
+
+            var track = book.Find(name)!;
+            var rises = _now.Lead > 0 ? Array.FindAll(track.Rises, r => r > _now.Lead) : [];
+
+            all.AddRange(rises.Length > 0 ? rises.Select(r => (track, r - _now.Lead, r)) : track.Starts.Select(s => (track, s, s)));
+
+        }
+
+        var (piece, start, _) = Pick(all);
+
+        return Play(piece, start, _now.FadeIn);
 
     }
 
@@ -242,7 +262,7 @@ public sealed class Score(MusicBook book, Random random) {
 
     }
 
-    // Any build-up of a length that suits the moment and that there is time for, or else the shortest, cut into.
+    // A build-up of a length that suits the moment, to any rise there is. One there is no time for any more is cut into.
     private (TrackData, double, double)? Plan(double until) {
 
         List<(TrackData Track, double Start, double Rise)> all = [];
@@ -253,32 +273,23 @@ public sealed class Score(MusicBook book, Random random) {
 
             foreach (var rise in track.Rises) {
 
-                foreach (var start in track.Starts) {
+                var starts = Array.FindAll(track.Starts, s => rise - s >= _now.Within[0] && rise - s <= _now.Within[1]);
 
-                    if (rise - start >= _now.Within[0] && rise - start <= _now.Within[1]) {
+                if (starts.Length == 0) {
 
-                        all.Add((track, start, rise));
-
-                    }
+                    continue;
 
                 }
+
+                var fitting = Array.FindAll(starts, s => rise - s <= until);
+
+                all.AddRange((fitting.Length > 0 ? fitting : [starts.Max()]).Select(s => (track, s, rise)));
 
             }
 
         }
 
-        var fitting = all.FindAll(p => p.Rise - p.Start <= until);
-        var fresh = fitting.FindAll(p => p.Track != _last);
-
-        if (fitting.Count == 0) {
-
-            return all.Count > 0 ? all.MinBy(p => p.Rise - p.Start) : null;
-
-        }
-
-        var from = fresh.Count > 0 ? fresh : fitting;
-
-        return from[random.Next(from.Count)];
+        return all.Count > 0 ? Pick(all) : null;
 
     }
 
@@ -286,19 +297,31 @@ public sealed class Score(MusicBook book, Random random) {
 
         var fadeOut = _track is null ? 0 : fadeIn;
 
-        (_track, _last, _at, _since, _leaves) = (track, track, from, 0, double.PositiveInfinity);
+        (_track, _at, _since, _leaves) = (track, from, 0, double.PositiveInfinity);
 
         return new Cue(track.File, from, fadeOut, fadeIn);
 
     }
 
-    // Not the same one twice in a row, if there is another.
-    private TrackData Pick(string[] names) {
+    // By lot, with the odds on what has not been heard for longest.
+    private (TrackData Track, double Start, double Rise) Pick(List<(TrackData Track, double Start, double Rise)> all) {
 
-        var others = names.Where(n => n != _last?.File).ToArray();
-        var from = others.Length > 0 ? others : names;
+        var odds = all.ConvertAll(p => _memory.Freshness(p.Track.File, p.Start, Math.Max(p.Rise, p.Start + Opening)));
+        var lot = random.NextDouble() * odds.Sum();
 
-        return book.Find(from[random.Next(from.Length)])!;
+        for (var i = 0; i < all.Count; i++) {
+
+            lot -= odds[i];
+
+            if (lot < 0) {
+
+                return all[i];
+
+            }
+
+        }
+
+        return all[random.Next(all.Count)];
 
     }
 

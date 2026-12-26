@@ -26,8 +26,8 @@ public sealed class ArrivalFilm {
     private const double SunAzimuth = 108;
     private const double SunHeight = 11;
 
-    // Degrees the sun is behind the Earth as it starts: where the last twilight is too dim for the exposure to open any further.
-    private const double Night = 15;
+    // Degrees the sun is behind the Earth as it starts: still night, but only a few seconds short of the sunrise.
+    private const double Night = 7;
 
     // How much of the way round the Earth is an orbit's own motion, which dies away; the rest closes in step with the height.
     private const double Drift = 0.5;

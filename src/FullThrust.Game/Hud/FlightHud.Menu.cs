@@ -211,7 +211,15 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool Pressed(GlfwKey key) => !_session.Fresh && _then is null && _input.WasPressed(key);
+    private bool Pressed(GlfwKey key) {
+
+        var pressed = !_session.Fresh && _then is null && _input.WasPressed(key);
+
+        _sound = pressed ? "press" : _sound;
+
+        return pressed;
+
+    }
 
     private void PageTitle(string text) => _ui.Text(Edge, TitleBase, 36, Named(text), UiColor.White);
 
@@ -273,32 +281,6 @@ public sealed partial class FlightHud {
         (_ui.Opacity, _ui.Down) = (opacity, down);
 
         return pressed;
-
-    }
-
-    // Text broken into lines no wider than there is room for.
-    private void Lines(double x, double y, int size, string text, double width, UiColor color, UiAlign align = UiAlign.Left) {
-
-        var line = "";
-
-        foreach (var word in text.Split(' ')) {
-
-            var longer = line.Length == 0 ? word : line + GlyphAtlas.Joint + word;
-
-            if (line.Length > 0 && _ui.Measure(size, longer) > width) {
-
-                _ui.Text(x, y, size, line, color, align);
-                (line, y) = (word, y + size * 1.4);
-
-            } else {
-
-                line = longer;
-
-            }
-
-        }
-
-        _ui.Text(x, y, size, line, color, align);
 
     }
 

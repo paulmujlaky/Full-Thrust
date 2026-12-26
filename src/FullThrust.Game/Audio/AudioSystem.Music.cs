@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using FullThrust.Core.Audio;
 using FullThrust.Core.Flight;
 using FullThrust.Game.Flight;
+using FullThrust.Game.Platform;
 
 namespace FullThrust.Game.Audio;
 
@@ -27,10 +28,12 @@ public sealed partial class AudioSystem {
     private const double FallSpeed = 25;
 
     // Metres up below which a landing does not turn into anything else.
-    private const double NearGround = 5000;
+    private const double NearGround = 15_000;
 
     // Watts a square metre from which it is an entry.
     private const double EntryFlux = 3e4;
+
+    private static readonly string HeardPath = Path.Combine(GameSettings.Folder, "music.json");
 
     private string _moment = "";
     private string _next = "";
@@ -57,6 +60,7 @@ public sealed partial class AudioSystem {
         if (_score.Update(_moment, until * pace, Ends(_moment) * pace, seconds) is { } cue) {
 
             _player.Take(cue);
+            Remember();
 
         }
 
@@ -65,6 +69,17 @@ public sealed partial class AudioSystem {
         _player.Volume = settings.Volume * settings.MusicVolume * Acoustics.Ratio(_musicLevel) * (paused && !_session.InHangar ? PausedVolume : 1);
         _player.Treble = paused && !_session.InHangar ? PausedTreble : 1;
         _player.Update(seconds);
+
+    }
+
+    // A scripted run leaves the player's file alone.
+    private void Remember() {
+
+        if (!_session.Settings.Scripted) {
+
+            _heard.SaveFile(HeardPath);
+
+        }
 
     }
 

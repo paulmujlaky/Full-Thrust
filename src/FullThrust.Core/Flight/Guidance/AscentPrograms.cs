@@ -57,7 +57,8 @@ public sealed class AscentProgram : GuideProgram {
         state.Engines = phase.Engines.Count > 0 ? phase.Engines[0] : 0;
         state.Throttle = Math.Min(context.Limited(phase.Get("maxG", 3.5)), Eased(environment.DynamicPressure, phase.Get("maxQ", 0)));
 
-        context.FullThrust(context.Pressure, out var flow);
+        var flow = context.OwnFlow();
+
         state.EventTime = flow > 0 ? context.Time + Math.Max(0, Spare(context)) / (flow * Math.Max(state.Throttle, 0.1)) : 0;
 
         var belly = (state.HasAttitude ? state.Attitude : context.Vessel.Rotation) * double3.UnitX;
