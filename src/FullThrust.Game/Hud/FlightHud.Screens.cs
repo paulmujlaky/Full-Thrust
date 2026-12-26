@@ -88,7 +88,7 @@ public sealed partial class FlightHud {
 
         if (MenuItem("Resume") || Pressed(GlfwKey.Escape)) {
 
-            _session.Screen = GameScreen.Flight;
+            Leave(GameScreen.Flight);
 
             return;
 
@@ -108,11 +108,11 @@ public sealed partial class FlightHud {
 
         if (MenuItem("Settings")) {
 
-            _session.Screen = GameScreen.Settings;
+            Leave(GameScreen.Settings);
 
         } else if (MenuItem("Change flight")) {
 
-            _session.OpenHangar();
+            Leave(_session.OpenHangar);
 
         } else if (MenuItem("Quit")) {
 
@@ -171,11 +171,11 @@ public sealed partial class FlightHud {
 
         if (chosen == -1) {
 
-            _session.NewFlight();
+            Leave(_session.NewFlight);
 
         } else if (chosen >= 0) {
 
-            _session.Restart(checkpoints[chosen]);
+            Leave(() => _session.Restart(checkpoints[chosen]));
 
         }
 
@@ -211,7 +211,7 @@ public sealed partial class FlightHud {
 
         if (RowLink("Keys", "")) {
 
-            _session.Screen = GameScreen.Keys;
+            Leave(GameScreen.Keys);
 
             return;
 
@@ -222,7 +222,7 @@ public sealed partial class FlightHud {
         if (GoBack()) {
 
             settings.Save(_session.Actions);
-            _session.Screen = _session.Behind;
+            Leave(_session.Behind);
 
         }
 
@@ -297,7 +297,7 @@ public sealed partial class FlightHud {
         if (GoBack()) {
 
             _session.Settings.Save(actions);
-            _session.Screen = GameScreen.Settings;
+            Leave(GameScreen.Settings);
 
         } else if (Link(Edge + 110, Bottom - ButtonHeight / 2 + 6, 18, "Reset all")) {
 
@@ -341,20 +341,24 @@ public sealed partial class FlightHud {
 
         if (_session.Retry is { } retry && (MenuItem("Retry") || Pressed(GlfwKey.Enter))) {
 
-            _session.Restart(retry);
+            Leave(() => _session.Restart(retry));
 
         } else if (_session.Flight.Other is { } other && MenuItem($"Continue with {StageName(other)}")) {
 
-            _session.Flight.SwitchVehicle();
-            _session.Screen = GameScreen.Flight;
+            Leave(() => {
+
+                _session.Flight.SwitchVehicle();
+                _session.Screen = GameScreen.Flight;
+
+            }, GameScreen.Flight, default);
 
         } else if (MenuItem("Fly again")) {
 
-            _session.NewFlight();
+            Leave(_session.NewFlight);
 
         } else if (MenuItem("Change flight")) {
 
-            _session.OpenHangar();
+            Leave(_session.OpenHangar);
 
         }
 
@@ -436,15 +440,15 @@ public sealed partial class FlightHud {
 
         if (Link(Edge, line, 18, "Change flight")) {
 
-            _session.OpenHangar();
+            Leave(_session.OpenHangar);
 
         } else if (Link(Edge + 160, line, 18, "Keep watching") || Pressed(GlfwKey.Escape)) {
 
-            _session.Screen = GameScreen.Flight;
+            Leave(GameScreen.Flight);
 
         } else if (Primary("Fly again")) {
 
-            _session.NewFlight();
+            Leave(_session.NewFlight);
 
         }
 
@@ -468,7 +472,8 @@ public sealed partial class FlightHud {
 
         if (close) {
 
-            DrawPath(center, body.Radius);
+            DrawPath(_session.Path.Flown, center, body.Radius, 0.75, dotted: true);
+            DrawPath(_session.Path.Points, center, body.Radius, 0.9);
 
         } else if (vessel.Situation != VesselSituation.Held) {
 
@@ -556,11 +561,11 @@ public sealed partial class FlightHud {
     }
 
     // Points nearer together on the screen than the eye can tell are passed over.
-    private void DrawPath(double3 center, double radius) {
+    private void DrawPath(ReadOnlySpan<double3> path, double3 center, double radius, double opacity, bool dotted = false) {
 
         const float Apart = 3;
 
-        var path = _session.Path.Points;
+        var (dot, gap) = dotted ? (2, 5) : (0, 0);
         var count = 0;
 
         for (var i = 0; i < path.Length; i++) {
@@ -579,7 +584,7 @@ public sealed partial class FlightHud {
 
             }
 
-            _ui.Polyline(_points.AsSpan(0, count), 1.6, UiColor.White.Fade(0.9));
+            _ui.Polyline(_points.AsSpan(0, count), 1.6, UiColor.White.Fade(opacity), dash: dot, gap: gap);
 
             // A full run goes on from where it stopped, one that went behind the body starts afresh.
             _points[0] = _points[Math.Max(count - 1, 0)];
@@ -587,7 +592,7 @@ public sealed partial class FlightHud {
 
         }
 
-        _ui.Polyline(_points.AsSpan(0, count), 1.6, UiColor.White.Fade(0.9));
+        _ui.Polyline(_points.AsSpan(0, count), 1.6, UiColor.White.Fade(opacity), dash: dot, gap: gap);
 
     }
 

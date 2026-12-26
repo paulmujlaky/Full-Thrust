@@ -47,6 +47,15 @@ public sealed class FlightSession {
     // Seconds the hangar's camera takes to get most of the way to what it looks at next.
     private const double LookEase = 0.25;
 
+    // Real seconds the picture takes to go dark for another launch site and to come back, and the least and the most it waits for the ground there.
+    private const double DipTime = 0.2;
+    private const double UndipTime = 0.4;
+    private const double LeastDark = 0.5;
+    private const double MostDark = 5;
+
+    // Metres to another site that the camera goes in plain sight.
+    private const double SeenWay = 40_000;
+
     // Radii of the body the map is seen from.
     private const double MapDistance = 3.1;
 
@@ -86,6 +95,11 @@ public sealed class FlightSession {
     // What the hangar's camera is easing towards has the player's own turn and zoom on top.
     private double _middle;
     private double _zoom = 1;
+
+    // How far the picture has gone dark, and for how long the ground has been waited for.
+    private double _dip;
+    private double _dark;
+    private bool _away;
 
     // What the loading screen leads to, what is done once it has closed, how full it was before the ground's turn, and for how long it has waited.
     private GameScreen _next;
@@ -144,7 +158,13 @@ public sealed class FlightSession {
     // Whether the ground in sight has all been made.
     public Func<bool>? Grounded { get; set; }
 
-    public bool InHangar => (_screen == GameScreen.Loading ? _next : _screen) == GameScreen.Hangar;
+    public bool InHangar => (_screen == GameScreen.Loading ? _next : _screen is GameScreen.Settings or GameScreen.Keys ? Behind : _screen) == GameScreen.Hangar;
+
+    // How dark the picture behind the interface is, from 0 to 1.
+    public double Dip => _dip * _dip * (3 - 2 * _dip);
+
+    // Nothing is to be seen of the picture.
+    public bool Hidden => Cover >= 1 || _dip >= 1;
 
     public MapPath Path { get; } = new();
 
@@ -178,7 +198,7 @@ public sealed class FlightSession {
             }
 
             _screen = value;
-            _clock.Paused = value is GameScreen.Pause or GameScreen.Settings or GameScreen.Keys or GameScreen.Loading;
+            _clock.Paused = value is GameScreen.Pause or GameScreen.Loading || value is GameScreen.Settings or GameScreen.Keys && Behind != GameScreen.Hangar;
             _changed = true;
 
             if (value == GameScreen.Map) {
@@ -376,6 +396,7 @@ public sealed class FlightSession {
     public void Update(double realSeconds) {
 
         Watch(realSeconds);
+        Swap(realSeconds);
 
         if (_screen == GameScreen.Loading) {
 
@@ -387,7 +408,7 @@ public sealed class FlightSession {
 
         Cover = Math.Max(Cover - realSeconds / LiftTime, 0);
 
-        if (_screen == GameScreen.Hangar) {
+        if (InHangar) {
 
             Hangar.Update(realSeconds);
             Frame(realSeconds);
@@ -460,6 +481,38 @@ public sealed class FlightSession {
             _wait = 0;
             _summarized = true;
             Screen = GameScreen.Summary;
+
+        }
+
+    }
+
+    // Puts the vehicle that waits on the pad; one on another site first has the picture go dark, as the way there is too long to be seen.
+    private void Swap(double realSeconds) {
+
+        var next = InHangar ? Hangar.Waiting : null;
+        var leaves = next is not null && Flight.WayTo(next, _home) > SeenWay;
+
+        if (leaves && !Hidden) {
+
+            _dip = Math.Min(_dip + realSeconds / DipTime, 1);
+
+            return;
+
+        }
+
+        if (next is not null) {
+
+            Hangar.Swap();
+            (_away, _dark) = (_away || leaves, 0);
+
+        }
+
+        _dark += realSeconds;
+        _away &= _dark < LeastDark || _dark < MostDark && Grounded?.Invoke() == false;
+
+        if (!_away) {
+
+            _dip = Math.Max(_dip - realSeconds / UndipTime, 0);
 
         }
 
@@ -662,6 +715,8 @@ public sealed class FlightSession {
 
         if (Hangar.Plan is { } plan) {
 
+            Hangar.Equip();
+
             var vehicle = VehicleDefinition.Build(plan.Data);
 
             Flight.Spawn(vehicle, Flight.Register(vehicle), _home, _clock.UniversalTime);
@@ -678,6 +733,8 @@ public sealed class FlightSession {
 
         Flight.Spawn(vehicle, models, _home, _clock.UniversalTime);
         Simulation.Engage(Simulation.Focus!, false);
+        Views.Fit(_camera.Rig);
+        _middle = Simulation.Focus!.Reach / 2;
         Started?.Invoke();
         _records = Simulation.Records.Count;
 
@@ -703,6 +760,7 @@ public sealed class FlightSession {
 
         Hangar.Open();
         Views.Reset();
+        Views.Fit(_camera.Rig);
         Look = null;
         _zoom = 1;
         _middle = Simulation.Focus?.Reach / 2 ?? 0;
@@ -724,6 +782,7 @@ public sealed class FlightSession {
         _wait = 0;
         _records = Simulation.Records.Count;
         Notice = null;
+        Views.Fit(_camera.Rig);
 
         if (_next == GameScreen.Hangar) {
 

@@ -30,6 +30,10 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     private const double RestingAltitude = 100;
     private const double RestingSpeed = 2;
 
+    // Seconds between two looks at the way a vessel goes, in flight and at least on rails.
+    private const double TraceStep = 0.25;
+    private const double TraceRailsStep = 10;
+
     private const int LogLength = 8;
 
     // Exhausts of its own that can hold off another's.
@@ -371,6 +375,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 vessel.AngularVelocity = state.AngularVelocity;
 
             }
+
+            Trace(vessel, time);
 
             if (vessel.Environment.GroundAltitude < LostDepth) {
 
@@ -876,6 +882,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 var center = frame.Position + state.Position;
                 var dominant = _system.DominantBodyAt(center, time);
 
+                TraceRails(vessel, time);
+
                 vessel.Velocity = frame.Velocity + state.Velocity;
                 vessel.Position = center - vessel.Rotation * vessel.Mass.CenterOfMass;
                 vessel.AngularVelocity = double3.Zero;
@@ -896,6 +904,50 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         Recover(time, time - Time);
         Time = time;
+
+    }
+
+    // Leaves a mark on the way a vessel goes; often enough for the eye, not every step.
+    private void Trace(Vessel vessel, double time) {
+
+        if (vessel.IsDebris || vessel.Fate != VesselFate.Flying || vessel.Trail is { } last && Math.Abs(time - last.Time) < TraceStep) {
+
+            return;
+
+        }
+
+        var body = vessel.Environment.Body;
+
+        vessel.Trail = FlownPoint.Extend(vessel.Trail, body, _system.WorldToBodyFixed(body, vessel.CenterOfMass, time), time);
+
+    }
+
+    // A single step of fast time may go a long way round; no more than the last orbit of it is worth keeping.
+    private void TraceRails(Vessel vessel, double time) {
+
+        if (vessel.IsDebris) {
+
+            return;
+
+        }
+
+        var body = _system[vessel.RailsBody];
+        var period = OrbitalElements.FromState(vessel.RailsState, body.GravitationalParameter).Period(body.GravitationalParameter);
+        var step = Math.Clamp(period / 720, TraceRailsStep, TraceRailsStep * 6);
+
+        for (var t = Math.Max(Time + Math.Min(step, time - Time), time - period); ; t = Math.Min(t + step, time)) {
+
+            var state = _system.Propagator.Propagate(vessel.RailsState, body.GravitationalParameter, t - vessel.RailsTime);
+
+            vessel.Trail = FlownPoint.Extend(vessel.Trail, body.Index, doubleQuat.Conjugate(body.RotationAt(t)) * state.Position, t);
+
+            if (t >= time) {
+
+                return;
+
+            }
+
+        }
 
     }
 
@@ -1172,7 +1224,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         var aside = vessel.Aside(stage);
 
         bool Leaves(int s) => aside ? s == stage : s <= stage;
-        var lower = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Stages[stage].Data.Name) { Situation = VesselSituation.Flying, Controls = vessel.Controls };
+        var lower = new Vessel(vehicle, vessel.Spawn, _nextId++, vehicle.Stages[stage].Data.Name) { Situation = VesselSituation.Flying, Controls = vessel.Controls, Trail = vessel.Trail };
 
         lower.Controls.Throttle = Math.Min(vessel.Controls.Throttle, vehicle.Stages[stage].Data.SeparationThrottle);
         lower.Controls.Input = double3.Zero;

@@ -28,6 +28,7 @@ public sealed partial class FlightHud {
 
     // Seconds a page takes to come up and most of a small movement takes, and how far a page rises as it comes.
     private const double PageTime = 0.24;
+    private const double LeaveTime = 0.1;
     private const double EaseTime = 0.07;
     private const double PageRise = 10;
 
@@ -58,6 +59,15 @@ public sealed partial class FlightHud {
     private double _step;
     private long _stamp;
 
+    // What is done once the page has gone, where that leads, how far gone it is, and the screen before this one.
+    private Action? _then;
+    private (GameScreen Screen, HangarPage Page) _ahead;
+    private double _gone;
+    private GameScreen _from;
+
+    // The buttons at the foot stay while only what is over them changes.
+    private bool _footStays;
+
     // The slider that is held, with where it has been pulled to, and the row whose choices are open.
     private (string What, int Which)? _held;
     private double _pulled;
@@ -67,6 +77,8 @@ public sealed partial class FlightHud {
 
     // How dark the picture is behind the interface: all of it, its left side and its foot.
     public float3 Veil { get; private set; }
+
+    private float3 _veil;
 
     // The mouse wheel turns something of the interface rather than the camera.
     public bool TakesScroll { get; private set; }
@@ -84,35 +96,84 @@ public sealed partial class FlightHud {
 
         if (page != _shown) {
 
-            (_shown, _age, _held, _open) = (page, 0, null, null);
+            var glow = _eased.GetValueOrDefault(("primary", 0));
+
+            (_from, _shown, _age, _gone, _then, _held, _open) = (_shown.Screen, page, 0, 0, null, null, null);
             _eased.Clear();
+            _footStays &= page == _ahead;
+
+            if (_footStays) {
+
+                _eased[("primary", 0)] = glow;
+
+            }
 
         }
 
         _age += _step;
+        _gone += _then is null ? -_gone : _step / LeaveTime;
         TakesScroll = false;
 
-        var wanted = _session.Screen switch {
+        var (screen, next) = _then is null ? page : _ahead;
+
+        // It darkens for the page that comes while this one goes.
+        var wanted = screen switch {
 
             GameScreen.Flight => new float3(0, 0, _session.HudVisible ? 0.8f : 0),
-            GameScreen.Hangar => _session.Page is HangarPage.Home or HangarPage.Ready ? new float3(0, 0.9f, 0) : new float3(0.94f, 0, 0),
+            GameScreen.Hangar => next is HangarPage.Home or HangarPage.Ready ? new float3(0, 0.9f, 0) : new float3(0.94f, 0, 0),
             GameScreen.Pause or GameScreen.Settings or GameScreen.Lost => new float3(0.3f, 0.88f, 0),
             GameScreen.Keys or GameScreen.Summary => new float3(0.88f, 0, 0),
+            GameScreen.Loading => _veil,
             _ => default,
 
         };
 
-        Veil += (wanted - Veil) * (float)(1 - Math.Exp(-_step / 0.1));
+        _veil += (wanted - _veil) * (float)(1 - Math.Exp(-_step / 0.1));
+        Veil = new float3(1 - (1 - _veil.X) * (float)(1 - _session.Dip), _veil.Y, _veil.Z);
 
     }
 
-    // Everything drawn after this comes up with the page.
+    // Everything drawn after this comes up with the page, and goes with it.
     private void Rise() {
 
         var share = Smooth(_age / PageTime);
 
-        _ui.Opacity = share;
+        _ui.Opacity = share * (1 - Smooth(_gone));
         _ui.Down = (float)((1 - share) * PageRise);
+
+    }
+
+    private void Leave(HangarPage page) => Leave(() => _session.Page = page, GameScreen.Hangar, page);
+
+    private void Leave(GameScreen screen) => Leave(() => _session.Screen = screen, screen, screen == GameScreen.Hangar ? _session.Page : default);
+
+    // Behind the loading screen, which closes over the picture as it is.
+    private void Leave(Action then) => Leave(then, _shown.Screen, _shown.Page);
+
+    private void Leave(Action then, GameScreen screen, HangarPage page) {
+
+        if (_then is not null) {
+
+            return;
+
+        }
+
+        (_then, _ahead, _gone) = (then, (screen, page), 0);
+        _footStays = HasFoot(_shown) && HasFoot(_ahead) && _shown != _ahead;
+
+    }
+
+    private static bool HasFoot((GameScreen Screen, HangarPage Page) place) => place.Screen == GameScreen.Hangar && place.Page is HangarPage.Rocket or HangarPage.Mission or HangarPage.Ready;
+
+    // Last of all in a frame, so that a page never comes up half drawn.
+    private void Go() {
+
+        if (_gone >= 1 && _then is { } then) {
+
+            _then = null;
+            then();
+
+        }
 
     }
 
@@ -141,7 +202,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool Pressed(GlfwKey key) => !_session.Fresh && _input.WasPressed(key);
+    private bool Pressed(GlfwKey key) => !_session.Fresh && _then is null && _input.WasPressed(key);
 
     private void PageTitle(string text) => _ui.Text(Edge, TitleBase, 36, Named(text), UiColor.White);
 
@@ -158,10 +219,35 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool GoBack(string text = "Back") => Link(Edge, Bottom - ButtonHeight / 2 + 6, 18, text) | Pressed(GlfwKey.Escape);
+    private bool GoBack(string text = "Back") {
+
+        var (opacity, down) = Foot();
+        var pressed = Link(Edge, Bottom - ButtonHeight / 2 + 6, 18, text) | Pressed(GlfwKey.Escape);
+
+        (_ui.Opacity, _ui.Down) = (opacity, down);
+
+        return pressed;
+
+    }
+
+    // Holds the foot still if it stays; returns what to put back.
+    private (double Opacity, float Down) Foot() {
+
+        var now = (_ui.Opacity, _ui.Down);
+
+        if (_footStays) {
+
+            (_ui.Opacity, _ui.Down) = (1, 0);
+
+        }
+
+        return now;
+
+    }
 
     private bool Primary(string text, bool enabled = true) {
 
+        var (opacity, down) = Foot();
         var width = Math.Max(ButtonWidth, _ui.Measure(20, text) + 70);
         var (x, y) = (_ui.Width - Edge - width, Bottom - ButtonHeight);
         var glow = Ease("primary", 0, enabled && Over(x, y, width, ButtonHeight) ? 1 : 0, 0);
@@ -169,7 +255,11 @@ public sealed partial class FlightHud {
         _ui.Rect(x, y, width, ButtonHeight, UiColor.White.Fade(enabled ? 0.9 + 0.1 * glow : 0.3), 8);
         _ui.Text(x + width / 2, y + ButtonHeight / 2 + 7, 20, text, UiColor.Black, UiAlign.Middle);
 
-        return enabled && (Clicked(x, y, width, ButtonHeight) || Pressed(GlfwKey.Enter));
+        var pressed = enabled && (Clicked(x, y, width, ButtonHeight) || Pressed(GlfwKey.Enter));
+
+        (_ui.Opacity, _ui.Down) = (opacity, down);
+
+        return pressed;
 
     }
 

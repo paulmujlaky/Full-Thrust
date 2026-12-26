@@ -87,6 +87,25 @@ public sealed partial class FlightHud {
         _time = time;
         BeginPage();
 
+        // The flight's own goes out under the screen that comes over it, and the map's under the flight's.
+        if (_age < LeaveTime) {
+
+            _ui.Opacity = 1 - Smooth(_age / LeaveTime);
+
+            if (_from == GameScreen.Flight && _session.HudVisible && _session.Screen is GameScreen.Map or GameScreen.Pause or GameScreen.Lost or GameScreen.Summary) {
+
+                DrawFlight();
+
+            } else if (_from == GameScreen.Map && _session.Screen == GameScreen.Flight) {
+
+                DrawMap();
+
+            }
+
+        }
+
+        _ui.Opacity = Smooth(_age / PageTime);
+
         switch (_session.Screen) {
 
             case GameScreen.Flight when _session.HudVisible:
@@ -115,7 +134,9 @@ public sealed partial class FlightHud {
 
         }
 
+        _ui.Opacity = 1;
         DrawCover();
+        Go();
 
     }
 

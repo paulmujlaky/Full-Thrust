@@ -34,10 +34,6 @@ public sealed class VehicleModels {
 // Puts vehicles on the pad, flies them from the keyboard and keeps one entity per stage, engine and part where the simulation has it.
 public sealed partial class FlightController : IDisposable {
 
-    // Seconds the camera takes to settle on another part of the same stack, and how far off that may be.
-    private const double FocusEase = 0.8;
-    private const double FocusEaseRange = 200;
-
     private readonly World _world;
     private readonly CelestialSystem _system;
     private readonly JoltRigidBodyWorld _bodies = new();
@@ -50,7 +46,6 @@ public sealed partial class FlightController : IDisposable {
 
     private Vessel? _focused;
     private double3 _focusPoint;
-    private double3 _focusSlip;
 
     private int _lostBody;
     private double3 _lostPoint;
@@ -97,6 +92,9 @@ public sealed partial class FlightController : IDisposable {
     public VehicleDefinition? Vehicle => _vehicle;
 
     public VehicleModels? Models => _models;
+
+    // Where that is now.
+    public double3 FocusPoint => _world.Get<Transform>(FocusEntity).Position;
 
     // Metres along the vessel's axis from its centre of mass to where the camera looks.
     public double FocusLift { get; set; }
@@ -156,6 +154,38 @@ public sealed partial class FlightController : IDisposable {
 
     }
 
+    // Whether a vehicle would look just like the one that is there: what is shut away in the nose is not seen.
+    public bool Shows(VehicleDefinition vehicle, VehicleModels models) {
+
+        if (_vehicle is not { } now || now.Data.Site != vehicle.Data.Site || now.Data.Pad.YawDeg != vehicle.Data.Pad.YawDeg) {
+
+            return false;
+
+        }
+
+        return Seen(now, _models!).SequenceEqual(Seen(vehicle, models));
+
+    }
+
+    private static IEnumerable<(int Model, double3 Position, doubleQuat Rotation)> Seen(VehicleDefinition vehicle, VehicleModels models) {
+
+        var shut = vehicle.Stages[^1].Data.NoseLength > 0 || Array.Exists(vehicle.Parts, p => p.Data.Jettison == "fairing");
+
+        return [
+
+            .. vehicle.Stages.Select((s, i) => (models.Stages[i], s.Origin, doubleQuat.Identity)),
+            .. vehicle.Engines.Select((e, i) => (models.Engines[i], e.Position, VehicleDefinition.AboutAxis(e.Azimuth))),
+            .. vehicle.Parts.Where(p => !shut || !p.Data.Payload && p.Data.Id != "payload-seat").Select(p => (models.Parts[p.Index], p.Position, p.Rotation)),
+
+        ];
+
+    }
+
+    private static TerrainSite SiteOf(VehicleDefinition vehicle, ITerrain terrain) => terrain.Sites[Math.Max(terrain.Sites.ToList().FindIndex(s => s.Name == vehicle.Data.Site), 0)];
+
+    // Metres from the pad of the vehicle that is there to another's.
+    public double WayTo(VehicleDefinition vehicle, CelestialBody body) => _vehicle is { } now && body.Terrain is { Sites.Count: > 0 } terrain ? (SiteOf(now, terrain).Direction - SiteOf(vehicle, terrain).Direction).Length() * body.Radius : 0;
+
     // Replaces whatever is flying with a fresh vehicle on its launch site.
     public bool Spawn(VehicleDefinition vehicle, VehicleModels models, CelestialBody body, double time) {
 
@@ -167,7 +197,7 @@ public sealed partial class FlightController : IDisposable {
 
         Clear();
 
-        var site = terrain.Sites[Math.Max(terrain.Sites.ToList().FindIndex(s => s.Name == vehicle.Data.Site), 0)];
+        var site = SiteOf(vehicle, terrain);
         var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
         var ground = site.Direction * (body.Radius + site.Height);
         var yaw = doubleQuat.CreateFromAxisAngle(double3.UnitY, vehicle.Data.Pad.YawDeg * Math.PI / 180);
@@ -409,17 +439,8 @@ public sealed partial class FlightController : IDisposable {
 
             var point = focus.CenterOfMass + focus.Rotation * new double3(0, FocusLift, 0);
 
-            if (focus != _focused) {
-
-                var slip = _focusPoint + focus.Velocity * deltaTime - point;
-
-                _focusSlip = _focused?.Spawn == focus.Spawn && slip.Length() < FocusEaseRange ? slip : double3.Zero;
-                _focused = focus;
-
-            }
-
-            _focusSlip *= Math.Exp(-deltaTime / (FocusEase / 3));
-            _focusPoint = point + _focusSlip;
+            _focused = focus;
+            _focusPoint = point;
 
             transforms.Get(FocusEntity) = new Transform(_focusPoint, focus.Rotation);
 

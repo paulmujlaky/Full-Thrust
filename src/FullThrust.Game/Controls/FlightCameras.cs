@@ -33,9 +33,6 @@ public sealed class FlightCameras {
     // Heights of the vessel the chase camera starts out from it.
     private const double Closeness = 1.15;
 
-    // Seconds the chase camera takes to fit a vessel of another size.
-    private const double FitTime = 0.7;
-
     private readonly FlightSimulation _simulation;
     private readonly CelestialSystem _system;
 
@@ -49,6 +46,9 @@ public sealed class FlightCameras {
     }
 
     public FlightView View { get; private set; }
+
+    // The one that is on, as the vessel may be out of sight of that which was chosen.
+    public FlightView Seen { get; private set; }
 
     public double FitDistance => Math.Max(_size > 0 ? _size : _simulation.Focus?.Reach ?? 0, 10) * Closeness;
 
@@ -66,9 +66,11 @@ public sealed class FlightCameras {
     public void Reset() => View = FlightView.Chase;
 
     // Overrides the chase camera's placing if another view is on; `target` is the middle of the vessel.
-    public bool Apply(CameraController controller, double3 target, bool lost, double seconds, double time) {
+    public bool Apply(CameraController controller, double3 target, bool lost, double time) {
 
         var camera = controller.Camera;
+
+        Seen = FlightView.Chase;
 
         if (_simulation.Focus is not { } vessel) {
 
@@ -76,7 +78,7 @@ public sealed class FlightCameras {
 
         }
 
-        Fit(controller.Rig, vessel, seconds);
+        Fit(controller.Rig);
 
         if (View == FlightView.Onboard && !lost && Mounted() is { } mount) {
 
@@ -88,6 +90,7 @@ public sealed class FlightCameras {
             camera.Position = vessel.Position + vessel.Rotation * from;
             camera.Rotation = OrbitCameraRig.LookRotation(double3.Normalize(vessel.Rotation * (to - from)), vessel.Rotation * VehicleDefinition.Vector(mount.Up, "camera up"));
             camera.VerticalFov = (float)(mount.FovDeg * Math.PI / 180);
+            Seen = FlightView.Onboard;
 
             return true;
 
@@ -111,6 +114,7 @@ public sealed class FlightCameras {
             camera.Position = eye;
             camera.Rotation = OrbitCameraRig.LookRotation(sight / distance, up);
             camera.VerticalFov = (float)Math.Clamp(2 * Math.Atan(_size * Framing * zoom * 0.5 / distance), NarrowestFov, WidestFov);
+            Seen = FlightView.Ground;
 
             return true;
 
@@ -120,20 +124,17 @@ public sealed class FlightCameras {
 
     }
 
-    private void Fit(OrbitCameraRig rig, Vessel vessel, double seconds) {
+    // Keeps the player's own zoom for a vessel of another size.
+    public void Fit(OrbitCameraRig rig) {
 
-        var size = vessel.IsDebris ? _size : vessel.Reach;
+        if (_simulation.Focus is not { IsDebris: false, Reach: > 0 } vessel) {
 
-        if (_size <= 0) {
-
-            _size = size;
+            return;
 
         }
 
-        var next = _size + (size - _size) * (1 - Math.Exp(-seconds / FitTime));
-
-        rig.Distance *= next / _size;
-        _size = next;
+        rig.Distance *= _size > 0 ? vessel.Reach / _size : 1;
+        _size = vessel.Reach;
 
     }
 

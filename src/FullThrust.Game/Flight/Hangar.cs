@@ -34,6 +34,10 @@ public sealed class Hangar {
     private readonly Dictionary<string, VehicleDefinition?> _sketches = [];
 
     private Dressing? _dressing;
+
+    // One that looks like the vehicle on the pad already, and is only put there to fly.
+    private Dressing? _spare;
+
     private Rehearsing? _rehearsing;
     private double _quiet = double.PositiveInfinity;
 
@@ -115,6 +119,12 @@ public sealed class Hangar {
 
     // Puts a vehicle on the pad once its models are ready.
     public Action<VehicleDefinition, VehicleModels, ModelLibrary.Batch>? Stand { get; set; }
+
+    // Whether what stands on the pad looks the same already.
+    public Func<VehicleDefinition, VehicleModels, bool>? Shows { get; set; }
+
+    // The vehicle that is ready to be put on the pad, if there is one.
+    public VehicleDefinition? Waiting => _dressing is { Batch.IsCompleted: true } ready && !Shows!(ready.Vehicle, ready.Models) ? ready.Vehicle : null;
 
     public Func<VehicleDefinition, VehicleModels>? Register { get; set; }
 
@@ -230,13 +240,36 @@ public sealed class Hangar {
 
     }
 
-    // Once a frame while it is open.
-    public void Update(double realSeconds) {
+    // Puts the vehicle that waits on the pad.
+    public void Swap() {
 
         if (_dressing is { Batch.IsCompleted: true } ready) {
 
-            _dressing = null;
+            (_dressing, _spare) = (null, null);
             Stand!(ready.Vehicle, ready.Models, ready.Batch.Result);
+
+        }
+
+    }
+
+    // Has the vehicle exactly as designed on the pad, whatever can be seen of it.
+    public void Equip() {
+
+        if (_spare is { } spare) {
+
+            _spare = null;
+            Stand!(spare.Vehicle, spare.Models, spare.Batch.Result);
+
+        }
+
+    }
+
+    // Once a frame while it is open.
+    public void Update(double realSeconds) {
+
+        if (_dressing is { Batch.IsCompletedSuccessfully: true } ready && Shows!(ready.Vehicle, ready.Models)) {
+
+            (_dressing, _spare) = (null, ready);
 
         }
 

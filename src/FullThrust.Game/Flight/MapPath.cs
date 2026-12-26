@@ -1,11 +1,14 @@
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Flight.Guidance;
+using FullThrust.Core.Orbits;
+using FullThrust.Core.Simulation;
 
 namespace FullThrust.Game.Flight;
 
-// The way ahead of a vessel with its engines off, laid over the ground as it is now, and what it takes to frame it from the side.
+// The way ahead of a vessel with its engines off and the way it came, laid over the ground as it is now, and what it takes to frame them from the side.
 public sealed class MapPath {
 
     // Metres about the middle that are always in the picture, so a short hop is not looked at from inside it.
@@ -16,10 +19,15 @@ public sealed class MapPath {
 
     private readonly double3[] _points = new double3[FallPredictor.PathPoints];
 
+    private readonly List<double3> _flown = [];
+
     private int _count;
 
     // In the world, from the vessel on.
     public ReadOnlySpan<double3> Points => _points.AsSpan(0, _count);
+
+    // The way it came, up to the vessel: all of it, or the last orbit.
+    public ReadOnlySpan<double3> Flown => CollectionsMarshal.AsSpan(_flown);
 
     public bool Lands { get; private set; }
 
@@ -54,6 +62,7 @@ public sealed class MapPath {
 
         }
 
+        var start = Trace(vessel, frame, body, turn, time, ref least, ref most);
         var middle = (least + most) * 0.5;
 
         Middle = frame.Position + middle;
@@ -61,7 +70,7 @@ public sealed class MapPath {
 
         var up = double3.Normalize(middle);
         var east = double3.Normalize(double3.Cross(double3.UnitY, up));
-        var run = _points[_count - 1] - _points[0];
+        var run = _points[_count - 1] - start;
         var x = double3.Dot(run, east);
         var y = double3.Dot(run, double3.Cross(up, east));
 
@@ -70,6 +79,43 @@ public sealed class MapPath {
             Heading += Math.IEEERemainder(Math.Atan2(y, x) - Heading, Math.PI);
 
         }
+
+    }
+
+    // As much of it as there is way ahead is framed, so that the vessel is in the middle; returns where that begins.
+    private double3 Trace(Vessel vessel, in StateVector frame, CelestialBody body, doubleQuat turn, double time, ref double3 least, ref double3 most) {
+
+        var here = vessel.CenterOfMass;
+        var since = time - OrbitalElements.FromState(new StateVector(here - frame.Position, vessel.Velocity - frame.Velocity), body.GravitationalParameter).Period(body.GravitationalParameter);
+        var room = (_points[_count - 1] - _points[0]).Length();
+        var start = here;
+        var framed = true;
+
+        _flown.Clear();
+        _flown.Add(here);
+
+        for (var point = vessel.Trail; point is not null && point.Body == body.Index && point.Time > since; point = point.Before) {
+
+            var place = frame.Position + turn * point.Position;
+
+            if (framed) {
+
+                var (near, far) = ((start - here).Length(), (place - here).Length());
+
+                framed = far <= room;
+                start = framed ? place : start + (place - start) * Math.Clamp((room - near) / Math.Max(far - near, 1e-3), 0, 1);
+                least = double3.Min(least, start - frame.Position);
+                most = double3.Max(most, start - frame.Position);
+
+            }
+
+            _flown.Add(place);
+
+        }
+
+        _flown.Reverse();
+
+        return start;
 
     }
 

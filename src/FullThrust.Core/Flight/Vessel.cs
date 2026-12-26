@@ -278,6 +278,9 @@ public sealed class Vessel {
     public double Peak;
     public double3 AngularVelocity;
 
+    // The last place on the way it came, if it has gone anywhere.
+    public FlownPoint? Trail;
+
     public MassDistribution Mass;
 
     public VesselControls Controls;

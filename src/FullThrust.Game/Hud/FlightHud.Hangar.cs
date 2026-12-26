@@ -30,8 +30,11 @@ public sealed partial class FlightHud {
     private int _firstMission;
     private readonly Dictionary<string, string> _chosenOf = [];
 
-    // The mission whose path is drawn.
-    private string _drawnMission = "";
+    // The company whose rockets and the mission whose path are drawn; another's comes up once this one's has gone.
+    private string _drawnMaker = "";
+    private MissionDesign? _drawnMission;
+
+    private const double SwapTime = 0.05;
 
     private void DrawHangar() {
 
@@ -81,11 +84,11 @@ public sealed partial class FlightHud {
 
         if (Link(Edge, y + 80, 24, "Fly", strong: true) || Pressed(GlfwKey.Enter)) {
 
-            _session.Page = HangarPage.Rocket;
+            Leave(HangarPage.Rocket);
 
         } else if (Link(Edge, y + 142, 24, "Settings")) {
 
-            _session.Screen = GameScreen.Settings;
+            Leave(GameScreen.Settings);
 
         } else if (Link(Edge, y + 204, 24, "Quit")) {
 
@@ -102,7 +105,30 @@ public sealed partial class FlightHud {
         DrawMakers();
 
         var maker = Shed.Vehicle.Manufacturer;
-        var rockets = Shed.Vehicles.Where(v => v.Manufacturer == maker).ToList();
+
+        if (_age <= _step) {
+
+            _drawnMaker = maker;
+
+        }
+
+        var up = Swapped("company", _drawnMaker == maker);
+
+        if (_drawnMaker != maker && up <= 0) {
+
+            _drawnMaker = maker;
+            _firstRocket = 0;
+
+            foreach (var key in _eased.Keys.Where(k => k.What is "rockets" or "rocket" or "rocket lit" or "rocket mark").ToList()) {
+
+                _eased.Remove(key);
+
+            }
+
+        }
+
+        var settled = _drawnMaker == maker;
+        var rockets = Shed.Vehicles.Where(v => v.Manufacturer == _drawnMaker).ToList();
         var now = rockets.FindIndex(v => v.Id == Shed.Vehicle.Id);
         var fit = Math.Min((int)((_ui.Width - (Edge + RocketAside) * 2) / RocketPitch), rockets.Count);
 
@@ -114,7 +140,7 @@ public sealed partial class FlightHud {
 
         var next = now + (Pressed(GlfwKey.Right) ? 1 : 0) - (Pressed(GlfwKey.Left) ? 1 : 0);
 
-        if (next != now && next >= 0 && next < rockets.Count) {
+        if (settled && next != now && next >= 0 && next < rockets.Count) {
 
             Shed.Choose(rockets[next]);
             _firstRocket = Math.Clamp(_firstRocket, next - fit + 1, next);
@@ -134,10 +160,10 @@ public sealed partial class FlightHud {
 
         _ui.Line(Edge, foot, _ui.Width - Edge, foot, 1.2, UiColor.White.Fade(0.22));
 
-        // Another company's come up together.
+        // A company's come and go together.
         var opacity = _ui.Opacity;
 
-        _ui.Opacity = opacity * Smooth(Ease("company", 0, 1, _age <= _step ? 1 : 0, 0.12));
+        _ui.Opacity = opacity * up;
 
         for (var i = Math.Max((int)offset - 1, 0); i < Math.Min(offset + fit + 1, rockets.Count); i++) {
 
@@ -146,7 +172,7 @@ public sealed partial class FlightHud {
 
             if (there > 0) {
 
-                DrawRocket(rockets[i], i, left + (place + 0.5) * RocketPitch, foot, scale, there, i == now);
+                DrawRocket(rockets[i], i, left + (place + 0.5) * RocketPitch, foot, scale, there, i == now, settled);
 
             }
 
@@ -157,11 +183,11 @@ public sealed partial class FlightHud {
 
         if (GoBack()) {
 
-            _session.Page = HangarPage.Home;
+            Leave(HangarPage.Home);
 
         } else if (Primary("Continue")) {
 
-            _session.Page = HangarPage.Mission;
+            Leave(HangarPage.Mission);
 
         }
 
@@ -194,16 +220,6 @@ public sealed partial class FlightHud {
                 var rockets = Shed.Vehicles.Where(v => v.Manufacturer == makers[i]).ToList();
 
                 Shed.Choose(rockets.Find(v => v.Id == _chosenOf.GetValueOrDefault(makers[i])) ?? rockets[0]);
-                _firstRocket = 0;
-                _eased.Remove(("rockets", 0));
-                _eased.Remove(("rockets", 1));
-                _eased.Remove(("company", 0));
-
-                foreach (var key in _eased.Keys.Where(k => k.What is "rocket" or "rocket lit" or "rocket mark").ToList()) {
-
-                    _eased.Remove(key);
-
-                }
 
             }
 
@@ -219,7 +235,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private void DrawRocket(VehicleDesign rocket, int index, double x, double foot, double scale, double there, bool chosen) {
+    private void DrawRocket(VehicleDesign rocket, int index, double x, double foot, double scale, double there, bool chosen, bool settled) {
 
         var (left, top, high) = (x - RocketPitch / 2 + 10, foot - RocketHeight, RocketHeight + 130);
         var over = Over(left, top, RocketPitch - 20, high);
@@ -253,11 +269,21 @@ public sealed partial class FlightHud {
 
         }
 
-        if (there > 0.9 && !chosen && Clicked(left, top, RocketPitch - 20, high)) {
+        if (settled && there > 0.9 && !chosen && Clicked(left, top, RocketPitch - 20, high)) {
 
             Shed.Choose(rocket);
 
         }
+
+    }
+
+    // How much of something is to be seen that goes before another takes its place, which then comes up.
+    private double Swapped(string what, bool stays) {
+
+        var share = Ease(what, 0, stays ? 1 : 0, time: SwapTime);
+
+        // The last of it takes long to go and shows no more.
+        return Smooth((share - 0.05) / 0.9);
 
     }
 
@@ -356,26 +382,33 @@ public sealed partial class FlightHud {
 
         }
 
-        if (shown.Id != _drawnMission) {
+        if (_age <= _step) {
 
-            _drawnMission = shown.Id;
-            _eased.Remove(("path", 0));
+            _drawnMission = shown;
+
+        }
+
+        var seen = Swapped("path", _drawnMission!.Id == shown.Id);
+
+        if (seen <= 0) {
+
+            _drawnMission = shown;
 
         }
 
         var opacity = _ui.Opacity;
 
-        _ui.Opacity = opacity * Smooth(Ease("path", 0, 1, 0, 0.12));
-        DrawMissionPath(shown);
+        _ui.Opacity = opacity * seen;
+        DrawMissionPath(_drawnMission!);
         _ui.Opacity = opacity;
 
         if (GoBack()) {
 
-            _session.Page = HangarPage.Rocket;
+            Leave(HangarPage.Rocket);
 
         } else if (Primary("Continue")) {
 
-            _session.Page = HangarPage.Ready;
+            Leave(HangarPage.Ready);
 
         }
 
@@ -520,7 +553,7 @@ public sealed partial class FlightHud {
 
         if (RowLink("Mission", mission.Name)) {
 
-            _session.Page = HangarPage.Mission;
+            Leave(HangarPage.Mission);
 
         }
 
@@ -559,7 +592,7 @@ public sealed partial class FlightHud {
 
         if (RowLink("Flight plan", $"{Events().Count} steps")) {
 
-            _session.Page = HangarPage.Plan;
+            Leave(HangarPage.Plan);
 
         }
 
@@ -567,17 +600,17 @@ public sealed partial class FlightHud {
 
         for (var i = 0; i < Math.Min(problems.Count, 3); i++) {
 
-            _ui.Text(_ui.Width - Edge, Bottom - ButtonHeight - 24 - (Math.Min(problems.Count, 3) - 1 - i) * 26, 17, problems[i], UiColor.Accent, UiAlign.Right);
+            _ui.Text(_ui.Width - Edge, Bottom - ButtonHeight - 24 - (Math.Min(problems.Count, 3) - 1 - i) * 26, 17, problems[i], UiColor.Accent.Fade(Ease("problem", i, 1, 0)), UiAlign.Right);
 
         }
 
         if (GoBack()) {
 
-            _session.Page = HangarPage.Mission;
+            Leave(HangarPage.Mission);
 
         } else if (Primary("Launch", Shed.Made.Problems.Count == 0)) {
 
-            _session.Launch();
+            Leave(_session.Launch);
 
         }
 

@@ -33,6 +33,11 @@ public sealed class CameraController {
 
     private readonly CelestialSystem _system;
 
+    // Seconds most of a turn of the wheel takes, and how much of it is still to come, as a logarithm.
+    private const double ZoomEase = 0.08;
+
+    private double _zooming;
+
     private int _current;
 
     public CameraController(InputState input, Camera camera, CelestialSystem system) {
@@ -89,6 +94,7 @@ public sealed class CameraController {
 
         var target = _targets[_current];
 
+        _zooming = 0;
         Rig.MinDistance = target.MinDistance;
         Rig.Distance = target.DefaultDistance;
 
@@ -119,7 +125,19 @@ public sealed class CameraController {
 
         if (_input.Scroll != 0 && !Still) {
 
-            Rig.Zoom(Math.Pow(1.0 - ZoomStep, _input.Scroll));
+            _zooming += Math.Log(1.0 - ZoomStep) * _input.Scroll;
+
+        }
+
+        if (_zooming != 0) {
+
+            var step = Math.Abs(_zooming) < 1e-4 ? _zooming : _zooming * (1 - Math.Exp(-realSeconds / ZoomEase));
+            var wanted = Rig.Distance * Math.Exp(step);
+
+            Rig.Zoom(Math.Exp(step));
+
+            // Nothing is left over once it can go no further.
+            _zooming = Math.Abs(Rig.Distance - wanted) > wanted * 1e-9 ? 0 : _zooming - step;
 
         }
 

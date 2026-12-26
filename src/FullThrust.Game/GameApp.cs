@@ -291,6 +291,7 @@ public sealed class GameApp : IDisposable {
     private readonly GameSettings _settings;
     private readonly ActionMap _actions;
     private readonly FlightSession _session;
+    private readonly CameraGlide _glide;
 
     private UiPass? _ui;
     private FlightHud? _hud;
@@ -421,6 +422,7 @@ public sealed class GameApp : IDisposable {
 
         AddCameraTargets();
 
+        _glide = new CameraGlide(_flight, _bodies);
         _session = new FlightSession(_flight, _hangar, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
 
         if (options.SmokeFrames == 0) {
@@ -489,6 +491,7 @@ public sealed class GameApp : IDisposable {
         return new Hangar(_bodies, _settings, data, systemFile) {
 
             Register = _flight.Register,
+            Shows = _flight.Shows,
             Prepare = models => _modelLibrary.Prepare(models.All),
             Stand = Stand,
 
@@ -1274,6 +1277,33 @@ public sealed class GameApp : IDisposable {
     // Returns whether it is somewhere of its own, away from what it looks at.
     private bool PlaceCamera(double realSeconds) {
 
+        var apart = AimCamera(realSeconds);
+
+        if (_site is not null || !_glide.Update(_camera, _session.Views.Seen, _session.Hidden, realSeconds, _clock.UniversalTime)) {
+
+            return apart;
+
+        }
+
+        var camera = _camera.Camera;
+        var time = _clock.UniversalTime;
+        var body = _bodies.DominantBodyAt(camera.Position, time);
+        var altitude = _bodies.SurfaceAltitude(body.Index, camera.Position, time);
+
+        // The way may lead through a hill.
+        if (altitude < CameraClearance) {
+
+            camera.Position += double3.Normalize(camera.Position - _bodies.StateAt(body.Index, time).Position) * (CameraClearance - altitude);
+            _glide.Keep(camera, time);
+
+        }
+
+        return true;
+
+    }
+
+    private bool AimCamera(double realSeconds) {
+
         var camera = _camera.Camera;
         var time = _clock.UniversalTime;
         var body = _bodies.DominantBodyAt(_camera.TargetPosition, time);
@@ -1319,7 +1349,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        if (_camera.TargetIndex == _vesselTarget && _session.Views.Apply(_camera, _camera.TargetPosition, _flight.Lost is not null, realSeconds, time)) {
+        if (_camera.TargetIndex == _vesselTarget && _session.Views.Apply(_camera, _camera.TargetPosition, _flight.Lost is not null, time)) {
 
             return true;
 

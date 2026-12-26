@@ -160,6 +160,51 @@ public class FlightTests {
 
     }
 
+    // Steps of fast time that each go far round still leave a whole orbit to draw, and stages that part both have it.
+    [Fact]
+    public void TheWayFlownIsKeptOnRails() {
+
+        var (simulation, vessel, system) = OnPad(TestData.Vehicle("falcon-9"));
+        var earth = system.Find("Earth")!;
+        var up = double3.Normalize(vessel.Position);
+        var radius = earth.Radius + 300_000;
+        var period = Math.Tau * Math.Sqrt(radius * radius * radius / earth.GravitationalParameter);
+
+        simulation.Release(vessel);
+        simulation.Step(Step, Step);
+
+        var frame = system.StateAt(earth.Index, Step);
+
+        vessel.Position = frame.Position + up * radius;
+        vessel.Velocity = frame.Velocity + double3.Normalize(double3.Cross(double3.UnitY, up)) * Math.Sqrt(earth.GravitationalParameter / radius);
+        vessel.StateDirty = true;
+        Fly(simulation, Step);
+
+        for (var i = 0; i < 20; i++) {
+
+            simulation.Coast(simulation.Time + 900);
+
+        }
+
+        var points = 0;
+
+        for (var point = vessel.Trail!; point.Before is { } before && before.Time > simulation.Time - period; point = before) {
+
+            Assert.InRange(point.Position.Length() - earth.Radius, 295_000, 305_000);
+            Assert.InRange((point.Position - before.Position).Length(), 1, radius * 0.05);
+            points++;
+
+        }
+
+        Assert.InRange(points, 200, 1000);
+        Assert.InRange((vessel.Trail!.Position - system.WorldToBodyFixed(earth.Index, vessel.CenterOfMass, simulation.Time)).Length(), 0, 100_000);
+
+        var lower = simulation.Separate(vessel, 0)!;
+
+        Assert.Same(vessel.Trail, lower.Trail);
+
+    }
+
     // Watched from a booster long gone, the vehicle it left has no rigid body of its own.
     [Fact]
     public void StagesPartFarFromTheOneInFocus() {

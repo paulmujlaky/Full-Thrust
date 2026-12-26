@@ -116,7 +116,7 @@ public sealed partial class FlightHud {
 
         if (Primary("Done") || Pressed(GlfwKey.Escape)) {
 
-            _session.Page = HangarPage.Ready;
+            Leave(HangarPage.Ready);
 
         }
 
