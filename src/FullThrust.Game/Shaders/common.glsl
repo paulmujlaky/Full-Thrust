@@ -57,10 +57,10 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 cloudDomain;
     vec4 cloudDrift;
 
-    // xyz the small turn that takes a cloud back to where the wind had it last frame.
+    // xyz the small turn that takes a cloud back to where the wind had it last frame, w how many metres higher the shapes in it stood then.
     vec4 cloudMotion;
 
-    // Metres across the cloud shadow maps: x the fine one, y the wide one, which grow as the eye climbs.
+    // Metres across the cloud shadow maps, from the finest to the widest, which grow as the eye climbs.
     vec4 cloudShadow;
 
     // xyz the point of the turning ground those maps are counted from.
@@ -190,7 +190,9 @@ vec3 PreviousCloudPosition(int body, vec3 world) {
 
         vec3 relative = world - frame.cloudShell.xyz;
 
-        world += cross(frame.cloudMotion.xyz, relative) * smoothstep(150.0, 600.0, length(relative) - frame.cloudWeather.z);
+        float radius = length(relative);
+
+        world += (cross(frame.cloudMotion.xyz, relative) + relative * (frame.cloudMotion.w / radius)) * smoothstep(150.0, 600.0, radius - frame.cloudWeather.z);
 
     }
 
@@ -1121,10 +1123,23 @@ vec3 QuaternionRotate(vec4 q, vec3 v) {
 
 }
 
-// Cloud shadows come from two maps across the sunlight, a fine one round the eye and a wide one for the land seen from high up; past both, the sky cover map gives their mean.
+// Cloud shadows come from three maps across the sunlight, from a fine one round the eye to a wide one for the land seen from high up; past them all, the sky cover map gives their mean. Each holds the share of the light clouds take and, times that, what CloudShadowFrom reads.
+const int CloudShadowMaps = 3;
+
 float CloudShadowExtent(int layer) {
 
-    return layer == 0 ? frame.cloudShadow.x : frame.cloudShadow.y;
+    return frame.cloudShadow[layer];
+
+}
+
+// Metres from a point on towards the sun until the line leaves the lowest air, negative past that. Heights in the maps are counted from there, for half floats would not hold how far off it lies.
+float CloudShadowFoot(vec3 relative) {
+
+    float radius = frame.cloudWeather.z + 200.0;
+    float r = length(relative);
+    float b = dot(relative, frame.sunDirection.xyz);
+
+    return sqrt(max(b * b - (r - radius) * (r + radius), 0.0)) - b;
 
 }
 
@@ -1226,19 +1241,18 @@ vec4 CloudShadowTexels(vec2 uv, float layer) {
 float CloudShadowFrom(int layer, vec3 worldPosition, vec2 plane) {
 
     vec4 texels = CloudShadowTexels(plane / CloudShadowExtent(layer), float(layer));
-    float opacity = 1.0 - texels.r;
 
-    if (opacity <= 1e-3) {
+    if (texels.r <= 1e-3) {
 
         return 1.0;
 
     }
 
-    float along = dot(worldPosition - frame.cloudAnchor.xyz, frame.sunDirection.xyz);
-    float top = texels.g / opacity;
-    float bottom = texels.b / opacity;
+    float along = -CloudShadowFoot(worldPosition - frame.cloudShell.xyz);
+    float top = texels.g / texels.r * 1000.0;
+    float bottom = texels.b / texels.r * 1000.0;
 
-    return exp(log(max(texels.r, 1e-4)) * clamp((top - along) / max(top - bottom, 1.0), 0.0, 1.0));
+    return exp(log(max(1.0 - texels.r, 1e-4)) * clamp((top - along) / max(top - bottom, 1.0), 0.0, 1.0));
 
 }
 
@@ -1264,29 +1278,33 @@ float CloudShadow(vec3 worldPosition, float blur) {
     vec2 outward = abs(plane - CloudShadowPlane(frame.cameraPosition.xyz)) * 2.0;
     float outside = max(outward.x, outward.y);
 
-    float fine = (1.0 - smoothstep(0.75, 0.95, outside / CloudShadowExtent(0))) * (1.0 - blur);
-    float wide = 1.0 - smoothstep(0.8, 0.96, outside / CloudShadowExtent(1));
+    float left = 1.0;
+    float shade = 0.0;
 
-    float shade = fine > 0.0 ? CloudShadowFrom(0, worldPosition, plane) : 1.0;
+    // Each map gives what share it can answer for, and the next one the rest.
+    for (int layer = 0; layer < CloudShadowMaps; layer++) {
 
-    if (fine >= 1.0) {
+        float held = 1.0 - smoothstep(0.78, 0.95, outside / CloudShadowExtent(layer));
 
-        return shade;
+        held *= layer == 0 ? 1.0 - min(2.0 * blur, 1.0) : layer == 1 ? 1.0 - max(2.0 * blur - 1.0, 0.0) : 1.0;
+
+        if (held > 0.0) {
+
+            shade += left * held * CloudShadowFrom(layer, worldPosition, plane);
+            left *= 1.0 - held;
+
+        }
+
+        if (left <= 0.0) {
+
+            return shade;
+
+        }
 
     }
 
-    float far = wide > 0.0 ? CloudShadowFrom(1, worldPosition, plane) : 1.0;
-
-    if (wide < 1.0) {
-
-        // The sky cover map knows no heights, so air above the common run of cloud tops is taken as lit.
-        float mean = 1.0 - 0.8 * CloudCoverAt(worldPosition) * UnderClouds(r);
-
-        far = mix(mean, far, wide);
-
-    }
-
-    return mix(far, shade, fine);
+    // The sky cover map knows no heights, so air above the common run of cloud tops is taken as lit.
+    return shade + left * (1.0 - 0.8 * CloudCoverAt(worldPosition) * UnderClouds(r));
 
 }
 
@@ -1296,26 +1314,24 @@ float CloudDepthTowardsSun(vec3 worldPosition) {
     vec2 plane = CloudShadowPlane(worldPosition);
     vec2 outward = abs(plane - CloudShadowPlane(frame.cameraPosition.xyz)) * 2.0;
     float outside = max(outward.x, outward.y);
-    int layer = outside < 0.85 * CloudShadowExtent(0) ? 0 : 1;
+    int layer = outside < 0.85 * CloudShadowExtent(0) ? 0 : outside < 0.85 * CloudShadowExtent(1) ? 1 : 2;
 
-    if (outside > 0.9 * CloudShadowExtent(1)) {
+    if (outside > 0.9 * CloudShadowExtent(2)) {
 
         return 0.0;
 
     }
 
     vec4 texels = textureLod(cloudShadowMap, vec3(plane / CloudShadowExtent(layer), float(layer)), 0.0);
-    float opacity = 1.0 - texels.r;
-
-    if (opacity <= 1e-3) {
+    if (texels.r <= 1e-3) {
 
         return 0.0;
 
     }
 
-    float along = dot(worldPosition - frame.cloudAnchor.xyz, frame.sunDirection.xyz);
+    float along = -1e-3 * CloudShadowFoot(worldPosition - frame.cloudShell.xyz);
 
-    return texels.a / opacity * clamp((texels.g / opacity - along) / max((texels.g - texels.b) / opacity, 1.0), 0.0, 1.0);
+    return texels.a / texels.r * clamp((texels.g / texels.r - along) / max((texels.g - texels.b) / texels.r, 1e-3), 0.0, 1.0);
 
 }
 

@@ -150,8 +150,8 @@ void main() {
 
         }
 
-        float upward = 1.0 / (0.5 + Diffusion * above);
-        float downward = 1.0 / (0.5 + Diffusion * below);
+        float upward = 1.0 / (0.5 + Diffusion * SettledDepth(above));
+        float downward = 1.0 / (0.5 + Diffusion * SettledDepth(below));
         float sum = upward + downward;
         float sun = upward * overhead + downward * max(-climb, 0.0);
         float sky = upward;
@@ -172,7 +172,7 @@ void main() {
             near = SpreadDepth(slant ? CloudAbove(near, filled[k], lost) : near, dense[k] * 2.0 * unit);
             middle = SpreadDepth(slant ? CloudAbove(middle, filled[k], lost) : middle, dense[k] * 4.0 * unit);
             far = SpreadDepth(far, dense[k] * 8.0 * unit);
-            open[i] = 1.0 / (0.5 + Diffusion * (within + near + middle + far));
+            open[i] = 1.0 / (0.5 + Diffusion * SettledDepth(within + near + middle + far));
 
             // A side turned to the sun is lit only as far as nothing stands in the way of where the cloud ends.
             if (facing > 0.0) {

@@ -25,6 +25,13 @@ layout(set = 0, binding = 37) uniform sampler3D cloudLight;
 // Which way the light of the sun or moon flows on through the cloud, in render-local axes, over how much there is: PackFlow.
 layout(set = 0, binding = 38) uniform sampler3D cloudFlow;
 
+// The even depth of cloud that light would spread through as well as it does through real cloud this deep. No cloud is even: light finds its way through the thin parts, and the taller one grows the more dry air it has taken in and the larger its drops are, so great heaps let through far more than their depth would have it. Cahalan et al. (1994) found stratocumulus to act as if 0.7 times as deep; here thin cloud keeps nearly all of its depth, and that share is left at a depth of 85.
+float SettledDepth(float depth) {
+
+    return depth / (1.0 + depth / 200.0);
+
+}
+
 struct Glow {
 
     float sun;
@@ -82,8 +89,10 @@ vec3 LightUvw(vec2 place, float height, int box) {
 // How a level cloud with no sides is lit: optical depths above and below a point, straight up, and the sine of the sun's height.
 Glow LevelGlow(float above, float below, vec3 up, float sunUp) {
 
-    float through = 1.0 / (1.0 + Diffusion * (above + below));
-    float sky = (0.5 + Diffusion * below) * through;
+    float over = Diffusion * SettledDepth(above);
+    float under = Diffusion * SettledDepth(below);
+    float through = 1.0 / (1.0 + over + under);
+    float sky = (0.5 + under) * through;
 
     return Glow(max(sunUp, 0.0) * sky, up * (-0.5 * through / sky), sky, 0.5 * through, above / max(sunUp, 0.05), LightSpacing);
 

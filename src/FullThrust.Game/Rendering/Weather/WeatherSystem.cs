@@ -29,7 +29,10 @@ public sealed class WeatherSystem {
     // Seconds in which the bands of a hurricane go round it once, as in Shaders/weather_storms.comp.
     private const double BandTurn = 11 * 3600;
 
+    // Metres the noise of the clouds slides up and down, and how many a second that of single clouds and of their billows does.
     private const double Evolution = 60000;
+    private const double CloudSlide = 1.0;
+    private const double BillowSlide = 1.5;
 
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
@@ -122,6 +125,9 @@ public sealed class WeatherSystem {
     public doubleQuat CloudDrift { get; private set; } = doubleQuat.Identity;
     public float3 CloudMotion { get; private set; }
 
+    // How many metres higher the shapes of clouds stood last frame, between single clouds and the billows on them.
+    public float CloudSinking { get; private set; }
+
     public IReadOnlyList<LightningFlash> Flashes => _flashes;
 
     // 0 beneath the storms, 1 high above them.
@@ -213,15 +219,15 @@ public sealed class WeatherSystem {
     // Metres each use of the noise has slid along the vertical, back and forth over a bounded stretch, so that clouds grow and die where they float.
     public float4 CloudEvolution() {
 
-        return new float4(Slide(1.0), Slide(1.5), Slide(1.0), Slide(3.6));
+        return new float4((float)Slide(_evolved, CloudSlide), (float)Slide(_evolved, BillowSlide), (float)Slide(_evolved, 1.0), (float)Slide(_evolved, 3.6));
 
-        float Slide(double speed) {
+    }
 
-            var x = _evolved * speed / Evolution % 2;
+    private static double Slide(double seconds, double speed) {
 
-            return (float)(Evolution * (x < 1 ? x : 2 - x));
+        var x = seconds * speed / Evolution % 2;
 
-        }
+        return Evolution * (x < 1 ? x : 2 - x);
 
     }
 
@@ -325,8 +331,12 @@ public sealed class WeatherSystem {
 
         var target = Vector(Probe.LowWind) * 0.75 + Vector(Probe.HighWind) * 0.25;
 
+        var before = _evolved;
+
         _steering += (target - _steering) * (1 - Math.Exp(-seconds / 120));
         _evolved += seconds;
+
+        CloudSinking = (float)(0.5 * (Slide(_evolved, CloudSlide) - Slide(before, CloudSlide) + Slide(_evolved, BillowSlide) - Slide(before, BillowSlide)));
 
         var spin = double3.Cross(_up, _steering) / body.Radius;
         var angle = spin.Length() * seconds;

@@ -20,6 +20,13 @@ void main() {
     vec2 centre = floor(position - 0.5) + 0.5;
     vec2 f = position - centre;
 
+    // Clear sky takes nothing from the scene and adds nothing to it.
+    if (all(greaterThan(textureGather(clouds, (centre + 0.5) / vec2(size), 3), vec4(0.9999)))) {
+
+        discard;
+
+    }
+
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));

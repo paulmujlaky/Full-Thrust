@@ -6,27 +6,29 @@ using FullThrust.Game.Rendering.Weather;
 
 namespace FullThrust.Game.Rendering.Clouds;
 
-// Sunlight left below the clouds, on a fine and a wide map across the sunlight that stand still on the turning ground.
+// Sunlight left below the clouds, on maps across the sunlight from fine to wide that stand still on the turning ground.
 public sealed class CloudShadows : IRenderPass, IFrameUniformsWriter {
 
-    private const int Layers = 2;
+    // Mirrors CloudShadowMaps in Shaders/common.glsl.
+    private const int Layers = 3;
     private const int GroupSize = 8;
 
-    // Frames a refresh is spread over: in so few the clouds drift a hundredth of a texel.
+    // Frames a refresh of the finest map is spread over, and half those of the others, which take turns: in so few the clouds drift a hundredth of a texel.
     private const int Strips = 8;
 
-    private const double NearExtent = 56_000;
-    private const double WideOverNear = 8;
+    private const double NearExtent = 36_000;
+    private const double MiddleOverNear = 3.5;
+    private const double WideOverNear = 12.25;
 
     // The maps double in width each time the eye climbs this much, twice as high again each time, up to where the wide one spans the planet.
-    private const double FirstClimb = 25_000;
+    private const double FirstClimb = 16_000;
     private const int MostDoublings = 5;
 
     // Weather seconds in a frame past which the sun and the clouds move on too far between strips.
     private const double Hurry = 0.25;
 
-    // Share of the fine map the eye may cross in a frame before its strips fall behind, and widths of the wide one before its anchor is too far off.
-    private const double Leap = 0.05;
+    // Share of the fine map the eye may cross in a frame before its strips fall behind what Shaders/common.glsl leaves at its rim, and widths of the wide one before its anchor is too far off.
+    private const double Leap = 0.025 / Strips;
     private const double Tether = 2;
 
     private readonly DeviceEx _device;
@@ -41,7 +43,7 @@ public sealed class CloudShadows : IRenderPass, IFrameUniformsWriter {
     private readonly ComputeKernel _kernel;
 
     private bool _filled;
-    private int _strip;
+    private int _turn;
     private int _doublings;
 
     // On the turning body: the point the maps are counted from, and the one under the eye last frame.
@@ -54,8 +56,7 @@ public sealed class CloudShadows : IRenderPass, IFrameUniformsWriter {
         _weather = weather;
         _size = quality.ShadowSize;
 
-        // Full floats: the maps hold distances along the sunlight, which from orbit run to thousands of kilometres.
-        _texture = new RenderTexture(device, "CloudShadows", VkFormat.R32G32B32A32SFloat, _size, _size, layers: Layers);
+        _texture = new RenderTexture(device, "CloudShadows", VkFormat.R16G16B16A16SFloat, _size, _size, layers: Layers);
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -102,7 +103,7 @@ public sealed class CloudShadows : IRenderPass, IFrameUniformsWriter {
 
         var near = NearExtent * (1 << _doublings);
 
-        uniforms.CloudShadow = new float4((float)near, (float)(near * WideOverNear), 0, 0);
+        uniforms.CloudShadow = new float4((float)near, (float)(near * MiddleOverNear), (float)(near * WideOverNear), 0);
 
         PlaceAnchor(near);
 
@@ -150,14 +151,25 @@ public sealed class CloudShadows : IRenderPass, IFrameUniformsWriter {
 
         for (var layer = 0; layer < Layers; layer++) {
 
-            _kernel.Dispatch(cmd, frame.FrameSet, _set, new int4(layer, whole ? 0 : _strip * rows * GroupSize, 0, 0), groups, rows, 1);
+            // The finest map each time, and one of the others.
+            var others = Layers - 1;
+
+            if (!whole && layer > 0 && _turn % others != layer - 1) {
+
+                continue;
+
+            }
+
+            var strip = whole ? 0 : (layer > 0 ? _turn / others : _turn) % Strips;
+
+            _kernel.Dispatch(cmd, frame.FrameSet, _set, new int4(layer, strip * rows * GroupSize, 0, 0), groups, rows, 1);
 
         }
 
         Barriers.ComputeToShaders(cmd);
 
         _filled = true;
-        _strip = (_strip + 1) % Strips;
+        _turn = (_turn + 1) % (Strips * (Layers - 1));
 
     }
 

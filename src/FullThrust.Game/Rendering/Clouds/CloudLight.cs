@@ -50,7 +50,8 @@ public sealed class CloudLight : IRenderPass {
     private readonly ComputeKernel _extinctionKernel;
     private readonly ComputeKernel _lightKernel;
 
-    private readonly StripTurns _turns = new([.. Enumerable.Repeat(Strips, Boxes)]);
+    // Both boxes go round in a couple of seconds, in which light within clouds changes by far less than shows.
+    private readonly StripTurns _turns = new(1.0 / 3, [.. Enumerable.Repeat(Strips, Boxes)]);
 
     private CelestialBody? _body;
     private int _moves;

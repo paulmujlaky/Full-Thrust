@@ -6,7 +6,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 1, binding = 0, rgba32f) uniform writeonly image2DArray target;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2DArray target;
 
 layout(push_constant) uniform Push {
 
@@ -15,9 +15,10 @@ layout(push_constant) uniform Push {
 
 } pc;
 
-const int Steps = 26;
+// Steps down each line. They stay on the same rungs wherever clouds lie, so nothing shows where the search leaps ahead.
+const int Steps[CloudShadowMaps] = int[](36, 30, 24);
 
-// Each texel follows its line of sunlight down through the clouds, and keeps the light left, the stretch of the line that holds cloud, as metres towards the sun from the ground's anchor, and how deep that cloud is.
+// Each texel follows its line of sunlight down through the clouds, and keeps the share of the light they take and, times that, the stretch of the line that holds cloud, as kilometres towards the sun from where it leaves the lowest air, and how deep that cloud is.
 void main() {
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, pc.strip.y);
@@ -42,7 +43,7 @@ void main() {
 
     vec3 sun = frame.sunDirection.xyz;
     vec3 line = frame.cloudAnchor.xyz + u * plane.x + v * plane.y - frame.cloudShell.xyz;
-    vec4 clear = vec4(1.0, 0.0, 0.0, 0.0);
+    vec4 clear = vec4(0.0);
 
     float near;
     float far;
@@ -69,11 +70,17 @@ void main() {
     float bottom = 0.0;
     bool found = false;
 
-    // From the sun's side down. Steps crowd towards the ground, where most cloud lies.
-    for (int i = Steps - 1; i >= 0; i--) {
+    // Fine shapes only where texels are small enough to hold their shade.
+    bool billows = layer == 0;
+    float steps = float(Steps[layer]);
+    int next = Steps[layer] - 1;
 
-        float a = float(i) / float(Steps);
-        float b = float(i + 1) / float(Steps);
+    // From the sun's side down. Steps crowd towards the ground, where most cloud lies.
+    while (next >= 0) {
+
+        int i = next--;
+        float a = float(i) / steps;
+        float b = float(i + 1) / steps;
         float low = mix(start, end, a * a);
         float high = mix(start, end, b * b);
         float t = 0.5 * (low + high);
@@ -82,15 +89,29 @@ void main() {
         ColumnSpot spot = SpotAt(p, footprint);
         CloudBounds bounds = BoundsAt(spot);
 
-        if (height > bounds.top || height < bounds.bottom) {
+        if (height > bounds.top) {
+
+            // On down to where there may be some, no further than that is known.
+            float climb = dot(p, sun) / length(p);
+            float leap = min(FallTo(height - bounds.top, -climb), bounds.reach / max(sqrt(max(1.0 - climb * climb, 0.0)), 0.02));
+
+            next = min(next, int(steps * sqrt(max(t - leap - start, 0.0) / (end - start))));
+
+            continue;
+
+        }
+
+        if (height < bounds.bottom) {
 
             continue;
 
         }
 
         CloudColumn c = ReadColumn(spot, bounds.stormy);
-        float blur = max(1.5 * footprint, 0.3 * (high - low));
-        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, 0.5 * blur, 0.0, blur, false);
+
+        // Reading the map smooths it by a texel or so again.
+        float blur = max(1.1 * footprint, 0.3 * (high - low));
+        CloudSample s = CloudAt(c, noiseLine + noiseSun * t, height, 0.5 * blur, 0.0, blur, billows);
         float step = s.extinction * (high - low);
 
         if (step > 0.002) {
@@ -123,6 +144,6 @@ void main() {
     float opacity = 1.0 - left;
 
     // Weighted by opacity, so filtering between a cloud's texels and clear ones keeps the cloud's own heights.
-    imageStore(target, ivec3(texel, layer), vec4(left, opacity * vec3(top, bottom, depth)));
+    imageStore(target, ivec3(texel, layer), opacity * vec4(1.0, (top - start) * 1e-3, (bottom - start) * 1e-3, depth));
 
 }

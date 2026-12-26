@@ -207,7 +207,7 @@ public sealed class WeatherRenderer : IRenderPass, IFrameUploader, IFrameUniform
         uniforms.CloudRotation = Quaternion(toBody);
         uniforms.CloudDomain = Quaternion(_weather.CloudDrift * toBody);
         uniforms.CloudDrift = _weather.CloudEvolution();
-        uniforms.CloudMotion = new float4(_weather.CloudMotion, 0);
+        uniforms.CloudMotion = new float4(_weather.CloudMotion, _weather.CloudSinking);
         uniforms.CloudPatterns = planet.Simulation.Patterns(_weather.Time, _steps);
 
         for (var i = 0; i < WeatherSimulation.StormCount; i++) {

@@ -7,7 +7,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 1, binding = 0) uniform sampler2D marched;
 
-// r metres to the middle of what each ray saw, g to its front, b how far the past could be trusted there.
+// r kilometres to the middle of what each ray saw, g to its front, b how far the past could be trusted there.
 layout(set = 1, binding = 1) uniform sampler2D marchedSeen;
 
 // By how much each ray differed from the past, squeezed.
@@ -34,52 +34,83 @@ void main() {
     ivec2 rays = textureSize(marched, 0);
     ivec2 corner = ivec2(floor(vec2(texel - pc.grid.xy) / float(across)));
 
+    vec2 uv = (vec2(texel) + 0.5) * VolumeScale() * frame.viewport.zw;
+    vec3 direction = ViewDirection(uv * 2.0 - 1.0 + frame.jitter.xy);
+
+    // The four rays round this texel, and the one that passed closest.
+    ivec2 taps[4];
+    vec4 colours[4];
+    float thickest = 1.0;
+    float closest = 1e9;
+    int own = 0;
+
+    for (int i = 0; i < 4; i++) {
+
+        taps[i] = clamp(corner + ivec2(i & 1, i >> 1), ivec2(0), rays - 1);
+        colours[i] = texelFetch(marched, taps[i], 0);
+        thickest = min(thickest, colours[i].a);
+
+        vec2 offset = vec2(taps[i] * across + pc.grid.xy - texel);
+        float squared = dot(offset, offset);
+
+        own = squared < closest ? i : own;
+        closest = min(closest, squared);
+
+    }
+
+    vec4 ownSeen = texelFetch(marchedSeen, taps[own], 0) * vec4(1000.0, 1000.0, 1.0, 1.0);
+
+    // Where neither the rays nor the past hold any cloud, there is nothing more to work out.
+    if (pc.grid.w > 0 && thickest > 0.9999) {
+
+        Past clear = PastOf(direction, ownSeen.r);
+
+        if (clear.shown && all(greaterThan(textureGather(pastSeen, clear.uv, 1), vec4(0.9999)))) {
+
+            float gathered = min(textureLod(pastSeen, clear.uv, 0.0).a + exp(-0.7 * closest), 16.0);
+
+            imageStore(resolved, texel, vec4(0.0, 0.0, 0.0, 1.0));
+            imageStore(resolvedSeen, texel, vec4(min(ownSeen.r * 1e-3, 60000.0), 1.0, min(ownSeen.g * 1e-3, 60000.0), gathered));
+
+            return;
+
+        }
+
+    }
+
     vec4 now = vec4(0.0);
     vec4 news = vec4(0.0);
     float total = 0.0;
     float heard = 0.0;
 
-    // The ray that passed closest.
-    float closest = 1e9;
     vec4 ownColour = vec4(0.0);
     vec4 ownNews = vec4(0.0);
-    vec4 ownSeen = vec4(0.0);
 
     float nearDistance = 1e9;
     float farDistance = 0.0;
-    float thickest = 1.0;
 
-    for (int y = 0; y <= 1; y++) {
+    for (int i = 0; i < 4; i++) {
 
-        for (int x = 0; x <= 1; x++) {
+        vec2 offset = vec2(taps[i] * across + pc.grid.xy - texel);
+        vec2 tent = max(1.0 - abs(offset) / float(across), 1e-2);
+        float w = tent.x * tent.y;
 
-            ivec2 tap = clamp(corner + ivec2(x, y), ivec2(0), rays - 1);
-            vec2 offset = vec2(tap * across + pc.grid.xy - texel);
-            vec2 tent = max(1.0 - abs(offset) / float(across), 1e-2);
-            float w = tent.x * tent.y;
+        vec4 colour = Squeeze(colours[i]);
+        vec4 seen = texelFetch(marchedSeen, taps[i], 0) * vec4(1000.0, 1000.0, 1.0, 1.0);
+        vec4 told = texelFetch(marchedNews, taps[i], 0);
 
-            vec4 colour = Squeeze(texelFetch(marched, tap, 0));
-            vec4 seen = texelFetch(marchedSeen, tap, 0);
-            vec4 told = texelFetch(marchedNews, tap, 0);
-            float squared = dot(offset, offset);
+        now += colour * w;
+        total += w;
+        news += told * (w * seen.b);
+        heard += w * seen.b;
 
-            now += colour * w;
-            total += w;
-            news += told * (w * seen.b);
-            heard += w * seen.b;
+        nearDistance = colour.a < 0.97 ? min(nearDistance, seen.r) : nearDistance;
+        farDistance = max(farDistance, seen.r);
 
-            nearDistance = colour.a < 0.97 ? min(nearDistance, seen.r) : nearDistance;
-            farDistance = max(farDistance, seen.r);
-            thickest = min(thickest, colour.a);
+        if (i == own) {
 
-            if (squared < closest) {
-
-                closest = squared;
-                ownColour = colour;
-                ownNews = told;
-                ownSeen = seen;
-
-            }
+            ownColour = colour;
+            ownNews = told;
 
         }
 
@@ -92,16 +123,7 @@ void main() {
     vec2 seen = ownSeen.rg;
     float gathered = 0.0;
 
-    vec2 uv = (vec2(texel) + 0.5) * VolumeScale() * frame.viewport.zw;
-    vec3 direction = ViewDirection(uv * 2.0 - 1.0 + frame.jitter.xy);
-    Past clear = PastOf(direction, ownSeen.r);
-
-    // Where neither the rays nor the past hold any cloud, there is nothing more to work out.
-    if (pc.grid.w > 0 && now.a > 0.9999 && clear.shown && all(greaterThan(textureGather(pastSeen, clear.uv, 1), vec4(0.9999)))) {
-
-        gathered = textureLod(pastSeen, clear.uv, 0.0).a;
-
-    } else if (pc.grid.w > 0) {
+    if (pc.grid.w > 0) {
 
         // This texel may show the nearest cloud the rays round it saw, something between them that only the past knows of, or the furthest; whichever stood where it would have.
         float distance = closest < 0.5 ? ownSeen.r : nearDistance;
@@ -153,7 +175,8 @@ void main() {
             // On the move, cloud that none of the rays round here meets was dragged along from where it stood: the edge of a craft's trail peeled off with the sky behind it.
             float swept = max(speed, length(first.uv * vec2(size) - vec2(texel) - 0.5));
 
-            kin *= 1.0 - smoothstep(0.02, 0.08, thickest - held.a) * smoothstep(0.3, 1.0, swept);
+            // Not while it only drifts, for wisps finer than the rays lie apart are all met in turn, and would be lost to a blur in between.
+            kin *= 1.0 - smoothstep(0.02, 0.08, thickest - held.a) * smoothstep(0.8, 2.5, swept);
             gathered = before.a * kin;
 
             float moving = smoothstep(0.3, 3.0, speed);
@@ -164,12 +187,12 @@ void main() {
 
             // What the rays about agree has changed has changed here too, more so while little is known. On the move a texel does not take its own ray outright, or it would stand out as a dot.
             float spread = mix(mix(0.12, 0.25, moving), 0.5, max(young, hurry));
-            float own = exp(-closest * mix(2.0, 0.7, young)) * mix(1.0, 0.5, moving * (1.0 - young));
+            float share = exp(-closest * mix(2.0, 0.7, young)) * mix(1.0, 0.5, moving * (1.0 - young));
 
             vec4 told = heard > 0.0 ? news / heard * smoothstep(0.0, 0.5, heard / total) : vec4(0.0);
             vec4 right = closest < 0.5 || ownSeen.b < 0.5 ? ownColour : held + ownNews;
 
-            held = mix(held + told * spread, right, own);
+            held = mix(held + told * spread, right, share);
 
             float trusted = kin * smoothstep(0.0, 0.3, gathered) * (1.0 - 0.5 * hurry);
 

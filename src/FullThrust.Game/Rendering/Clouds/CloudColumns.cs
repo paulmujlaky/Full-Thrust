@@ -59,7 +59,7 @@ public sealed class CloudColumns : IRenderPass, IFrameUniformsWriter {
     private readonly ComputeKernel _globe;
 
     // The globe takes its turn after the maps.
-    private readonly StripTurns _turns = new([.. Enumerable.Repeat(Strips, Maps), GlobeStrips]);
+    private readonly StripTurns _turns = new(1, [.. Enumerable.Repeat(Strips, Maps), GlobeStrips]);
 
     private CelestialBody? _body;
     private bool _stormsWritten;

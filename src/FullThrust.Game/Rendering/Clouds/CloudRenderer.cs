@@ -143,7 +143,7 @@ public sealed class CloudRenderer : IRenderPass, IResizeListener, IFrameUniforms
         }
 
         _marched = new RenderTexture(device, "CloudRays", VkFormat.R16G16B16A16SFloat, rays.X, rays.Y);
-        _marchedSeen = new RenderTexture(device, "CloudRaysSeen", VkFormat.R32G32B32A32SFloat, rays.X, rays.Y);
+        _marchedSeen = new RenderTexture(device, "CloudRaysSeen", VkFormat.R16G16B16A16SFloat, rays.X, rays.Y);
         _marchedNews = new RenderTexture(device, "CloudRaysNews", VkFormat.R16G16B16A16SFloat, rays.X, rays.Y);
         _history[0] = new RenderTexture(device, "Clouds0", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);
         _history[1] = new RenderTexture(device, "Clouds1", VkFormat.R16G16B16A16SFloat, texels.X, texels.Y);

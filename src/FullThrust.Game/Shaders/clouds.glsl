@@ -204,7 +204,10 @@ vec3 ShapesOf(vec3 p, float lod) {
 // Standard deviations of that noise a footprint averages away, which still fill their share of the air.
 float LostAt(float footprint) {
 
-    return 1.55 * sqrt(1.0 - SpreadKept(ShapesLod(footprint), 9.0));
+    // Measured against the finest mip, which up close loses nothing. What a footprint spans by itself still counts, as far as that mip's own texels would.
+    float averaged = 1.55 * sqrt(max(1.0 - SpreadKept(ShapesLod(footprint), 9.0) / SpreadKept(0.0, 9.0), 0.0));
+
+    return max(averaged, min(footprint / 350.0, 0.17));
 
 }
 
@@ -537,7 +540,7 @@ Filling FillingOf(CloudColumn c, CloudShape s, float grown, float height) {
 
     }
 
-    filling.share = max(share.x, max(share.y, share.z)) * smoothstep(-25.0, 60.0, height + s.blur - s.bed);
+    filling.share = max(share.x, max(share.y, share.z)) * smoothstep(-20.0, 35.0, height + s.blur - s.bed);
 
     return filling;
 
@@ -635,6 +638,7 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
                 vec3 grains = ShapesOf(finer / GrainTile + 0.43, grainLod);
 
                 s.relief += grain * near * mix(0.07 * grains.r, 0.03 * grains.g + 0.05 * grains.b, puffed);
+                s.shape.width *= mix(1.0, 0.75, grain * (1.0 - ice));
 
             }
 
@@ -644,7 +648,7 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
 
     vec3 within = min(s.shape.potential + s.shape.smear, s.shape.crest) + s.relief + s.shape.width;
 
-    s.inside = min(max(within.x, max(within.y, within.z)), (height - s.shape.bed + 25.0 + s.shape.blur) / 60.0);
+    s.inside = min(max(within.x, max(within.y, within.z)), (height - s.shape.bed + 20.0 + s.shape.blur) / 40.0);
 
     s.room = max(room, RoomBelow(c, height + s.shape.blur, climb));
     s.extinction = 0.0;
