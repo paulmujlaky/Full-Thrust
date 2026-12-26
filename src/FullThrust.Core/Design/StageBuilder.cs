@@ -449,6 +449,15 @@ public sealed class StageBuilder {
 
         }
 
+        if (part.Parachute is { } parachute) {
+
+            parachute.Area *= size * size;
+            parachute.Lines *= size;
+            parachute.RiserLength *= size;
+            parachute.Anchor = Times(parachute.Anchor, size);
+
+        }
+
         if (part.Foot is { } foot) {
 
             foot.Point = Times(foot.Point, size);

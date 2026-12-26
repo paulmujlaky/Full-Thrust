@@ -1,0 +1,56 @@
+{
+  // New Shepard's crew capsule. PUB: Blue Origin figures. REP: press and Wikipedia. EST: derived here.
+  "id": "new-shepard-capsule", "name": "New Shepard capsule", "role": "upper", "capped": true,
+  "endings": [ "parachute" ],
+  // Metres over the ground at which its parachutes come out; EST.
+  "flight": {
+    "drogues": { "height": 2300 },
+    "mains": { "height": 1300 }
+  },
+  "stage": {
+    // 15 m3 of cabin for six (PUB); mass EST from the 35 t of the whole. The height is the model's.
+    "id": "capsule", "name": "Crew capsule", "length": 3.132, "diameter": 3.8, "dryMass": 3600, "dryCenter": 1.0, "noseLength": 2.2, "noseFineness": 0.35,
+    "separationSpeed": 1.2,
+    "hull": [ { "model": "kits/new-shepard/capsule.glb", "y": 0 } ],
+    "tanks": [ { "propellant": "N2", "mass": 120, "bottom": 0.2, "top": 0.7, "diameter": 1.1, "bottle": true } ],
+    // Small thrusters hold it upright, and a ring of nitrogen jets under it takes the last of the fall just over the ground (REP); sizes EST.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 5,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.02, "position": [1.55, 1.9, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.02, "position": [1.55, 1.9, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.02, "position": [1.55, 1.9, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.02, "position": [-1.55, 1.9, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.02, "position": [-1.55, 1.9, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.02, "position": [-1.55, 1.9, 0], "direction": [0, 0, -1], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [1.300, 0.05, 0.000], "direction": [0.200, -0.98, 0.000], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [0.919, 0.05, 0.919], "direction": [0.141, -0.98, 0.141], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [0.000, 0.05, 1.300], "direction": [0.000, -0.98, 0.200], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [-0.919, 0.05, 0.919], "direction": [-0.141, -0.98, 0.141], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [-1.300, 0.05, 0.000], "direction": [-0.200, -0.98, 0.000], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [-0.919, 0.05, -0.919], "direction": [-0.141, -0.98, -0.141], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [-0.000, 0.05, -1.300], "direction": [-0.000, -0.98, -0.200], "mirror": false },
+          { "kind": "brake", "propellant": "N2", "reserve": true, "diameter": 0.085, "position": [0.919, 0.05, -0.919], "direction": [0.141, -0.98, -0.141], "mirror": false }
+      ]
+    },
+    "camera": { "position": [2.3, 2.9, -0.9], "target": [0.6, -6, -0.6], "up": [0.94, 0, -0.34], "fovDeg": 85 },
+    // Sprung to come down on its own base, and safe there at the speed its parachutes alone leave it with, or on two of the three (REP).
+    "limits": { "sideLoad": 60000, "stackSideLoad": 14000, "touchdown": 10, "slide": 12, "stands": true },
+    "thermal": {
+      "skin": { "radius": 1.9, "capacity": 9000, "emissivity": 0.85, "limit": 700 },
+      "nose": { "radius": 1.9, "capacity": 9000, "emissivity": 0.85, "limit": 700 },
+      "engines": { "radius": 1.9, "capacity": 20000, "emissivity": 0.85, "limit": 1200 }
+    },
+    "parts": [
+      // Three drogues steady it, then three mains lower it at about 7 m/s (REP); the cloth's sizes EST from that speed, reefing and lines EST.
+      {
+        "id": "drogue", "name": "Drogue parachute", "count": 3, "ringRadius": 0.3, "phaseDeg": 30, "y": 2.95,
+        "parachute": { "group": "drogues", "area": 20, "drag": 0.55, "fill": 6, "mostPressure": 12000, "lines": 17, "riserLength": 6, "mass": 8, "canopy": "kits/parachutes/drogue-canopy.glb", "riser": "kits/parachutes/drogue-riser.glb" }
+      },
+      {
+        "id": "main", "name": "Main parachute", "count": 3, "ringRadius": 0.4, "phaseDeg": 90, "y": 2.85,
+        "parachute": { "group": "mains", "area": 525, "drag": 0.8, "reefed": 0.09, "reefSeconds": 5, "fill": 5, "mostPressure": 3000, "lines": 38, "riserLength": 5, "mass": 60, "canopy": "kits/parachutes/main-canopy.glb", "riser": "kits/parachutes/main-riser.glb" }
+      }
+    ]
+  }
+}

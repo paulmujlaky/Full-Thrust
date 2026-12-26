@@ -38,7 +38,7 @@ public sealed partial class PuffSystem {
 
                 for (var n = Births(SpurtRate * thickness * (port.Kind == PortKind.Bleed ? 0.4 * valve.Level : 1) * deltaTime); n > 0 && _spurtCount < MostSpurts; n--) {
 
-                    Add(FromPort(vessel, port, port.Kind == PortKind.Steer ? 58 : 24, 0.16) with {
+                    Add(FromPort(vessel, port, port.Kind is PortKind.Steer or PortKind.Brake ? 58 : 24, 0.16) with {
 
                         Radius = (float)(port.Radius * 2.5),
                         Growth = (float)Range(3, 5),

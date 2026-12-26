@@ -46,6 +46,94 @@ public sealed class MuScene {
 
     public Matrix4x4 World(MuObject node) => _world[node];
 
+    // Puts everything a clip moves where it is at a share of its length; `carrier` is the object the clip is on.
+    public void Pose(MuObject carrier, string clip, float share) {
+
+        var curves = Clip(carrier, clip).Curves;
+        var time = curves.Max(c => c.Keys[^1].X) * share;
+
+        foreach (var curve in curves) {
+
+            if (Along(carrier, curve.Path) is not { } node) {
+
+                continue;
+
+            }
+
+            var value = At(curve, time);
+
+            switch (curve.Property) {
+
+                case "m_LocalPosition.x": node.Position.X = value; break;
+                case "m_LocalPosition.y": node.Position.Y = value; break;
+                case "m_LocalPosition.z": node.Position.Z = value; break;
+                case "m_LocalRotation.x": node.Rotation.X = value; break;
+                case "m_LocalRotation.y": node.Rotation.Y = value; break;
+                case "m_LocalRotation.z": node.Rotation.Z = value; break;
+                case "m_LocalRotation.w": node.Rotation.W = value; break;
+
+            }
+
+        }
+
+        Place(File.Root, Matrix4x4.Identity, true);
+
+    }
+
+    // The shares of a clip between which an object is under way, leaving out the first and last `still` of its travel.
+    public (float From, float Until) Span(MuObject carrier, string clip, MuObject node, float still) {
+
+        var curves = Clip(carrier, clip).Curves;
+        var length = curves.Max(c => c.Keys[^1].X);
+        var (from, until) = (1f, 0f);
+
+        foreach (var curve in curves.Where(c => !c.Property.Contains("Scale", StringComparison.Ordinal) && Along(carrier, c.Path) == node)) {
+
+            var travel = curve.Keys[^1].Y - curve.Keys[0].Y;
+
+            if (MathF.Abs(travel) < 0.005f) {
+
+                continue;
+
+            }
+
+            const int Looks = 200;
+
+            for (var i = 0; i <= Looks; i++) {
+
+                var share = (At(curve, length * i / Looks) - curve.Keys[0].Y) / travel;
+
+                from = share > still ? MathF.Min(from, (float)i / Looks) : from;
+                until = share < 1 - still ? MathF.Max(until, (float)i / Looks) : until;
+
+            }
+
+        }
+
+        return (from, until);
+
+    }
+
+    private static MuClip Clip(MuObject carrier, string name) => carrier.Clips.Find(c => c.Name == name) ?? throw new InvalidDataException($"'{carrier.Name}' has no clip '{name}'.");
+
+    private static MuObject? Along(MuObject carrier, string path) => path.Split('/').Aggregate((MuObject?)carrier, (at, name) => at?.Children.Find(c => c.Name == name));
+
+    private static float At(MuCurve curve, float time) {
+
+        var next = Array.FindIndex(curve.Keys, k => k.X >= time);
+
+        if (next <= 0) {
+
+            return next < 0 ? curve.Keys[^1].Y : curve.Keys[0].Y;
+
+        }
+
+        var (a, b) = (curve.Keys[next - 1], curve.Keys[next]);
+
+        return a.Y + (b.Y - a.Y) * (time - a.X) / (b.X - a.X);
+
+    }
+
     public MuObject Find(string name) => File.Root.Descendants().FirstOrDefault(n => n.Name == name)
         ?? throw new InvalidDataException($"'{File.Name}' has no object '{name}'.");
 
@@ -112,6 +200,9 @@ public sealed class MuModelBuilder {
         }
 
     }
+
+    // One object's own mesh, wherever its part has put it.
+    public void AddRaw(MuScene scene, MuObject node, Matrix4x4 placement) => AddMesh(scene, node, node.Mesh!, placement);
 
     private void AddMesh(MuScene scene, MuObject node, MuMesh mesh, Matrix4x4 world) {
 
@@ -213,7 +304,7 @@ public sealed class MuModelBuilder {
 
                 var path = Path.Combine(scene.Folder, scene.File.Textures[slot.Texture]);
 
-                return System.IO.File.Exists(path + ".dds") ? path + ".dds" : path + ".png";
+                return System.IO.File.Exists(path + ".dds") ? path + ".dds" : System.IO.File.Exists(path + ".mbm") ? path + ".mbm" : path + ".png";
 
             }
 
@@ -287,7 +378,7 @@ public sealed class MuModelBuilder {
 
     }
 
-    private DdsImage Load(string path) => path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? DdsImage.LoadPng(path, _maxTexture) : DdsImage.Load(path, _maxTexture);
+    private DdsImage Load(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".png" => DdsImage.LoadPng(path, _maxTexture), ".mbm" => DdsImage.LoadMbm(path, _maxTexture), _ => DdsImage.Load(path, _maxTexture) };
 
     private TextureData BaseColor(string path, bool keepAlpha) {
 

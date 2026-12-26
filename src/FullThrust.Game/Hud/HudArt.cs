@@ -63,7 +63,7 @@ public sealed class HudArt {
     private readonly ConditionalWeakTable<VehicleDefinition, StageArt[]> _vehicles = [];
     private readonly Dictionary<string, StageFile?> _stages = [];
     private readonly Dictionary<string, PadArt?> _pads = [];
-    private readonly Dictionary<(double Length, double Diameter), StageArt?> _fairings = [];
+    private readonly Dictionary<(string Name, double Length, double Diameter), StageArt?> _fairings = [];
 
     public HudArt(string directory) {
 
@@ -74,11 +74,17 @@ public sealed class HudArt {
     public StageArt[] For(VehicleDefinition vehicle) => _vehicles.GetValue(vehicle, v => [.. v.Stages.Select(Draw)]);
 
     // A closed fairing of any size, or null where there is no drawing of one.
-    public StageArt? Fairing(double length, double diameter) {
+    public StageArt? Fairing(string? name, double length, double diameter) {
 
-        if (!_fairings.TryGetValue((length, diameter), out var art)) {
+        if (name is null) {
 
-            _fairings[(length, diameter)] = art = Read("fairing.json") is { } file ? Shape(file, length, diameter, [], []) : null;
+            return null;
+
+        }
+
+        if (!_fairings.TryGetValue((name, length, diameter), out var art)) {
+
+            _fairings[(name, length, diameter)] = art = Read(name) is { } file ? Shape(file, length, diameter, [], []) : null;
 
         }
 

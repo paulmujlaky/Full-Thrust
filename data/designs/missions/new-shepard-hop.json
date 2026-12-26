@@ -1,0 +1,9 @@
+{
+  "id": "new-shepard-hop",
+  "name": "Crew flight past 100 km",
+  "description": "The booster lands on its pad and the capsule under parachutes.",
+  "site": "launch-site-one",
+  "climb": { "maxLoad": 3.5 },
+  "endings": [ { "stage": "booster", "do": "pad", "decide": "checks" }, { "stage": "capsule", "do": "parachute" } ],
+  "steps": [ { "do": "reach", "perigee": 0, "apogee": 106000 }, { "do": "return" } ]
+}

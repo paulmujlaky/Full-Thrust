@@ -18,6 +18,16 @@
       // The walls' heat drives the pumps, and grows slower than the flow it has to pump. Kerosene does not boil into a gas that could.
       "id": "expander", "name": "Expander", "pressureRise": 2.4, "closed": true, "maxPressure": 6.5e6, "maxThrust": 300000, "mixtures": [ "methalox", "hydrolox" ],
       "start": { "chill": 1.2, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.4, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0.05 }
+    },
+    {
+      // Lets the hydrogen that drove its pumps go instead of burning it, which feeds a bigger chamber than the closed kind can. Limits after the LE-9.
+      "id": "expander-bleed", "name": "Expander bleed", "pressureRise": 1.8, "closed": false, "maxPressure": 1.0e7, "maxThrust": 1500000, "mixtures": [ "hydrolox" ],
+      "start": { "chill": 1.0, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.2, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0.05 }
+    },
+    {
+      // Gas led off the chamber itself turns the pumps. Limits after the J-2S and BE-3.
+      "id": "tap-off", "name": "Combustion tap-off", "pressureRise": 1.4, "closed": false, "maxPressure": 9.0e6,
+      "start": { "chill": 0.5, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.9, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.15, "tailOff": 0.7, "scatter": 0.05 }
     }
   ],
   // PUB: the maker's figures. REP: press and Wikipedia. EST: derived here. Throats are EST from thrust and chamber pressure, expansions from throat and exit.
@@ -69,6 +79,39 @@
         "cycle": { "chill": 0.35, "spin": 0.45, "preburn": 0.35, "preburnLevel": 0.05, "rise": 0.9, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.15, "tailOff": 1.2, "scatter": 0.05 },
         "chamberPressure": 35.0e6, "exhaust": "methalox-vacuum",
         "model": "vehicles/starship-v3/raptor-3-vac.glb"
+      }
+    },
+    {
+      // 640,000 lbf at sea level as uprated for New Glenn PUB, 140 bar, 40% throttle, 5 deg gimbal and 5,400 kg REP; Isp about 340 s REP (vacuum), sea level from the exit. Exit and length are the model's.
+      "mixture": "methalox", "cycle": "staged", "throat": 0.399, "expansion": 20.3,
+      "data": {
+        "id": "be-4", "name": "BE-4", "thrustVacuum": 3105000, "thrustSeaLevel": 2847000, "ispVacuum": 340, "ispSeaLevel": 312,
+        "minThrottle": 0.4, "gimbalDeg": 5, "gimbalRateDeg": 15, "mass": 5400, "exitDiameter": 1.8, "length": 3.286,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.4, "chamberPressure": 1.4e7, "exhaust": "methalox-staged",
+        "cycle": { "chill": 0.4, "spin": 0.5, "preburn": 0.5, "preburnLevel": 0.05, "rise": 1.1, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.2, "tailOff": 1.2, "scatter": 0.05 },
+        "model": "kits/new-glenn/be-4.glb"
+      }
+    },
+    {
+      // 200,000 lbf and 445 s PUB, 75% throttle REP; mixture, chamber pressure, gimbal and mass EST. Exit and length are the model's.
+      "mixture": "hydrolox", "cycle": "expander-bleed", "throat": 0.2895, "expansion": 74,
+      "data": {
+        "id": "be-3u", "name": "BE-3U", "thrustVacuum": 889600, "ispVacuum": 445, "ispSeaLevel": 0,
+        "minThrottle": 0.75, "gimbalDeg": 4, "gimbalRateDeg": 12, "mass": 1000, "exitDiameter": 2.49, "length": 4.269,
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
+        "cycle": { "chill": 1.0, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.2, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0.05 },
+        "model": "kits/new-glenn/be-3u.glb"
+      }
+    },
+    {
+      // 110,000 lbf at sea level and 18% throttle PUB; Isp, chamber pressure, gimbal and mass EST. The exit is the model's.
+      "mixture": "hydrolox", "cycle": "tap-off", "throat": 0.243, "expansion": 9.1,
+      "data": {
+        "id": "be-3pm", "name": "BE-3PM", "thrustVacuum": 532000, "thrustSeaLevel": 490000, "ispVacuum": 360, "ispSeaLevel": 332,
+        "minThrottle": 0.18, "gimbalDeg": 5, "gimbalRateDeg": 20, "mass": 700, "exitDiameter": 0.73, "length": 0.63,
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
+        "cycle": { "chill": 0.5, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.9, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.15, "tailOff": 0.7, "scatter": 0.05 },
+        "model": "kits/new-shepard/be-3pm.glb"
       }
     }
   ]

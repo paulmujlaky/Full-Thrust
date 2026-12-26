@@ -108,10 +108,16 @@ public struct ModelInstance {
     public int? Shroud;
     public double DetailRange;
 
-    // Ice and heat on a stage's skin, packed for the mesh shader; zero for none.
+    // Ice and heat on a stage's skin, or how cloth hangs, packed for the mesh shader; zero for none.
     public int3 Skin;
 
     // Times its own height the model is drawn out by; zero leaves it be.
     public float Stretch;
+
+    // Times its own width it is drawn at; zero leaves it be.
+    public float Width;
+
+    // An axis through its origin, along the world's, that it is squeezed flat along, and the share taken off its thickness.
+    public float4 Squeeze;
 
 }

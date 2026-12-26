@@ -1,0 +1,140 @@
+{
+  // New Glenn's first stage. PUB: Blue Origin figures. REP: press and Wikipedia. EST: derived here.
+  "id": "new-glenn-booster", "name": "New Glenn booster", "role": "booster",
+  "depth": 7, "endings": [ "expend", "sea", "ship" ],
+  // Masses EST: six legs that hold 7 m of hull up, and the fins at the top. The strakes stay on.
+  "options": [ { "id": "legs", "name": "Landing legs", "mass": 9000 }, { "id": "fins", "name": "Fins", "mass": 3000 } ],
+  // How it flies home; the numbers are EST, set by flying them. Three engines slow it for the thick of the air and begin the landing, one ends it (REP).
+  "flight": {
+    "ascent": { "engines": [7], "turnStart": 250, "turnEnd": 70000, "endPitch": 27, "shape": 0.55, "maxG": 4, "windAngle": 3, "windLimit": 3000 },
+    "coast": { "turnRate": 8, "lean": 0, "gain": 0 },
+    "entry": { "engines": [3], "turnRate": 6, "altitude": 60000, "floor": 32000, "until": 1450, "lean": 14 },
+    "descent": { "turnRate": 6, "grip": 1.2, "standoff": 0, "lean": 10, "gain": 14, "quickest": 8, "lightLead": 1.6, "warpMargin": 75, "lightBelow": 6000 },
+    "landing": { "engines": [3, 1], "ahead": 1, "turnRate": 15, "grip": 1.2, "crawl": 1.5, "crawlHeight": 0, "gate": 0, "speeds": [55], "brake": [2.7, 14], "lean": 20, "closeLean": 3, "lineUpAt": 15, "reachAt": 15, "quickest": 5, "propellant": 22000, "reach": 1500 }
+  },
+  // Cut off, pushed apart, and lit once the nozzles are clear (REP).
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 4 },
+    { "do": "ignite", "stage": "upper", "delay": 9 }
+  ],
+  // Kept to fly home, in kilograms; EST, as the flight's rehearsal settles the real ones.
+  "reserve": { "ship": 120000, "sea": 120000, "expend": 6000 },
+  // Landing Platform Vessel 1, 115.9 m long and 45.7 m wide (PUB). The deck between its two houses is the model's, and its height over the water EST.
+  "ship": { "name": "Jacklyn", "model": "site/jacklyn/jacklyn.glb", "freeboard": 4.5, "halfWidth": 21, "halfLength": 19 },
+  "stage": {
+    // 57.5 m tall and 7 m across REP, 58.6 m as modelled. Propellant EST from tanks of about 850 m3 of oxygen and 710 m3 of methane (REP); dry mass EST. The heights are the model's.
+    "id": "new-glenn-booster", "name": "New Glenn booster", "length": 58.597, "diameter": 7, "dryMass": 115000, "dryCenter": 19,
+    "separationSpeed": 1.5, "separationThrottle": 0,
+    "hull": [
+      { "model": "kits/new-glenn/engine-section.glb", "y": 0 },
+      { "model": "kits/new-glenn/tank.glb", "y": 9.844 },
+      { "model": "kits/new-glenn/interstage.glb", "y": 49.844 }
+    ],
+    "tanks": [
+      { "propellant": "CH4", "mass": 288600, "bottom": 8.4, "top": 27.4 },
+      { "propellant": "LOX", "mass": 981400, "bottom": 27.4, "top": 51.2 },
+      { "propellant": "N2", "mass": 2200, "bottom": 51.6, "top": 53, "diameter": 3, "bottle": true }
+    ],
+    // One engine in the middle and six round it (PUB); mount positions from the model.
+    "engines": [
+      { "engine": "be-4", "group": "center", "count": 1, "ringRadius": 0, "y": 3.383 },
+      { "engine": "be-4", "group": "pair", "count": 2, "ringRadius": 2.528, "phaseDeg": 0, "y": 3.383 },
+      { "engine": "be-4", "group": "rest", "count": 2, "ringRadius": 2.528, "phaseDeg": 60, "y": 3.383 },
+      { "engine": "be-4", "group": "rest", "count": 2, "ringRadius": 2.528, "phaseDeg": 120, "y": 3.383 }
+    ],
+    "engineModes": [
+      { "name": "7 engines", "groups": [ "center", "pair", "rest" ] },
+      { "name": "3 engines", "groups": [ "center", "pair" ] },
+      { "name": "1 engine", "groups": [ "center" ] }
+    ],
+    // One failed on a stand in 2023, none in its first flights (REP); odds EST.
+    "trouble": {
+      "center": { "burn": 0.0006, "peak": 80, "spread": 60, "relight": 0.004 },
+      "pair": { "burn": 0.0006, "peak": 80, "spread": 60, "relight": 0.004 },
+      "rest": { "burn": 0.0006, "peak": 80, "spread": 60, "relight": 0.004 }
+    },
+    // Thrusters round the interstage; places after the marks on the model, the rest EST.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 3,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [3.6, 51.8, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [3.6, 51.8, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [3.6, 51.8, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [3.6, 51.8, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [-3.6, 51.8, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [-3.6, 51.8, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [-3.6, 51.8, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [-3.6, 51.8, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    // Looking down the hull between two fins.
+    "camera": { "position": [3.9, 54.5, -1.9], "target": [5.8, 0, -3], "up": [0.9, 0, -0.44], "fovDeg": 80 },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 6, "slide": 2.5, "stands": false },
+    // Aluminium-lithium under cork and paint. Figures EST.
+    "thermal": {
+      "skin": { "radius": 3.5, "capacity": 14000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 3.5, "capacity": 14000, "emissivity": 0.85, "limit": 700 },
+      "engines": { "radius": 1.0, "capacity": 20000, "emissivity": 0.8, "limit": 1200, "burning": 250 },
+      "parts": [
+        { "id": "fin", "edge": { "radius": 0.1, "capacity": 14000, "emissivity": 0.85, "limit": 1300 } },
+        { "id": "strake", "edge": { "radius": 0.15, "capacity": 14000, "emissivity": 0.85, "limit": 1300 } }
+      ]
+    },
+    "parts": [
+      // Two strakes that help it glide, and four fins at the top that steer it (PUB). Places and sizes from the model, travel EST.
+      {
+        "id": "strake", "model": "kits/new-glenn/strake.glb", "count": 2, "ringRadius": 3.5, "y": 14.808,
+        "surface": { "area": 30, "center": [0.9, 0.8, 0], "normal": [0, 0, 1], "tips": [[2.25, -4, 0], [2.25, 5.5, 0]], "slope": 0.9 }
+      },
+      {
+        "id": "fin", "option": "fins", "model": "kits/new-glenn/fin.glb", "count": 4, "ringRadius": 3.5, "y": 53.1,
+        "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 25 } ],
+        "surface": { "area": 7.5, "center": [0.95, -0.2, 0], "normal": [0, 0, 1], "tips": [[2.1, -2.2, 0], [2.1, 1.6, 0]], "slope": 2, "drag": 0.05 }
+      },
+      // Six legs that fold out of the aft section (PUB); how each piece moves is the model's.
+      { "id": "leg-bay", "option": "legs", "model": "kits/new-glenn/leg-bay.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259 },
+      {
+        "id": "leg-door", "option": "legs", "model": "kits/new-glenn/leg-panel.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [ { "group": "legs", "pivot": [-0.147, 2.308, 0], "axis": [0, 0, 1], "angleDeg": 68, "seconds": 5, "from": 0, "until": 0.3 } ]
+      },
+      {
+        "id": "leg", "option": "legs", "model": "kits/new-glenn/leg-leg.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [ { "group": "legs", "pivot": [-0.17, -2.508, 0], "axis": [0, 0, -1], "angleDeg": 126, "seconds": 5, "from": 0.3 } ],
+        "foot": { "point": [-0.19, 1.94, 0], "radius": 0.6, "requires": "legs" }
+      },
+      {
+        "id": "leg-link-1", "option": "legs", "model": "kits/new-glenn/leg-pivot1.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [
+          { "group": "legs", "pivot": [-0.17, -2.508, 0], "axis": [0, 0, -1], "angleDeg": 126, "seconds": 5, "from": 0.3 },
+          { "group": "legs", "pivot": [-0.2, -1.948, 0.364], "axis": [0, 0, 1], "angleDeg": 124, "seconds": 5, "from": 0.3 }
+        ]
+      },
+      {
+        "id": "leg-link-2", "option": "legs", "model": "kits/new-glenn/leg-pivot2.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [
+          { "group": "legs", "pivot": [-0.17, -2.508, 0], "axis": [0, 0, -1], "angleDeg": 126, "seconds": 5, "from": 0.3 },
+          { "group": "legs", "pivot": [-0.2, -1.948, 0.364], "axis": [0, 0, 1], "angleDeg": 124, "seconds": 5, "from": 0.3 },
+          { "group": "legs", "pivot": [-0.192, -2.361, 0.322], "axis": [0, 0, 1], "angleDeg": 27.22, "seconds": 5, "from": 0.3 }
+        ]
+      },
+      {
+        "id": "leg-cover", "option": "legs", "model": "kits/new-glenn/leg-pivot3.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [
+          { "group": "legs", "pivot": [-0.17, -2.508, 0], "axis": [0, 0, -1], "angleDeg": 126, "seconds": 5, "from": 0.3 },
+          { "group": "legs", "pivot": [-0.2, -1.948, 0.364], "axis": [0, 0, 1], "angleDeg": 124, "seconds": 5, "from": 0.3 },
+          { "group": "legs", "pivot": [-0.192, -2.361, 0.322], "axis": [0, 0, 1], "angleDeg": 27.22, "seconds": 5, "from": 0.3 },
+          { "group": "legs", "pivot": [-0.079, -2.571, 0], "axis": [0, 0, -1], "angleDeg": 150, "seconds": 5, "from": 0.3 }
+        ]
+      },
+      {
+        "id": "leg-latch", "option": "legs", "model": "kits/new-glenn/leg-pivot.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [ { "group": "legs", "pivot": [-0.557, -1.811, 0], "axis": [0, 0, -1], "angleDeg": 65.21, "seconds": 5, "from": 0.88 } ]
+      },
+      {
+        "id": "leg-strut", "option": "legs", "model": "kits/new-glenn/leg-strut.glb", "count": 6, "ringRadius": 4.321, "phaseDeg": 30, "y": 3.259,
+        "motions": [ { "group": "legs", "pivot": [-0.45, 0.423, -0.356], "axis": [0, 0, 1], "angleDeg": 43, "seconds": 5, "from": 0.35 } ]
+      }
+    ]
+  }
+}

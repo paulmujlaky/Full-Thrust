@@ -28,8 +28,8 @@ public struct FallShape {
     public double BrakeRate;
     public double BrakeExhaust;
 
-    // A landing burn at the end that brakes this hard, pushing straight back along the fall; 0 leaves it out.
-    public double LandRate;
+    // A landing burn at the end that keeps to this, pushing straight back along the fall; null leaves it out.
+    public LandingProfile? Landing;
 
     // Radians the lift leans from straight up, positive to the right of the path.
     public double Bank;
@@ -124,7 +124,7 @@ public static class FallPredictor {
 
             }
 
-            var step = altitude > ceiling + 20_000 ? 20 : altitude > 100_000 ? 4 : altitude > 60_000 ? 1 : shape.LandRate > 0 && altitude < LandingBelow ? 0.2 : 0.5;
+            var step = altitude > ceiling + 20_000 ? 20 : altitude > 100_000 ? 4 : altitude > 60_000 ? 1 : shape.Landing is not null && altitude < LandingBelow ? 0.2 : 0.5;
             var middle = position + velocity * (step * 0.5);
             var middleRadius = middle.Length();
             var acceleration = middle * (-mu / (middleRadius * middleRadius * middleRadius));
@@ -179,16 +179,18 @@ public static class FallPredictor {
 
             }
 
-            if (shape.LandRate > 0 && altitude < LandingBelow) {
+            if (shape.Landing is { } landing && altitude < LandingBelow) {
 
                 var flow = velocity - double3.Cross(spin, middle);
                 var speed = flow.Length();
 
-                if (speed > Math.Sqrt(2 * shape.LandRate * Math.Max(radius - end, 0) + Touch * Touch)) {
+                var above = Math.Max(radius - end, 0);
+
+                if (speed > Math.Max(landing.Speed(above), Touch)) {
 
                     var weight = middle * (-mu / (middleRadius * middleRadius * middleRadius));
 
-                    acceleration = weight - flow / speed * (shape.LandRate + double3.Dot(weight, flow) / speed);
+                    acceleration = weight - flow / speed * (landing.Brake(above, speed) + double3.Dot(weight, flow) / speed);
 
                 }
 
@@ -229,7 +231,7 @@ public static class FallPredictor {
 
         var radius = vessel.Vehicle.Stages[Math.Max(vessel.LowestStage, 0)].Radius;
 
-        var fins = 0.0;
+        var fins = Parachutes.DragArea(vessel);
 
         for (var p = 0; p < vessel.Parts.Length; p++) {
 

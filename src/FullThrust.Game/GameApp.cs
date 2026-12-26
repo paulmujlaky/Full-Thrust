@@ -1183,6 +1183,12 @@ public sealed class GameApp : IDisposable {
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
         _plasma?.Update(_clock.FrameTime.DeltaTime);
 
+        if (_weather is not null) {
+
+            _flight.Simulation.Wind = new double3(_weather.Wind.X, _weather.Wind.Y, _weather.Wind.Z);
+
+        }
+
         if (_puffs is not null) {
 
             _puffs.Air = _weather?.Column ?? default;

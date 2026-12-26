@@ -8,6 +8,7 @@ public static class StageSkin {
 
     private const double HeightSteps = 32;
     private const double FloorSteps = 2;
+    private const int HeatBits = 16;
 
     // `heat` is the place of the stage's record in HeatSkins.
     public static int3 Pack(Vessel vessel, int stage, int heat) {
@@ -36,7 +37,7 @@ public static class StageSkin {
 
         }
 
-        return new int3(ice.X, ice.Y, heat);
+        return new int3(ice.X, ice.Y, heat | Floor(vessel.FadeOf(stage)) << HeatBits);
 
     }
 

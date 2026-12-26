@@ -65,7 +65,7 @@ public struct EndState {
 
 // Ice on the skin of one tank.
 // A round body on top of a vessel, from its foot up; heights in the vehicle frame.
-public readonly record struct Crown(double Foot, double Length, double Radius, double NoseLength, double NoseFineness) {
+public readonly record struct Crown(double Foot, double Length, double Radius, double NoseLength, double NoseFineness, string? Outline = null) {
 
     public double Top => Foot + Length;
 
@@ -172,6 +172,7 @@ public sealed class Vessel {
         Frost = new FrostState[vehicle.Tanks.Length];
         StageHeat = [.. vehicle.Stages.Select(_ => Heating.Cold)];
         PartHeat = [.. vehicle.Parts.Select(_ => new PartHeat { Edge = Heating.Ambient, Hinge = Heating.Ambient })];
+        Canopies = new CanopyState[vehicle.Parts.Length];
         GroupTarget = new double[vehicle.Groups.Length];
         GroupFraction = new double[vehicle.Groups.Length];
         Steer = new double[vehicle.Parts.Length];
@@ -245,6 +246,9 @@ public sealed class Vessel {
 
     public PartHeat[] PartHeat { get; private set; }
 
+    // By the vehicle's part index; only parts with a parachute have one.
+    public CanopyState[] Canopies { get; private set; }
+
     // Per deploy group: where it is heading and how far it has got, 0 stowed to 1 deployed.
     public double[] GroupTarget { get; private set; }
 
@@ -269,6 +273,9 @@ public sealed class Vessel {
     public double3 Position;
     public doubleQuat Rotation;
     public double3 Velocity;
+
+    // Metres over the body's reference radius that it has been at most.
+    public double Peak;
     public double3 AngularVelocity;
 
     public MassDistribution Mass;
@@ -301,6 +308,9 @@ public sealed class Vessel {
 
     // Seconds left of pushing the propellant to the bottom of its tanks.
     public double Settle;
+
+    // Its braking thrusters are firing, just over the ground.
+    public bool Braking;
 
     public GuideState Guide;
 
@@ -537,6 +547,7 @@ public sealed class Vessel {
         copy.Frost = [.. Frost];
         copy.StageHeat = [.. StageHeat];
         copy.PartHeat = [.. PartHeat];
+        copy.Canopies = [.. Canopies];
         copy.GroupTarget = [.. GroupTarget];
         copy.GroupFraction = [.. GroupFraction];
         copy.Steer = [.. Steer];
@@ -660,7 +671,7 @@ public sealed class Vessel {
 
             } else {
 
-                var fraction = GroupDeployed(Vehicle.GroupIndex(motion.Group));
+                var fraction = Math.Clamp((GroupDeployed(Vehicle.GroupIndex(motion.Group)) - motion.From) / (motion.Until - motion.From), 0, 1);
                 var eased = fraction * fraction * (3 - 2 * fraction);
 
                 angle = eased * motion.AngleDeg * Math.PI / 180;
@@ -785,10 +796,27 @@ public sealed class Vessel {
     // Height in the vehicle frame above which a tank's ice is gone. It sinks down the whole stage, so the upper tank clears first.
     public double FrostEdge(int tank) {
 
+        var (bottom, top) = Iced(Vehicle.Tanks[tank].Stage);
+
+        return bottom + (top + FadeOf(Vehicle.Tanks[tank].Stage) - bottom) * Frost[tank].Amount;
+
+    }
+
+    // Metres over which a stage's ice breaks up below its edge.
+    public double FadeOf(int stage) {
+
+        var (bottom, top) = Iced(stage);
+
+        return Math.Min(FrostFade, (top - bottom) * 0.5);
+
+    }
+
+    private (double Bottom, double Top) Iced(int stage) {
+
         var bottom = double.MaxValue;
         var top = double.MinValue;
 
-        foreach (var t in Vehicle.Stages[Vehicle.Tanks[tank].Stage].Tanks) {
+        foreach (var t in Vehicle.Stages[stage].Tanks) {
 
             if (Vehicle.Tanks[t].Reserve) {
 
@@ -801,7 +829,7 @@ public sealed class Vessel {
 
         }
 
-        return bottom + (top + FrostFade - bottom) * Frost[tank].Amount;
+        return top > bottom ? (bottom, top) : (0, 0);
 
     }
 

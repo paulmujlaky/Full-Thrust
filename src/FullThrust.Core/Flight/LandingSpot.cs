@@ -67,23 +67,21 @@ public enum DeckKind {
 // A flat place to land on legs.
 public sealed class LandingDeck : LandingSpot {
 
-    // Metres from the sea to a barge's deck, and half its width and length (models/site/drone-ship).
-    public const double Freeboard = 4.2;
-    public const double HalfWidth = 25;
-    public const double HalfLength = 45;
-
     // A stage that gives the ship up comes down this far abeam of it.
     private const double Abeam = 400;
 
-    private LandingDeck(string name, int body, double3 center, doubleQuat frame, DeckKind kind, double radius, double3 divert) : base(name, body, center, frame) {
+    private LandingDeck(string name, int body, double3 center, doubleQuat frame, DeckKind kind, double radius, double3 divert, DeckData? ship = null) : base(name, body, center, frame) {
 
         Kind = kind;
         Radius = radius;
         Divert = divert;
+        ShipDeck = ship ?? new DeckData();
 
     }
 
     public DeckKind Kind { get; }
+
+    public DeckData ShipDeck { get; }
 
     // Of a round pad.
     public double Radius { get; }
@@ -91,7 +89,7 @@ public sealed class LandingDeck : LandingSpot {
     // Where someone would stand to watch, or null out on the water.
     public double3? Lookout => Kind switch {
 
-        DeckKind.Ship => new double3(HalfWidth - 2, 3, HalfLength - 5),
+        DeckKind.Ship => new double3(ShipDeck.HalfWidth - 2, 3, ShipDeck.HalfLength - 5),
         DeckKind.Pad => new double3(Radius * 2.2, 2, Radius * 1.6),
         _ => null,
 
@@ -103,7 +101,7 @@ public sealed class LandingDeck : LandingSpot {
 
     public override bool Open => true;
 
-    public override double Reach => Kind == DeckKind.Ship ? HalfWidth - 6 : Kind == DeckKind.Pad ? Radius : double.MaxValue;
+    public override double Reach => Kind == DeckKind.Ship ? ShipDeck.HalfWidth - 6 : Kind == DeckKind.Pad ? Radius : double.MaxValue;
 
     // On the ground of a site.
     public static LandingDeck Pad(CelestialBody body, TerrainSite site, LandingZoneData data) {
@@ -117,10 +115,10 @@ public sealed class LandingDeck : LandingSpot {
     // Afloat.
     public static LandingDeck Ship(CelestialBody body, ShipData data) {
 
-        var center = CelestialSystem.BodyFixedPoint(body, data.LatitudeDeg * Math.PI / 180, data.LongitudeDeg * Math.PI / 180, data.Empty ? 0 : Freeboard);
+        var center = CelestialSystem.BodyFixedPoint(body, data.LatitudeDeg * Math.PI / 180, data.LongitudeDeg * Math.PI / 180, data.Empty ? 0 : data.Deck.Freeboard);
         var frame = GuideMath.Attitude(center, double3.Cross(double3.UnitY, center)) * doubleQuat.CreateFromAxisAngle(double3.UnitY, -data.HeadingDeg * Math.PI / 180);
 
-        return new LandingDeck(data.Name, body.Index, center, doubleQuat.Normalize(frame), data.Empty ? DeckKind.Water : DeckKind.Ship, 0, new double3(data.Empty ? 0 : Abeam, 0, 0));
+        return new LandingDeck(data.Name, body.Index, center, doubleQuat.Normalize(frame), data.Empty ? DeckKind.Water : DeckKind.Ship, 0, new double3(data.Empty ? 0 : Abeam, 0, 0), data.Deck);
 
     }
 
@@ -136,7 +134,7 @@ public sealed class LandingDeck : LandingSpot {
     public override double? SurfaceBelow(double3 local) => Kind switch {
 
         DeckKind.Pad => local.X * local.X + local.Z * local.Z < Radius * Radius ? 0 : null,
-        DeckKind.Ship => Math.Abs(local.X) < HalfWidth && Math.Abs(local.Z) < HalfLength ? 0 : null,
+        DeckKind.Ship => Math.Abs(local.X) < ShipDeck.HalfWidth && Math.Abs(local.Z) < ShipDeck.HalfLength ? 0 : null,
         _ => null,
 
     };

@@ -192,6 +192,7 @@ public enum PortKind {
     Steer,
     Bleed,
     Dump,
+    Brake,
 
 }
 
@@ -265,7 +266,7 @@ public sealed class VehicleDefinition {
     private VehicleDefinition(VehicleData data, StageDefinition[] stages, EngineSlot[] engines, PartSlot[] parts, TankDefinition[] tanks, PortSlot[] ports) {
 
         Crowns = [.. parts.Where(p => p.Data.Body is not null).Select(p => p.Index)];
-        Groups = [.. parts.SelectMany(p => p.Data.Motions.SelectMany(m => new[] { m.Group, m.Requires }).Append(p.Data.Surface?.Requires).Append(p.Data.Foot?.Requires)).Where(g => !string.IsNullOrEmpty(g)).Select(g => g!).Distinct()];
+        Groups = [.. parts.SelectMany(p => p.Data.Motions.SelectMany(m => new[] { m.Group, m.Requires }).Append(p.Data.Surface?.Requires).Append(p.Data.Foot?.Requires).Append(p.Data.Parachute?.Group)).Where(g => !string.IsNullOrEmpty(g)).Select(g => g!).Distinct()];
         Data = data;
         Stages = stages;
         Engines = engines;
@@ -350,7 +351,7 @@ public sealed class VehicleDefinition {
 
             if (there?[p] != false && slot.Stage == stage && slot.Data.Body is { } body && (found is not { } other || body.Diameter / 2 > other.Radius)) {
 
-                found = new Crown(slot.Position.Y, body.Length, body.Diameter / 2, body.NoseLength, body.NoseFineness);
+                found = new Crown(slot.Position.Y, body.Length, body.Diameter / 2, body.NoseLength, body.NoseFineness, body.Outline);
 
             }
 

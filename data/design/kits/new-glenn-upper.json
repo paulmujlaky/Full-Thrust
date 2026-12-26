@@ -1,0 +1,47 @@
+{
+  // New Glenn's second stage. PUB: Blue Origin figures. REP: press and Wikipedia. EST: derived here.
+  "id": "new-glenn-upper", "name": "New Glenn upper stage", "role": "upper",
+  "endings": [ "stay", "expend" ],
+  "flight": {
+    "insertion": { "engines": [2], "turnRate": 2.5, "maxG": 4 },
+    "burn": { "engines": [2], "turnRate": 2.5, "maxG": 4 }
+  },
+  // 7 m across (PUB) and as long as the model with its middle segment in; mass EST.
+  "fairings": [ { "id": "standard", "model": "kits/new-glenn/fairing.glb", "outline": "new-glenn-fairing.json", "diameter": 7, "length": 21.5, "noseShare": 0.42, "mass": 6500 } ],
+  "seat": { "model": "kits/new-glenn/payload-adapter.glb", "diameter": 7, "height": 3.2, "mass": 800 },
+  "stage": {
+    // 23.4 m with its nozzles REP. Propellant EST from a 644 s burn (REP), dry mass EST; tank stations EST from propellant volumes.
+    "id": "upper", "name": "Upper stage", "length": 18.72, "diameter": 7, "dryMass": 22000, "dryCenter": 6,
+    "separationSpeed": 1.0,
+    "hull": [ { "model": "kits/new-glenn/upper-tank.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "LOX", "mass": 190400, "bottom": -0.6, "top": 3.9 },
+      { "propellant": "LH2", "mass": 34600, "bottom": 3.9, "top": 18.4 },
+      { "propellant": "N2", "mass": 600, "bottom": -2.2, "top": -0.9, "diameter": 1.6, "bottle": true }
+    ],
+    // Both nozzles hang down into the interstage; places from the model.
+    "engines": [ { "engine": "be-3u", "group": "main", "count": 2, "ringRadius": 1.5, "phaseDeg": 45, "y": -1.667 } ],
+    "engineModes": [ { "name": "2 engines", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": 0.0008, "peak": 200, "spread": 180, "relight": 0.004 } },
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 2.5,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [3.6, 0.6, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [3.6, 0.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [3.6, 0.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [3.6, 0.6, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [-3.6, 0.6, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [-3.6, 0.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [-3.6, 0.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.06, "position": [-3.6, 0.6, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [3.75, 16.5, -1.4], "target": [4.9, -12, -1.8], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 3.5, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 3.5, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 1.0, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    }
+  }
+}

@@ -1,4 +1,3 @@
-using FullThrust.Core.Rendering;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Design;
@@ -22,15 +21,8 @@ public static class VehicleCompiler {
     // Of a nose over a side booster that comes without one, by its width.
     private const double NoseLength = 1.35;
 
-    // The fairing model's own size, and what the real one weighs.
-    private const double FairingDiameter = 5.33;
-    private const double FairingLength = 13.08;
-    private const double LongFairingLength = 16.45;
-    private const double FairingMass = 1900;
-
-    // Of the adapter the payload stands on.
-    private const double SeatHeight = 0.95;
-    private const double SeatMass = 90;
+    // How far a fairing half's middle lies from the axis, by its width.
+    private const double ShellMiddle = 0.2533;
 
     public static CompiledVehicle Compile(VehicleDesign design, MissionDesign mission, DesignLibrary library, MissionTuning? tuning = null) {
 
@@ -53,7 +45,7 @@ public static class VehicleCompiler {
 
         if (design.Cargo is { } cargo) {
 
-            AddCargo(data.Stages[^1], cargo, library, problems);
+            AddCargo(data.Stages[^1], library.Kit(design.Stages[^1].Kit), cargo, library, problems);
 
         }
 
@@ -226,15 +218,21 @@ public static class VehicleCompiler {
     }
 
     // The payload on its adapter, and the fairing round both.
-    private static void AddCargo(StageData top, CargoDesign cargo, DesignLibrary library, List<string> problems) {
+    private static void AddCargo(StageData top, KitData kit, CargoDesign cargo, DesignLibrary library, List<string> problems) {
 
         var payload = cargo.Payload.Length > 0 ? library.Payload(cargo.Payload) : null;
         var inside = top.NoseLength > 0;
+
+        // A kit without any of its own borrows another's.
+        var fairing = kit.Fairings.Concat(library.Kits.SelectMany(k => k.Fairings)).FirstOrDefault(f => f.Id == cargo.Fairing);
+        var adapter = kit.Seat ?? library.Kits.First(k => k.Seat is not null).Seat!;
         var wide = cargo.FairingDiameter;
-        var length = cargo.Fairing switch { "standard" => FairingLength, "long" => LongFairingLength, _ => 0 } * wide / FairingDiameter;
+        var scale = fairing is null ? 0 : wide / fairing.Diameter;
+        var length = (fairing?.Length ?? 0) * scale;
+        var seatSize = top.Diameter / adapter.Diameter;
 
         // A ship with a nose of its own keeps its load behind it.
-        var seat = inside ? top.Length - top.NoseLength * 1.15 : top.Length + SeatHeight * top.Diameter / 3.66;
+        var seat = inside ? top.Length - top.NoseLength * 1.15 : top.Length + adapter.Height * seatSize;
 
         if (payload is not null) {
 
@@ -243,10 +241,8 @@ public static class VehicleCompiler {
 
             if (!inside) {
 
-                var seatSize = top.Diameter / 3.66;
-
-                top.Parts.Add(new PartData { Id = "payload-seat", Model = ModelList.PayloadSeat, Y = top.Length, Scale = seatSize });
-                top.DryMass += SeatMass * seatSize * seatSize;
+                top.Parts.Add(new PartData { Id = "payload-seat", Model = adapter.Model, Y = top.Length, Scale = seatSize });
+                top.DryMass += adapter.Mass * seatSize * seatSize;
 
             }
 
@@ -272,7 +268,7 @@ public static class VehicleCompiler {
 
         }
 
-        if (length <= 0 || inside) {
+        if (fairing is null || inside) {
 
             return;
 
@@ -284,22 +280,20 @@ public static class VehicleCompiler {
 
         }
 
-        var scale = wide / FairingDiameter;
-
         top.Parts.Add(new PartData {
 
             Id = "fairing",
             Name = "Fairing half",
-            Model = cargo.Fairing == "long" ? ModelList.LongFairing : ModelList.Fairing,
+            Model = fairing.Model,
             Count = 2,
             Y = top.Length,
             Scale = scale,
-            Mass = FairingMass / 2 * scale * scale * length / (FairingLength * scale),
-            CenterOfMass = [1.35 * scale, length * 0.42, 0],
+            Mass = fairing.Mass / 2 * scale * scale,
+            CenterOfMass = [wide * ShellMiddle, length * 0.42, 0],
             Jettison = "fairing",
             Push = [3.5, 0, 0],
             SpinDeg = [0, 0, -9],
-            Body = new BodyData { Length = length, Diameter = wide, NoseLength = length * 0.45, NoseFineness = 0.65 },
+            Body = new BodyData { Outline = fairing.Outline, Length = length, Diameter = wide, NoseLength = length * fairing.NoseShare, NoseFineness = 0.65 },
 
         });
 

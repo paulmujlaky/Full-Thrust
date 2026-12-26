@@ -1,0 +1,146 @@
+{
+  // New Shepard's booster. PUB: Blue Origin figures. REP: press and Wikipedia. EST: derived here.
+  "id": "new-shepard-booster", "name": "New Shepard booster", "role": "booster",
+  "depth": 0, "endings": [ "expend", "pad" ],
+  // Four legs and the brakes that open round its top; masses EST.
+  "options": [ { "id": "legs", "name": "Landing legs", "mass": 700 }, { "id": "brakes", "name": "Drag brakes", "mass": 200 } ],
+  // Straight up, and straight back down onto its own pad beside where it left from. The numbers are EST, set by flying them.
+  "flight": {
+    "ascent": { "engines": [1], "turnStart": 100, "turnEnd": 40000, "endPitch": 90, "shape": 1, "maxG": 3.5, "windAngle": 3, "windLimit": 6000, "short": 900 },
+    "descent": { "turnRate": 8, "grip": 1.2, "standoff": 0, "lean": 10, "gain": 14, "quickest": 8, "lightLead": 1.6, "warpMargin": 75, "lightBelow": 6000, "offshore": 1, "decideAbove": 2500, "brakesBelow": 30000 },
+    // It comes down hard on the brakes, then hangs over the pad and lets itself down (REP).
+    "landing": { "engines": [1], "ahead": 1, "turnRate": 18, "grip": 1.2, "crawl": 2.5, "crawlHeight": 12, "gate": 2, "speeds": [1000], "brake": [9], "lean": 14, "closeLean": 4, "lineUpAt": 40, "reachAt": 30, "quickest": 5, "propellant": 1100, "reach": 1200 }
+  },
+  // The capsule rides the shut-down booster out of the air before springs part them (REP); the wait EST.
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 18 }
+  ],
+  "reserve": { "pad": 2500, "expend": 200 },
+  "stage": {
+    // 19.2 m with its capsule, 3.8 m across and 35 t all up REP. Dry mass and propellant EST from those; the heights are the model's.
+    "id": "new-shepard-booster", "name": "New Shepard booster", "length": 15.593, "diameter": 3.8, "dryMass": 10500, "dryCenter": 7.2,
+    "separationSpeed": 1.2, "separationThrottle": 0,
+    "hull": [ { "model": "kits/new-shepard/booster.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "LOX", "mass": 16900, "bottom": 1.3, "top": 4.2, "diameter": 2.5 },
+      { "propellant": "LH2", "mass": 3080, "bottom": 4.2, "top": 13.3, "diameter": 2.5 },
+      { "propellant": "N2", "mass": 150, "bottom": 13.5, "top": 14.2, "diameter": 1.2, "bottle": true }
+    ],
+    "engines": [ { "engine": "be-3pm", "group": "center", "count": 1, "ringRadius": 0, "y": 0.63 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "center" ] } ],
+    // One nozzle failed in over thirty flights (REP); odds EST from that.
+    "trouble": { "center": { "burn": 0.004, "peak": 65, "spread": 40, "relight": 0.004 } },
+    // Thrusters under the ring; places and sizes EST.
+    "rcs": {
+      "pressure": 600000, "turnRateDeg": 5,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [1.95, 14.6, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [1.95, 14.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [1.95, 14.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [1.95, 14.6, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [-1.95, 14.6, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [-1.95, 14.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [-1.95, 14.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.05, "position": [-1.95, 14.6, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [2.15, 14.4, -0.75], "target": [3, 0, -1.1], "up": [0.94, 0, -0.34], "fovDeg": 85 },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 5, "slide": 2.5, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.5, "capacity": 11000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 1.5, "capacity": 11000, "emissivity": 0.85, "limit": 700 },
+      "engines": { "radius": 0.6, "capacity": 16000, "emissivity": 0.8, "limit": 1200, "burning": 250 }
+    },
+    "parts": [
+      // The fins at the foot and the ring at the top are part of the hull's model; these are only what the air makes of them. Areas from the model, travel EST.
+      {
+        "id": "fin", "count": 4, "ringRadius": 1.6, "phaseDeg": 45, "y": 2.5,
+        "motions": [ { "kind": "steer", "axis": [1, 0, 0], "rangeDeg": 15 } ],
+        "surface": { "area": 0.7, "center": [0.25, 0, 0], "normal": [0, 0, 1], "slope": 3, "drag": 0.05 }
+      },
+      {
+        "id": "ring-fin", "count": 4, "ringRadius": 1.95, "y": 15.1,
+        "surface": { "area": 2.6, "center": [0, 0, 0], "normal": [1, 0, 0], "slope": 2.5, "drag": 0.03 }
+      },
+      // Eight panels swing up off the ring to slow its fall (PUB); how they move is the model's.
+      {
+        "id": "brake-a", "option": "brakes", "model": "kits/new-shepard/brake-freins1-2-3.glb", "count": 4,
+        "motions": [ { "group": "brakes", "pivot": [1.038, 15.434, -1.664], "axis": [0.838, 0, 0.545], "angleDeg": 89.78, "seconds": 2 } ],
+        "surface": { "area": 0.45, "center": [1.038, 15.16, -1.664], "normal": [0.545, 0, -0.838], "slope": 1, "drag": 1.3, "requires": "brakes" }
+      },
+      {
+        "id": "brake-b", "option": "brakes", "model": "kits/new-shepard/brake-freins2-2-3.glb", "count": 4,
+        "motions": [ { "group": "brakes", "pivot": [1.653, 15.434, -1.045], "axis": [0.559, 0, 0.829], "angleDeg": 89.78, "seconds": 2 } ],
+        "surface": { "area": 0.45, "center": [1.653, 15.16, -1.045], "normal": [0.829, 0, -0.559], "slope": 1, "drag": 1.3, "requires": "brakes" }
+      },
+      // Four legs slide down their covers behind a pair of doors each and swing out (PUB); how each piece moves is the model's.
+      {
+        "id": "leg-door-a", "option": "legs", "model": "kits/new-shepard/leg-rotor1-1.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.853, 2.242, -0.212], "axis": [0, 1, 0], "angleDeg": 89.88, "seconds": 3.4, "until": 0.4 }
+        ]
+      },
+      {
+        "id": "leg-door-b", "option": "legs", "model": "kits/new-shepard/leg-rotor1-2.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.853, 2.242, 0.212], "axis": [0, -1, 0], "angleDeg": 89.88, "seconds": 3.4, "until": 0.4 }
+        ]
+      },
+      {
+        "id": "leg-slide", "option": "legs", "model": "kits/new-shepard/leg-glissiere1-4.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 }
+        ]
+      },
+      {
+        "id": "leg-arm-1", "option": "legs", "model": "kits/new-shepard/leg-rotor-13.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.736, 3.326, 0], "axis": [0, 0, -1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 }
+        ]
+      },
+      {
+        "id": "leg-end-1", "option": "legs", "model": "kits/new-shepard/leg-rotor-14.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.736, 3.326, 0], "axis": [0, 0, -1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.651, 4.207, 0], "axis": [0, 0, 1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 }
+        ]
+      },
+      {
+        "id": "leg-arm-2", "option": "legs", "model": "kits/new-shepard/leg-rotor-15.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.736, 3.798, 0], "axis": [0, 0, -1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 }
+        ]
+      },
+      {
+        "id": "leg-brace", "option": "legs", "model": "kits/new-shepard/leg-cube-5-4.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.736, 3.798, 0], "axis": [0, 0, -1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.644, 4.745, 0], "axis": [0, 0, 1], "angleDeg": 40.21, "seconds": 3.4, "from": 0.45 }
+        ]
+      },
+      {
+        "id": "leg-housing", "option": "legs", "model": "kits/new-shepard/leg-rotor-16.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.736, 3.798, 0], "axis": [0, 0, -1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.651, 4.679, 0], "axis": [0, 0, 1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 }
+        ]
+      },
+      {
+        "id": "leg", "option": "legs", "model": "kits/new-shepard/leg-cylindre-1-4.glb", "count": 4,
+        "motions": [
+          { "group": "legs", "pivot": [1.711, 3.8, 0], "slide": [0, -1.082, 0], "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.736, 3.798, 0], "axis": [0, 0, -1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.651, 4.679, 0], "axis": [0, 0, 1], "angleDeg": 134.91, "seconds": 3.4, "from": 0.45 },
+          { "group": "legs", "pivot": [1.768, 3.699, 0], "slide": [0, -0.827, 0], "seconds": 3.4, "from": 0.45 }
+        ],
+        "foot": { "point": [1.768, 2.029, 0], "radius": 0.35, "requires": "legs" }
+      }
+    ]
+  }
+}

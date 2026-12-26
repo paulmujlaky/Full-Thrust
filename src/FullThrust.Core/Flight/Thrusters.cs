@@ -68,6 +68,28 @@ public static class Thrusters {
 
     }
 
+    // Newtons its braking thrusters push it up with, all of them open.
+    public static double Brake(Vessel vessel) {
+
+        var total = 0.0;
+
+        for (var p = 0; p < vessel.Valves.Length; p++) {
+
+            if (vessel.Vehicle.Ports[p].Kind == PortKind.Brake && vessel.Stages[vessel.Vehicle.Ports[p].Stage]) {
+
+                Torque(vessel, vessel.Vehicle.Ports[p], out var force);
+                total += force.Y;
+
+            }
+
+        }
+
+        return total;
+
+    }
+
+    private static bool Brakes(Vessel vessel, int port) => vessel.Braking && vessel.Stages[vessel.Vehicle.Ports[port].Stage] && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
+
     // Works the valves towards a torque in the vehicle frame, and leaves what they really do in the vessel's RcsForce and RcsTorque.
     public static void Update(Vessel vessel, double3 wanted, double3 authority, double deltaTime) {
 
@@ -92,14 +114,14 @@ public static class Thrusters {
 
         for (var p = 0; p < ports.Length; p++) {
 
-            if (ports[p].Kind != PortKind.Steer) {
+            if (ports[p].Kind is not (PortKind.Steer or PortKind.Brake)) {
 
                 continue;
 
             }
 
             ref var valve = ref vessel.Valves[p];
-            var open = Opens(ref valve, duty[p], deltaTime);
+            var open = ports[p].Kind == PortKind.Brake ? Brakes(vessel, p) : Opens(ref valve, duty[p], deltaTime);
 
             valve.Run(open ? Math.Clamp(vessel.Gas[ports[p].Tank].Pressure / GasSystem.SetPressure(vessel, ports[p].Stage), 0.01, 1) : 0, deltaTime);
 
@@ -138,8 +160,8 @@ public static class Thrusters {
 
     }
 
-    // Engines that burn steer by themselves, except that a lone one cannot roll.
-    private static bool Ready(Vessel vessel) => vessel.Controls.Rcs && (!vessel.UnderPower || Swinging(vessel) < 2) && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
+    // Engines that burn steer by themselves, except that a lone one cannot roll, and nothing steers what hangs on its lines.
+    private static bool Ready(Vessel vessel) => vessel.Controls.Rcs && !Parachutes.Hanging(vessel) && (!vessel.UnderPower || Swinging(vessel) < 2) && vessel.Situation == VesselSituation.Flying && vessel.Fate == VesselFate.Flying;
 
     private static int Swinging(Vessel vessel) {
 

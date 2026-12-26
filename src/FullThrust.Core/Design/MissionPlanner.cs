@@ -30,6 +30,9 @@ public sealed class Rehearsal {
     // What it still had at the very end.
     public double Rest { get; set; }
 
+    // Metres it got up to before any orbit.
+    public double Height { get; set; }
+
     // Highest load in gravities, and highest air pressure in pascals.
     public double Load { get; set; }
 
@@ -58,6 +61,12 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     // Seconds a tick; landings need the finer ones the game itself takes.
     private const double Step = 0.04;
     private const double FineTick = 0.02;
+
+    // Metres over the ground at which something under parachutes is about to land.
+    private const double Touch = 60;
+
+    // Share of the height a flight that only goes up is to reach that will do.
+    private const double HighEnough = 0.97;
 
     // Metres of water a drone ship needs under it.
     private const double Draught = 5;
@@ -314,7 +323,13 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
                 if (step.Actions.Exists(a => a.Do == "separate" && a.Stage == stage && a.Phase is not null)) {
 
-                    return step.When is { Of: "propellant" } when ? when.Value : phase.Get("reserve", 0);
+                    return step.When switch {
+
+                        { Of: "propellant" } level => level.Value,
+                        null => phase.Get("reserve", 0),
+                        _ => null,
+
+                    };
 
                 }
 
@@ -349,7 +364,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             var before = simulation.Time;
 
-            var step = simulation.Vessels.Any(v => v.Phase?.Program == "landing" && v.Fate == VesselFate.Flying) ? FineTick : Step;
+            var step = simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && (v.Phase?.Program == "landing" || v.Phase?.Program == "parachute" && v.Environment.GroundAltitude < Touch)) ? FineTick : Step;
 
             simulation.FlyTo(simulation.Time + (Idle(simulation) ? Wait(simulation, vessel) : step * 0.5), step);
 
@@ -361,12 +376,13 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             Thin(simulation, vessel, extent);
 
+            result.Height = Math.Max(result.Height, result.Orbit is null ? vessel.Environment.Altitude : 0);
             result.Load = Math.Max(result.Load, vessel.Stages[top] && result.Orbit is null ? vessel.Load / EngineDefinition.StandardGravity : 0);
             result.Pressure = Math.Max(result.Pressure, vessel.Situation == VesselSituation.Flying && result.Orbit is null ? vessel.Environment.DynamicPressure : 0);
 
             foreach (var flying in simulation.Vessels) {
 
-                if (flying.IsDebris || flying.ActiveStage < 0) {
+                if (flying.IsDebris) {
 
                     continue;
 
@@ -378,7 +394,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
                 }
 
-                tanks[flying.Id] = flying.Propellant(flying.ActiveStage);
+                tanks[flying.Id] = flying.ActiveStage < 0 ? 0 : flying.Propellant(flying.ActiveStage);
 
                 if (phases.TryGetValue(flying.Id, out var phase) && phase == flying.Guide.Phase) {
 
@@ -502,6 +518,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
             LongitudeDeg = Math.Atan2(-place.Z, place.X) * 180 / Math.PI,
             HeadingDeg = old.HeadingDeg,
             Empty = old.Empty,
+            Deck = old.Deck,
 
         };
 
@@ -546,6 +563,12 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
         if (flown.Orbit is null && data.Phases.Exists(p => p.Program == "insertion")) {
 
             problems.Add("The vehicle does not reach orbit.");
+
+        }
+
+        if (mission.Suborbital && flown.Height < mission.Steps[0].Apogee * HighEnough) {
+
+            problems.Add($"The vehicle only reaches {flown.Height / 1000:F0} km.");
 
         }
 

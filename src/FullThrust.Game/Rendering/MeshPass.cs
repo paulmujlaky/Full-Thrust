@@ -161,6 +161,24 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
 
     }
 
+    private static float4x4 Squeezed(float4 squeeze) {
+
+        if (squeeze.W == 0) {
+
+            return float4x4.Identity;
+
+        }
+
+        var (x, y, z, less) = (squeeze.X, squeeze.Y, squeeze.Z, squeeze.W);
+
+        return new float4x4(
+            1 - less * x * x, -less * x * y, -less * x * z, 0,
+            -less * y * x, 1 - less * y * y, -less * y * z, 0,
+            -less * z * x, -less * z * y, 1 - less * z * z, 0,
+            0, 0, 0, 1);
+
+    }
+
     public bool ShadesLight(in Frustum frustum) {
 
         foreach (var row in _world.Query<Transform, ModelInstance>()) {
@@ -188,15 +206,16 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
             var range = row.C2.DetailRange;
 
             // Drawn out, a coarse level's error would be drawn out with it.
-            var detail = row.C2.Stretch == 0 ? view : default;
+            var detail = row.C2.Stretch == 0 && row.C2.Width == 0 ? view : default;
+            var width = row.C2.Width == 0 ? 1 : row.C2.Width;
             if (range > 0 && (transform.Position - _camera.Position).LengthSquared() > range * range) {
 
                 continue;
 
             }
 
-            var rotation = float4x4.CreateScale(new float3(1, 1 + row.C2.Stretch, 1)) * float4x4.CreateFromQuaternion(SpaceMath.ToFloat(transform.Rotation));
-            var entity = rotation * float4x4.CreateTranslation(_origin.ToLocal(transform.Position));
+            var rotation = float4x4.CreateScale(new float3(width, 1 + row.C2.Stretch, width)) * float4x4.CreateFromQuaternion(SpaceMath.ToFloat(transform.Rotation));
+            var entity = rotation * Squeezed(row.C2.Squeeze) * float4x4.CreateTranslation(_origin.ToLocal(transform.Position));
 
             if (!_previous.TryGetValue(row.Entity, out var before)) {
 

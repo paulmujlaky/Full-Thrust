@@ -76,7 +76,7 @@ if (args.Length >= 2 && args[0] == "mu-bounds") {
 
         }
 
-        Console.WriteLine($"{new string(' ', level * 2)}{node.Name}: {points.Aggregate(System.Numerics.Vector3.Min):F1} .. {points.Aggregate(System.Numerics.Vector3.Max):F1}, {drawn.Sum(n => n.Mesh!.Submeshes.Sum(s => s.Length / 3))}t, materials {string.Join(",", drawn.SelectMany(n => n.Materials).Distinct())}");
+        Console.WriteLine($"{new string(' ', level * 2)}{node.Name}: {points.Aggregate(System.Numerics.Vector3.Min):F2} .. {points.Aggregate(System.Numerics.Vector3.Max):F2}, {drawn.Sum(n => n.Mesh!.Submeshes.Sum(s => s.Length / 3))}t, materials {string.Join(",", drawn.SelectMany(n => n.Materials).Distinct())}");
 
         foreach (var child in level < depth ? node.Children : []) {
 
@@ -113,6 +113,15 @@ if (args.Length >= 1 && args[0] == "falcon") {
 
     // Converts the Falcon kit from Tundra Exploration unpacked in external/tundra (https://spacedock.info/mod/223).
     TundraFalcon.Build(Path.Combine(repository, "external", "tundra", "GameData", "TundraExploration", "Parts", "Ghidorah9"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "blue-origin") {
+
+    // Converts New Glenn, New Shepard, their pads and ship from the mods unpacked under external/; see BlueOrigin for which.
+    BlueOrigin.Build(Path.Combine(repository, "external"), modelsRoot);
 
     return;
 

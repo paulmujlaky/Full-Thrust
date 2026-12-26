@@ -140,9 +140,9 @@ public sealed class LandingForecast {
         public double3 Line;
         public double3 Turn;
 
-        // Sideways acceleration by a unit of lean, and lost a second by a unit of drift.
-        public double Gain;
-        public double Damping;
+        // Sideways acceleration by a unit of lean, and lost a second by a unit of drift, along each axis.
+        public double3 Gain;
+        public double3 Damping;
 
     }
 
@@ -171,7 +171,7 @@ public sealed class LandingForecast {
     private double[] _full = [];
 
     // Acceleration by the air per square of speed: across a hull in line with it, across it broadside, and along it.
-    private double _lift;
+    private double3 _lift;
     private double _cross;
     private double _drag;
 
@@ -230,19 +230,14 @@ public sealed class LandingForecast {
         // The engines and the fins hold the lean between them, by what each can do.
         var lever = center - engine.Position.Y;
         var swing = Math.Max(vessel.Thrust, _full[0] * _floor * context.Mass) * Math.Sin(engine.Engine.Data.GimbalDeg * Math.PI / 180) * lever;
-        var fins = 0.0;
-
-        for (var p = 0; p < vessel.Parts.Length; p++) {
-
-            fins += Math.Abs(vessel.SteerEffect[p].Z) * vessel.Vehicle.Parts[p].SteerRange;
-
-        }
-
-        var leaning = FlightDynamics.TrimmedForce(vessel, new double3(Math.Sin(Probe), -Math.Cos(Probe), 0), density, mach, fins / Math.Max(fins + swing, 1), lever) / context.Mass;
 
         _cross = -FlightDynamics.AirForce(vessel, double3.UnitX, density, mach).X / context.Mass;
         _drag = FlightDynamics.AirForce(vessel, -double3.UnitY, density, mach).Y / context.Mass;
-        _lift = (-leaning.X / Math.Sin(Probe) - _cross * Math.Sin(Probe)) / Math.Cos(Probe);
+
+        // Strakes and the like push harder on one side of a hull than on another.
+        var liftX = Lift(context, toPad, double3.UnitX, swing, lever);
+
+        _lift = new double3(liftX, liftX, Lift(context, toPad, double3.UnitZ, swing, lever));
 
         var turn = toPad * vessel.AngularVelocity;
 
@@ -268,6 +263,29 @@ public sealed class LandingForecast {
         _path[_last].Gain = _path[Math.Max(_last - 1, 0)].Gain;
         _path[_last].Damping = _path[Math.Max(_last - 1, 0)].Damping;
         Arrival = Time(0);
+
+    }
+
+    // Of a hull leaning along one of the pad's axes, its fins and engines holding the lean.
+    private double Lift(GuideContext context, doubleQuat toPad, double3 axis, double swing, double lever) {
+
+        var vessel = context.Vessel;
+        var way = doubleQuat.Conjugate(toPad * vessel.Rotation) * axis;
+        var fins = 0.0;
+
+        way.Y = 0;
+        way = double3.Normalize(way);
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            fins += Math.Abs(vessel.SteerEffect[p].Z * way.X - vessel.SteerEffect[p].X * way.Z) * vessel.Vehicle.Parts[p].SteerRange;
+
+        }
+
+        var flow = way * Math.Sin(Probe) - double3.UnitY * Math.Cos(Probe);
+        var leaning = FlightDynamics.TrimmedForce(vessel, flow, vessel.Environment.Air.Density, vessel.Environment.Mach, fins / Math.Max(fins + swing, 1), lever) / context.Mass;
+
+        return (-double3.Dot(leaning, way) / Math.Sin(Probe) - _cross * Math.Sin(Probe)) / Math.Cos(Probe);
 
     }
 
@@ -301,12 +319,12 @@ public sealed class LandingForecast {
         var x = Sample(timeX);
         var z = Sample(timeZ);
 
-        return new double3(Steer(timeX, x.Place.X, x.Drift.X, x.Lean.X, anywhere), 0, Steer(timeZ, z.Place.Z, z.Drift.Z, z.Lean.Z, anywhere));
+        return new double3(Steer(double3.UnitX, timeX, x, anywhere), 0, Steer(double3.UnitZ, timeZ, z, anywhere));
 
     }
 
     // Goes back from the end to find how much each moment's lean still changes there, and shares the miss out over them all.
-    private double Steer(double time, double place, double drift, double lean, bool anywhere) {
+    private double Steer(double3 axis, double time, (double3 Place, double3 Drift, double3 Lean) end, bool anywhere) {
 
         var stiff = _grip * _grip;
         var ease = 2 * FlightDynamics.SasDamping * _grip;
@@ -331,13 +349,13 @@ public sealed class LandingForecast {
 
             var turned = byLean;
 
-            byLean += (byDrift * _path[i].Gain - asked) * step;
-            byDrift += (byPlace - byDrift * _path[i].Damping) * step;
+            byLean += (byDrift * double3.Dot(axis, _path[i].Gain) - asked) * step;
+            byDrift += (byPlace - byDrift * double3.Dot(axis, _path[i].Damping)) * step;
             bySwing += (turned - bySwing * ease) * step;
 
         }
 
-        var miss = new double3(anywhere ? 0 : place, drift, lean);
+        var miss = new double3(anywhere ? 0 : double3.Dot(axis, end.Place), double3.Dot(axis, end.Drift), double3.Dot(axis, end.Lean));
         var volume = double3.Dot(x, double3.Cross(y, z));
         var share = new double3(double3.Dot(miss, double3.Cross(y, z)), double3.Dot(x, double3.Cross(miss, z)), double3.Dot(x, double3.Cross(y, miss))) / volume;
 
@@ -363,7 +381,7 @@ public sealed class LandingForecast {
         var next = course;
         var along = double3.Dot(course.Velocity, course.Line);
         var across = course.Velocity - course.Line * along;
-        var air = across * -(_lift * Math.Abs(along) + _cross * across.Length()) - course.Line * (_drag * along * Math.Abs(along));
+        var air = -(across * _lift * Math.Abs(along) + across * (_cross * across.Length())) - course.Line * (_drag * along * Math.Abs(along));
         var speed = -course.Velocity.Y;
         var height = Height(course);
         var (wanted, brake) = _profile.Wait(height, course.Open > 0 ? LandingProfile.Clear : 0, _profile.Speed(height), _profile.Brake(height, speed));
@@ -380,12 +398,12 @@ public sealed class LandingForecast {
         var full = time < _late ? Math.Min(_burning, _full[next.Count]) : _full[next.Count];
         var thrust = Math.Clamp(Thrust(up, speed, course.Line.Y), full * _floor, full);
 
-        course.Damping = _lift * Math.Abs(along) + 2 * _cross * across.Length();
-        course.Gain = thrust * Math.Max(course.Line.Y, 0) - course.Damping * Math.Abs(along);
+        course.Damping = _lift * Math.Abs(along) + new double3(2 * _cross * across.Length());
+        course.Gain = new double3(thrust * Math.Max(course.Line.Y, 0)) - course.Damping * Math.Abs(along);
 
         if (time <= 0) {
 
-            Authority = course.Gain / Math.Max(thrust, 1);
+            Authority = Math.Min(Math.Abs(course.Gain.X), Math.Abs(course.Gain.Z)) / Math.Max(thrust, 1);
 
         }
 

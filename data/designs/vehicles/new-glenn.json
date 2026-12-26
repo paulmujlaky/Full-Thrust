@@ -1,0 +1,21 @@
+{
+  "id": "new-glenn",
+  "name": "New Glenn",
+  "manufacturer": "Blue Origin",
+  "description": "The first stage lands on the ship Jacklyn.",
+  "sources": [
+    "https://www.blueorigin.com/new-glenn",
+    "https://en.wikipedia.org/wiki/New_Glenn",
+    "https://en.wikipedia.org/wiki/BE-4",
+    "https://en.wikipedia.org/wiki/BE-3",
+    "https://en.wikipedia.org/wiki/Landing_Platform_Vessel_1",
+    "https://www.designation-systems.net/dusrm/app3/new-glenn.html"
+  ],
+  "stages": [
+    { "id": "booster", "name": "First stage", "kit": "new-glenn-booster", "diameter": 7, "propellant": 1270000, "engines": [ { "engine": "be-4", "count": 7 } ], "options": [ "legs", "fins" ] },
+    { "id": "upper", "name": "Second stage", "kit": "new-glenn-upper", "diameter": 7, "propellant": 225000, "engines": [ { "engine": "be-3u", "count": 2 } ] }
+  ],
+  "cargo": { "payload": "satellite", "mass": 13600, "fairing": "standard", "fairingDiameter": 7 },
+  "capacity": 45000,
+  "mission": "new-glenn-orbit"
+}

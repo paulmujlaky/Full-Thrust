@@ -84,7 +84,7 @@ public static class ReturnTarget {
 
             } else if (phase.Program == "landing" && phase.Get("ahead", 0) > 0) {
 
-                shape.LandRate = phase.Get("brake", Math.Max(phase.Engines.Count - 1, 0), 10);
+                shape.Landing = new LandingProfile(phase);
 
             }
 

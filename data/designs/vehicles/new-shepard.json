@@ -1,0 +1,17 @@
+{
+  "id": "new-shepard",
+  "name": "New Shepard",
+  "manufacturer": "Blue Origin",
+  "description": "Goes to the edge of space and straight back.",
+  "sources": [
+    "https://www.blueorigin.com/new-shepard",
+    "https://en.wikipedia.org/wiki/New_Shepard",
+    "https://en.wikipedia.org/wiki/BE-3",
+    "https://en.wikipedia.org/wiki/Corn_Ranch"
+  ],
+  "stages": [
+    { "id": "booster", "name": "Booster", "kit": "new-shepard-booster", "diameter": 3.8, "propellant": 19980, "engines": [ { "engine": "be-3pm", "count": 1 } ], "options": [ "legs", "brakes" ] },
+    { "id": "capsule", "name": "Crew capsule", "kit": "new-shepard-capsule", "diameter": 3.8, "propellant": 0, "engines": [] }
+  ],
+  "mission": "new-shepard-hop"
+}

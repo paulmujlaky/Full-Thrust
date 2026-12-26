@@ -13,10 +13,15 @@ public sealed partial class FlightHud {
     // Pixels to a metre near the tower, and pixels nothing is drawn further out than.
     private const double SideScale = 0.52;
     private const double StageScale = 0.72;
+    private const double StageLeast = 30;
     private const double SideReach = 105;
     private const double SideGround = 838;
 
     private static readonly UiPath Pointer = new("M0 0L6 8.5L-6 8.5Z");
+
+    // A canopy a metre across over where its lines are tied, and a capsule a metre wide standing on the ground.
+    private static readonly UiPath Canopy = new("M-0.5 0C-0.5 -0.62 0.5 -0.62 0.5 0C0.38 -0.07 0.28 -0.07 0.17 0C0.06 -0.07 -0.06 -0.07 -0.17 0C-0.28 -0.07 -0.38 -0.07 -0.5 0Z");
+    private static readonly UiPath Pod = new("M-0.5 0C-0.48 -0.45 -0.3 -0.8 0 -0.82C0.3 -0.8 0.48 -0.45 0.5 0Z");
 
     // A drone ship on the water.
     private static readonly UiPath Hull = new("M-20 -4L20 -4L16 1L-16 1Z");
@@ -77,6 +82,10 @@ public sealed partial class FlightHud {
 
             DrawEntry(vessel);
 
+        } else if (program == "parachute" && (over || Array.Exists(vessel.Canopies, c => c.Phase != CanopyPhase.Packed))) {
+
+            DrawCanopies(vessel);
+
         } else {
 
             DrawRoute(vessel);
@@ -84,6 +93,10 @@ public sealed partial class FlightHud {
             if (program is "insertion" or "orbit" or "deorbit" or "coast" or "transfer" || vessel.Spent && InOrbit(vessel)) {
 
                 DrawOrbit(vessel);
+
+            } else if (!_legs[Round] && program is "ascent" or "parachute" && vessel.Situation == VesselSituation.Flying) {
+
+                Reading(Middle + 120, 836, "Apogee", (_session.Simulation.Orbit(vessel).Apoapsis - _system[vessel.Environment.Body].Radius) / 1000, "km", OrbitRoom);
 
             }
 
@@ -103,6 +116,70 @@ public sealed partial class FlightHud {
         }
 
         Reading(Middle + 178, 836, "Apogee", (orbit.Apoapsis - radius) / 1000, "km", OrbitRoom);
+
+    }
+
+    // What it hangs under as far as each has opened, and how long it still falls.
+    private void DrawCanopies(Vessel vessel) {
+
+        const double LoadWide = 32;
+        const double Widest = 34;
+        const double Reach = 72;
+
+        var foot = SideGround - 4;
+        var count = 0;
+        var place = 0;
+        var widest = 1.0;
+
+        for (var p = 0; p < vessel.Canopies.Length; p++) {
+
+            widest = vessel.Vehicle.Parts[p].Data.Parachute is { } data ? Math.Max(widest, data.Width) : widest;
+            count += vessel.Canopies[p].Phase == CanopyPhase.Out ? 1 : 0;
+
+        }
+
+        for (var p = 0; p < vessel.Canopies.Length; p++) {
+
+            if (vessel.Canopies[p].Phase != CanopyPhase.Out) {
+
+                continue;
+
+            }
+
+            var data = vessel.Vehicle.Parts[p].Data.Parachute!;
+            var share = Math.Sqrt(data.Width / widest);
+            var width = Math.Max(Widest * share * vessel.Canopies[p].Spread, 3);
+            var turn = (place++ - (count - 1) / 2.0) * 0.44;
+            var length = Reach * share * Parachutes.Drawn(vessel, p);
+            var top = foot - LoadWide * 0.8;
+            var (x, y) = (Middle + Math.Sin(turn) * length, top - Math.Cos(turn) * length);
+            var across = new float2((float)Math.Cos(turn), (float)Math.Sin(turn)) * (float)(width / 2);
+
+            _ui.Line(x - across.X, y - across.Y, Middle, top, 1, UiColor.White.Fade(0.6));
+            _ui.Line(x + across.X, y + across.Y, Middle, top, 1, UiColor.White.Fade(0.6));
+            _ui.Line(x, y, Middle, top, 1, UiColor.White.Fade(0.6));
+            _ui.Fill(Canopy, UiPlace.At(x, y, width, turn * 180 / Math.PI), UiColor.White);
+
+        }
+
+        _ui.Fill(Pod, UiPlace.At(Middle, foot, LoadWide), UiColor.White);
+
+        if (vessel.Fate == VesselFate.Landed) {
+
+            _ui.Line(Middle - 90, foot + 1, Middle + 90, foot + 1, 1.4, UiColor.White.Fade(0.55));
+            return;
+
+        }
+
+        // The plan throws the next ones out first, until then this would be when it hits.
+        if (vessel.Phase is { } phase && vessel.Vehicle.PhaseIndex(phase.Next) < 0 && vessel.Guide.HasImpact) {
+
+            Span<char> text = stackalloc char[24];
+
+            _ui.Text(Middle + 76, SideGround - 24, 14, "Lands in", UiColor.White.Fade(0.6));
+            _ui.Text(Middle + 76, SideGround - 5, 17, Clock(text, Math.Max(vessel.Guide.ImpactTime - _time, 0)), UiColor.White);
+
+        }
 
     }
 
@@ -186,12 +263,6 @@ public sealed partial class FlightHud {
 
         }
 
-        if (!away && !water && Math.Abs(x - middle) > 3) {
-
-            _ui.Line(Math.Min(x, middle), SideGround, Math.Max(x, middle), SideGround, 2.6, UiColor.Accent);
-
-        }
-
         // From below, so it never hides the mount.
         _ui.Fill(Pointer, UiPlace.At(x, SideGround + 3), UiColor.Accent);
 
@@ -200,7 +271,7 @@ public sealed partial class FlightHud {
         var lean = Math.Atan2(nose.X, nose.Y) * 180 / Math.PI;
         var stage = _art.For(vessel.Vehicle)[vessel.LowestStage];
         var half = vessel.Vehicle.Stages[vessel.LowestStage].Data.Length * 0.5;
-        var spot = UiPlace.At(from.X, from.Y, StageScale, lean, mirrored: belly.X * nose.Y - belly.Y * nose.X < 0).Then(0, half);
+        var spot = UiPlace.At(from.X, from.Y, Math.Max(StageScale, StageLeast / (half * 2)), lean, mirrored: belly.X * nose.Y - belly.Y * nose.X < 0).Then(0, half);
 
         // A line round it keeps fins and flaps from thinning away to nothing.
         _ui.Fill(stage.Side ?? stage.Front, spot, UiColor.White);
@@ -280,7 +351,7 @@ public sealed partial class FlightHud {
 
         if (deck.Kind == DeckKind.Ship) {
 
-            _ui.Frame(x - LandingDeck.HalfWidth * DeckScale, Y - LandingDeck.HalfLength * DeckScale, LandingDeck.HalfWidth * 2 * DeckScale, LandingDeck.HalfLength * 2 * DeckScale, 2, 1.6, UiColor.White);
+            _ui.Frame(x - deck.ShipDeck.HalfWidth * DeckScale, Y - deck.ShipDeck.HalfLength * DeckScale, deck.ShipDeck.HalfWidth * 2 * DeckScale, deck.ShipDeck.HalfLength * 2 * DeckScale, 2, 1.6, UiColor.White);
 
         } else {
 

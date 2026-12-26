@@ -55,7 +55,7 @@ public sealed partial class ExhaustSystem {
 
                 var jet = port.Kind switch {
 
-                    PortKind.Steer => SteerJet,
+                    PortKind.Steer or PortKind.Brake => SteerJet,
                     PortKind.Dump => DumpJet,
                     _ => BleedJet,
 

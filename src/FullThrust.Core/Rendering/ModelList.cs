@@ -1,16 +1,11 @@
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Design;
+using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Rendering;
 
 // The models that vehicles, payloads and launch sites are drawn with. Most are converted from mods by tools/fetch-mods.sh, and the game does not start without them.
 public static class ModelList {
-
-    public const string DroneShip = "site/drone-ship/drone-ship.glb";
-
-    public const string PayloadSeat = "kits/falcon/payload-adapter.glb";
-    public const string Fairing = "kits/falcon/fairing.glb";
-    public const string LongFairing = "kits/falcon/fairing-long.glb";
 
     // Each of them once, relative to data/models.
     public static IReadOnlyList<string> All(DesignLibrary library, CelestialSystemData system) {
@@ -20,13 +15,13 @@ public static class ModelList {
 
         IEnumerable<string?> models = [
 
-            DroneShip,
-            PayloadSeat,
-            Fairing,
-            LongFairing,
+            new DeckData().Model,
+            .. library.Kits.Select(k => k.Ship?.Model),
+            .. library.Kits.Select(k => k.Seat?.Model),
+            .. library.Kits.SelectMany(k => k.Fairings).Select(f => f.Model),
             .. stages.Select(s => s.Model),
             .. stages.SelectMany(s => s.Hull).Select(h => h.Model),
-            .. stages.SelectMany(s => s.Parts).Select(p => p.Model),
+            .. stages.SelectMany(s => s.Parts).SelectMany(p => new[] { p.Model, p.Parachute?.Canopy, p.Parachute?.Riser }),
             .. library.Engines.Select(e => e.Data.Model),
             .. library.Payloads.Select(p => p.Model),
             .. structures.Select(s => s.Model),

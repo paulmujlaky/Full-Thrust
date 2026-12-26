@@ -11,6 +11,22 @@ authors: kept for private use, ignored by git, and not to be redistributed. Fetc
 sh tools/fetch-mods.sh
 ```
 
+## New Glenn (`new-glenn/`, not in the repository)
+
+Converted from [BERD](https://spacedock.info/mod/4103) 1.0 by NoLifeJordan and Dylan Semrau, published under the MIT licence. Its aft section
+was painted brown here, as the interstage is. Fetched the same way.
+
+## New Shepard (`new-shepard/`, not in the repository)
+
+Converted from [New Shepard](https://spacedock.info/mod/2181) 1.2 by Matheo G, listed as GPL-2.0 on SpaceDock and as WTFPL in the download.
+Fetched the same way.
+
+## Parachutes (`parachutes/`, not in the repository)
+
+Drogue and main parachutes converted from [SpaceX Launch Vehicles](https://spacedock.info/mod/269) 6.5 by Kartoffelkuchen, made for Dragon
+and used for New Shepard's capsule. All rights reserved by its author: kept for private use, ignored by git, and not to be redistributed.
+Fetched the same way.
+
 ## Recovery gear (`recovery/`)
 
 Landing legs and titanium grid fins, converted from [Kerbal Reusability Expansion](https://spacedock.info/mod/841) 2.9.3.

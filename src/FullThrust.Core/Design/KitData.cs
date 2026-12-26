@@ -13,6 +13,36 @@ public sealed class OptionData {
 
 }
 
+// What closes over the payload on top of a stage: two halves of a model, each about the axis and bulging towards +x.
+public sealed class FairingData {
+
+    // standard or long.
+    public string Id { get; set; } = "standard";
+
+    public string Model { get; set; } = "";
+
+    // Drawing of it for the flight display, a file in data/hud.
+    public string? Outline { get; set; }
+
+    // Metres as built, how much of the length its nose takes up, and kilograms of both halves.
+    public double Diameter { get; set; }
+    public double Length { get; set; }
+    public double NoseShare { get; set; } = 0.45;
+    public double Mass { get; set; }
+
+}
+
+// What the payload stands on, as built for a stage of this diameter.
+public sealed class SeatData {
+
+    public string Model { get; set; } = "";
+
+    public double Diameter { get; set; }
+    public double Height { get; set; }
+    public double Mass { get; set; }
+
+}
+
 // A family of stages, one file each in data/design/kits: how one of them is built at the size it flies at, from which any other size follows.
 public sealed class KitData {
 
@@ -51,6 +81,14 @@ public sealed class KitData {
 
     // Kilograms it keeps in its tanks as it stages, by how it ends.
     public Dictionary<string, double> Reserve { get; set; } = [];
+
+    // For what rides on top: the fairings made for it, and the adapter under the payload.
+    public List<FairingData> Fairings { get; set; } = [];
+
+    public SeatData? Seat { get; set; }
+
+    // The ship it lands on, if not a drone ship like SpaceX's.
+    public DeckData? Ship { get; set; }
 
     public List<TankData> MainTanks => Stage.Tanks.FindAll(t => !t.Reserve && !t.Bottle);
 

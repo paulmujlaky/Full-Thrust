@@ -17,6 +17,9 @@ internal static class TestData {
     // Ids of the vehicles that come with the game.
     public static IEnumerable<object[]> Vehicles() => Catalog.Vehicles.Select(v => new object[] { v.Id });
 
+    // Those of them that go to orbit.
+    public static IEnumerable<object[]> Orbital() => Catalog.Vehicles.Where(v => !Catalog.Mission(v.Mission)!.Suborbital).Select(v => new object[] { v.Id });
+
     // One of them as its own mission has it fly.
     public static VehicleDefinition Vehicle(string id, string? mission = null) {
 

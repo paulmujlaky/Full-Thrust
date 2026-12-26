@@ -58,13 +58,13 @@ public sealed partial class PuffSystem {
     // Propellant run through cold engines on the pad boils off and sinks out of the bells.
     private void Chill(Vessel vessel, double deltaTime) {
 
-        var engines = vessel.Vehicle.Stages[vessel.ActiveStage].Engines;
-
         if (vessel.Situation != VesselSituation.Held || vessel.Tanks.All(t => t <= 0)) {
 
             return;
 
         }
+
+        var engines = vessel.Vehicle.Stages[vessel.ActiveStage].Engines;
 
         foreach (var engine in engines) {
 

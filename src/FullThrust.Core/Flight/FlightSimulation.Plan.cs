@@ -29,6 +29,7 @@ public sealed partial class FlightSimulation {
         ["brake"] = new BrakeProgram(),
         ["coast"] = new CoastProgram(),
         ["transfer"] = new TransferProgram(),
+        ["parachute"] = new ParachuteProgram(),
 
     };
 
@@ -166,7 +167,7 @@ public sealed partial class FlightSimulation {
     // Whether something waited for has come true for a vessel.
     private bool Holds(Vessel vessel, ConditionData condition) {
 
-        var stage = condition.Stage is null ? Math.Max(vessel.ActiveStage, 0) : vessel.Vehicle.StageIndex(condition.Stage);
+        var stage = condition.Stage is null ? Math.Max(vessel.ActiveStage, vessel.LowestStage) : vessel.Vehicle.StageIndex(condition.Stage);
 
         if (stage < 0 || !vessel.Stages[stage]) {
 
@@ -178,6 +179,7 @@ public sealed partial class FlightSimulation {
 
             "propellant" => vessel.Propellant(stage),
             "altitude" => vessel.Environment.Altitude,
+            "height" => vessel.Environment.GroundAltitude,
             "apogee" => Peak(vessel),
             "speed" => vessel.Environment.AirSpeed,
             "time" => Time - vessel.LiftoffTime,

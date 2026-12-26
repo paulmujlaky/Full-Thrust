@@ -35,7 +35,7 @@ public static class MissionOutline {
 
         foreach (var stage in vehicle.Stages.SkipLast(1)) {
 
-            lines.Add(new OutlineLine(MissionPart.Ending, stage.Name, MissionChoices.Name(mission.Ending(stage.Id).Do, false), stage.Id));
+            lines.Add(new OutlineLine(MissionPart.Ending, stage.Name, MissionChoices.Name(mission.Ending(stage.Id).Do, false, library.Kit(stage.Kit)), stage.Id));
 
         }
 
@@ -49,7 +49,7 @@ public static class MissionOutline {
 
             }
 
-            lines.Add(new OutlineLine(MissionPart.Step, step.Do switch { "reach" => "Reach orbit", "change" => "Change orbit", "coast" => "Coast", "release" => "Release payload", _ => step.Do }, step.Do switch {
+            lines.Add(new OutlineLine(MissionPart.Step, step.Do switch { "reach" => step.Suborbital ? "Highest point" : "Reach orbit", "change" => "Change orbit", "coast" => "Coast", "release" => "Release payload", _ => step.Do }, step.Do switch {
 
                 "reach" or "change" => Orbit(step),
                 "coast" => step.Minutes < 1 ? $"{step.Minutes * 60:F0} s" : string.Create(CultureInfo.InvariantCulture, $"{step.Minutes:0.#} min"),
@@ -80,7 +80,7 @@ public static class MissionOutline {
 
         var (low, high) = (Math.Min(step.Perigee, step.Apogee) / 1000, Math.Max(step.Perigee, step.Apogee) / 1000);
 
-        return high - low < 1 ? string.Create(CultureInfo.InvariantCulture, $"{high:N0} km") : string.Create(CultureInfo.InvariantCulture, $"{low:N0} × {high:N0} km");
+        return high - low < 1 || step.Suborbital ? string.Create(CultureInfo.InvariantCulture, $"{high:N0} km") : string.Create(CultureInfo.InvariantCulture, $"{low:N0} × {high:N0} km");
 
     }
 

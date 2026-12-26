@@ -52,13 +52,10 @@ float Unpack(int bits, int shift, int mask) {
 
 }
 
-// Mirrors Vessel.FrostFade.
-const float FROST_FADE = 14.0;
-
 // Ice on one tank, unpacked from StageSkin: patchy crust from the tank's floor up to the line the liquid reached, breaking into scattered patches towards the edge that sinks down the stage.
-float TankFrost(int bits, vec3 local, float pattern) {
+float TankFrost(int bits, float fade, vec3 local, float pattern) {
 
-    float amount = clamp((Unpack(bits, 0, 4095) / 32.0 - local.y) / FROST_FADE, 0.0, 1.0);
+    float amount = clamp((Unpack(bits, 0, 4095) / 32.0 - local.y) / fade, 0.0, 1.0);
 
     if (amount <= 0.004) {
 
@@ -115,6 +112,9 @@ float FilteredRoughness(vec3 n, float roughness) {
 
 // Mirrors PadSkin.
 const int PAD_MARKER = 1 << 30;
+
+// Mirrors ClothSkin.
+const int CLOTH_MARKER = 1 << 29;
 
 // Soot where exhaust passed over a launch pad.
 // Positions are the pad's, x and z across it from the mount and y up; the trench runs along z.
@@ -232,7 +232,9 @@ void main() {
 
     }
 
-    if (!onPad && (vSkin.x | vSkin.y) != 0) {
+    bool onHull = (vSkin.z & (PAD_MARKER | CLOTH_MARKER)) == 0;
+
+    if (onHull && (vSkin.x | vSkin.y) != 0) {
 
         // Turned and bent apart, so the octaves never line up into one repeating pattern.
         vec4 broad = texture(cloudNoise, vLocal.xyz * vec3(0.110, 0.045, 0.110));
@@ -244,18 +246,21 @@ void main() {
         float grit = texture(cloudNoise, IceTurnB * vLocal.xyz * 23.0 + 0.29).g;
         float pattern = smoothstep(0.36, 0.70, broad.r * 0.25 + runs * 0.40 + grain * 0.20 + rime.g * 0.10 + crystals.g * 0.05);
 
-        // Tiles insulate the tank and never ice over; only bare steel does.
-        float ice = max(TankFrost(vSkin.x, vLocal.xyz, pattern), TankFrost(vSkin.y, vLocal.xyz, pattern)) * smoothstep(0.35, 0.75, s.metallic) * mix(0.90, 1.0, smoothstep(0.3, 0.6, grain));
+        // Tiles insulate the tank and never ice over; only bare steel does, and paint with nothing under it but a tank.
+        float painted = material.wear.w;
+        float fade = max(Unpack(vSkin.z, 16, 255) / 2.0, 0.5);
+        float ice = max(TankFrost(vSkin.x, fade, vLocal.xyz, pattern), TankFrost(vSkin.y, fade, vLocal.xyz, pattern)) * max(smoothstep(0.35, 0.75, s.metallic), painted) * mix(0.90, 1.0, smoothstep(0.3, 0.6, grain));
 
         // Metres the frost stands proud: a thin, nearly flat coat.
-        float height = (grain * 0.005 + rime.g * 0.0018 + crystals.g * 0.0005 + grit * 0.0002) * ice;
+        float height = (grain * 0.005 + rime.g * 0.0018 + crystals.g * 0.0005 + grit * 0.0002) * ice * (1.0 + 1.5 * painted);
 
         n = Raised(n, height);
 
         // Packed rime is white and dull, the ice between it clearer and glossier.
         float packed = smoothstep(0.32, 0.66, runs * 0.35 + grain * 0.20 + rime.g * 0.20 + crystals.g * 0.25);
 
-        s.albedo = mix(s.albedo, mix(vec3(0.58, 0.65, 0.71), vec3(0.82, 0.85, 0.88), packed) * mix(0.94, 1.05, smoothstep(0.30, 0.62, crystals.b * 0.5 + grit * 0.5)), ice);
+        // White ice on white paint shows by its shaded hollows.
+        s.albedo = mix(s.albedo, mix(mix(vec3(0.58, 0.65, 0.71), vec3(0.50, 0.56, 0.62), painted), vec3(0.82, 0.85, 0.88), packed) * mix(0.94, 1.05, smoothstep(0.30, 0.62, crystals.b * 0.5 + grit * 0.5)), ice);
         s.roughness = mix(s.roughness, mix(0.52, 0.84, packed), ice);
         s.metallic *= 1.0 - ice;
         layers.clearCoat *= 1.0 - ice;
@@ -263,9 +268,9 @@ void main() {
 
     }
 
-    if (!onPad && vSkin.z != 0) {
+    if (onHull && (vSkin.z & 0xffff) != 0) {
 
-        ApplyHeat(s, heatSkins.items[vSkin.z - 1], geometric);
+        ApplyHeat(s, heatSkins.items[(vSkin.z & 0xffff) - 1], geometric);
 
     }
 

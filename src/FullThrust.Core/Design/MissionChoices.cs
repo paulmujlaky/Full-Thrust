@@ -1,3 +1,5 @@
+using FullThrust.Core.Vehicles;
+
 namespace FullThrust.Core.Design;
 
 // An orbit people ask for by name: metres over the ground, and degrees from the equator, or null for due east of the site.
@@ -63,10 +65,11 @@ public static class MissionChoices {
 
     public static IReadOnlyList<(string Id, string Name)> Places { get; } = [("now", "Immediately"), ("perigee", "At lowest point"), ("apogee", "At highest point"), ("equator", "At equator")];
 
-    public static string Name(string ending, bool last) => ending switch {
+    public static string Name(string ending, bool last, KitData? kit = null) => ending switch {
 
         Endings.Sea => "Land at sea",
-        Endings.Ship => "Drone ship",
+        Endings.Ship => (kit?.Ship ?? new DeckData()).Name,
+        Endings.Parachute => "Parachute landing",
         Endings.Pad => "Landing pad",
         Endings.Tower => "Tower catch",
         Endings.Stay when last => "Stay in orbit",

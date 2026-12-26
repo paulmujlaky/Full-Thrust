@@ -43,6 +43,23 @@
         { "name": "Start engines", "after": 14, "actions": [ { "do": "ignite" } ] },
         { "name": "Liftoff", "after": 2.8, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "strongback" }, { "do": "pad", "group": "water", "to": 0, "delay": 18 } ] }
       ]
+    },
+    {
+      "id": "lc-36", "name": "LC-36", "site": "Launch Complex 36", "fits": [ "new-glenn-booster" ],
+      "countdown": [
+        { "name": "Start water deluge", "actions": [ { "do": "pad", "group": "water" } ] },
+        // Its engines come up over several seconds before the hold-downs let go (REP).
+        { "name": "Start engines", "after": 7, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 4.5, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "water", "to": 0, "delay": 20 } ] }
+      ]
+    },
+    {
+      "id": "launch-site-one", "name": "Launch Site One", "site": "Launch Site One", "fits": [ "new-shepard-booster" ], "pads": [ "Landing Pad North" ],
+      "countdown": [
+        { "name": "Final checks" },
+        { "name": "Start engine", "after": 6, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 4, "actions": [ { "do": "release" } ] }
+      ]
     }
   ]
 }

@@ -18,6 +18,20 @@ What stands round them comes from two more mods: the lightning towers, tanks and
 [Tundra's Space Center](https://spacedock.info/mod/1831) 2.0.2 by Damon, all rights reserved, and the service tower from
 [SpaceX Launch Towers](https://spacedock.info/mod/626) 1.7.3, published under CC BY-NC-ND 4.0. Both are fetched and kept the same way.
 
+## Launch Complex 36 (`lc-36/`, not in the repository)
+
+The buildings are converted from [New Glenn Standalone](https://github.com/tylerraiz/New-Glenn-Standalone) by tylerraiz, published under
+CC BY 3.0 US; its trees and ground are left out. The umbilical tower comes from Tundra's Space Center, as above.
+
+## Launch Site One (`launch-site-one/`, not in the repository)
+
+No model of it was found, so it is put together from others: the gantry from Tundra's Space Center and the launch table from SpaceX Launch
+Towers, both as above, and the pads from SpaceX Landing Pads, as below, with SpaceX's mark painted over.
+
+## Jacklyn (`jacklyn/`, not in the repository)
+
+Converted from [Gravity Issue](https://spacedock.info/mod/3895) 1.0.1 by sixwhite, published under the MIT licence.
+
 ## Landing zones (`landing/`)
 
 Converted from [SpaceX Landing Pads](https://spacedock.info/mod/2941) 3.00 by Fossil Industries, published under the MIT licence.

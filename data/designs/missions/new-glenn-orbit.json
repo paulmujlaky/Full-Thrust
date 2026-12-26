@@ -1,0 +1,10 @@
+{
+  "id": "new-glenn-orbit",
+  "name": "Satellite to low Earth orbit",
+  "description": "The first stage lands on Jacklyn.",
+  "site": "lc-36",
+  "climb": { "maxLoad": 4 },
+  "inclination": 49.4,
+  "endings": [ { "stage": "booster", "do": "ship" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 250000, "apogee": 250000 }, { "do": "coast", "minutes": 5 }, { "do": "release" }, { "do": "coast", "minutes": 20 }, { "do": "dispose" } ]
+}

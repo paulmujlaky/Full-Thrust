@@ -205,7 +205,7 @@ public static class FalconPads {
     private static Vector3 Pivot(MuScene scene, MuObject node, Matrix4x4 place) => Vector3.Transform(scene.Origin(node), place);
 
     // Height of the topmost face over a point.
-    private static float Surface(MuScene scene, Matrix4x4 place, float x, float z) {
+    public static float Surface(MuScene scene, Matrix4x4 place, float x, float z) {
 
         var top = float.MinValue;
 

@@ -182,7 +182,8 @@ public sealed partial class FlightSimulation {
         var frame = _system.StateAt(body.Index, time);
         var after = vessel.Velocity - frame.Velocity - double3.Cross(body.AngularVelocity, vessel.CenterOfMass - frame.Position);
 
-        if ((environment.AirVelocity - after).Length() > KnockSpeed) {
+        // One that hangs from its parachutes meets the ground at what speed they leave it, and may be built for that.
+        if ((environment.AirVelocity - after).Length() > (Parachutes.Hanging(vessel) ? Math.Max(stage.Data.Limits.Touchdown, KnockSpeed) : KnockSpeed)) {
 
             Lose(vessel, wet ? "hit the water" : lowest > FlownHeight ? "hit the tower" : "crashed", time);
 

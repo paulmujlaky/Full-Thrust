@@ -74,6 +74,8 @@ public static class FlightDynamics {
 
         };
 
+        vessel.Peak = Math.Max(vessel.Peak, altitude);
+
     }
 
     // Starts, throttles and stops the engines, burns propellant and records each engine's thrust.
@@ -689,9 +691,11 @@ public static class FlightDynamics {
 
         }
 
-        vessel.Load = local.Length() / vessel.Mass.Mass;
         force = vessel.Rotation * local + vessel.Environment.Gravity * vessel.Mass.Mass;
         torque = vessel.Rotation * turning;
+
+        Parachutes.Pull(vessel, ref force, ref torque);
+        vessel.Load = (force / vessel.Mass.Mass - vessel.Environment.Gravity).Length();
 
     }
 

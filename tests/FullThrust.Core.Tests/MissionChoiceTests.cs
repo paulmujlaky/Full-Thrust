@@ -13,6 +13,8 @@ public class MissionChoiceTests {
 
         var falcon = VehicleFigures.Of(TestData.Vehicle("falcon-9-expendable"));
         var heavy = VehicleFigures.Of(TestData.Vehicle("falcon-heavy"));
+        var glenn = VehicleFigures.Of(TestData.Vehicle("new-glenn"));
+        var shepard = VehicleFigures.Of(TestData.Vehicle("new-shepard"));
 
         Assert.InRange(falcon.Height, 66, 73);
         Assert.InRange(falcon.Mass, 540_000, 580_000);
@@ -20,6 +22,11 @@ public class MissionChoiceTests {
         Assert.InRange(heavy.Mass, 1_350_000, 1_470_000);
         Assert.InRange(heavy.Lift, 1.55, 1.75);
         Assert.True(heavy.Speed > falcon.Speed);
+        Assert.InRange(glenn.Height, 94, 100);
+        Assert.InRange(glenn.Mass, 1_400_000, 1_800_000);
+        Assert.InRange(glenn.Lift, 1.1, 1.35);
+        Assert.InRange(shepard.Height, 16, 20);
+        Assert.InRange(shepard.Mass, 30_000, 45_000);
         Assert.InRange(falcon.Stages[0].Burn, 140, 170);
         Assert.Equal(heavy.Speed, heavy.Stages.Skip(1).Sum(s => s.Speed), 3);
 

@@ -56,6 +56,9 @@ public sealed partial class PuffSystem {
     // Flakes a whole tank's ice breaks into.
     private const double FlakesPerTank = 18_000;
 
+    // Of the stage they are sized for.
+    private const double FlakeRadius = 4.5;
+
     // Light of burning gas, and how fast it dies away with the age of a puff.
     private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
     private const float FireFade = 1.25f;
@@ -464,7 +467,7 @@ public sealed partial class PuffSystem {
 
             }
 
-            var height = Math.Min(frost.Line, vessel.FrostEdge(t) - Vessel.FrostFade * 0.5) - tank.Bottom;
+            var height = Math.Min(frost.Line, vessel.FrostEdge(t) - vessel.FadeOf(tank.Stage) * 0.5) - tank.Bottom;
 
             if (height <= 0.5) {
 
@@ -485,11 +488,14 @@ public sealed partial class PuffSystem {
 
             }
 
-            for (var n = Births(lost * FlakesPerTank * calm); n > 0 && _count < FlakeCapacity; n--) {
+            // A slim stage carries thinner ice, which comes off in smaller pieces and fewer of them.
+            var slim = Math.Min(stage.Radius / FlakeRadius, 1);
+
+            for (var n = Births(lost * FlakesPerTank * calm * slim); n > 0 && _count < FlakeCapacity; n--) {
 
                 Add(OnWall(vessel, tank, stage, height, 0.1) with {
 
-                    Radius = (float)(0.04 + 0.16 * Math.Pow(_random.NextDouble(), 3)),
+                    Radius = (float)((0.04 + 0.16 * Math.Pow(_random.NextDouble(), 3)) * slim * slim),
                     Drag = 0.22f,
                     Weight = 1,
                     Life = (float)Range(2.5, 5),

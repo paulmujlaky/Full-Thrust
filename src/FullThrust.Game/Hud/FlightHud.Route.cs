@@ -33,6 +33,9 @@ public sealed partial class FlightHud {
     // Of the way round, what the burn to orbit takes up.
     private const double InsertionShare = 0.4;
 
+    // Of the way ahead of the pad, what a capsule is still rising on.
+    private const double RiseShare = 0.2;
+
     // Metres over the ground at which something falling back has a drawn leg's height left.
     private const double FallHeight = 160_000;
 
@@ -67,6 +70,7 @@ public sealed partial class FlightHud {
             _legs[Back] |= phase.Program == "boostback";
             _legs[Down] |= phase.Program == "boostback";
             _legs[Ahead] |= phase.Program == "landing" && StageOf(vehicle, phase) is { } stage && !Returns(vehicle, stage) && !Flies(vehicle, stage, "insertion");
+            _legs[Ahead] |= phase.Program == "parachute";
             _legs[Round] |= phase.Program == "insertion";
             _legs[Home] |= phase.Program == "entry" || phase.Program == "transfer" && phase.Get("perigee", 0) < LowestOrbit || phase.Program == "insertion" && phase.Get("other", LowestOrbit) < LowestOrbit;
 
@@ -161,6 +165,11 @@ public sealed partial class FlightHud {
             case "ascent":
 
                 return (Up, Math.Clamp(height / 70_000, 0, 1));
+
+            case "parachute" when vessel.Fate == VesselFate.Flying:
+
+                // Up over the top first, then by the height it has lost.
+                return (Ahead, double3.Dot(vessel.Environment.AirVelocity, vessel.Environment.Gravity) < 0 ? RiseShare * Math.Clamp(height / FallHeight, 0, 1) : RiseShare + (0.96 - RiseShare) * (1 - Math.Clamp(height / Math.Max(vessel.Peak, 1), 0, 1)));
 
             case "boostback":
 

@@ -43,7 +43,7 @@ public sealed class AscentProgram : GuideProgram {
         var start = phase.Get("turnStart", 400);
         var share = Math.Clamp((environment.GroundAltitude - start) / (phase.Get("turnEnd", 60_000) - start), 0, 1);
         var pitch = (90 - (90 - phase.Get("endPitch", 30)) * Math.Pow(share, phase.Get("shape", 0.6))) * Math.PI / 180;
-        var nose = context.Up * Math.Sin(pitch) + downrange * Math.Cos(pitch);
+        var nose = phase.Get("short", -1) >= 0 && context.Pad is not null && context.Home is not null ? Lob(context, ref state) : context.Up * Math.Sin(pitch) + downrange * Math.Cos(pitch);
 
         // In thick air the nose stays close to the flow, whatever the programme says.
         if (environment.DynamicPressure > phase.Get("windLimit", 3000)) {
@@ -70,6 +70,27 @@ public sealed class AscentProgram : GuideProgram {
     }
 
     public override bool Ready(GuideContext context, in GuideState state) => Spare(context) <= 0;
+
+    // For a flight that only goes up and comes down: all but upright, leaning just so far that it falls a little short of its landing pad.
+    private static double3 Lob(GuideContext context, ref GuideState state) {
+
+        const double LeanSeconds = 8;
+        const double MostLean = 0.06;
+
+        var phase = context.Phase;
+        var miss = ReturnTarget.Predict(context, ref state, 0.25, 0);
+        var home = GuideMath.Horizontal(context.Pad!.ToPad(context.Home!.Center), double3.UnitY);
+        var mark = home * Math.Min(phase.Get("short", 0) / Math.Max(home.Length(), 1), 1);
+
+        // Early on a fall from here is a short one, which asks for less of the way.
+        var fall = Math.Max(state.ImpactTime - context.Time, 10);
+        var whole = 2 * Math.Sqrt(2 * phase.Get("apogee", 100_000) / context.Gravity);
+        var needed = (double3.Lerp(home, mark, Math.Min(fall / whole, 1)) - miss) / fall;
+        var push = Math.Max(context.FullThrust(context.Pressure, out _) / context.Mass, 1);
+
+        return double3.Normalize(context.Up + context.PadToWorld * GuideMath.Clamp(needed / (push * LeanSeconds), MostLean));
+
+    }
 
     // Throttle that eases off as the air's pressure comes near a limit; none for 0.
     private static double Eased(double pressure, double limit) => limit > 0 ? 1 - Math.Clamp((pressure / limit - 0.8) / 0.2, 0, 1) : 1;

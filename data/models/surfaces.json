@@ -1,8 +1,11 @@
 {
   // Finishes the renderer lays over a model's own materials, matched by model file (relative to data/models) and material name, * matching anything.
-  // Later entries override earlier ones field by field. clearCoat, soot, weathering and frost run 0 to 1; anisotropy -1 to 1 along the surface tangent.
+  // Later entries override earlier ones field by field. ice lets a tank's own ice take on its paint. clearCoat, soot, weathering, frost and ice run 0 to 1; anisotropy -1 to 1 along the surface tangent.
   // tiles counts the hexagons painted across a heat shield's texture, so that an entry marks them one by one.
   "finishes": [
-    { "model": "*", "material": "B3_SHIP_TILES", "tiles": 80.14 }
+    { "model": "*", "material": "B3_SHIP_TILES", "tiles": 80.14 },
+    { "model": "kits/new-glenn/tank.glb", "material": "*", "ice": 1 },
+    { "model": "kits/new-glenn/upper-tank.glb", "material": "*", "ice": 1 },
+    { "model": "kits/new-shepard/booster.glb", "material": "*", "ice": 1 }
   ]
 }

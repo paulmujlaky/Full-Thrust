@@ -86,7 +86,7 @@ public class FlightTests {
     }
 
     [Theory]
-    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
+    [MemberData(nameof(TestData.Orbital), MemberType = typeof(TestData))]
     public void FliesItsSequenceToStaging(string id) {
 
         var (simulation, vessel, system) = OnPad(TestData.Vehicle(id));

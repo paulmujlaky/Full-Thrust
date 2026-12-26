@@ -16,15 +16,19 @@ public sealed partial class FlightHud {
     private const double RocketFoot = 290;
     private const double RocketAside = 60;
 
+    // The companies in a row under the title.
+    private const double MakerBase = 158;
+    private const double MakerGap = 40;
+
     private const double MissionHeight = 64;
     private const double MissionWidth = 520;
 
     private Hangar Shed => _session.Hangar;
 
-    // The first rocket and the first mission in sight, and whose rockets are shown.
+    // The first rocket and the first mission in sight, and the rocket last chosen of each company.
     private int _firstRocket;
     private int _firstMission;
-    private string _maker = "";
+    private readonly Dictionary<string, string> _chosenOf = [];
 
     // The mission whose path is drawn.
     private string _drawnMission = "";
@@ -95,21 +99,10 @@ public sealed partial class FlightHud {
 
         PageTitle("Choose a rocket");
 
-        var makers = Shed.Vehicles.Select(v => v.Manufacturer).Distinct().ToList();
+        DrawMakers();
 
-        if (makers.Count > 1) {
-
-            var x = _ui.Width - Edge - _ui.Measure(17, string.Join("", makers)) - _ui.Measure(17, "All") - (makers.Count + 1) * 32 - 6;
-
-            if (Pills("maker", x, TitleBase - 12, ["All", .. makers], makers.IndexOf(_maker) + 1) is { } maker) {
-
-                (_maker, _firstRocket) = (maker == 0 ? "" : makers[maker - 1], 0);
-
-            }
-
-        }
-
-        var rockets = Shed.Vehicles.Where(v => _maker.Length == 0 || v.Manufacturer == _maker).ToList();
+        var maker = Shed.Vehicle.Manufacturer;
+        var rockets = Shed.Vehicles.Where(v => v.Manufacturer == maker).ToList();
         var now = rockets.FindIndex(v => v.Id == Shed.Vehicle.Id);
         var fit = Math.Min((int)((_ui.Width - (Edge + RocketAside) * 2) / RocketPitch), rockets.Count);
 
@@ -141,6 +134,11 @@ public sealed partial class FlightHud {
 
         _ui.Line(Edge, foot, _ui.Width - Edge, foot, 1.2, UiColor.White.Fade(0.22));
 
+        // Another company's come up together.
+        var opacity = _ui.Opacity;
+
+        _ui.Opacity = opacity * Smooth(Ease("company", 0, 1, _age <= _step ? 1 : 0, 0.12));
+
         for (var i = Math.Max((int)offset - 1, 0); i < Math.Min(offset + fit + 1, rockets.Count); i++) {
 
             var place = i - offset;
@@ -154,6 +152,7 @@ public sealed partial class FlightHud {
 
         }
 
+        _ui.Opacity = opacity;
         DrawScroll(rockets.Count, fit, offset, foot);
 
         if (GoBack()) {
@@ -163,6 +162,58 @@ public sealed partial class FlightHud {
         } else if (Primary("Continue")) {
 
             _session.Page = HangarPage.Mission;
+
+        }
+
+    }
+
+    // Whose rockets are shown is whose the chosen one is.
+    private void DrawMakers() {
+
+        var now = Shed.Vehicle.Manufacturer;
+        var makers = Shed.Vehicles.Select(v => v.Manufacturer).Distinct().ToList();
+        var x = Edge;
+        var line = (X: 0.0, Width: 0.0);
+
+        _chosenOf[now] = Shed.Vehicle.Id;
+
+        for (var i = 0; i < makers.Count; i++) {
+
+            var (name, width) = (Named(makers[i]), _ui.Measure(20, Named(makers[i])));
+            var over = Over(x - MakerGap / 2, MakerBase - 32, width + MakerGap, 52);
+            var glow = Ease("maker", i, makers[i] == now ? 1 : over ? 0.6 : 0);
+
+            _ui.Text(x, MakerBase, 20, name, UiColor.White.Fade(0.5 + 0.5 * glow));
+
+            if (makers[i] == now) {
+
+                line = (x, width);
+
+            } else if (Clicked(x - MakerGap / 2, MakerBase - 32, width + MakerGap, 52)) {
+
+                var rockets = Shed.Vehicles.Where(v => v.Manufacturer == makers[i]).ToList();
+
+                Shed.Choose(rockets.Find(v => v.Id == _chosenOf.GetValueOrDefault(makers[i])) ?? rockets[0]);
+                _firstRocket = 0;
+                _eased.Remove(("rockets", 0));
+                _eased.Remove(("rockets", 1));
+                _eased.Remove(("company", 0));
+
+                foreach (var key in _eased.Keys.Where(k => k.What is "rocket" or "rocket lit" or "rocket mark").ToList()) {
+
+                    _eased.Remove(key);
+
+                }
+
+            }
+
+            x += width + MakerGap;
+
+        }
+
+        if (line.Width > 0) {
+
+            _ui.Rect(Ease("maker line", 0, line.X), MakerBase + 11, Ease("maker line", 1, line.Width), 2, UiColor.Accent);
 
         }
 
@@ -192,11 +243,9 @@ public sealed partial class FlightHud {
 
         }
 
-        if (rocket.Capacity > 0) {
+        var reach = rocket.Capacity > 0 ? string.Create(CultureInfo.InvariantCulture, $"Up to {rocket.Capacity / 1000:0.#} t to orbit") : "Suborbital";
 
-            _ui.Text(x, foot + 80, 16, string.Create(CultureInfo.InvariantCulture, $"Up to {rocket.Capacity / 1000:0.#} t to orbit"), UiColor.White.Fade(there * 0.62), UiAlign.Middle);
-
-        }
+        _ui.Text(x, foot + 80, 16, reach, UiColor.White.Fade(there * 0.62), UiAlign.Middle);
 
         if (hover > 0) {
 
@@ -355,6 +404,14 @@ public sealed partial class FlightHud {
         }
 
         var pale = UiColor.White.Fade(0.65);
+
+        if (mission.Suborbital) {
+
+            DrawHopPath(mission, At, Curve);
+            return;
+
+        }
+
         var (pad, away) = (At(750, 755), UiPath.Curve(At(750, 755), At(800, 588), At(950, 412), At(1640, 322), 0.28f));
 
         Curve(At(600, 900), At(775, 650), At(1125, 550), At(1640, 566), 1.6, UiColor.White.Fade(0.45));
@@ -387,33 +444,70 @@ public sealed partial class FlightHud {
 
         foreach (var way in ways) {
 
-            var name = Named(MissionChoices.Name(way, false));
+            var name = Named(MissionChoices.Name(way, false, KitWith(way)));
 
             if (way is Endings.Pad or Endings.Tower) {
 
-                Curve(away, At(900, 470), At(700, 520), At(712, 790), 1.6, pale, dashed: true);
-                _ui.Line(right + 694, foot + 794, right + 732, foot + 790, 2.4, UiColor.White);
+                Curve(away, At(900, 470), At(700, 520), At(704, 785), 1.6, pale, dashed: true);
+                _ui.Circle(right + 704, foot + 785, 4.5, UiColor.White);
                 _ui.Text(right + 684, foot + 778, 16, name, pale, UiAlign.Right);
 
             } else if (way is Endings.Ship or Endings.Sea) {
 
-                Curve(away, At(938, 488), At(1005, 510), At(1047, 618), 1.6, pale, dashed: true);
-
-                if (way == Endings.Ship) {
-
-                    _ui.Polyline([At(1022, 623), At(1074, 617), At(1067, 629), At(1030, 634)], 1.8, UiColor.White, closed: true);
-
-                } else {
-
-                    _ui.Circle(right + 1047, foot + 620, 4.5, UiColor.White);
-
-                }
-
+                Curve(away, At(938, 488), At(1005, 510), At(1047, 617), 1.6, pale, dashed: true);
+                _ui.Circle(right + 1047, foot + 617, 4.5, UiColor.White);
                 _ui.Text(right + 1036, foot + 664, 16, name, pale);
 
             }
 
         }
+
+    }
+
+    // One that only goes up and comes back down: over the edge of space, its booster to the pad and its last stage beside it.
+    private void DrawHopPath(MissionDesign mission, Func<double, double, float2> at, HopCurve curve) {
+
+        var pale = UiColor.White.Fade(0.65);
+        var (pad, top, end) = (at(790, 714), at(1085, 262), at(1370, 688));
+        var part = UiPath.Curve(pad, at(800, 420), at(925, 262), top, 0.62f);
+
+        curve(at(600, 742), at(900, 690), at(1240, 672), at(1640, 700), 1.6, UiColor.White.Fade(0.45), false);
+        curve(at(700, 330), at(950, 296), at(1240, 290), at(1640, 312), 1.2, UiColor.White.Fade(0.3), true);
+        _ui.Text(at(1530, 0).X, at(0, 296).Y, 15, Named("Edge of space"), UiColor.White.Fade(0.5), UiAlign.Right);
+
+        curve(pad, at(800, 420), at(925, 262), top, 2.2, UiColor.White, false);
+        curve(top, at(1245, 262), at(1360, 420), end, 2.2, UiColor.White, false);
+        _ui.Circle(pad.X, pad.Y, 6, UiColor.White);
+        _ui.Circle(top.X, top.Y, 4.5, UiColor.White);
+        _ui.Text(pad.X - 20, pad.Y - 8, 16, Named(Shed.Library.Site(mission.Site).Name), pale, UiAlign.Right);
+        _ui.Text(top.X, top.Y - 22, 16, Named(MissionOutline.Orbit(mission.Steps[0])), pale, UiAlign.Middle);
+
+        if (mission.Ending(Shed.Preset.Stages[0].Id).Do is var way and (Endings.Pad or Endings.Tower) && Shed.Preset.Stages.Count > 1) {
+
+            var home = at(910, 702);
+
+            curve(part, part + new float2(85, -40), at(940, 470), home, 1.6, pale, true);
+            _ui.Circle(part.X, part.Y, 4.5, UiColor.White);
+            _ui.Circle(home.X, home.Y, 4.5, UiColor.White);
+            _ui.Text(home.X, home.Y + 34, 16, Named(MissionChoices.Name(way, false)), pale, UiAlign.Middle);
+
+        }
+
+        var last = MissionChoices.Finish(mission, Shed.Preset.Stages[^1].Id);
+
+        _ui.Circle(end.X, end.Y, 4.5, UiColor.White);
+        _ui.Text(end.X, end.Y + 38, 16, Named(MissionChoices.Name(last, true)), pale, UiAlign.Middle);
+
+    }
+
+    private delegate void HopCurve(float2 a, float2 b, float2 c, float2 d, double line, UiColor color, bool dashed);
+
+    // The kit of a stage that ends one way, whose ship or pad gives that its name.
+    private KitData? KitWith(string way) {
+
+        var stage = Shed.Preset.Stages.SkipLast(1).FirstOrDefault(s => Shed.Mission.Ending(s.Id).Do == way);
+
+        return stage is null ? null : Shed.Library.Kit(stage.Kit);
 
     }
 
@@ -432,7 +526,7 @@ public sealed partial class FlightHud {
 
         var most = Math.Max(vehicle.Capacity, 1000) / 1000;
 
-        if (RowSlider("Payload", (vehicle.Cargo?.Mass ?? 0) / 1000, new Limits(0, most, most > 50 ? 0.5 : 0.1), v => v > 0 ? string.Create(CultureInfo.InvariantCulture, $"{v:0.0} t") : "None") is { } mass) {
+        if (vehicle.Capacity > 0 && RowSlider("Payload", (vehicle.Cargo?.Mass ?? 0) / 1000, new Limits(0, most, most > 50 ? 0.5 : 0.1), v => v > 0 ? string.Create(CultureInfo.InvariantCulture, $"{v:0.0} t") : "None") is { } mass) {
 
             Shed.Change((v, _) => Load(v, mass * 1000));
 
@@ -495,13 +589,15 @@ public sealed partial class FlightHud {
         var ways = MissionChoices.For(Shed.Preset, Shed.Mission, stage, Shed.Library);
         var now = ways.IndexOf(EndingOf(stage));
 
-        if (RowChoice(label, [.. ways.Select(w => MissionChoices.Name(w, last))], now) is { } way) {
+        if (RowChoice(label, [.. ways.Select(w => MissionChoices.Name(w, last, KitOf(stage)))], now) is { } way) {
 
             Shed.Change((_, m) => MissionChoices.End(m, stage, ways[way], last));
 
         }
 
     }
+
+    private KitData KitOf(string stage) => Shed.Library.Kit(stage == "side" ? Shed.Vehicle.Side!.Stage.Kit : Shed.Vehicle.Stages.Find(s => s.Id == stage)!.Kit);
 
     private string EndingOf(string stage) => Shed.Vehicle.Stages[^1].Id == stage ? MissionChoices.Finish(Shed.Mission, stage) : Shed.Mission.Ending(stage).Do;
 

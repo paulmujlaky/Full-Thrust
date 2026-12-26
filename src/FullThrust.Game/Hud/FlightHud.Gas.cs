@@ -23,6 +23,15 @@ public sealed partial class FlightHud {
             var port = vehicle.Ports[p];
             var recent = Recent(vessel, p, TickSeconds);
 
+            if (port.Kind == PortKind.Brake && recent > 0) {
+
+                var under = x + port.Position.X * scale;
+
+                _ui.Line(under, y - port.Position.Y * scale + line * 2, under, y - port.Position.Y * scale + line * 7, line, UiColor.White.Fade(recent));
+                continue;
+
+            }
+
             if (port.Kind != PortKind.Steer || recent <= 0) {
 
                 continue;

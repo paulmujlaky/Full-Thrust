@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace FullThrust.Core.Design;
 
 // What becomes of a stage once it is spent.
@@ -15,6 +17,9 @@ public static class Endings {
 
     // Into the arms of the tower it left from.
     public const string Tower = "tower";
+
+    // Back to the ground under its parachutes.
+    public const string Parachute = "parachute";
 
     // For the last stage: left in its orbit.
     public const string Stay = "stay";
@@ -53,6 +58,13 @@ public sealed class ClimbDesign {
 
 // One thing the last stage does, in order, from its first burn on.
 public sealed class OrbitStepDesign {
+
+    // Metres its low point must stay over to get round at all.
+    public const double Atmosphere = 100_000;
+
+    // Goes up only to come down again.
+    [JsonIgnore]
+    public bool Suborbital => Math.Min(Perigee, Apogee) < Atmosphere;
 
     // reach: burn to the orbit below. coast: wait. change: burn to the orbit below. release: let the payload go. dispose: brake to burn up. return: brake to land.
     public string Do { get; set; } = "reach";
@@ -113,6 +125,10 @@ public sealed class MissionDesign {
     public List<OrbitStepDesign> Steps { get; set; } = [];
 
     public List<RuleDesign> Rules { get; set; } = [];
+
+    // Up and straight back down, with no orbit in between.
+    [JsonIgnore]
+    public bool Suborbital => Steps is [{ Do: "reach", Suborbital: true }, { Do: "return" }];
 
     public EndingDesign Ending(string stage) => Endings.Find(e => e.Stage == stage) ?? new EndingDesign { Stage = stage };
 

@@ -389,6 +389,14 @@ public sealed partial class FlightHud {
 
         }
 
+        // One that was never to reach an orbit is measured by how high it got.
+        if (deliveries.Count == 0 && !vehicle.Data.Phases.Exists(p => p.Program == "insertion") && records.Count > 0) {
+
+            text.TryWrite(CultureInfo.InvariantCulture, $"Reached {_session.Simulation.Vessels.Append(_session.Flight.Lost).Max(v => v?.Peak ?? 0) / 1000:N0} km", out var length);
+            _ui.Text(Edge, TitleBase + 36, 18, text[..length], UiColor.White.Fade(0.7));
+
+        }
+
         // All that came back or was lost stands on one line, to one scale.
         var foot = _ui.Height - 230;
         var step = Math.Min(400, (_ui.Width - Edge * 2) / Math.Max(records.Count, 1));

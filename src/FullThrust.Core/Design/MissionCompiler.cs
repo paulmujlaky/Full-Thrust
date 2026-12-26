@@ -21,9 +21,6 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
     // Perigee, in metres, that a stage brakes to so that it burns up.
     private const double BurnUp = 20_000;
 
-    // Metres under which an orbit's low point means it never gets round.
-    private const double Atmosphere = 100_000;
-
     // Seconds a stage in orbit gets to turn right round before a burn.
     private const double TurnSeconds = 75;
 
@@ -46,7 +43,10 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
     private KitData Kit(StageData stage) => library.Kit(IsSide(stage) ? design.Side!.Stage.Kit : design.Stages.Find(s => s.Id == stage.Id)!.Kit);
 
     // One stage that goes up and comes back down, without an orbit in between.
-    private bool Hop => Stack.Count == 1 && mission.Steps is [{ Do: "reach", Perigee: < Atmosphere }, { Do: "return" }];
+    private bool Hop => Stack.Count == 1 && mission.Suborbital;
+
+    // A booster that throws what comes down by parachute, each to land on its own.
+    private bool Lob => Stack.Count == 2 && mission.Suborbital && Kit(Top).Endings.Contains(Endings.Parachute);
 
     private EndingDesign Ending(StageData stage) => mission.Ending(IsSide(stage) ? "side" : stage.Id);
 
@@ -68,7 +68,11 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         }
 
-        if (!Hop) {
+        if (Lob) {
+
+            Descend(Top);
+
+        } else if (!Hop) {
 
             Orbit();
 
@@ -202,7 +206,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
     // From the ground or a separation until the stage has only its reserve left.
     private void Climb(StageData stage, StageData? above, bool first) {
 
-        var next = above is null ? $"{stage.Id}-insertion" : above == Top ? $"{above.Id}-insertion" : $"{above.Id}-climb";
+        var next = Lob ? $"{above!.Id}-coast" : above is null ? $"{stage.Id}-insertion" : above == Top ? $"{above.Id}-insertion" : $"{above.Id}-climb";
         var ending = Ending(stage).Do;
         var phase = Phase(stage, first ? "ascent" : "climb", "Ascent", first ? "ascent" : "insertion", next);
 
@@ -280,7 +284,36 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         }
 
-        phase.Steps.Add(new SequenceStepData { Name = "Separate stage", Actions = actions, When = first ? null : new ConditionData { Of = "propellant", Stage = stage.Id, Value = reserve } });
+        var due = Lob ? new ConditionData { Of = "apogee", Value = mission.Steps[0].Apogee, Above = true } : first ? null : new ConditionData { Of = "propellant", Stage = stage.Id, Value = reserve };
+
+        phase.Steps.Add(new SequenceStepData { Name = Lob ? $"Separate {above.Name.ToLowerInvariant()}" : "Separate stage", Actions = actions, When = due });
+
+        if (!Lob) {
+
+            return;
+
+        }
+
+        // Straight up, and only so far aside that it comes down by its landing pad.
+        phase.Spot = data.Phases.Find(p => p.Id == home)?.Spot;
+        Set(phase, "short", phase.Get("short", 0));
+        Set(phase, "apogee", mission.Steps[0].Apogee);
+
+    }
+
+    // Falls from its highest point and lands under its parachutes.
+    private void Descend(StageData stage) {
+
+        var coast = Phase(stage, "coast", "Coast", "parachute", $"{stage.Id}-drogues");
+        var drogues = Phase(stage, "drogues", "Drogue parachutes", "parachute", $"{stage.Id}-mains");
+        var mains = Phase(stage, "mains", "Main parachutes", "parachute");
+
+        static SequenceStepData Throw(string name, double height, params SequenceActionData[] actions) => new() { Name = name, When = new ConditionData { Of = "height", Value = height }, Actions = [.. actions] };
+
+        coast.Steps = [Throw("Deploy drogue parachutes", drogues.Get("height", 3_000), new SequenceActionData { Do = "deploy", Group = "drogues" })];
+        drogues.Steps = [Throw("Deploy main parachutes", mains.Get("height", 1_800), new SequenceActionData { Do = "stow", Group = "drogues" }, new SequenceActionData { Do = "deploy", Group = "mains", Delay = 0.5 })];
+        coast.Checkpoint = true;
+        mains.Checkpoint = true;
 
     }
 
@@ -376,7 +409,8 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         var decide = ending.Do == Endings.Sea ? tower ? "never" : "always" : ending.Decide;
         var legs = new List<PhaseData>();
 
-        if (back) {
+        // What goes straight up needs no turning back.
+        if (back && !Lob) {
 
             legs.Add(Phase(stage, "boostback", "Boostback", "boostback"));
 
@@ -410,7 +444,10 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         }
 
         // Fins out for the way down, and legs just before the end of it.
-        Cue(stage, legs.Find(l => l.Program == "descent")!, "Deploy grid fins", "time", 0, true, "fins");
+        var descent = legs.Find(l => l.Program == "descent")!;
+
+        Cue(stage, descent, "Deploy grid fins", "time", 0, true, "fins");
+        Cue(stage, descent, "Open drag brakes", "altitude", descent.Get("brakesBelow", 30_000), false, "brakes");
         Cue(stage, legs[^1], "Deploy legs", "arrival", LegsBefore, false, "legs");
 
         return legs[0].Id;
@@ -437,7 +474,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
         // Until a rehearsal has found where it falls the ship waits far out along the way.
         var ship = tuning.Ships.TryGetValue(stage.Id, out var known) ? known : new ShipData { LatitudeDeg = 28.5, LongitudeDeg = -74 };
 
-        data.Ships.Add(new ShipData { Name = name, LatitudeDeg = ship.LatitudeDeg, LongitudeDeg = ship.LongitudeDeg, HeadingDeg = ship.HeadingDeg, Empty = empty });
+        data.Ships.Add(new ShipData { Name = name, LatitudeDeg = ship.LatitudeDeg, LongitudeDeg = ship.LongitudeDeg, HeadingDeg = ship.HeadingDeg, Empty = empty, Deck = Kit(stage).Ship ?? new DeckData() });
 
         return name;
 
@@ -481,7 +518,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
 
         }
 
-        var hop = step.Perigee < Atmosphere;
+        var hop = step.Perigee < OrbitStepDesign.Atmosphere;
 
         Set(phase, "altitude", hop ? step.Apogee : step.Perigee);
         Set(phase, "other", hop ? step.Perigee : Math.Max(step.Apogee, step.Perigee));
@@ -536,7 +573,7 @@ internal sealed class MissionCompiler(VehicleDesign design, MissionDesign missio
                     var away = step.Do == "dispose";
 
                     // What never got round comes down by itself.
-                    if (away && low < Atmosphere) {
+                    if (away && low < OrbitStepDesign.Atmosphere) {
 
                         break;
 

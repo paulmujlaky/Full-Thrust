@@ -143,6 +143,9 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
     public double Time { get; private set; }
 
+    // Of the air near the ground, in metres per second along the world's axes. Only what hangs from parachutes gives way to it.
+    public double3 Wind { get; set; }
+
     // Stands a fuelled vehicle on its launch mount, clamped to a point fixed to the body.
     public Vessel Spawn(VehicleDefinition vehicle, int body, double3 anchorPosition, doubleQuat anchorRotation, double time) {
 
@@ -289,6 +292,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             FlightDynamics.UpdateEnvironment(vessel, _system, start);
             FlightDynamics.UpdateGlide(vessel);
             Follow(vessel, start, deltaTime);
+            Parachutes.Update(vessel, _system, Wind, start, deltaTime);
 
             if (Failures.Update(vessel, deltaTime) is > 0 and var failed) {
 
@@ -856,6 +860,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             EngineCycle.Rest(vessel, time - Time);
             Vent(vessel, time - Time);
             Thrusters.Shut(vessel, time - Time);
+            Parachutes.Update(vessel, _system, Wind, Time, time - Time);
             vessel.UpdateMass();
             FlightDynamics.UpdateSkin(vessel, time - Time);
             Heating.Update(vessel, time - Time);
@@ -1203,6 +1208,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 lower.Parts[p] = true;
                 lower.Steer[p] = vessel.Steer[p];
                 lower.PartHeat[p] = vessel.PartHeat[p];
+                lower.Canopies[p] = vessel.Canopies[p];
+                vessel.Canopies[p] = default;
                 vessel.Parts[p] = false;
 
             }

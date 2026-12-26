@@ -1,0 +1,9 @@
+{
+  "id": "new-glenn-transfer",
+  "name": "Satellite to geostationary transfer orbit",
+  "description": "The first stage lands on Jacklyn.",
+  "site": "lc-36",
+  "climb": { "maxLoad": 4 },
+  "endings": [ { "stage": "booster", "do": "ship" }, { "stage": "upper", "do": "stay" } ],
+  "steps": [ { "do": "reach", "perigee": 200000, "apogee": 200000 }, { "do": "change", "perigee": 200000, "apogee": 35786000, "at": "equator" }, { "do": "coast", "minutes": 5 }, { "do": "release" } ]
+}

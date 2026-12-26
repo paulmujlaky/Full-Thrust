@@ -230,6 +230,74 @@
           "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
           "structures": [ { "name": "Landing Zone 4", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 43, "height": 0.6, "divert": [-3400, 0, 0] }
+        }, {
+          // The pad (28.47056, -80.54 PUB) on a mound like its neighbours', with the hangars and tanks that LC-36's own model puts round it, and the tower and water tank of the old Atlas pads.
+          "name": "Launch Complex 36", "latitudeDeg": 28.47056, "longitudeDeg": -80.54, "cover": "Grass", "pad": 0, "radius": 620, "blend": 700, "minimumHeight": 6, "land": 4000, "landToward": [28.45, -80.70],
+          "clearings": [
+            { "points": [[0, 0], [100, 120], [60, 300]], "radius": 120, "blend": 40 },
+            { "points": [[60, -40], [200, -190], [300, -360]], "radius": 110, "blend": 40 }
+          ],
+          "structures": [
+            { "name": "Launch Platform", "model": "site/launch-platform.glb" },
+            { "name": "Launch Mount", "model": "site/falcon/lc-39a-stand.glb" },
+            { "name": "Launch Tower", "model": "site/lc-36/umbilical-tower.glb", "position": [-20, 9, -4] },
+            { "name": "Launch Complex 36", "model": "site/lc-36/buildings.glb" },
+            { "name": "Lightning Tower NW", "model": "site/falcon/lightning-tower.glb", "position": [-54, 9, -58] },
+            { "name": "Lightning Tower NE", "model": "site/falcon/lightning-tower.glb", "position": [54, 9, -58], "yawDeg": 90 },
+            { "name": "Lightning Tower SE", "model": "site/falcon/lightning-tower.glb", "position": [54, 9, 58], "yawDeg": 180 },
+            { "name": "Lightning Tower SW", "model": "site/falcon/lightning-tower.glb", "position": [-54, 9, 58], "yawDeg": 270 },
+            { "name": "Lightning Cables", "model": "site/lightning-cables.glb" },
+            { "name": "Water Tower", "model": "site/falcon/water-tower.glb", "position": [-104, 0, -40] },
+            { "name": "Oxygen Tank", "model": "site/falcon/sphere-tank.glb", "position": [-104, 0, 20] },
+            { "name": "Hold-down Clamp", "model": "site/falcon/lc-39a-clamp.glb", "position": [0, 11.188, 5.4], "count": 8, "motions": [ { "channel": "clamps", "travel": [0, 0, 0.67] } ] }
+          ],
+          "mount": {
+            "height": 10.4,
+            "camera": [130, 55, 400],
+            "channels": [
+              { "name": "water", "label": "Deluge", "seconds": 5 },
+              { "name": "clamps", "seconds": 0.6 }
+            ],
+            "trench": {
+              "halfWidth": 8.5, "halfLength": 44, "cover": 7, "rim": 9, "deck": 9.6, "deckHalf": [6.5, 6.5],
+              "profile": [[0, 4.4], [2.5, 3.2], [5, 2.1], [8, 1.3], [13, 0.8], [20, 0.7], [26, 1.4], [33, 4], [40, 7.5], [44, 9]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 5 } ],
+            "solids": [
+              { "min": [-62, 0, -44], "max": [-8.5, 9, 44] },
+              { "min": [8.5, 0, -44], "max": [62, 9, 44] },
+              { "min": [-62, 0, -70], "max": [62, 9, -44] },
+              { "min": [-62, 0, 44], "max": [62, 9, 70] },
+              { "min": [-25, 9, -9], "max": [-15, 95, 1], "yawDeg": 30 }
+            ],
+            "vents": [ { "position": [-14, 60, -2], "rate": 0.8 } ]
+          }
+        }, {
+          // New Shepard's launch pad (31.422927, -104.757152 PUB), in the desert north of Van Horn: a table on a slab of concrete with a gantry beside it. No model of the real one is to be had, so it is put together from others.
+          "name": "Launch Site One", "latitudeDeg": 31.422927, "longitudeDeg": -104.757152, "cover": "Shrub", "pad": 0, "radius": 260, "blend": 700,
+          "clearings": [ { "points": [[0, 0], [70, 40]], "radius": 80, "blend": 30 } ],
+          "structures": [
+            { "name": "Launch Pad", "model": "site/launch-site-one/pad.glb", "position": [0, 0.6, 0] },
+            { "name": "Launch Table", "model": "site/launch-site-one/table.glb", "position": [0, 0.6, 0] },
+            { "name": "Crew Gantry", "model": "site/launch-site-one/gantry.glb", "position": [0, 0.6, 5.2] },
+            { "name": "Hydrogen Tank", "model": "site/falcon/sphere-tank.glb", "position": [84, 0, 44] },
+            { "name": "Tank Farm", "model": "site/falcon/cylinder-tanks.glb", "position": [78, 0, -34], "yawDeg": 90 }
+          ],
+          "mount": {
+            "height": 2.25,
+            "camera": [70, 14, 190],
+            "solids": [
+              { "min": [-26, 0, -26], "max": [26, 0.6, 26] },
+              { "min": [-3.3, 0.6, 4], "max": [3.3, 25, 6.4] }
+            ],
+            "vents": [ { "position": [1.2, 12, 3.2], "rate": 0.4 } ]
+          }
+        }, {
+          // Where its booster comes back to, 3.2 km north (31.4517, -104.7628 PUB). One that gives it up falls into the desert to the west.
+          "name": "Landing Pad North", "latitudeDeg": 31.4517, "longitudeDeg": -104.7628, "cover": "Shrub", "pad": 0, "radius": 190, "blend": 700,
+          "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
+          "structures": [ { "name": "Landing Pad North", "model": "site/launch-site-one/pad.glb", "position": [0, 0.6, 0] } ],
+          "landing": { "radius": 36, "height": 0.6, "divert": [-900, 0, 0] }
         } ],
         "canopyAlbedo": [0.042, 0.068, 0.026],
         "scatter": "earth.json",

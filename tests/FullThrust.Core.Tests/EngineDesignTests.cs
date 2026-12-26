@@ -26,6 +26,21 @@ public class EngineDesignTests {
 
     }
 
+    // Nobody has published what these weigh.
+    [Theory]
+    [InlineData("be-4")]
+    [InlineData("be-3u")]
+    public void SumsComeCloseToBlueOriginsThrust(string id) {
+
+        var entry = Library.Engine(id);
+        var solved = EngineSolver.Solve(entry.Design, Library);
+
+        Assert.InRange(solved.ThrustVacuum / entry.Data.ThrustVacuum, 0.95, 1.05);
+        Assert.InRange(solved.IspVacuum / entry.Data.IspVacuum, 0.96, 1.03);
+        Assert.InRange(solved.ExitDiameter / entry.Data.ExitDiameter, 0.98, 1.02);
+
+    }
+
     [Fact]
     public void UntouchedEngineKeepsItsPublishedFigures() {
 

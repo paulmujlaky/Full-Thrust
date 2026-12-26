@@ -7,7 +7,7 @@ A spaceflight simulation game in the spirit of Kerbal Space Program, developed o
 - Realistic orbital mechanics, aerodynamics and physics simulation
 - Vehicles designed stage by stage, down to an engine's throat, nozzle, mixture and pumps
 - Missions put together from plain choices: where to land, which orbit, when to release the payload, and rules for the autopilot
-- Starship, Falcon 9 and Falcon Heavy to start from
+- Starship, Falcon 9, Falcon Heavy, New Glenn and New Shepard to start from
 - High-fidelity graphics and effects
 
 ## Planned Features
@@ -35,7 +35,7 @@ sh tools/run.sh
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.4 GB.
+The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.6 GB.
 The game does not start without them.
 
 The game leads from a rocket to a mission to the launch. Payload, landings and the flight plan can be changed before launching, all with the mouse.

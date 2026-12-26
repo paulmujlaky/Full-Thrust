@@ -124,6 +124,47 @@ public sealed class DdsImage {
 
     }
 
+    // KSP's own bitmap: a tag, width, height, whether it is a normal map and bits a pixel, then the rows from the bottom up, as a .dds of its keeps them.
+    public static DdsImage LoadMbm(string path, int maxSize) {
+
+        const int Header = 20;
+
+        var data = File.ReadAllBytes(path);
+        var (wide, high) = (BitConverter.ToInt32(data, 4), BitConverter.ToInt32(data, 8));
+        var bytes = BitConverter.ToInt32(data, 16) / 8;
+        var step = 1;
+
+        while (Math.Max(wide, high) / step > maxSize) {
+
+            step *= 2;
+
+        }
+
+        var (width, height) = (wide / step, high / step);
+        var pixels = new byte[width * height * 4];
+
+        for (var i = 0; i < width * height; i++) {
+
+            for (var c = 0; c < 4; c++) {
+
+                var sum = c < bytes ? 0 : 255 * step * step;
+
+                for (var k = 0; c < bytes && k < step * step; k++) {
+
+                    sum += data[Header + ((i / width * step + k / step) * wide + i % width * step + k % step) * bytes + c];
+
+                }
+
+                pixels[i * 4 + c] = (byte)(sum / (step * step));
+
+            }
+
+        }
+
+        return new DdsImage { Width = width, Height = height, Pixels = pixels };
+
+    }
+
     private static void DecodeColor(ReadOnlySpan<byte> source, Span<byte> block, bool punchThrough) {
 
         var c0 = (ushort)(source[0] | source[1] << 8);

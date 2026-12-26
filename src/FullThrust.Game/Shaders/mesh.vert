@@ -2,6 +2,7 @@
 
 #include "common.glsl"
 #include "mesh_push.glsl"
+#include "mesh_cloth.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -22,14 +23,23 @@ invariant gl_Position;
 
 void main() {
 
-    vec4 local = vec4(inPosition, 1.0);
+    vec3 position = inPosition;
+    vec3 normal = inNormal;
+
+    if ((pc.view.w & CLOTH_MARKER) != 0) {
+
+        position = Cloth(inPosition, pc.view.yzw, normal);
+
+    }
+
+    vec4 local = vec4(position, 1.0);
     vec4 world = pc.model * local;
     mat3 normalMatrix = transpose(inverse(mat3(pc.model)));
 
     gl_Position = frame.viewProjection * world;
 
     vWorldPosition = world.xyz;
-    vNormal = normalMatrix * inNormal;
+    vNormal = normalMatrix * normal;
     vTangent = vec4(mat3(pc.model) * inTangent.xyz, inTangent.w);
     vUv = inUv;
     vLocal = vec4(inPosition, inNormal.y);

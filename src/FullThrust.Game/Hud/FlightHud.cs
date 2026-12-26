@@ -27,6 +27,10 @@ public sealed partial class FlightHud {
     private const double GaugeHeight = 280;
     private const double GaugeWidest = 3.9;
 
+    // The least a whole vehicle is drawn high, so that a short one and what comes off it can still be read.
+    private const double GaugeLeast = 150;
+    private const double OtherLeast = 84;
+
     // Share of a tank's width that its bar fills, and metres it stands off the tank's ends.
     private const double TankWidth = 0.78;
     private const double Seam = 0.3;
@@ -139,7 +143,7 @@ public sealed partial class FlightHud {
     private void DrawGauge(Vessel vessel) {
 
         var vehicle = vessel.Vehicle;
-        var scale = Math.Min(GaugeHeight / vessel.Reach, GaugeWidest);
+        var scale = Math.Min(GaugeHeight / vessel.Reach, Math.Max(GaugeWidest, GaugeLeast / vehicle.Stages[^1].Top));
 
         DrawStages(vessel, GaugeX, GaugeBase + vehicle.Stages[vessel.LowestStage].Base * scale, scale, 1.3);
 
@@ -221,7 +225,7 @@ public sealed partial class FlightHud {
     // The fairing, or what it held.
     private void DrawCrown(in Crown crown, double x, double y, double scale, double line, UiColor color, double body = 0) {
 
-        if (crown.NoseLength > 0 && _art.Fairing(crown.Length, crown.Radius * 2) is { } fairing) {
+        if (crown.NoseLength > 0 && _art.Fairing(crown.Outline, crown.Length, crown.Radius * 2) is { } fairing) {
 
             DrawStage(fairing, x, y - crown.Foot * scale, scale, line, color, body: body);
 
@@ -375,7 +379,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private static bool Homing(Vessel vessel) => vessel.Phase?.Program is "descent" or "brake" or "landing" or "entry";
+    private static bool Homing(Vessel vessel) => vessel.Phase?.Program is "descent" or "brake" or "landing" or "entry" or "parachute";
 
     private void DrawEngines(Vessel vessel) {
 
@@ -639,7 +643,7 @@ public sealed partial class FlightHud {
 
         var x = _ui.Width - 236;
         var bottom = other.Vehicle.Stages[other.LowestStage].Base;
-        var scale = Math.Min(Height / other.Reach, 1.55);
+        var scale = Math.Min(Height / other.Reach, Math.Max(1.55, OtherLeast / other.Vehicle.Stages[^1].Top));
 
         DrawStages(other, x, 854 + bottom * scale, scale, 1.1);
         Key(x + 26, 853, _session.Actions.KeyName(GameAction.SwitchVehicle));
@@ -653,7 +657,7 @@ public sealed partial class FlightHud {
         var program = vessel.Phase?.Program;
 
         // Clear of the taller drawings.
-        var y = program == "entry" ? 712.0 : program is "descent" or "brake" or "landing" ? 700.0 : 742.0;
+        var y = program == "entry" ? 712.0 : program is "descent" or "brake" or "landing" or "parachute" ? 700.0 : 742.0;
         var above = y - 34;
 
         _prompts = 0;

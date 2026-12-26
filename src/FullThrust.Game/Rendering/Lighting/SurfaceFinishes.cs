@@ -25,6 +25,9 @@ public sealed class SurfaceFinishData {
 
     public float? Frost { get; set; }
 
+    // How readily ice takes on paint that covers a bare tank, 0 to 1. Bare metal always ices.
+    public float? Ice { get; set; }
+
     // Hexagonal tiles painted across the material's texture, so that heat can mark them one by one.
     public float? Tiles { get; set; }
 
@@ -63,8 +66,9 @@ public sealed class SurfaceFinishes {
 
     }
 
-    // Layers: x clear coat, y its roughness, z anisotropy, w soot. Wear: x weathering, y frost, z tiles.
-    public (float4 Layers, float4 Wear) For(string model, string material) {
+    // `models` are the files that its hull is put together from.
+    // Layers: x clear coat, y its roughness, z anisotropy, w soot. Wear: x weathering, y frost, z tiles, w ice.
+    public (float4 Layers, float4 Wear) For(string[] models, string material) {
 
         var clearCoat = 0.0f;
         var clearCoatRoughness = 0.08f;
@@ -73,10 +77,11 @@ public sealed class SurfaceFinishes {
         var weathering = 0.0f;
         var frost = 0.0f;
         var tiles = 0.0f;
+        var ice = 0.0f;
 
         foreach (var finish in _finishes) {
 
-            if (!FileSystemName.MatchesSimpleExpression(finish.Model, model) || !FileSystemName.MatchesSimpleExpression(finish.Material, material)) {
+            if (!models.Any(m => FileSystemName.MatchesSimpleExpression(finish.Model, m)) || !FileSystemName.MatchesSimpleExpression(finish.Material, material)) {
 
                 continue;
 
@@ -89,10 +94,11 @@ public sealed class SurfaceFinishes {
             weathering = finish.Weathering ?? weathering;
             frost = finish.Frost ?? frost;
             tiles = finish.Tiles ?? tiles;
+            ice = finish.Ice ?? ice;
 
         }
 
-        return (new float4(Math.Clamp(clearCoat, 0, 1), Math.Clamp(clearCoatRoughness, 0, 1), Math.Clamp(anisotropy, -1, 1), Math.Clamp(soot, 0, 1)), new float4(Math.Clamp(weathering, 0, 1), Math.Clamp(frost, 0, 1), Math.Max(tiles, 0), 0));
+        return (new float4(Math.Clamp(clearCoat, 0, 1), Math.Clamp(clearCoatRoughness, 0, 1), Math.Clamp(anisotropy, -1, 1), Math.Clamp(soot, 0, 1)), new float4(Math.Clamp(weathering, 0, 1), Math.Clamp(frost, 0, 1), Math.Max(tiles, 0), Math.Clamp(ice, 0, 1)));
 
     }
 

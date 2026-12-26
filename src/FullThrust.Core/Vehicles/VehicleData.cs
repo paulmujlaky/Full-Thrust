@@ -75,6 +75,20 @@ public sealed class ShipData {
     // Only a place on the sea to come down at, with no ship there.
     public bool Empty { get; set; }
 
+    public DeckData Deck { get; set; } = new();
+
+}
+
+// What such a ship is like: metres from the sea to its deck, and half the width and length of it. SpaceX's are the usual ones.
+public sealed record DeckData {
+
+    public string Name { get; init; } = "Drone ship";
+    public string Model { get; init; } = "site/drone-ship/drone-ship.glb";
+
+    public double Freeboard { get; init; } = 4.2;
+    public double HalfWidth { get; init; } = 25;
+    public double HalfLength { get; init; } = 45;
+
 }
 
 public sealed class PadData {
@@ -273,7 +287,7 @@ public sealed class RcsData {
 
 public sealed class PortData {
 
-    // steer: a thruster. bleed: opens when a tank's pressure has crept up. dump: throws propellant overboard.
+    // steer: a thruster. bleed: opens when a tank's pressure has crept up. dump: throws propellant overboard. brake: softens a landing under parachutes.
     public string Kind { get; set; } = "steer";
 
     // The propellant whose tank it draws on, and whether that is the one held back for landing.
@@ -314,6 +328,10 @@ public sealed class MotionData {
     public double[] Slide { get; set; } = [0, 0, 0];
 
     public double Seconds { get; set; } = 3;
+
+    // deploy: the shares of its group's way between which it moves, so that a door can open before what is behind it comes out.
+    public double From { get; set; }
+    public double Until { get; set; } = 1;
 
     // steer: degrees at full deflection either way. Which way helps is worked out from the airflow, so one definition serves ascent and descent.
     public double RangeDeg { get; set; }
@@ -373,6 +391,9 @@ public sealed class FootData {
 
 // A round body from its part's origin up along +Y.
 public sealed class BodyData {
+
+    // Drawing of it for the flight display, a file in data/hud.
+    public string? Outline { get; set; }
 
     public double Length { get; set; }
 
@@ -473,6 +494,8 @@ public sealed class PartData {
     public SurfaceData? Surface { get; set; }
 
     public FootData? Foot { get; set; }
+
+    public ParachuteData? Parachute { get; set; }
 
 }
 
@@ -586,7 +609,7 @@ public sealed class OnboardCameraData {
 // Something about a flight that comes true at some point.
 public sealed class ConditionData {
 
-    // propellant, altitude, speed, time, pressure, load, engines, arrival (seconds until a landing ends).
+    // propellant, altitude, height (over the ground), apogee, speed, time, pressure, load, engines, arrival (seconds until a landing ends).
     public string Of { get; set; } = "";
 
     // propellant and engines: whose.

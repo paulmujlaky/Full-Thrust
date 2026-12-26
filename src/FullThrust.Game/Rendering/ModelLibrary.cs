@@ -50,6 +50,9 @@ public sealed class ModelLibrary : IDisposable {
         internal readonly List<(string File, CookedModel Model)> Cooked = [];
         internal readonly List<(int Definition, Placement Placement, string File)> Placed = [];
 
+        // The files each is made from: itself, or the pieces of a hull.
+        internal readonly Dictionary<string, string[]> Sources = new(StringComparer.OrdinalIgnoreCase);
+
     }
 
     private readonly DeviceEx _device;
@@ -141,6 +144,7 @@ public sealed class ModelLibrary : IDisposable {
         for (var i = 0; i < definitions.Count; i++) {
 
             batch.Placed.Add((definitions[i].Index, placed[i], definitions[i].File));
+            batch.Sources[definitions[i].File] = definitions[i].Pieces?.Select(p => p.Model!).ToArray() ?? [definitions[i].File];
 
         }
 
@@ -155,7 +159,7 @@ public sealed class ModelLibrary : IDisposable {
 
             if (!_models.ContainsKey(file)) {
 
-                _models[file] = Upload(cooked, file);
+                _models[file] = Upload(cooked, file, batch.Sources[file]);
 
                 Log.Info($"Loaded {file}: {cooked.Model.TriangleCount} triangles, {cooked.Model.Materials.Length} materials, {cooked.Textures.Length} textures, {cooked.Parts.Length} parts");
 
@@ -488,7 +492,7 @@ public sealed class ModelLibrary : IDisposable {
 
     }
 
-    private GpuModel Upload(CookedModel cooked, string file) {
+    private GpuModel Upload(CookedModel cooked, string file, string[] sources) {
 
         var model = cooked.Model;
         var count = Math.Max(1, model.Materials.Length);
@@ -537,7 +541,7 @@ public sealed class ModelLibrary : IDisposable {
 
             var material = model.Materials[i];
             var offset = i * MaterialStride;
-            var (layers, wear) = _finishes.For(file, material.Name);
+            var (layers, wear) = _finishes.For(sources, material.Name);
 
             MemoryMarshal.Write(bytes[offset..], new MaterialUniforms {
 

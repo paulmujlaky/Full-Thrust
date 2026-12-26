@@ -6,6 +6,12 @@
     "insertion": { "engines": [1], "turnRate": 3, "maxG": 4.5 },
     "burn": { "engines": [1], "turnRate": 3, "maxG": 4.5 }
   },
+  // The model's own size, and 1,900 kg for the standard one REP; the long one's mass EST.
+  "fairings": [
+    { "id": "standard", "model": "kits/falcon/fairing.glb", "outline": "fairing.json", "diameter": 5.33, "length": 13.08, "mass": 1900 },
+    { "id": "long", "model": "kits/falcon/fairing-long.glb", "outline": "fairing.json", "diameter": 5.33, "length": 16.45, "mass": 2390 }
+  ],
+  "seat": { "model": "kits/falcon/payload-adapter.glb", "diameter": 3.66, "height": 0.95, "mass": 90 },
   "stage": {
     // Propellant 107.5 t (75.2 LOX and 32.3 RP-1) and dry mass 4 t REP; tank stations EST from propellant volumes.
     "id": "upper", "name": "Upper stage", "length": 8.435, "diameter": 3.66, "dryMass": 4000, "dryCenter": 2.655,

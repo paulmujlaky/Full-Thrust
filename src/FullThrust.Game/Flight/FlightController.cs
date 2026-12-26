@@ -22,6 +22,10 @@ public sealed class VehicleModels {
 
     public required int[] Parts { get; init; }
 
+    // Of the parachutes, by the part they are packed into.
+    public required int[] Canopies { get; init; }
+    public required int[] Risers { get; init; }
+
     // Each of them once, and the ships it lands on.
     public required IReadOnlyList<ModelDefinition> All { get; init; }
 
@@ -130,9 +134,11 @@ public sealed partial class FlightController : IDisposable {
 
         int Part(PartData data) => Take(!string.IsNullOrEmpty(data.Model) ? _catalog.Register(data.Model, scale: new double3(data.Scale, data.Scale, data.Scale)) : data.Shape is { } shape ? _catalog.Register([shape]) : null);
 
-        if (vehicle.Data.Ships.Exists(s => !s.Empty)) {
+        int Cloth(string? model) => Take(string.IsNullOrEmpty(model) ? null : _catalog.Register(model));
 
-            Take(_catalog.Register(ModelList.DroneShip));
+        foreach (var ship in vehicle.Data.Ships.Where(s => !s.Empty)) {
+
+            Take(_catalog.Register(ship.Deck.Model));
 
         }
 
@@ -141,6 +147,9 @@ public sealed partial class FlightController : IDisposable {
             Stages = [.. vehicle.Stages.Select(s => Stage(s.Data))],
             Engines = [.. vehicle.Engines.Select(e => Engine(e.Engine.Data))],
             Parts = [.. vehicle.Parts.Select(p => Part(p.Data))],
+
+            Canopies = [.. vehicle.Parts.Select(p => Cloth(p.Data.Parachute?.Canopy))],
+            Risers = [.. vehicle.Parts.Select(p => Cloth(p.Data.Parachute?.Riser))],
             All = [.. all.Values],
 
         };
@@ -203,13 +212,15 @@ public sealed partial class FlightController : IDisposable {
         _stages = [.. vehicle.Stages.Select((s, i) => Carried(v => v.Stages[i], $"{vehicle.Name} {s.Data.Name}", models.Stages[i]))];
         _engines = [.. vehicle.Engines.Select((e, i) => Carried(v => v.Stages[e.Stage], $"{e.Engine.Data.Name} {i}", models.Engines[i]))];
         _parts = [.. vehicle.Parts.Select((p, i) => Carried(v => v.Parts[i], p.Name, models.Parts[i]))];
+        DressCanopies(vehicle);
+
         _ships = [.. Simulation.Spots.OfType<LandingDeck>().Where(d => d.Kind == DeckKind.Ship).Select(Afloat)];
 
     }
 
     private Entity Afloat(LandingDeck deck) {
 
-        var entity = Create(deck.Name, _catalog.Register(ModelList.DroneShip).Index);
+        var entity = Create(deck.Name, _catalog.Register(deck.ShipDeck.Model).Index);
 
         _world.Add(entity, new SurfaceAnchor { Body = deck.Body, Position = deck.Center, Rotation = deck.Frame });
 
@@ -219,7 +230,7 @@ public sealed partial class FlightController : IDisposable {
 
     private void Undress() {
 
-        foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts, _ships]) {
+        foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts, _ships, _canopies, _risers]) {
 
             foreach (var entity in list) {
 
@@ -229,7 +240,7 @@ public sealed partial class FlightController : IDisposable {
 
         }
 
-        _stages = _engines = _parts = _ships = [];
+        _stages = _engines = _parts = _ships = _canopies = _risers = [];
 
     }
 
@@ -311,6 +322,8 @@ public sealed partial class FlightController : IDisposable {
                 if (lost.Parts[p]) {
 
                     Destroy(ref _parts[p]);
+                    Destroy(ref _canopies[p]);
+                    Destroy(ref _risers[p]);
 
                 }
 
@@ -379,6 +392,8 @@ public sealed partial class FlightController : IDisposable {
                         models.Get(_parts[p]).Skin = new int3(0, 0, Heat.AddPart(vessel, p));
 
                     }
+
+                    SyncCanopy(vessel, p);
 
                 }
 

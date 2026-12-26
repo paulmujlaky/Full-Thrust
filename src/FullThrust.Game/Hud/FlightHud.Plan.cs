@@ -72,7 +72,7 @@ public sealed partial class FlightHud {
 
             }
 
-            events.Add(new FlightEvent(EventKind.Step, mission.Steps[i].Do == "reach" ? "Reach orbit" : StepNames[Array.IndexOf(StepIds, mission.Steps[i].Do)], Index: i));
+            events.Add(new FlightEvent(EventKind.Step, mission.Steps[i].Do == "reach" ? mission.Suborbital ? "Highest point" : "Reach orbit" : StepNames[Array.IndexOf(StepIds, mission.Steps[i].Do)], Index: i));
 
         }
 
@@ -103,7 +103,7 @@ public sealed partial class FlightHud {
         var y = Bottom - ButtonHeight / 2 + 6;
         var steps = Shed.Mission.Steps;
 
-        if (steps.Count < MostSteps && Link(Edge, y, 18, "Add step")) {
+        if (!Shed.Mission.Suborbital && steps.Count < MostSteps && Link(Edge, y, 18, "Add step")) {
 
             AddStep(chosen);
 
@@ -121,6 +121,9 @@ public sealed partial class FlightHud {
         }
 
     }
+
+    // Whether it only goes up and comes back under parachutes, which leaves no way to climb to choose.
+    private bool StraightUp => Shed.Mission.Suborbital && EndingOf(Shed.Vehicle.Stages[^1].Id) == Endings.Parachute;
 
     // After the chosen step, or as the first thing in orbit.
     private void AddStep(FlightEvent after) {
@@ -142,7 +145,7 @@ public sealed partial class FlightHud {
 
         orbit = orbit < 0 ? events.Count - 1 : orbit;
 
-        var reached = new float2((float)(left + (right - left) * PlanClimb), (float)(ground - PlanRise));
+        var reached = new float2((float)(left + (right - left) * (Shed.Mission.Suborbital ? 0.5 : PlanClimb)), (float)(ground - PlanRise));
         var pad = new float2((float)left, (float)ground);
         var (steep, flat) = (pad + (reached - pad) * new float2(0.14f, 0.55f), pad + (reached - pad) * new float2(0.45f, 1));
 
@@ -187,7 +190,7 @@ public sealed partial class FlightHud {
         // The last stage comes down, fades out on the way, or goes on past the edge.
         var end = EndingOf(events[^1].Stage);
 
-        if (end is Endings.Tower or Endings.Sea or Endings.Pad) {
+        if (end is Endings.Tower or Endings.Sea or Endings.Pad or Endings.Parachute) {
 
             places[^1].Y = (float)ground;
 
@@ -262,7 +265,7 @@ public sealed partial class FlightHud {
             // Two that end alike at one place share its name.
             if (before != (way, to.X)) {
 
-                _ui.Text(to.X, to.Y + 28, 16, Named(MissionChoices.Name(way, false)), UiColor.White.Fade(0.62), UiAlign.Middle);
+                _ui.Text(to.X, to.Y + 28, 16, Named(MissionChoices.Name(way, false, KitOf(events[i].Stage))), UiColor.White.Fade(0.62), UiAlign.Middle);
 
             }
 
@@ -319,21 +322,27 @@ public sealed partial class FlightHud {
                 var styles = MissionChoices.Styles;
                 var climb = mission.Climb;
 
-                if (Pills("climb", Column(0), y + 26, [.. styles.Select(s => s.Name)], Math.Max(styles.ToList().FindIndex(s => s.Id == climb.Style), 0)) is { } style) {
+                if (!StraightUp && Pills("climb", Column(0), y + 26, [.. styles.Select(s => s.Name)], Math.Max(styles.ToList().FindIndex(s => s.Id == climb.Style), 0)) is { } style) {
 
                     Shed.Change((_, m) => m.Climb.Style = styles[style].Id);
 
                 }
 
-                _ui.Text(Column(0), y - 6, 17, "Climb", UiColor.White.Fade(0.62));
+                if (!StraightUp) {
 
-                if (Cell(1, y, "Highest acceleration", climb.MaxLoad, new Limits(2, 8, 0.1), v => Said(v, "0.0", "g")) is { } load) {
+                    _ui.Text(Column(0), y - 6, 17, "Climb", UiColor.White.Fade(0.62));
+
+                }
+
+                var column = StraightUp ? 0 : 1;
+
+                if (Cell(column, y, "Highest acceleration", climb.MaxLoad, new Limits(2, 8, 0.1), v => Said(v, "0.0", "g")) is { } load) {
 
                     Shed.Change((_, m) => m.Climb.MaxLoad = load);
 
                 }
 
-                if (Cell(2, y, "Highest air pressure", climb.MaxPressure / 1000, new Limits(0, 60, 1), v => v > 0 ? Said(v, "N0", "kPa") : "No limit") is { } pressure) {
+                if (Cell(column + 1, y, "Highest air pressure", climb.MaxPressure / 1000, new Limits(0, 60, 1), v => v > 0 ? Said(v, "N0", "kPa") : "No limit") is { } pressure) {
 
                     Shed.Change((_, m) => m.Climb.MaxPressure = pressure * 1000);
 
@@ -375,7 +384,7 @@ public sealed partial class FlightHud {
 
         _ui.Text(Edge, y - 6, 17, "Afterwards", UiColor.White.Fade(0.62));
 
-        if (Pills("ending", Edge, y + 26, [.. ways.Select(w => MissionChoices.Name(w, last))], ways.IndexOf(now)) is { } way) {
+        if (Pills("ending", Edge, y + 26, [.. ways.Select(w => MissionChoices.Name(w, last, KitOf(chosen.Stage)))], ways.IndexOf(now)) is { } way) {
 
             Shed.Change((_, m) => MissionChoices.End(m, chosen.Stage, ways[way], last));
 
@@ -424,6 +433,18 @@ public sealed partial class FlightHud {
         }
 
         if (step.Do is not ("reach" or "change")) {
+
+            return;
+
+        }
+
+        if (StraightUp) {
+
+            if (Cell(0, y, "Height", step.Apogee / 1000, new Limits(80, 120, 1), v => Said(v, "N0", "km")) is { } top) {
+
+                Shed.Change((_, m) => m.Steps[index].Apogee = top * 1000);
+
+            }
 
             return;
 
