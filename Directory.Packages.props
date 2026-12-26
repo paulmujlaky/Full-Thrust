@@ -17,6 +17,8 @@
     <PackageVersion Include="Ahwoo.Brutal.Stb" Version="$(BrutalVersion)" />
     <PackageVersion Include="Ahwoo.Brutal.Gltf" Version="$(BrutalVersion)" />
     <PackageVersion Include="Ahwoo.Brutal.Jolt" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.Brutal.OpenAl" Version="2026.10.3" />
+    <PackageVersion Include="NVorbis" Version="0.10.5" />
   </ItemGroup>
 
   <ItemGroup>

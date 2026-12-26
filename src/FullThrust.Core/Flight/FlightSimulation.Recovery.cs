@@ -33,6 +33,9 @@ public sealed partial class FlightSimulation {
     // Metres per second lost in one step that engines and air never take off.
     private const double KnockSpeed = 5;
 
+    // Metres from the tower's middle to that of a hull that leans against it or its arms.
+    private const double TowerReach = 40;
+
     // Seconds a caught stage hangs before it is set down, and to come to rest in the arms.
     private const double HangSeconds = 6;
     private const double SettleSeconds = 1.5;
@@ -185,7 +188,7 @@ public sealed partial class FlightSimulation {
         // One that hangs from its parachutes meets the ground at what speed they leave it, and may be built for that.
         if ((environment.AirVelocity - after).Length() > (Parachutes.Hanging(vessel) ? Math.Max(stage.Data.Limits.Touchdown, KnockSpeed) : KnockSpeed)) {
 
-            Lose(vessel, wet ? "hit the water" : lowest > FlownHeight ? "hit the tower" : "crashed", time);
+            Lose(vessel, wet ? "hit the water" : lowest > FlownHeight ? Struck(vessel, pad, time) : "crashed", time);
 
             return;
 
@@ -200,7 +203,7 @@ public sealed partial class FlightSimulation {
 
                 if (pad.Strikes(pad.ToPad(_system.WorldToBodyFixed(body.Index, vessel.Position + vessel.Rotation * (stage.Axis + new double3(0, y, 0)), time)), stage.Radius)) {
 
-                    Lose(vessel, "hit the tower", time);
+                    Lose(vessel, Struck(vessel, pad, time), time);
 
                     return;
 
@@ -252,6 +255,22 @@ public sealed partial class FlightSimulation {
         }
 
         End(vessel, wet ? VesselFate.Splashed : VesselFate.Landed, wet ? "splashed down" : "landed", time);
+
+    }
+
+    // What of a pad a vessel has run into: the tower, or whatever stands lower down around it.
+    private string Struck(Vessel vessel, LaunchPad? pad, double time) {
+
+        if (pad?.Data.Catch is not { } tower) {
+
+            return "hit the tower";
+
+        }
+
+        var place = pad.ToPad(_system.WorldToBodyFixed(pad.Body, vessel.CenterOfMass, time));
+        var (x, z) = (place.X - tower.Hinge[0], place.Z - tower.Hinge[2]);
+
+        return x * x + z * z < TowerReach * TowerReach ? "hit the tower" : "hit the pad";
 
     }
 

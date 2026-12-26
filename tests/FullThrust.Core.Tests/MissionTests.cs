@@ -163,11 +163,11 @@ public class MissionTests {
 
     internal static VehicleDefinition Vehicle() => TestData.Vehicle("starship-v3");
 
-    internal static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1, IRigidBodyWorld? bodies = null) {
+    internal static FlightSimulation Launch(FailureRate rate = FailureRate.Off, ulong luck = 1, IRigidBodyWorld? bodies = null, VehicleDefinition? vehicle = null) {
 
         var simulation = new FlightSimulation(TestData.EarthMoon(), bodies ?? new FreeRigidBodyWorld()) { Autopilot = true };
         var pad = simulation.Pads[0];
-        var vessel = simulation.Spawn(Vehicle(), pad.Body, pad.Mount, pad.Frame, 0);
+        var vessel = simulation.Spawn(vehicle ?? Vehicle(), pad.Body, pad.Mount, pad.Frame, 0);
 
         simulation.Failures.Rate = rate;
         simulation.Failures.State = luck;

@@ -44,6 +44,15 @@ public sealed class LandingProfile {
 
     }
 
+    // Share of its thrust each engine is held to, so that the first set of them together never pushes harder than mostPush, metres per second squared.
+    public static double Most(GuideContext context, int count) {
+
+        var push = context.Phase.Get("mostPush", 0);
+
+        return push > 0 && count >= context.Phase.Engines[0] ? Math.Min(push * context.Mass / EngineSelector.Thrust(context.Vessel.Vehicle, context.Stage, context.Phase.Engines[0], context.Pressure), 1) : 1;
+
+    }
+
     // Speed below which the first set of engines makes way for the next.
     public double FirstChange => _speeds.Length > 1 ? _speeds[^2] : 0;
 
@@ -178,6 +187,11 @@ public sealed class LandingForecast {
     // Seconds until it is down.
     public double Arrival { get; private set; }
 
+    // How fast it still falls then, and the speed the engines take off on the way.
+    public double Impact { get; private set; }
+
+    public double Effort { get; private set; }
+
     // Share of the engines' push that a lean turns into sideways motion right now: the air on the hull works against it, all of it at some speed and more above.
     public double Authority { get; private set; }
 
@@ -190,7 +204,8 @@ public sealed class LandingForecast {
 
     }
 
-    public void Run(GuideContext context, LandingProfile profile, in GuideState state, double3 offset, double atLeast) {
+    // With no more than so many sound engines, all of them if `whole` whatever burns now.
+    public void Run(GuideContext context, LandingProfile profile, in GuideState state, double3 offset, double atLeast, int sound, bool whole) {
 
         var vessel = context.Vessel;
         var toPad = doubleQuat.Conjugate(context.PadToWorld);
@@ -220,7 +235,7 @@ public sealed class LandingForecast {
 
         for (var i = 0; i < counts.Count; i++) {
 
-            _full[i] = EngineSelector.Thrust(vessel.Vehicle, context.Stage, counts[i], context.Pressure) / context.Mass;
+            _full[i] = EngineSelector.Thrust(vessel.Vehicle, context.Stage, Math.Min(counts[i], sound), context.Pressure) * LandingProfile.Most(context, counts[i]) / context.Mass;
 
         }
 
@@ -243,7 +258,7 @@ public sealed class LandingForecast {
 
         _path[0] = new Course {
 
-            Count = Math.Max(counts.IndexOf(state.Engines), 0),
+            Count = whole ? 0 : Math.Max(counts.IndexOf(state.Engines), 0),
             Open = !state.Away && context.Pad is LaunchPad tower ? tower.SecondsToClose(stage.Radius) : 0,
 
             Place = offset - nose * _reach,
@@ -254,6 +269,8 @@ public sealed class LandingForecast {
 
         };
 
+        Effort = 0;
+
         for (_last = 0; _last < Longest && (_last * Step < atLeast || Height(_path[_last]) > 0); _last++) {
 
             _path[_last + 1] = Advance(ref _path[_last], _last * Step);
@@ -263,6 +280,7 @@ public sealed class LandingForecast {
         _path[_last].Gain = _path[Math.Max(_last - 1, 0)].Gain;
         _path[_last].Damping = _path[Math.Max(_last - 1, 0)].Damping;
         Arrival = Time(0);
+        Impact = Math.Max(-_path[Math.Min((int)(Arrival / Step), _last)].Velocity.Y, 0);
 
     }
 
@@ -410,6 +428,7 @@ public sealed class LandingForecast {
         // Only as hard as the engines' swing turns it.
         var spin = double3.NormalizeOrZero(double3.Cross(course.Line, double3.UnitY)) * (GuideMath.Angle(course.Line, double3.UnitY) * _grip * _grip) - course.Turn * (2 * FlightDynamics.SasDamping * _grip);
 
+        Effort += height > 0 ? thrust * Step : 0;
         next.Turn += GuideMath.Clamp(spin, thrust * _swing) * Step;
         next.Line = double3.Normalize(course.Line + double3.Cross(next.Turn, course.Line) * Step);
         next.Velocity += (next.Line * (thrust - next.Turn.LengthSquared() * _pivot) + air - double3.UnitY * _gravity) * Step;

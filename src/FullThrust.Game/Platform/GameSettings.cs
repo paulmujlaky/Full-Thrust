@@ -22,6 +22,15 @@ public sealed class GameSettings {
 
     public double MouseSpeed { get; set; } = 1;
 
+    // Shares of full loudness: of everything, and of each kind of sound in it.
+    public double Volume { get; set; } = 0.8;
+
+    public double MusicVolume { get; set; } = 0.8;
+
+    public double EffectsVolume { get; set; } = 1;
+
+    public double InterfaceVolume { get; set; } = 0.7;
+
     // What stood in the hangar last.
     public string Vehicle { get; set; } = "starship-v3";
 

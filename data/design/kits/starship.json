@@ -4,7 +4,8 @@
   "endings": [ "stay", "expend", "sea", "tower" ],
   // How it is flown; the numbers are EST, set by flying them.
   "flight": {
-    "insertion": { "engines": [6], "turnRate": 3, "maxG": 3.5 },
+    // Tiles up from staging, then roll degrees clockwise as seen from behind, rollAfter seconds in and over rollTime.
+    "insertion": { "engines": [6], "turnRate": 3, "maxG": 3.5, "roll": 90, "rollAfter": 60, "rollTime": 50 },
     "orbit": { "turnRate": 3, "lead": 90, "rest": 120, "searchDays": 2, "crossRange": 120000 },
     // Bank and angle are those of the entry it aims for.
     "deorbit": { "engines": [1], "turnRate": 3, "lead": 5, "throttle": 0.4, "perigee": 38000, "angle": 65, "bank": 50, "glideSpeed": 300, "endAltitude": 1000 },

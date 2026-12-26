@@ -31,6 +31,9 @@ public struct FallShape {
     // A landing burn at the end that keeps to this, pushing straight back along the fall; null leaves it out.
     public LandingProfile? Landing;
 
+    // The same burn whether or not the fall takes it in: only its start is worked out.
+    public LandingProfile? Burn;
+
     // Radians the lift leans from straight up, positive to the right of the path.
     public double Bank;
 
@@ -42,8 +45,8 @@ public struct FallShape {
 
 }
 
-// `AirTime` is when it first meets the air, `Points` how many of the path asked for were filled in.
-public readonly record struct FallResult(double3 Point, double Time, double Speed, double PeakLoad, bool Landed, double AirTime, int Points);
+// `AirTime` is when it first meets the air, `BurnTime` when its landing burn is due or 0, `Points` how many of the path asked for were filled in.
+public readonly record struct FallResult(double3 Point, double Time, double Speed, double PeakLoad, bool Landed, double AirTime, double BurnTime, int Points);
 
 // Steps a point mass down through the air to where it meets a height.
 public static class FallPredictor {
@@ -70,6 +73,7 @@ public static class FallPredictor {
         var slowing = false;
         var peak = 0.0;
         var airTime = position.Length() - body.Radius < ceiling ? time : double.PositiveInfinity;
+        var burnTime = 0.0;
         var last = position;
         var lastRadius = position.Length();
         var lastStep = 0.0;
@@ -100,7 +104,7 @@ public static class FallPredictor {
 
                 }
 
-                return new FallResult(point, time, velocity.Length(), peak, true, airTime, points);
+                return new FallResult(point, time, velocity.Length(), peak, true, airTime, burnTime, points);
 
             }
 
@@ -115,7 +119,7 @@ public static class FallPredictor {
 
                     path[points++] = point;
 
-                    return new FallResult(point, time, velocity.Length(), peak, false, airTime, points);
+                    return new FallResult(point, time, velocity.Length(), peak, false, airTime, burnTime, points);
 
                 }
 
@@ -196,6 +200,12 @@ public static class FallPredictor {
 
             }
 
+            if (burnTime == 0 && shape.Burn is { } burn && altitude < LandingBelow && (velocity - double3.Cross(spin, position)).Length() > burn.Speed(Math.Max(radius - end, 0))) {
+
+                burnTime = time;
+
+            }
+
             last = position;
             lastRadius = radius;
             lastStep = step;
@@ -205,7 +215,7 @@ public static class FallPredictor {
 
         }
 
-        return new FallResult(Fixed(body, position, time), time, velocity.Length(), peak, false, airTime, points);
+        return new FallResult(Fixed(body, position, time), time, velocity.Length(), peak, false, airTime, burnTime, points);
 
     }
 

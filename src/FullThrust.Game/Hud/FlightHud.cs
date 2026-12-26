@@ -60,6 +60,9 @@ public sealed partial class FlightHud {
 
     private readonly float2[] _points = new float2[256];
 
+    // A sound of the interface to make once the frame is drawn, and who makes it.
+    private string? _sound;
+
     private double _time;
 
     // The engines shown at the right and how wide each is drawn in metres, with whose and which stages' they are.
@@ -79,6 +82,8 @@ public sealed partial class FlightHud {
         _input = input;
 
     }
+
+    public Action<string>? Tells { get; set; }
 
     private double Middle => _ui.Width * 0.5;
 
@@ -137,6 +142,13 @@ public sealed partial class FlightHud {
         _ui.Opacity = 1;
         DrawCover();
         Go();
+
+        if (_sound is { } sound) {
+
+            _sound = null;
+            Tells?.Invoke(sound);
+
+        }
 
     }
 

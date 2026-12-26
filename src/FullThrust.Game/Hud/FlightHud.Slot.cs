@@ -60,7 +60,7 @@ public sealed partial class FlightHud {
         var guide = vessel.Guide;
         var program = vessel.Phase?.Program;
         var over = vessel.Fate is VesselFate.Caught or VesselFate.Landed;
-        var close = program == "landing" && guide.Choice == CatchChoice.Catch && (over || guide.HasOffset && guide.Offset.Y < ArmHeight && Math.Abs(guide.Offset.X) + Math.Abs(guide.Offset.Z) < ArmSight);
+        var close = program == "landing" && !guide.Aborted && guide.Choice == CatchChoice.Catch && (over || guide.HasOffset && guide.Offset.Y < ArmHeight && Math.Abs(guide.Offset.X) + Math.Abs(guide.Offset.Z) < ArmSight);
 
         if (vessel.Fate != VesselFate.Flying && !over) {
 
@@ -193,7 +193,7 @@ public sealed partial class FlightHud {
         var toPad = doubleQuat.Conjugate(doubleQuat.Normalize(_system[pad.Body].RotationAt(_time) * pad.Frame));
         var flow = toPad * vessel.Environment.AirVelocity;
         var middle = Middle + 18;
-        var away = guide.Away || guide.Choice == CatchChoice.Divert;
+        var away = !guide.Aborted && (guide.Away || guide.Choice == CatchChoice.Divert);
         var hit = guide.HasImpact ? pad.ToPad(guide.Impact) : new double3(place.X, 0, place.Z);
 
         // Under power it is where braking against the present course leads, which gravity bends upright on the way.
@@ -283,7 +283,11 @@ public sealed partial class FlightHud {
 
         }
 
-        if (away) {
+        if (guide.Aborted) {
+
+            _ui.Text(middle + 144, SideGround + 5, 17, "Aborted", UiColor.White);
+
+        } else if (away) {
 
             _ui.Text(middle + 144, SideGround + 5, 17, pad is LandingDeck ? "Diverted" : "Offshore", UiColor.White);
 

@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using FullThrust.Core.Terrain;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Flight.Guidance;
@@ -7,7 +8,7 @@ namespace FullThrust.Core.Flight.Guidance;
 public static class ReturnTarget {
 
     // The point aimed at on the ground, in the pad's axes: where it is to come to rest, or the safe spot aside.
-    public static double3 Point(LandingSpot pad, in GuideState state) => state.Away ? pad.Divert : double3.Zero;
+    public static double3 Point(LandingSpot pad, in GuideState state) => state.Aborted ? state.Aside : state.Away ? pad.Divert : double3.Zero;
 
     // From where the stage should come to rest to where it is, in the pad's axes, height included.
     public static double3 Offset(GuideContext context, in GuideState state) {
@@ -47,6 +48,7 @@ public static class ReturnTarget {
 
             state.Impact = fall.Point;
             state.ImpactTime = fall.Time;
+            state.BurnTime = Math.Max(fall.BurnTime - context.Phase.Get("lightLead", 1.4), 0);
             state.ImpactAge = 0;
             state.HasImpact = true;
 
@@ -82,9 +84,10 @@ public static class ReturnTarget {
                 shape.BrakeRate = Math.Min(EngineSelector.Thrust(vehicle, context.Stage, count, 0) / context.Mass, phase.Get("maxG", 4) * EngineDefinition.StandardGravity);
                 shape.BrakeExhaust = engine.Data.IspVacuum * EngineDefinition.StandardGravity;
 
-            } else if (phase.Program == "landing" && phase.Get("ahead", 0) > 0) {
+            } else if (phase.Program == "landing") {
 
-                shape.Landing = new LandingProfile(phase);
+                shape.Burn = new LandingProfile(phase);
+                shape.Landing = phase.Get("ahead", 0) > 0 ? shape.Burn : null;
 
             }
 
@@ -335,6 +338,18 @@ public sealed class LandingProgram : GuideProgram {
     private const double FullLean = 2;
     private const double LeastLean = 0.25;
 
+    // Metres a second it may still be forecast to come in at, and more for each metre left, as much can change on the way.
+    private const double HardImpact = 15;
+    private const double Doubt = 0.012;
+
+    // Share of the propellant the forecast asks for that has to be there, and metres over the arms below which it is too late to go elsewhere.
+    private const double LeastPropellant = 0.95;
+    private const double LateAbort = 20;
+
+    // Metres from the tower's middle at which it comes down after an abort, and those it keeps on the way.
+    private const double AsideReach = 90;
+    private const double AsideClear = 40;
+
     // Metres over a pad below which there is no going up again.
     private const double CutBelow = 5;
 
@@ -382,9 +397,29 @@ public sealed class LandingProgram : GuideProgram {
         var forecast = context.Landing;
         var quickest = phase.Get("quickest", 6);
 
-        forecast.Run(context, profile, state, offset, quickest);
+        var sound = EngineSelector.Swinging(vessel, context.Stage);
+        var maimed = sound < phase.Engines[0] && !state.Aborted;
 
-        var slope = forecast.Steer(Math.Max(forecast.Time(phase.Get("reachAt", 12)), quickest), Math.Max(forecast.Time(phase.Get("lineUpAt", 50)), quickest), state.Away);
+        forecast.Run(context, profile, state, offset, quickest, sound, maimed);
+
+        // Between two sets of engines it cannot tell yet, unless it reckons with them all.
+        var fast = (maimed || phase.Engines.IndexOf(state.Engines) <= 0) && forecast.Impact > HardImpact + height * Doubt;
+
+        if (!state.Away && context.Pad is LaunchPad { Data.Catch: { } arms } && height > LateAbort && (fast || Dry(context, forecast))) {
+
+            state.Aborted = true;
+            state.Aside = Aside(arms, place, place + new double3(velocity.X, 0, velocity.Z) * forecast.Arrival);
+
+        }
+
+        // Steering by the whole set is what keeps the way in wide of the tower, even with one dead.
+        if (maimed && !state.Aborted) {
+
+            forecast.Run(context, profile, state, offset, quickest, int.MaxValue, false);
+
+        }
+
+        var slope = forecast.Steer(Math.Max(forecast.Time(phase.Get("reachAt", 12)), quickest), Math.Max(forecast.Time(phase.Get("lineUpAt", 50)), quickest), state.Away && !state.Aborted);
 
         // An engine that cannot throttle down to a hover is cut at the bottom, or it would carry the stage off again.
         if (context.Pad is LandingDeck && height < CutBelow && velocity.Y > 0) {
@@ -410,9 +445,35 @@ public sealed class LandingProgram : GuideProgram {
         ReturnTarget.Report(context, ref state, place);
 
         state.Engines = Engines(context, profile, state, up * context.Mass, speed);
-        state.Throttle = Math.Clamp(forecast.Thrust(up, speed, double3.Dot(context.Nose, context.Up)) * context.Mass / EngineSelector.Thrust(vessel.Vehicle, context.Stage, state.EngineOverride ? vessel.EngineCount[context.Stage] : state.Engines, context.Pressure), 0.01, 1);
+
+        // Nothing stands in for the dead ones once too few can swing, so the rest push harder.
+        var burning = state.EngineOverride ? vessel.EngineCount[context.Stage] : EngineSelector.Standing(vessel, context.Stage, state.Engines);
+
+        state.Throttle = Math.Clamp(forecast.Thrust(up, speed, double3.Dot(context.Nose, context.Up)) * context.Mass / EngineSelector.Thrust(vessel.Vehicle, context.Stage, burning, context.Pressure), 0.01, LandingProfile.Most(context, state.Engines));
 
         return false;
+
+    }
+
+    // Whether what is left in the tanks can no longer stop it at the arms.
+    private static bool Dry(GuideContext context, LandingForecast forecast) {
+
+        var engine = context.Vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine;
+        var needed = context.Mass * (1 - Math.Exp(-forecast.Effort * engine.MassFlow / engine.ThrustAt(context.Pressure)));
+
+        return context.Vessel.Propellant(context.Stage) < needed * LeastPropellant;
+
+    }
+
+    // Straight away from the tower, on the side it falls to anyway unless the tower stands in the way there.
+    private static double3 Aside(TowerCatchData arms, double3 from, double3 to) {
+
+        var tower = new double3(arms.Hinge[0], 0, arms.Hinge[2]);
+        var way = to - from;
+        var nearest = from + way * Math.Clamp(double3.Dot(tower - from, way) / Math.Max(way.LengthSquared(), 1), 0, 1);
+        var clear = (nearest - tower).Length() > AsideClear;
+
+        return tower + double3.Normalize((clear ? to : from) - tower) * AsideReach;
 
     }
 
@@ -423,7 +484,7 @@ public sealed class LandingProgram : GuideProgram {
         var current = Math.Max(counts.IndexOf(state.Engines), 0);
         var fewer = EngineSelector.Thrust(context.Vessel.Vehicle, context.Stage, counts[Math.Min(current + 1, counts.Count - 1)], context.Pressure);
 
-        // A fixed engine that stands in for a dead one turns the hull more than it helps, so it is left out if the rest push hard enough.
+        // Short of an engine, it goes on to the next set as soon as that pushes hard enough.
         var maimed = counts[current] > EngineSelector.Swinging(context.Vessel, context.Stage) && needed < fewer && profile.Covers(current, context.Mass * context.Gravity, context.Mass, fewer);
 
         if (maimed || context.Elapsed > 1 && profile.HandsOver(current, speed, needed, fewer)) {

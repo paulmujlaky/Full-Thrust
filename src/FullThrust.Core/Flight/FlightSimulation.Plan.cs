@@ -102,12 +102,20 @@ public sealed partial class FlightSimulation {
         }
 
         Choose(vessel, phase, alone);
-        state.Away = state.Choice == CatchChoice.Divert || state.Choice == CatchChoice.Open && phase.Get("offshore", 0) > 0;
+        state.Away = state.Aborted || state.Choice == CatchChoice.Divert || state.Choice == CatchChoice.Open && phase.Get("offshore", 0) > 0;
         _guide.Set(vessel, phase, _system, HomePad(vessel), Target(vessel), time, deltaTime);
 
         state.Loose = false;
 
+        var aborted = state.Aborted;
         var done = program.Update(_guide, ref state);
+
+        if (state.Aborted && !aborted) {
+
+            Note($"{vessel.Name} aborts the catch.");
+
+        }
+
         var stage = _guide.Stage;
 
         state.Ready = state.Step < phase.Steps.Count && vessel.Pending.Count == 0 && (phase.Steps[state.Step].When is { } when ? Holds(vessel, when) : program.Ready(_guide, state));
@@ -303,7 +311,7 @@ public sealed partial class FlightSimulation {
         var spent = returning ? vessel.Mass.Mass * vessel.Guide.ToGo / ReturnExhaust : 0;
         var miss = Math.Sqrt(vessel.Guide.MissAlong * vessel.Guide.MissAlong + vessel.Guide.MissAcross * vessel.Guide.MissAcross);
 
-        return new CatchChecks(vessel.Propellant(stage) - spent >= landing.Get("propellant", 0), sound >= landing.Engines[^1] + (landing.Engines.Count > 1 ? 1 : 0), clear, returning || vessel.Guide.HasImpact && miss < landing.Get("reach", 3000));
+        return new CatchChecks(vessel.Propellant(stage) - spent >= landing.Get("propellant", 0), sound >= (landing.Get("mostLost", 0) is > 0 and var lost ? landing.Engines[0] - lost : landing.Engines[^1] + (landing.Engines.Count > 1 ? 1 : 0)), clear, returning || vessel.Guide.HasImpact && miss < landing.Get("reach", 3000));
 
     }
 

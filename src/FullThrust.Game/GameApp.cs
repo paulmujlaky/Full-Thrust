@@ -19,6 +19,7 @@ using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 using FullThrust.Core.Vehicles;
+using FullThrust.Game.Audio;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Debug;
 using FullThrust.Game.Flight;
@@ -198,6 +199,9 @@ public sealed class GameOptions {
 
     public string CaptureDirectory = "captures";
 
+    // Scripted runs: a file to write the sound to, in place of the speakers. They are silent without it.
+    public string? CaptureAudio;
+
     // Non-zero runs a scripted smoke test: warm up, measure this many frames, log a summary and exit.
     public int SmokeFrames;
     public double CaptureFrameSeconds;
@@ -292,6 +296,7 @@ public sealed class GameApp : IDisposable {
     private readonly ActionMap _actions;
     private readonly FlightSession _session;
     private readonly CameraGlide _glide;
+    private readonly AudioSystem? _audio;
 
     private UiPass? _ui;
     private FlightHud? _hud;
@@ -424,6 +429,12 @@ public sealed class GameApp : IDisposable {
 
         _glide = new CameraGlide(_flight, _bodies);
         _session = new FlightSession(_flight, _hangar, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
+
+        if (options.SmokeFrames == 0 || options.CaptureAudio is not null) {
+
+            _audio = AudioSystem.Start(_session, _bodies, _clock, _warp, options.SmokeFrames > 0 ? options.CaptureAudio : null);
+
+        }
 
         if (options.SmokeFrames == 0) {
 
@@ -831,6 +842,12 @@ public sealed class GameApp : IDisposable {
         _ui = new UiPass(_vulkan.Device, _uploader, _renderer.Swapchain.RenderPass, shaders, new TrueTypeFont(File.ReadAllBytes(_options.TextFont)), new TrueTypeFont(File.ReadAllBytes(_options.NumberFont)), InterfaceScale(_window.FramebufferSize));
         _hud = new FlightHud(_ui.Canvas, _session, new HudArt(Path.Combine(AppContext.BaseDirectory, _options.HudDirectory)), _bodies, _origin, _camera.Camera, _input);
 
+        if (_audio is not null) {
+
+            _hud.Tells = _audio.Tell;
+
+        }
+
     }
 
     // Screen pixels to a design unit, in steps: every new one means filling all letters again. The hangar's pages need the whole height.
@@ -1189,6 +1206,14 @@ public sealed class GameApp : IDisposable {
         if (_weather is not null) {
 
             _flight.Simulation.Wind = new double3(_weather.Wind.X, _weather.Wind.Y, _weather.Wind.Z);
+
+        }
+
+        if (_audio is not null && (_options.SmokeFrames == 0 || !double.IsNaN(_scriptSeconds))) {
+
+            _audio.Weather = _weather;
+            _audio.Follows = _camera.TargetIndex == _vesselTarget;
+            _audio.Update(_camera.Camera, realDeltaTime);
 
         }
 
@@ -1574,6 +1599,7 @@ public sealed class GameApp : IDisposable {
 
     public void Dispose() {
 
+        _audio?.Dispose();
         _renderer.Dispose();
         _flight.Dispose();
         _modelLibrary.Dispose();

@@ -40,6 +40,10 @@ public struct GuideState {
     // Making for the water rather than the tower.
     public bool Away;
 
+    // The catch is lost, and it comes down beside the tower instead, at a place in the pad's axes.
+    public bool Aborted;
+    public double3 Aside;
+
     // The advice: where to point, how hard to push and on how many engines.
     public doubleQuat Attitude;
     public bool HasAttitude;
@@ -53,6 +57,10 @@ public struct GuideState {
     // Where an unpowered fall ends: fixed to the body, with metres long and right of the aim point.
     public double3 Impact;
     public double ImpactTime;
+
+    // When the landing burn is due, or 0.
+    public double BurnTime;
+
     public double ImpactAge;
     public bool HasImpact;
     public Guidance.FallShape Shape;

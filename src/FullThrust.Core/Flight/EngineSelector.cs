@@ -24,6 +24,9 @@ public static class EngineSelector {
         var center = double3.Zero;
         var mode = definition.Data.EngineModes.Find(m => Count(vehicle, stage, m) == wanted);
 
+        // Some never relight their fixed engines to land, whatever is dead.
+        var swingOnly = SwingOnly(vessel);
+
         foreach (var e in engines) {
 
             var slot = vehicle.Engines[e];
@@ -47,7 +50,7 @@ public static class EngineSelector {
 
             foreach (var e in engines) {
 
-                if (on[e] || vessel.Engines[e].Failed) {
+                if (on[e] || vessel.Engines[e].Failed || swingOnly && !vehicle.Engines[e].Gimbal) {
 
                     continue;
 
@@ -108,6 +111,11 @@ public static class EngineSelector {
         return count;
 
     }
+
+    // How many burn when so many are asked for.
+    public static int Standing(Vessel vessel, int stage, int count) => SwingOnly(vessel) ? Math.Clamp(count, 1, Math.Max(Swinging(vessel, stage), 1)) : count;
+
+    private static bool SwingOnly(Vessel vessel) => vessel.Phase?.Get("swingOnly", 0) > 0;
 
     // Thrust of the first `count` engines the stage could light, sound or not.
     public static double Thrust(VehicleDefinition vehicle, int stage, int count, double pressure) {

@@ -212,8 +212,15 @@ public sealed class EntryProgram : GuideProgram {
     private const int Coast = 0;
     private const int Bank = 1;
     private const int Glide = 2;
+    private const int Face = 3;
 
     private const double BankRate = 5;
+
+    // Seconds it wants to face the right way for before the flip.
+    private const double Settling = 14;
+
+    // Radians ahead of the nose it is asked to turn to at most.
+    private const double MostTurn = 1.4;
 
     // As a slope: the flaps can barely hold the nose above level.
     private const double LeastDip = 0.09;
@@ -428,10 +435,21 @@ public sealed class EntryProgram : GuideProgram {
         var most = Math.Tan(phase.Get("lean", 25) * Math.PI / 180);
         var push = GuideMath.Clamp(miss * (-phase.Get("gain", 2) / (decay * Math.Max(left - coast, phase.Get("quickest", 5)) * hold)), most);
 
-        // With nothing left to correct, or no time to, it faces the way the flip needs.
-        var ahead = left > phase.Get("turnTime", 15) ? push + heading * 0.05 : heading;
         var up = -context.AirVelocity / Math.Max(environment.AirSpeed, 1);
-        var nose = double3.Normalize(GuideMath.Horizontal(context.PadToWorld * ahead, up));
+        var from = double3.Normalize(GuideMath.Horizontal(context.Nose, up));
+        var round = Math.Abs(Swing(from, context.PadToWorld * heading, up)) / (phase.Get("turnRate", 5) * TurnShare * Math.PI / 180);
+
+        // A long way round has to begin early.
+        if (left < Math.Max(phase.Get("turnTime", 15), round + Settling)) {
+
+            state.Part = Face;
+
+        }
+
+        // With nothing left to correct, or no time to, it faces the way the flip needs. Never asked to go far round at once: the shortest way there would take it over its side or its nose.
+        var ahead = context.PadToWorld * (state.Part == Face ? heading : push + heading * 0.05);
+        var turn = Swing(from, ahead, up);
+        var nose = Math.Abs(turn) > MostTurn ? doubleQuat.CreateFromAxisAngle(up, Math.CopySign(MostTurn, turn)) * from : double3.Normalize(GuideMath.Horizontal(ahead, up));
         var dip = Math.Atan(Math.Clamp(double3.Dot(context.PadToWorld * push, nose), -LeastDip, most));
 
         state.Attitude = GuideMath.Attitude(nose * Math.Cos(dip) - up * Math.Sin(dip), -up * Math.Cos(dip) - nose * Math.Sin(dip));
@@ -439,6 +457,9 @@ public sealed class EntryProgram : GuideProgram {
         return height <= 0;
 
     }
+
+    // Radians about an axis from one direction round to another.
+    private static double Swing(double3 from, double3 to, double3 axis) => Math.Atan2(double3.Dot(double3.Cross(from, to), axis), double3.Dot(from, GuideMath.Horizontal(to, axis)));
 
     // Rolls the attitude over at a steady rate, carried along as the flow swings round. The hold keeps close behind it, and so keeps the belly to the flow all the way.
     private static doubleQuat Turn(GuideContext context, doubleQuat from, doubleQuat to) {

@@ -224,6 +224,8 @@ public sealed partial class FlightHud {
         var (opacity, down) = Foot();
         var pressed = Link(Edge, Bottom - ButtonHeight / 2 + 6, 18, text) | Pressed(GlfwKey.Escape);
 
+        _sound = pressed ? "back" : _sound;
+
         (_ui.Opacity, _ui.Down) = (opacity, down);
 
         return pressed;
@@ -256,6 +258,8 @@ public sealed partial class FlightHud {
         _ui.Text(x + width / 2, y + ButtonHeight / 2 + 7, 20, text, UiColor.Black, UiAlign.Middle);
 
         var pressed = enabled && (Clicked(x, y, width, ButtonHeight) || Pressed(GlfwKey.Enter));
+
+        _sound = pressed ? "confirm" : _sound;
 
         (_ui.Opacity, _ui.Down) = (opacity, down);
 
@@ -290,7 +294,7 @@ public sealed partial class FlightHud {
     }
 
     // A row of a list: what it is about at the left, with a line over all but the first. Returns the baseline of its words.
-    private double Row(string label) {
+    private double Row(string label, double inset = 0) {
 
         if (_row > RowsTop) {
 
@@ -300,7 +304,7 @@ public sealed partial class FlightHud {
 
         var y = _row + RowHeight / 2 + 6;
 
-        _ui.Text(Edge, y, 18, label, UiColor.White.Fade(0.62));
+        _ui.Text(Edge + inset, y, 18, label, UiColor.White.Fade(0.62));
         _row += RowHeight;
 
         return y;
@@ -323,10 +327,10 @@ public sealed partial class FlightHud {
     }
 
     // Its slider and its value share the line. `late` waits for the mouse to let go.
-    private double? RowSlider(string label, double value, in Limits limits, Func<double, string> say, bool late = false) {
+    private double? RowSlider(string label, double value, in Limits limits, Func<double, string> say, bool late = false, double inset = 0) {
 
         var top = _row;
-        var y = Row(label);
+        var y = Row(label, inset);
         var (changed, seen) = Slider(label, 0, Edge + RowLabel, Edge + RowWidth - ValueRoom, top + RowHeight / 2, value, limits, late);
 
         _ui.Text(Edge + RowWidth, y, 18, say(seen), UiColor.White, UiAlign.Right);
@@ -353,14 +357,10 @@ public sealed partial class FlightHud {
         var share = Ease(label, 1, open ? 1 : 0);
         var glow = Ease(label, 0, Over(Edge, top, RowWidth, RowHeight) ? 1 : 0, 0);
         var y = Row(label);
-        var turn = share * Math.PI / 2;
-        var tip = new float2((float)(Edge + RowWidth - 6), (float)(y - 6));
 
         _ui.Text(Edge + RowLabel, y, 18, now >= 0 ? Named(names[now]) : "", UiColor.White);
 
-        float2 Turned(double along, double across) => tip + new float2((float)(along * Math.Cos(turn) - across * Math.Sin(turn)), (float)(along * Math.Sin(turn) + across * Math.Cos(turn)));
-
-        _ui.Polyline([Turned(-3, -5), Turned(3, 0), Turned(-3, 5)], 1.6, UiColor.White.Fade(0.5 + 0.5 * glow));
+        Turner(Edge + RowWidth - 6, y - 6, share, glow);
 
         if (Clicked(Edge, top, RowWidth, RowHeight)) {
 
@@ -396,6 +396,26 @@ public sealed partial class FlightHud {
         _row += (names.Count * OptionHeight + 8) * share;
 
         return next == now ? null : next;
+
+    }
+
+    // Folds out more rows from the one that is drawn next, by its label. Returns how far they are out.
+    private double RowFold(string label) {
+
+        var width = RowLabel - 16;
+        var open = _open == label;
+        var share = Ease(label, 1, open ? 1 : 0);
+        var glow = Ease(label, 0, Over(Edge, _row, width, RowHeight) ? 1 : 0, 0);
+
+        Turner(Edge + _ui.Measure(18, label) + 16, _row + RowHeight / 2, share, glow);
+
+        if (Clicked(Edge, _row, width, RowHeight)) {
+
+            _open = open ? null : label;
+
+        }
+
+        return share;
 
     }
 
@@ -523,6 +543,18 @@ public sealed partial class FlightHud {
         _ui.Circle(knob, middle, 8 + 2 * glow, UiColor.White);
 
         return (changed, value);
+
+    }
+
+    // Points to the right while closed, and down once open.
+    private void Turner(double x, double y, double share, double glow) {
+
+        var turn = share * Math.PI / 2;
+        var tip = new float2((float)x, (float)y);
+
+        float2 Turned(double along, double across) => tip + new float2((float)(along * Math.Cos(turn) - across * Math.Sin(turn)), (float)(along * Math.Sin(turn) + across * Math.Cos(turn)));
+
+        _ui.Polyline([Turned(-3, -5), Turned(3, 0), Turned(-3, 5)], 1.6, UiColor.White.Fade(0.5 + 0.5 * glow));
 
     }
 

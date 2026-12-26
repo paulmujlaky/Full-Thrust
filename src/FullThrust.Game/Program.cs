@@ -57,6 +57,7 @@ if (captureFps > 0 && double.IsFinite(captureFps)) {
 options.Focus = (int)Number("--focus", -1);
 options.CameraDistance = Number("--camera-distance", 0);
 options.CaptureDirectory = Value("--capture-dir") ?? options.CaptureDirectory;
+options.CaptureAudio = Value("--capture-audio");
 options.CameraPitch = Number("--camera-pitch", double.NaN);
 options.CameraYaw = Number("--camera-yaw", double.NaN);
 options.TimeScale = Number("--time-scale", 1);

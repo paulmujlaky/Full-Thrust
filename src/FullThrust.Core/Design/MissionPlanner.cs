@@ -175,7 +175,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         progress?.Report(1);
 
-        return new MissionPlan(made.Data, tuning, last, Judge(made.Data, mission, last));
+        return new MissionPlan(made.Data, tuning, last, Judge(made.Data, design, mission, last));
 
     }
 
@@ -556,7 +556,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     }
 
     // What a pilot ought to know before flying it.
-    private static List<string> Judge(VehicleData data, MissionDesign mission, Rehearsal flown) {
+    private static List<string> Judge(VehicleData data, VehicleDesign design, MissionDesign mission, Rehearsal flown) {
 
         var problems = new List<string>();
 
@@ -584,11 +584,14 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         }
 
+        // What is never let go of comes back down with the last stage.
+        var kept = mission.Steps.Exists(s => s.Do == "release") ? 0 : design.Cargo?.Mass ?? 0;
+
         foreach (var report in flown.Stages) {
 
             if (Missed(data, mission, report)) {
 
-                problems.Add($"{report.Name} {report.Reason}.");
+                problems.Add(kept > 0 && report.Stage == data.Stages[^1].Id ? $"{report.Name} will not re-enter nominally with {kept / 1000:0.0} t still aboard." : $"{report.Name} {report.Reason}.");
 
             }
 

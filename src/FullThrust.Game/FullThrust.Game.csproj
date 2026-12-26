@@ -15,6 +15,8 @@
     <PackageReference Include="Ahwoo.Brutal.ImGui.Extensions" />
     <PackageReference Include="Ahwoo.Brutal.ShaderC" />
     <PackageReference Include="Ahwoo.Brutal.Stb" />
+    <PackageReference Include="Ahwoo.Brutal.OpenAl" />
+    <PackageReference Include="NVorbis" />
   </ItemGroup>
 
   <ItemGroup>

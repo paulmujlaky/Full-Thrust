@@ -11,8 +11,9 @@
     // All engines, then 13, then 3 to close it out; handover is the speed left to gain at each change.
     "boostback": { "engines": [33, 13, 3], "clear": 1.5, "turnEngines": 5, "turnRate": 22, "lightWithin": 50, "pitch": -8, "handover": [900, 130], "maxG": 4, "standoff": -110, "offshore": 1, "decideAbove": 1000 },
     "descent": { "turnRate": 6, "standoff": -110, "lean": 14, "gain": 6, "quickest": 9, "lightLead": 1.4, "warpMargin": 75, "lightBelow": 4000 },
-    // 13 engines, then 5, then 3. Speeds and brakes run from the bottom up.
-    "landing": { "engines": [13, 5, 3], "turnRate": 17, "grip": 1.2, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [45, 160], "brake": [7, 14, 48], "lean": 12, "closeLean": 3, "lineUpAt": 60, "reachAt": 11, "quickest": 6, "propellant": 35000, "reach": 3000 }
+    // 13 engines, then 5, then 3; swingOnly keeps the outer 20 off even when some of those are dead. Speeds and brakes run from the bottom up.
+    // At mostPush the 13 stop it with mostLost of them dead and no more (REP, from flights caught with one out).
+    "landing": { "engines": [13, 5, 3], "turnRate": 17, "grip": 1.2, "crawl": 2.5, "crawlHeight": 3, "gate": 4, "speeds": [35, 60], "brake": [7, 14, 48], "mostPush": 57, "mostLost": 2, "lean": 18, "closeLean": 3, "lineUpAt": 60, "reachAt": 11, "quickest": 6, "propellant": 35000, "reach": 3000, "swingOnly": 1 }
   },
   // Hot staging: the ship lights while five booster engines still burn, then pushes the booster away and keeps climbing; the pilot stays with the booster.
   "staging": [

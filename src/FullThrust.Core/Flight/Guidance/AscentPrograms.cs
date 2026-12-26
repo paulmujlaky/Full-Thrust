@@ -224,7 +224,10 @@ public sealed class InsertionProgram : GuideProgram {
         var sideways = Math.Clamp(across / push, -0.2, 0.2);
         var forward = Math.Sqrt(Math.Max(1 - vertical * vertical - sideways * sideways, 0.05));
 
-        state.Attitude = GuideMath.Attitude(context.Up * vertical + normal * sideways + downrange * forward, context.Up);
+        var after = phase.Get("rollAfter", 0);
+        var roll = phase.Get("roll", 0) * Math.PI / 180 * GuideMath.Smooth(context.Elapsed, after, after + phase.Get("rollTime", 30));
+
+        state.Attitude = GuideMath.Attitude(context.Up * vertical + normal * sideways + downrange * forward, context.Up * Math.Cos(roll) - normal * Math.Sin(roll));
         state.Throttle = Math.Min(1, limit * context.Mass / full);
         state.ToGo = remaining;
         state.EventTime = context.Time + left;

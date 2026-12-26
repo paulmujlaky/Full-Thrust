@@ -33,3 +33,8 @@ data/models/kits/parachutes/
 data/models/site/lc-36/
 data/models/site/launch-site-one/
 data/models/site/jacklyn/
+
+# Sounds and music that are not ours to pass on (see tools/fetch-audio.sh)
+data/audio/effects/
+data/audio/music/
+soundtrack_files/

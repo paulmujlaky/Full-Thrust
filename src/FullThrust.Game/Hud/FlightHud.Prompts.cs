@@ -136,7 +136,15 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool Clicked(double x, double y, double width, double height) => !_session.Fresh && _then is null && _input.WasPressed(GlfwMouseButton.Left) && Over(x, y, width, height);
+    private bool Clicked(double x, double y, double width, double height) {
+
+        var clicked = !_session.Fresh && _then is null && _input.WasPressed(GlfwMouseButton.Left) && Over(x, y, width, height);
+
+        _sound = clicked ? "press" : _sound;
+
+        return clicked;
+
+    }
 
     private (double X, double Y) Cursor => (_input.Cursor.X * CursorScale / _ui.Scale, _input.Cursor.Y * CursorScale / _ui.Scale - _ui.Down);
 

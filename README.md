@@ -9,6 +9,7 @@ A spaceflight simulation game in the spirit of Kerbal Space Program, developed o
 - Missions put together from plain choices: where to land, which orbit, when to release the payload, and rules for the autopilot
 - Starship, Falcon 9, Falcon Heavy, New Glenn and New Shepard to start from
 - High-fidelity graphics and effects
+- Sound that travels as it should, with delay, Doppler and sonic booms, and a soundtrack that follows the flight
 
 ## Planned Features
 - Vehicles from more manufacturers
@@ -29,6 +30,7 @@ Requires the .NET 10 SDK and a Vulkan 1.3 GPU on Windows. Install the LunarG Vul
 
 ```sh
 sh tools/fetch-mods.sh # once
+sh tools/fetch-audio.sh # once, optional
 sh tools/build.sh
 dotnet test
 sh tools/run.sh
@@ -37,6 +39,10 @@ sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 
 The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.6 GB.
 The game does not start without them.
+
+The sounds and the music may not be passed on either. `fetch-audio.sh` cuts the sounds from recordings and from an installed Kerbal Space Program, and needs
+yt-dlp and ffmpeg; its first lines say which mods, and `KSP_DIR` where the game is. The music is converted from `soundtrack_files/`, if that is there. Whatever
+is missing stays silent. What plays when, and how loud, is in `data/audio`; the volumes are under Esc, Settings.
 
 The game leads from a rocket to a mission to the launch. Payload, landings and the flight plan can be changed before launching, all with the mouse.
 Every mission is simulated in the background first, to find what

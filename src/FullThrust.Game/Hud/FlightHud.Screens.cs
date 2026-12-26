@@ -183,6 +183,8 @@ public sealed partial class FlightHud {
 
     }
 
+    private static readonly Limits Loudness = new(0, 1, 0.05);
+
     private void DrawSettings() {
 
         var settings = _session.Settings;
@@ -209,6 +211,16 @@ public sealed partial class FlightHud {
 
         }
 
+        var fold = RowFold("Volume");
+
+        if (RowSlider("Volume", settings.Volume, Loudness, Percent) is { } volume) {
+
+            settings.Volume = volume;
+
+        }
+
+        DrawVolumes(settings, fold);
+
         if (RowLink("Keys", "")) {
 
             Leave(GameScreen.Keys);
@@ -223,6 +235,37 @@ public sealed partial class FlightHud {
 
             settings.Save(_session.Actions);
             Leave(_session.Behind);
+
+        }
+
+    }
+
+    // Slides out from under the volume of everything.
+    private void DrawVolumes(GameSettings settings, double share) {
+
+        if (share <= 0) {
+
+            return;
+
+        }
+
+        var top = _row;
+        var opacity = _ui.Opacity;
+
+        _ui.Opacity = opacity * Smooth(share * 1.6 - 0.6);
+
+        settings.MusicVolume = Volume("Music", 0, settings.MusicVolume);
+        settings.EffectsVolume = Volume("Effects", 1, settings.EffectsVolume);
+        settings.InterfaceVolume = Volume("Interface", 2, settings.InterfaceVolume);
+
+        _ui.Opacity = opacity;
+        _row = top + 3 * RowHeight * share;
+
+        double Volume(string label, int which, double now) {
+
+            _row = top + which * RowHeight * share;
+
+            return RowSlider(label, now, Loudness, Percent, inset: 18) ?? now;
 
         }
 

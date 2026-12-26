@@ -836,13 +836,16 @@ public static class FlightDynamics {
     }
 
     // Loads and heating against what the structure takes; the reason it broke, or null while it holds.
-    public static string? Stress(Vessel vessel) {
+    public static string? Stress(Vessel vessel) => vessel.LowestStage < 0 ? null : Heating.Failure(vessel) ?? (Strain(vessel) > 1 ? "broke up" : null);
+
+    // What the airstream pushes on its side with, as a share of what that takes.
+    public static double Strain(Vessel vessel) {
 
         var bottom = vessel.LowestStage;
 
         if (bottom < 0) {
 
-            return null;
+            return 0;
 
         }
 
@@ -852,13 +855,7 @@ public static class FlightDynamics {
         var direction = environment.AirSpeed > 1 ? toLocal * environment.AirVelocity / environment.AirSpeed : double3.UnitY;
         var side = Math.Sqrt(direction.X * direction.X + direction.Z * direction.Z);
 
-        if (Heating.Failure(vessel) is { } burned) {
-
-            return burned;
-
-        }
-
-        return environment.DynamicPressure * side > (bottom == vessel.HighestStage ? limits.SideLoad : limits.StackSideLoad) ? "broke up" : null;
+        return environment.DynamicPressure * side / (bottom == vessel.HighestStage ? limits.SideLoad : limits.StackSideLoad);
 
     }
 

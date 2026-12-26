@@ -18,6 +18,9 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     private const double GroundCeiling = 2500;
     private const double GroundRebuildDistance = 150;
 
+    // Half of what a foot's pad is high, in metres.
+    private const double FootHeight = 0.3;
+
     // How far a pad's grounds reach from its centre.
     private const double PadRange = 700;
 
@@ -585,7 +588,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 var point = vessel.PartPoses[p].Position + vessel.PartPoses[p].Rotation * VehicleDefinition.Vector(foot.Point, "foot point");
 
-                shape[count++] = ShapeElement.Cylinder(point, foot.Radius, 0.3);
+                // On top of the point it stands on, or it would hold the vessel up before it has met the ground.
+                shape[count++] = ShapeElement.Cylinder(point + double3.UnitY * FootHeight, foot.Radius, FootHeight);
 
             }
 

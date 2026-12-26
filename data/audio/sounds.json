@@ -1,0 +1,121 @@
+{
+  // What everything sounds like. Files are in data/audio/effects, made by tools/fetch-audio.sh, all equally loud.
+  // Levels are decibels a metre away, as measured of the real thing where anyone has; the game works out what is left of them at the ear.
+  "sounds": {
+
+    // Of engines: against how loud they are at full power.
+    "engine-start": { "files": [ "engine-start-1", "engine-start-2", "engine-start-3" ], "level": -5, "vary": 0.05 },
+    "cluster-start": { "files": [ "cluster-start-1", "cluster-start-2", "cluster-start-3" ], "level": -5, "vary": 0.05 },
+    "engine-stop": { "files": [ "engine-stop" ], "level": -6, "vary": 0.08 },
+    "hydrolox-stop": { "files": [ "hydrolox-stop-1", "hydrolox-stop-2" ], "level": -6, "vary": 0.06 },
+
+    // Of vehicles.
+    "air-light": { "files": [ "air-light" ] },
+    "air-heavy": { "files": [ "air-heavy" ] },
+    "plasma": { "files": [ "plasma" ], "level": 122 },
+    "thruster": { "files": [ "thruster" ], "level": 118 },
+    "thruster-puff": { "files": [ "thruster-puff-1", "thruster-puff-2", "thruster-puff-3" ], "level": 119, "vary": 0.08 },
+    "vent": { "files": [ "vent" ], "level": 112 },
+    "canopy": { "files": [ "canopy" ], "level": 104 },
+    "parachute": { "files": [ "parachute" ], "level": 128, "vary": 0.05 },
+    "separation": { "files": [ "separation-1", "separation-2", "separation-3" ], "level": 146, "vary": 0.06 },
+    "touchdown": { "files": [ "touchdown-1", "touchdown-2" ], "level": 134, "vary": 0.05 },
+    "catch": { "files": [ "catch-1", "catch-2" ], "level": 142, "vary": 0.05 },
+    "latch": { "files": [ "latch-1", "latch-2" ], "level": 116, "vary": 0.08 },
+    "splash": { "files": [ "splash" ], "level": 138, "vary": 0.05 },
+
+    // For twenty metres of fire.
+    "explosion": { "files": [ "explosion-1", "explosion-2", "explosion-3" ], "level": 172, "vary": 0.1 },
+
+    // Shock waves are as loud as they come out.
+    "boom": { "files": [ "boom-1" ], "vary": 0.03 },
+    "boom-far": { "files": [ "boom-2", "boom-3" ], "vary": 0.06 },
+
+    // Of the pad.
+    "deluge": { "files": [ "deluge" ], "level": 130 },
+    "runoff": { "files": [ "runoff" ], "level": 108 },
+    "crane": { "files": [ "crane" ], "level": 100 },
+    "servo": { "files": [ "servo" ], "level": 86 },
+
+    // Through the hull to whoever rides on it, or follows close by.
+    "hull-rumble": { "files": [ "hull-rumble" ], "level": 56 },
+    "rattle-low": { "files": [ "rattle-low" ], "level": 74 },
+    "rattle-high": { "files": [ "rattle-high" ], "level": 73 },
+
+    // Of the place itself, at the ear.
+    "wind": { "files": [ "wind" ], "level": 54 },
+    "rain": { "files": [ "rain" ], "level": 64 },
+    "sea": { "files": [ "sea" ], "level": 56 },
+    "surf": { "files": [ "surf" ], "level": 60 },
+    "day": { "files": [ "day" ], "level": 42 },
+    "night": { "files": [ "night" ], "level": 42 },
+    "thunder": { "files": [ "thunder-1", "thunder-2", "thunder-3" ], "level": 158, "vary": 0.06 },
+    "thunder-far": { "files": [ "thunder-far-1", "thunder-far-2", "thunder-far-3" ], "level": 158, "vary": 0.06 },
+
+    // Of the interface: decibels under full scale.
+    "press": { "files": [ "press" ], "level": -19, "vary": 0.02 },
+    "confirm": { "files": [ "confirm" ], "level": -15 },
+    "back": { "files": [ "back" ], "level": -19 },
+    "warning": { "files": [ "warning" ], "level": -22 },
+
+  },
+
+  // By an engine's id or its exhaust. Each layer is one recording, for so many engines burning and so many metres away.
+  // "tone" is the hertz the recorded engines were loudest at and "from" the metres to the microphone: the game bends the recording from there to the rocket, the distance and the air at hand.
+  "engines": [
+
+    {
+      "for": [ "raptor-3", "methalox-staged" ],
+      "start": "engine-start", "clusterStart": "cluster-start", "stop": "engine-stop",
+      "layers": [
+        { "file": "starship-near", "distance": [ 0, 900 ], "tone": 11.5, "from": 400 },
+        { "file": "starship-landing", "engines": [ 0, 13 ], "distance": [ 700, 3500 ], "tone": 18, "from": 1500 },
+        { "file": "starship-mid", "engines": [ 10, 1000 ], "distance": [ 700, 3500 ], "tone": 11.5, "from": 2000 },
+        { "file": "starship-far", "distance": [ 3000, 1e7 ], "tone": 11.5, "from": 7000 }
+      ],
+    },
+    {
+      "for": [ "raptor-3-vac", "methalox-vacuum" ],
+      "start": "engine-start", "clusterStart": "cluster-start", "stop": "engine-stop",
+      "layers": [
+        { "file": "raptor-vacuum", "distance": [ 0, 2500 ], "tone": 39, "from": 800 },
+        { "file": "starship-far", "distance": [ 2500, 1e7 ], "tone": 11.5, "from": 7000 }
+      ],
+    },
+    {
+      "for": [ "merlin-1d", "kerolox-gas-generator", "kerolox-staged" ],
+      "start": "engine-start", "clusterStart": "cluster-start", "stop": "engine-stop",
+      "layers": [
+        { "file": "falcon-near", "distance": [ 0, 1800 ], "tone": 27, "from": 500 },
+        { "file": "falcon-landing", "engines": [ 0, 3 ], "distance": [ 1800, 6000 ], "tone": 60, "from": 4000 },
+        { "file": "falcon-far", "engines": [ 5, 1000 ], "distance": [ 1800, 1e7 ], "tone": 16, "from": 5000 },
+        { "file": "falcon-far", "engines": [ 0, 5 ], "distance": [ 6000, 1e7 ], "tone": 16, "from": 5000 }
+      ],
+    },
+    {
+      "for": [ "merlin-vac", "kerolox-vacuum" ],
+      "start": "engine-start", "clusterStart": "cluster-start", "stop": "engine-stop",
+      "layers": [
+        { "file": "falcon-near", "distance": [ 0, 1800 ], "tone": 27, "from": 500 },
+        { "file": "falcon-far", "distance": [ 1800, 1e7 ], "tone": 16, "from": 5000 }
+      ],
+    },
+    {
+      "for": [ "be-4" ],
+      "start": "engine-start", "clusterStart": "cluster-start", "stop": "engine-stop",
+      "layers": [
+        { "file": "new-glenn-near", "distance": [ 0, 2000 ], "tone": 17, "from": 300 },
+        { "file": "new-glenn-far", "distance": [ 2000, 1e7 ], "tone": 17, "from": 6000 }
+      ],
+    },
+    {
+      "for": [ "be-3pm", "be-3u", "hydrolox" ],
+      "start": "engine-start", "clusterStart": "cluster-start", "stop": "hydrolox-stop",
+      "layers": [
+        { "file": "be-3-near", "distance": [ 0, 3000 ], "tone": 95, "from": 1200 },
+        { "file": "new-glenn-far", "distance": [ 3000, 1e7 ], "tone": 17, "from": 6000 }
+      ],
+    },
+
+  ],
+}
