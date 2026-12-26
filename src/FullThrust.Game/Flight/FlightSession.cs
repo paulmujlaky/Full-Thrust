@@ -337,7 +337,7 @@ public sealed class FlightSession {
 
         }
 
-        // After the last of the vessel's own views comes the free camera, then back to the first.
+        // Developing leaves it free, and this leads back.
         if (_camera.IsFree) {
 
             _camera.Focus(_vesselTarget);
@@ -348,13 +348,6 @@ public sealed class FlightSession {
         }
 
         Views.Cycle();
-
-        if (Views.View == FlightView.Chase) {
-
-            _camera.Fly.Take(_camera.Camera, _system.DominantBodyAt(_camera.Camera.Position, _clock.UniversalTime), _clock.UniversalTime);
-            _camera.Focus(_camera.TargetCount - 1);
-
-        }
 
     }
 

@@ -1,18 +1,18 @@
 {
   // The soundtrack, in data/audio/music. Times are in seconds: where a piece can be come in at, where what it builds up to breaks, and where it is over.
   "tracks": [
-    { "file": "main-menu-01", "bpm": 128, "starts": [ 0 ], "end": 258 },
-    { "file": "mission-01", "bpm": 129.2, "starts": [ 0 ], "rises": [ 22.5 ], "end": 410 },
-    { "file": "mission-02", "bpm": 111, "starts": [ 0, 43.7, 79.5 ], "rises": [ 90.5 ], "end": 288 },
-    { "file": "mission-03", "bpm": 111, "starts": [ 0, 106, 123.2 ], "rises": [ 35.2, 140.1 ], "end": 312 },
+    { "file": "main-menu-01", "bpm": 128, "starts": [ 0, 111.6, 158.7 ], "end": 258 },
+    { "file": "mission-01", "bpm": 129.2, "starts": [ 0, 93.75, 150.7, 210.3, 225.15 ], "rises": [ 22.5, 240 ], "end": 410 },
+    { "file": "mission-02", "bpm": 111, "starts": [ 0, 43.7, 79.5, 116.2, 188.7, 199.8 ], "rises": [ 90.5, 217.1 ], "end": 288 },
+    { "file": "mission-03", "bpm": 111, "starts": [ 0, 106, 123.2, 192.8, 210.1 ], "rises": [ 35.2, 140.1, 227.35 ], "end": 312 },
     { "file": "coast-01", "bpm": 139.7, "starts": [ 0 ], "end": 158 },
-    { "file": "coast-02", "bpm": 99.4, "starts": [ 0, 38.5 ], "end": 335 },
-    { "file": "coast-03", "bpm": 112, "starts": [ 0, 46.3, 127.7 ], "end": 306 },
-    { "file": "entry-01", "bpm": 117.5, "starts": [ 0, 184.5, 268 ], "rises": [ 33.4, 200.35, 300.5 ], "end": 438 },
-    { "file": "entry-02", "bpm": 117.45, "starts": [ 0, 131 ], "rises": [ 44.5, 162.7 ], "end": 330 },
-    { "file": "misc-01", "bpm": 110, "starts": [ 0 ], "end": 316 },
+    { "file": "coast-02", "bpm": 99.4, "starts": [ 0, 38.5, 91.4, 144, 201.6 ], "end": 335 },
+    { "file": "coast-03", "bpm": 112, "starts": [ 0, 46.3, 127.7, 161.9 ], "rises": [ 46.25 ], "end": 306 },
+    { "file": "entry-01", "bpm": 117.5, "starts": [ 0, 88.1, 104.45, 184.5, 268 ], "rises": [ 33.4, 120.8, 200.35, 300.5 ], "end": 438 },
+    { "file": "entry-02", "bpm": 117.45, "starts": [ 0, 64.7, 81, 131, 197.15, 213.5 ], "rises": [ 44.5, 97.4, 162.7, 229.85 ], "end": 330 },
+    { "file": "misc-01", "bpm": 110, "starts": [ 0, 109.1, 196.6 ], "rises": [ 43.3 ], "end": 316 },
     { "file": "misc-02", "bpm": 120, "starts": [ 0 ], "end": 262 },
-    { "file": "mission-end", "bpm": 129.2, "starts": [ 0 ], "rises": [ 29.85, 88.35 ], "end": 205 },
+    { "file": "mission-end", "bpm": 129.2, "starts": [ 0 ], "rises": [ 29.85, 88.35, 135 ], "end": 205 },
   ],
 
   // Levels are decibels against a piece as it is, and "duck" what an engine at its loudest takes off them.
@@ -21,7 +21,7 @@
   "moments": {
 
     "menu": { "tracks": [ "main-menu-01" ], "delay": [ 0.5, 0.5 ], "gap": [ 8, 15 ], "linger": [ 15, 25 ], "fadeIn": 4, "cut": 9, "level": -5 },
-    "planning": { "tracks": [ "misc-01", "misc-02" ], "delay": [ 4, 8 ], "gap": [ 20, 45 ], "linger": [ 60, 100 ], "fadeIn": 7, "cut": 12, "level": -8 },
+    "planning": { "tracks": [ "misc-01", "misc-02", "coast-01", "coast-02" ], "delay": [ 4, 8 ], "gap": [ 20, 45 ], "linger": [ 60, 100 ], "fadeIn": 7, "cut": 12, "level": -8 },
 
     // Nothing but the pad until the count is on.
     "pad": { "tracks": [], "cut": 8 },
@@ -29,21 +29,21 @@
     "ascent": { "tracks": [ "mission-01", "mission-02", "mission-03" ], "delay": [ 6, 15 ], "gap": [ 30, 60 ], "fadeIn": 5, "cut": 8, "level": -4, "duck": 5, "hush": 14 },
 
     // From before the engines are cut until the next stage lights.
-    "staging": { "tracks": [ "mission-01", "mission-02", "mission-03" ], "aimed": true, "within": [ 8, 36 ], "fadeIn": 5, "cut": 8, "level": -2, "duck": 2 },
+    "staging": { "tracks": [ "mission-01", "mission-02", "mission-03", "entry-01", "entry-02" ], "aimed": true, "within": [ 8, 36 ], "fadeIn": 5, "cut": 8, "level": -2, "duck": 2 },
 
     "space": { "tracks": [ "coast-01", "coast-02", "coast-03", "misc-01" ], "delay": [ 5, 12 ], "gap": [ 40, 100 ], "linger": [ 12, 20 ], "fadeIn": 8, "cut": 12, "level": -7, "duck": 4, "hush": 10 },
-    "burn": { "tracks": [ "mission-01", "mission-02", "mission-03" ], "delay": [ 4, 8 ], "gap": [ 40, 70 ], "linger": [ 8, 14 ], "fadeIn": 7, "cut": 9, "level": -7, "duck": 4, "hush": 8 },
+    "burn": { "tracks": [ "mission-01", "mission-02", "mission-03", "coast-02", "coast-03" ], "delay": [ 4, 8 ], "gap": [ 40, 70 ], "linger": [ 8, 14 ], "fadeIn": 7, "cut": 9, "level": -7, "duck": 4, "hush": 8 },
 
     // From turning back until there is a landing to build up to.
-    "return": { "tracks": [ "coast-02", "coast-03", "mission-01", "mission-02", "mission-03" ], "delay": [ 5, 12 ], "gap": [ 30, 60 ], "linger": [ 8, 14 ], "fadeIn": 6, "cut": 9, "level": -6, "duck": 4 },
+    "return": { "tracks": [ "coast-02", "coast-03", "misc-01", "mission-01", "mission-02", "mission-03" ], "delay": [ 5, 12 ], "gap": [ 30, 60 ], "linger": [ 8, 14 ], "fadeIn": 6, "cut": 9, "level": -6, "duck": 4 },
     "entry": { "tracks": [ "entry-01", "entry-02" ], "delay": [ 1, 4 ], "gap": [ 15, 30 ], "fadeIn": 6, "cut": 8, "level": -4, "duck": 4 },
 
     // Up to the landing burn, through it, and what is left once it stands.
-    "landing": { "tracks": [ "entry-01", "entry-02" ], "aimed": true, "within": [ 12, 45 ], "fadeIn": 5, "cut": 8, "level": -2, "duck": 2 },
-    "touchdown": { "tracks": [ "entry-01", "entry-02" ], "lead": 2, "fadeIn": 1.5, "cut": 4, "level": -1, "duck": 2, "hush": 5 },
-    "down": { "tracks": [ "mission-end" ], "delay": [ 0.8, 1.2 ], "lead": 3.5, "gap": [ 60, 120 ], "fadeIn": 2.5, "cut": 5, "level": -3, "duck": 2 },
+    "landing": { "tracks": [ "entry-01", "entry-02", "mission-01", "mission-02", "mission-03" ], "aimed": true, "within": [ 12, 45 ], "fadeIn": 5, "cut": 8, "level": -2, "duck": 2 },
+    "touchdown": { "tracks": [ "entry-01", "entry-02", "mission-01", "mission-02", "mission-03" ], "lead": 2, "fadeIn": 1.5, "cut": 4, "level": -1, "duck": 2, "hush": 5 },
+    "down": { "tracks": [ "mission-end", "coast-03", "misc-01" ], "delay": [ 0.8, 1.2 ], "lead": 3.5, "gap": [ 60, 120 ], "fadeIn": 2.5, "cut": 5, "level": -3, "duck": 2 },
 
-    "lost": { "tracks": [ "misc-02" ], "delay": [ 3.5, 5 ], "gap": [ 60, 90 ], "fadeIn": 6, "cut": 3, "level": -7, "duck": 5 },
+    "lost": { "tracks": [ "misc-02", "coast-01" ], "delay": [ 3.5, 5 ], "gap": [ 60, 90 ], "fadeIn": 6, "cut": 3, "level": -7, "duck": 5 },
 
   },
 }

@@ -48,24 +48,6 @@ public sealed class FlyCamera {
 
     }
 
-    // Flies on from where another camera is.
-    public void Take(Camera camera, CelestialBody body, double universalTime) {
-
-        var turn = doubleQuat.Conjugate(body.RotationAt(universalTime));
-
-        _body = body.Index;
-        _position = _system.WorldToBodyFixed(_body, camera.Position, universalTime);
-
-        var up = double3.Normalize(_position);
-        var east = East(up);
-        var forward = turn * camera.Forward;
-
-        Pitch = Math.Clamp(Math.Asin(Math.Clamp(double3.Dot(forward, up), -1, 1)), -1.55, 1.55);
-        Heading = Math.Atan2(double3.Dot(forward, east), double3.Dot(forward, double3.Cross(up, east)));
-        SpeedScale = 1;
-
-    }
-
     public void Update(InputState input, Camera camera, double seconds, double universalTime) {
 
         var looking = input.IsDown(GlfwMouseButton.Right);

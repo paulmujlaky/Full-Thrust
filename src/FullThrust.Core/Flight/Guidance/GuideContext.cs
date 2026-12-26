@@ -143,6 +143,25 @@ public sealed class GuideContext {
 
     }
 
+    // What the engines of its own stage now asked for use a second at a full lever, as what is strapped to the side burns its own.
+    public double OwnFlow() {
+
+        var flow = 0.0;
+
+        foreach (var e in Vessel.Vehicle.Stages[Stage].Engines) {
+
+            if (Vessel.EngineOn[e] && !Vessel.Engines[e].Failed) {
+
+                flow += Vessel.Vehicle.Engines[e].Engine.MassFlow * Vessel.StageThrottle[Stage];
+
+            }
+
+        }
+
+        return flow;
+
+    }
+
     // Throttle that keeps the push under a number of gravities.
     public double Limited(double gravities) {
 
