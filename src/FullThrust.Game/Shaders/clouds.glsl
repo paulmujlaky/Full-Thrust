@@ -152,8 +152,9 @@ struct CloudSample {
     // How far the cloud goes on above and below, as in Filling.
     vec2 reach;
 
-    // How far billows stand out of the cloud here, or are sunk between others.
+    // How far billows stand out of the cloud here, or are sunk between others, and how much of that is too small to hold a shade of its own.
     float relief;
+    float curl;
 
     CloudNoise noise;
     CloudShape shape;
@@ -425,7 +426,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
     float large = GrownLarge(c);
 
     // So high up that only the rarest lumps would reach there, cloud gives out sooner, or bits of it would hang in the air above the rest.
-    float stray = max(1.7 * y - c.low - 1.9, 0.0) * smoothstep(0.0, 0.3, y);
+    float stray = max(1.7 * y - c.low - mix(1.9, 1.6, large * large), 0.0) * smoothstep(0.0, 0.3, y);
     float merged = MergedAt(c);
     float heap = c.low + merged * max(1.0 - y / MergedUpTo, 0.0) + mix(n.lumps, mix(n.waves, n.heaps, smoothstep(0.05, 0.4, y)), large) - 1.7 * y - 1.5 * stray;
     float sheet = c.low + 0.65 * n.waves - 56.0 * over * over;
@@ -589,6 +590,7 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
     s.noise = NoiseAt(q, footprint);
     s.shape = ShapeAt(c, s.noise, height, blur);
     s.relief = 0.0;
+    s.curl = 0.0;
 
     float low = s.shape.potential.x;
     float deck = s.shape.potential.y;
@@ -613,10 +615,14 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
         float towering = smoothstep(300.0, 1200.0, grown) * smoothstep(0.25, 0.95, c.storm + 0.6 * s.noise.waves) * (1.0 - ice);
         float puffed = storm > max(low, deck) ? towering : low >= deck ? heaped : 0.0;
 
-        // Ice falls out in smooth sheets, not billows.
-        float amount = shown * near * (1.0 - 0.7 * ice);
+        // Little clouds are all billow. Great ones boil in some places and lie calm in others, with less upon each billow, or they would look like gravel all over.
+        float little = low >= max(deck, storm) ? (1.0 - GrownLarge(c)) * c.cumuliform : 0.0;
+        float lively = mix(mix(0.45, 1.0, smoothstep(-1.2, 1.2, s.noise.waves)), 1.0, little);
 
-        s.relief = amount * mix(0.34 * fine.r, 0.25 * (fine.g + fine.b), puffed);
+        // Ice falls out in smooth sheets, not billows.
+        float amount = shown * near * (1.0 - 0.7 * ice) * lively;
+
+        s.relief = amount * mix(0.34 * fine.r, mix(0.2 * (fine.g + fine.b) + 0.1 * fine.r, 0.25 * (fine.g + fine.b), little), puffed);
 
         float crispLod = CloudLod(footprint, CrispTile);
         float crisp = FinerShown(crispLod);
@@ -626,8 +632,10 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
 
             vec3 curls = ShapesOf(finer / CrispTile + 0.21, crispLod);
 
-            s.relief += crisp * near * mix(0.24 * curls.r, 0.06 * curls.g + 0.15 * curls.b, puffed);
-            s.shape.width *= mix(1.0, 0.55, crisp * (1.0 - ice));
+            s.curl = crisp * near * lively * mix(mix(0.14, 0.24, little) * curls.r, mix(0.05 * (curls.r + curls.g) + 0.07 * curls.b, 0.06 * curls.g + 0.15 * curls.b, little), puffed);
+
+            // Only what rises is sharp; the rest dries out into the air around it.
+            s.shape.width *= mix(1.0, mix(mix(0.75, 0.5, puffed), 0.45, little), crisp * (1.0 - ice));
 
             float grainLod = CloudLod(footprint, GrainTile);
             float grain = FinerShown(grainLod);
@@ -637,10 +645,11 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
 
                 vec3 grains = ShapesOf(finer / GrainTile + 0.43, grainLod);
 
-                s.relief += grain * near * mix(0.07 * grains.r, 0.03 * grains.g + 0.05 * grains.b, puffed);
-                s.shape.width *= mix(1.0, 0.75, grain * (1.0 - ice));
+                s.curl += grain * near * lively * mix(0.05 * grains.r, 0.02 * (grains.r + grains.g) + 0.025 * grains.b, puffed);
 
             }
+
+            s.relief += s.curl;
 
         }
 

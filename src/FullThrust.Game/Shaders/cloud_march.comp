@@ -125,7 +125,7 @@ struct Seen {
 
 };
 
-// The places in clouds whose light the ray gathers, worked out once it knows what it sees of them: how far off each is, its share of the light, how far within its cloud it lies and how far billows stand out there; and the noise.
+// The places in clouds whose light the ray gathers, worked out once it knows what it sees of them: how far off each is, its share of the light, how far within its cloud it lies and how far billows stand out there, both but for what is too small to hold a shade; and the noise.
 vec4 places[MostPlaces];
 vec3 placeNoise[MostPlaces];
 int placeCount = 0;
@@ -326,6 +326,20 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
     vec2 around = alone > 0.0 ? CloudAround(c, noise, height) : vec2(0.0);
     Glow glow = LevelGlow(around.x + 0.3, around.y + 0.3, overhead, sunUp);
 
+    // What the eye sees of a cloud lies near its side, where the light of the sky and the ground comes in as well as from above and below: as in cloud_light.comp, over the ways out that lead towards the eye.
+    if (alone > 0.0) {
+
+        const float Sides = 3.0;
+
+        float side = Sides / (0.5 + Diffusion * SettledDepth(DenseExtinction(height, c.stormTop) * max(place.z, 0.0) / NoiseRise));
+        float level = (1.0 / (0.5 + Diffusion * SettledDepth(around.x + 0.3))) + 1.0 / (0.5 + Diffusion * SettledDepth(around.y + 0.3));
+        float share = side / (side + level);
+
+        glow.sky = mix(glow.sky, 0.6, share);
+        glow.fall *= 1.0 - share;
+
+    }
+
     if (alone < 1.0) {
 
         glow = MixGlow(GlowAt(spot, height, footprint), glow, alone);
@@ -334,8 +348,8 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
 
     // Close by, the cloud itself is looked through towards the sun, for a stretch the volume is too coarse to know its shape in; what the volume holds there is counted along with it.
     float reach = mix(4.0 * glow.spacing, 10000.0, alone);
-    // As short a first step as shows, or the folds of small clouds close by would lie as flat as their sides.
-    float width = max(min(0.07 * reach, mix(max(12.0 * footprint, 32.0), 0.07 * reach, smoothstep(6000.0, 12000.0, t))), 1.5 * footprint);
+    // Light goes a hundred metres through cloud before it is turned about, so folds much finer than that hold no shade.
+    float width = max(0.07 * reach, 1.5 * footprint);
     float growth = 0.5 * (sqrt(max(4.0 * reach / width - 3.0, 9.0)) - 1.0);
     float from = 0.0;
     float towards = 0.0;
@@ -403,7 +417,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
         // Billows are turned to the sun where the way there soon leads out of the cloud, and away from it where it leads deeper in.
         if (i == 0) {
 
-            float leaves = (place.z - beside.inside) * SlopeLength / at;
+            float leaves = (place.z - beside.inside + beside.curl) * SlopeLength / at;
 
             turned = leaves / sqrt(1.0 + leaves * leaves) * (1.0 - alone);
 
@@ -420,7 +434,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
             float square = clamp(-(across * level + rise * sunUp) / length(vec2(across, rise)), -1.0, 1.0);
 
             // The side turned away still glows with light that comes through the cloud and off those round it.
-            facing = mix(sunUp, square > sunUp ? square : max(sunUp, 0.0) * mix(0.25, 1.0, (square + 1.0) / (sunUp + 1.0)), alone);
+            facing = mix(sunUp, square > sunUp ? square : max(sunUp, 0.0) * mix(0.45, 1.0, (square + 1.0) / (sunUp + 1.0)), alone);
 
         }
 
@@ -450,7 +464,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
     straight += beyond;
 
     // Lit places stand out and hollows sink from the even light of the volume, by how much more or less cloud lies between them and the sun than it took there to be.
-    float nearer = (0.5 + Diffusion * known) / (0.5 + Diffusion * towards) * exp2(1.3 * turned);
+    float nearer = (0.5 + Diffusion * known) / (0.5 + Diffusion * towards) * exp2(0.8 * turned);
     float lit = clamp(glow.sun * facing / max(sunUp, 0.02), 0.0, 0.98);
 
     lit = nearer * lit / (1.0 + (nearer - 1.0) * lit);
@@ -461,7 +475,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
     float fall = glow.fall * dot(overhead, ray.direction);
 
     // Billows stand out into the light from all round, and the folds between them lie in each other's shade.
-    float exposed = clamp(1.0 + place.w, 0.55, 1.4);
+    float exposed = clamp(1.0 + 0.5 * place.w, 0.75, 1.2);
 
     vec3 light = air.sun * (exposed * lit / PI + 0.5 * peak * exp(-straight) + 0.3 * LobePhase(mu, shape.ice) * exp(-0.4 * straight));
 
@@ -1036,7 +1050,7 @@ void main() {
             if (s.extinction > 0.0 && placeCount < MostPlaces && (fresh || seen.depth > PlaceDepth && later + seen.transmittance > 0.12)) {
 
                 Settle(seen, later);
-                places[placeCount] = vec4(t, later, s.inside, s.relief);
+                places[placeCount] = vec4(t, later, s.inside - s.curl, s.relief - s.curl);
                 placeNoise[placeCount] = vec3(s.noise.waves, s.noise.heaps, s.noise.lumps);
                 placeCount++;
                 fresh = false;
