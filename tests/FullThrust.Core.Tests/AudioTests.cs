@@ -286,11 +286,7 @@ public class AudioTests {
     [Fact]
     public void TheMenuTrackPlaysOnForAWhileInTheHangar() {
 
-        var book = Music();
-
-        book.Find("main-menu-01")!.Starts = [0];
-
-        var score = new Score(book, new Random(2));
+        var score = new Score(Music(), new Random(2));
 
         void Pass(string moment, double seconds) {
 
@@ -340,6 +336,7 @@ public class AudioTests {
         var moments = book.Moments.Where(m => m.Value.Tracks.Contains("main-menu-01")).Select(m => m.Key);
 
         Assert.Equal(["menu"], moments);
+        Assert.Equal([0], book.Find("main-menu-01")!.Starts);
         Assert.DoesNotContain(book.Moments["countdown"].Tracks.Concat(book.Moments["ascent"].Tracks), t => t.StartsWith("misc") || t.StartsWith("coast"));
 
     }

@@ -1,7 +1,7 @@
 {
   // The soundtrack, in data/audio/music. Times are in seconds: where a piece can be come in at, where what it builds up to breaks, and where it is over.
   "tracks": [
-    { "file": "main-menu-01", "bpm": 128, "starts": [ 0, 111.6, 158.7 ], "end": 258 },
+    { "file": "main-menu-01", "bpm": 128, "starts": [ 0 ], "end": 258 },
     { "file": "mission-01", "bpm": 129.2, "starts": [ 0, 93.75, 150.7, 210.3, 225.15 ], "rises": [ 22.5, 240 ], "end": 410 },
     { "file": "mission-02", "bpm": 111, "starts": [ 0, 43.7, 79.5, 116.2, 188.7, 199.8 ], "rises": [ 90.5, 217.1 ], "end": 288 },
     { "file": "mission-03", "bpm": 111, "starts": [ 0, 106, 123.2, 192.8, 210.1 ], "rises": [ 35.2, 140.1, 227.35 ], "end": 312 },
