@@ -7,6 +7,7 @@ using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
 using FullThrust.Game.Controls;
 using FullThrust.Game.Platform;
+using FullThrust.Game.Scene;
 
 namespace FullThrust.Game.Flight;
 
@@ -52,6 +53,9 @@ public sealed class FlightSession {
     private const double UndipTime = 0.4;
     private const double LeastDark = 0.5;
     private const double MostDark = 5;
+
+    // Real seconds the light takes to go over between the film and the pad.
+    private const double FilmTime = 1.2;
 
     // Metres to another site that the camera goes in plain sight.
     private const double SeenWay = 40_000;
@@ -101,6 +105,8 @@ public sealed class FlightSession {
     private double _dark;
     private bool _away;
 
+    private double _film;
+
     // What the loading screen leads to, what is done once it has closed, how full it was before the ground's turn, and for how long it has waited.
     private GameScreen _next;
     private Action? _then;
@@ -118,6 +124,7 @@ public sealed class FlightSession {
         Actions = actions;
         Settings = settings;
         Views = new FlightCameras(flight.Simulation, system);
+        Film = new ArrivalFilm(system, home, BodyScene.HomeSite.X, BodyScene.HomeSite.Y, settings.Scripted ? new Random(1) : Random.Shared);
 
         _system = system;
         _home = home;
@@ -137,6 +144,14 @@ public sealed class FlightSession {
     public FlightSimulation Simulation => Flight.Simulation;
 
     public FlightCameras Views { get; }
+
+    public ArrivalFilm Film { get; }
+
+    // The home page has the film behind it.
+    public bool Filming => InHangar && Page == HangarPage.Home;
+
+    // How much of the film's light there is, from 0 to 1, while the camera is on its way into it or out.
+    public double FilmShare => _film * _film * (3 - 2 * _film);
 
     public ActionMap Actions { get; }
 
@@ -398,6 +413,8 @@ public sealed class FlightSession {
         Watch(realSeconds);
         Swap(realSeconds);
 
+        _film = Hidden ? Filming ? 1 : 0 : Math.Clamp(_film + (Filming ? 1 : -1) * realSeconds / FilmTime, 0, 1);
+
         if (_screen == GameScreen.Loading) {
 
             Wait(realSeconds);
@@ -412,6 +429,12 @@ public sealed class FlightSession {
 
             Hangar.Update(realSeconds);
             Frame(realSeconds);
+
+            if (Filming && !Hidden) {
+
+                Film.Advance(realSeconds);
+
+            }
 
             return;
 
@@ -490,7 +513,7 @@ public sealed class FlightSession {
     private void Swap(double realSeconds) {
 
         var next = InHangar ? Hangar.Waiting : null;
-        var leaves = next is not null && Flight.WayTo(next, _home) > SeenWay;
+        var leaves = !Filming && next is not null && Flight.WayTo(next, _home) > SeenWay;
 
         if (leaves && !Hidden) {
 
@@ -759,6 +782,7 @@ public sealed class FlightSession {
         }
 
         Hangar.Open();
+        Film.Restart(Settings.Scripted ? new Random(1) : Random.Shared);
         Views.Reset();
         Views.Fit(_camera.Rig);
         Look = null;

@@ -1140,6 +1140,7 @@ public sealed class GameApp : IDisposable {
         _systems.Run(SystemPhase.LateUpdate, _world, _clock.FrameTime);
         _session.Update(realDeltaTime);
 
+        _camera.Locked = _session.Filming;
         _camera.Update(_world, realDeltaTime, _clock.UniversalTime);
 
         var apart = PlaceCamera(realDeltaTime);
@@ -1172,6 +1173,7 @@ public sealed class GameApp : IDisposable {
         var size = _window.FramebufferSize;
         var aspect = size.Y > 0 ? (float)size.X / size.Y : 1.0f;
 
+        _lighting.SunOverride = _session.FilmShare > 0 ? _session.Film.SunAt(_clock.UniversalTime, _session.FilmShare) : null;
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         _renderer.Shadows.Movers.Clear();
@@ -1212,7 +1214,7 @@ public sealed class GameApp : IDisposable {
         if (_audio is not null && (_options.SmokeFrames == 0 || !double.IsNaN(_scriptSeconds))) {
 
             _audio.Weather = _weather;
-            _audio.Follows = _camera.TargetIndex == _vesselTarget;
+            _audio.Follows = _camera.TargetIndex == _vesselTarget && !_session.Filming;
             _audio.Update(_camera.Camera, realDeltaTime);
 
         }
@@ -1276,6 +1278,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        _exposure!.Settling = _session.Filming && _session.Hidden;
         _governor?.Update(realDeltaTime);
         _renderer.Render(size, _camera.Camera.ViewMatrix(_origin), _camera.Camera.ProjectionMatrix(aspect));
         _debugUi.EndFrame();
@@ -1304,7 +1307,7 @@ public sealed class GameApp : IDisposable {
 
         var apart = AimCamera(realSeconds);
 
-        if (_site is not null || !_glide.Update(_camera, _session.Views.Seen, _session.Hidden, realSeconds, _clock.UniversalTime)) {
+        if (_site is not null || !_glide.Update(_camera, _session.Views.Seen, _session.Filming, _session.Hidden, realSeconds, _clock.UniversalTime)) {
 
             return apart;
 
@@ -1335,6 +1338,14 @@ public sealed class GameApp : IDisposable {
         var center = _bodies.StateAt(body.Index, time).Position;
 
         camera.VerticalFov = FlightCameras.ChaseFov;
+
+        if (_session.Filming) {
+
+            _session.Film.Place(camera, time);
+
+            return true;
+
+        }
 
         if (_site is { } site) {
 

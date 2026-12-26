@@ -106,6 +106,9 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
     public float DarkAdaptationTime { get; set; } = 1.6f;
 
+    // Adapts at once, while nothing is to be seen.
+    public bool Settling { get; set; }
+
     // Eyes and cameras stop adapting well before night looks like day: a full moon still lands a stop or so below middle grey.
     public float MinimumEv { get; set; } = -4.5f;
 
@@ -192,7 +195,7 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         // Where the metered scene lands once adapted, so a clamped exposure leaves a dark scene dark.
         Key = (float)(Math.Log2(Math.Max(luminance, 1e-12) / 1.2) - target);
 
-        var time = target > _lighting.Ev100 ? BrightAdaptationTime : DarkAdaptationTime;
+        var time = Settling ? 0 : target > _lighting.Ev100 ? BrightAdaptationTime : DarkAdaptationTime;
         var blend = 1 - Math.Exp(-Math.Min(seconds, 0.25) / Math.Max(time, 0.01));
 
         _lighting.Ev100 = (float)(_lighting.Ev100 + (target - _lighting.Ev100) * blend);

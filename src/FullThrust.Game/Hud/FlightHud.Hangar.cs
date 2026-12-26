@@ -78,7 +78,8 @@ public sealed partial class FlightHud {
 
     private void DrawHome() {
 
-        var y = _ui.Height / 2 - 90;
+        // Low, over the dark of the Earth, which leaves the horizon free.
+        var y = Bottom - 210;
 
         _ui.Text(Edge, y, 48, Title, UiColor.White);
 

@@ -55,6 +55,9 @@ public sealed class SceneLighting {
     // The same for the brightest moon, whose phase then follows from where it stands against the sun.
     public float2? MoonAzimuthElevation { get; set; }
 
+    // Towards the sun, in place of where it stands at this time.
+    public double3? SunOverride { get; set; }
+
     // xyz centre relative to the camera, w radius, for the bodies nearest the camera.
     public ReadOnlySpan<float4> Occluders => _occluders;
 
@@ -104,7 +107,7 @@ public sealed class SceneLighting {
     public void Update(CelestialSystem system, double universalTime, double3 camera) {
 
         var sun = system.Sun;
-        var direction = sun.DirectionAt(universalTime);
+        var direction = SunOverride ?? sun.DirectionAt(universalTime);
 
         var body = system.DominantBodyAt(camera, universalTime);
         var offset = camera - system.StateAt(body.Index, universalTime).Position;

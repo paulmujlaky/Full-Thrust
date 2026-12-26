@@ -14,8 +14,11 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
     private const double LongestTime = 1.5;
     private const double ScaleTime = 0.08;
 
+    // How high the way round a body rises, as a share of its length over the ground.
+    private const double Arch = 0.2;
+
     // What the camera is placed by; another of any of these moves it all at once.
-    private readonly record struct Aim(int Target, bool Middle, FlightView View, Vessel? Vessel, double Reach, bool Lost);
+    private readonly record struct Aim(int Target, bool Middle, FlightView View, Vessel? Vessel, double Reach, bool Lost, bool Filming);
 
     private readonly record struct Pose(double3 Position, doubleQuat Rotation, double Fov);
 
@@ -29,13 +32,16 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
     private double _elapsed;
     private double _time;
 
+    // The body that is in the way of the straight one, which leads round it instead.
+    private CelestialBody? _round;
+
     // Moves the camera to where it is on its way to where it was just placed; returns whether it is under way.
-    public bool Update(CameraController controller, FlightView view, bool hidden, double seconds, double time) {
+    public bool Update(CameraController controller, FlightView view, bool filming, bool hidden, double seconds, double time) {
 
         var camera = controller.Camera;
         var vessel = flight.Simulation.Focus;
         var point = flight.FocusPoint;
-        var aim = new Aim(controller.TargetIndex, controller.Middle is not null, view, vessel, vessel?.Reach ?? 0, flight.Lost is not null);
+        var aim = filming ? new Aim { Filming = true } : new Aim(controller.TargetIndex, controller.Middle is not null, view, vessel, vessel?.Reach ?? 0, flight.Lost is not null, false);
 
         if (_aim is { } last && last != aim && !hidden) {
 
@@ -43,8 +49,11 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
                 : system.BodyFixedToWorld(_byGround.Body, _byGround.Position, time).Position;
 
             _from = _byVessel with { Position = shown - point };
+            var underWay = _elapsed < _time;
+
             _elapsed = 0;
             _time = Math.Clamp(ShortestTime + ScaleTime * Math.Abs(Math.Log(Far(camera.Position - point) / Far(_from.Position))), ShortestTime, LongestTime);
+            _round = last.Filming != aim.Filming || underWay && _round is not null ? BodyBetween(filming ? camera.Position : shown, point, time) : null;
 
         } else if (hidden) {
 
@@ -59,7 +68,7 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
 
         if (gliding) {
 
-            Blend(camera, point, _elapsed / _time);
+            Blend(camera, point, _elapsed / _time, time);
 
         }
 
@@ -79,20 +88,35 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
 
     }
 
-    // Round the point and out from it by equal shares, so that what was in the middle stays there.
-    private void Blend(Camera camera, double3 point, double share) {
+    // Round the point and out from it by equal shares, so that what was in the middle stays there. The way round a body is the same about its centre, by heights over it.
+    private void Blend(Camera camera, double3 point, double share, double time) {
 
         share = share * share * share * (share * (share * 6 - 15) + 10);
 
-        var to = camera.Position - point;
-        var (near, far) = (Far(_from.Position), Far(to));
-        var turn = SpaceMath.FromTo(double3.Normalize(_from.Position), double3.Normalize(to));
+        var pivot = _round is null ? point : system.StateAt(_round.Index, time).Position;
+        var ground = _round?.Radius ?? 0;
+
+        var from = _from.Position + point - pivot;
+        var to = camera.Position - pivot;
+        var (near, far) = (Math.Max(from.Length() - ground, 0.1), Math.Max(to.Length() - ground, 0.1));
+        var turn = SpaceMath.FromTo(double3.Normalize(from), double3.Normalize(to));
         var turned = Between(doubleQuat.Identity, turn, share);
         var rotation = Between(_from.Rotation, doubleQuat.Normalize(doubleQuat.Conjugate(turn) * camera.Rotation), share);
+        var arch = Arch * ground * 2 * Math.Acos(Math.Clamp(Math.Abs(turn.W), 0, 1)) * 4 * share * (1 - share);
 
-        camera.Position = point + turned * double3.Normalize(_from.Position) * (near * Math.Pow(far / near, share));
+        camera.Position = pivot + turned * double3.Normalize(from) * (ground + near * Math.Pow(far / near, share) + arch);
         camera.Rotation = doubleQuat.Normalize(turned * rotation);
         camera.VerticalFov = (float)(_from.Fov * Math.Pow(camera.VerticalFov / _from.Fov, share));
+
+    }
+
+    // The body whose curve hides a place from the point.
+    private CelestialBody? BodyBetween(double3 place, double3 point, double time) {
+
+        var body = system.DominantBodyAt(point, time);
+        var up = point - system.StateAt(body.Index, time).Position;
+
+        return double3.Dot(place - point, up) < 0 ? body : null;
 
     }
 

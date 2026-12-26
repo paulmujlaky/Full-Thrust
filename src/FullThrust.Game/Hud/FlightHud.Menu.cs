@@ -120,7 +120,13 @@ public sealed partial class FlightHud {
         var wanted = screen switch {
 
             GameScreen.Flight => new float3(0, 0, _session.HudVisible ? 0.8f : 0),
-            GameScreen.Hangar => next is HangarPage.Home or HangarPage.Ready ? new float3(0, 0.9f, 0) : new float3(0.94f, 0, 0),
+            GameScreen.Hangar => next switch {
+
+                HangarPage.Home => new float3(0, 0.7f, 0),
+                HangarPage.Ready => new float3(0, 0.9f, 0),
+                _ => new float3(0.94f, 0, 0),
+
+            },
             GameScreen.Pause or GameScreen.Settings or GameScreen.Lost => new float3(0.3f, 0.88f, 0),
             GameScreen.Keys or GameScreen.Summary => new float3(0.88f, 0, 0),
             GameScreen.Loading => _veil,
@@ -128,7 +134,10 @@ public sealed partial class FlightHud {
 
         };
 
-        _veil += (wanted - _veil) * (float)(1 - Math.Exp(-_step / 0.1));
+        // Slower between the film and the pad, so that the camera's way there is to be seen.
+        var pace = screen == GameScreen.Hangar && _session.FilmShare > 0 ? 0.5 : 0.1;
+
+        _veil += (wanted - _veil) * (float)(1 - Math.Exp(-_step / pace));
         Veil = new float3(1 - (1 - _veil.X) * (float)(1 - _session.Dip), _veil.Y, _veil.Z);
 
     }

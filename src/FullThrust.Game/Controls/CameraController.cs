@@ -61,6 +61,9 @@ public sealed class CameraController {
     // The mouse wheel turns something else.
     public bool Still { get; set; }
 
+    // Neither the mouse nor its wheel moves it.
+    public bool Locked { get; set; }
+
     public float MouseSensitivity { get; set; } = 0.0035f;
 
     public float ZoomStep { get; set; } = 0.12f;
@@ -111,7 +114,7 @@ public sealed class CameraController {
 
         }
 
-        var orbiting = _input.IsDown(GlfwMouseButton.Right);
+        var orbiting = !Locked && _input.IsDown(GlfwMouseButton.Right);
 
         _input.SetMouseCaptured(orbiting);
 
@@ -123,7 +126,7 @@ public sealed class CameraController {
 
         }
 
-        if (_input.Scroll != 0 && !Still) {
+        if (_input.Scroll != 0 && !Still && !Locked) {
 
             _zooming += Math.Log(1.0 - ZoomStep) * _input.Scroll;
 
