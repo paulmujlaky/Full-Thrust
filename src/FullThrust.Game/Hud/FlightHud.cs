@@ -815,17 +815,33 @@ public sealed partial class FlightHud {
 
     private void DrawRate(double x, double y, UiAlign align = UiAlign.Left) {
 
-        if (_session.Rate <= 1) {
+        var way = align == UiAlign.Right ? -1 : 1;
+        var reason = _session.RateReason;
 
-            return;
+        if (_session.Warping || _session.Rate > 1) {
+
+            x += way * (DrawFactor(x, y, align) + 10);
 
         }
+
+        if (reason.Length > 0) {
+
+            _ui.Text(x, y, 14, reason, UiColor.White.Fade(0.6), align);
+
+        }
+
+    }
+
+    // How many times faster than life time runs; returns the width of it.
+    private double DrawFactor(double x, double y, UiAlign align) {
 
         Span<char> text = stackalloc char[24];
 
         text[0] = '×';
-        ((long)_session.Rate).TryFormat(text[1..], out var length, "N0", CultureInfo.InvariantCulture);
+        ((long)Math.Round(_session.Rate)).TryFormat(text[1..], out var length, "N0", CultureInfo.InvariantCulture);
         _ui.Text(x, y, 16, text[..(length + 1)], UiColor.Accent, align);
+
+        return _ui.Measure(16, text[..(length + 1)]);
 
     }
 

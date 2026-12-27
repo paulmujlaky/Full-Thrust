@@ -16,8 +16,6 @@ public interface ITimeWarp {
 
     TimeWarpMode Mode { get; }
 
-    bool CanWarp { get; }
-
 }
 
 public sealed class RealTimeWarp : ITimeWarp {
@@ -25,7 +23,5 @@ public sealed class RealTimeWarp : ITimeWarp {
     public double Rate => 1.0;
 
     public TimeWarpMode Mode => TimeWarpMode.Physics;
-
-    public bool CanWarp => false;
 
 }

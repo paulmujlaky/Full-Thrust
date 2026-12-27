@@ -143,6 +143,7 @@ public sealed class RunwayOrbitProgram : GuideProgram {
         }
 
         state.Glide.Enter(GlideLeg.Wait, context.Time);
+        state.Until = state.EventTime > 0 ? state.EventTime - lead : state.PartStart;
         state.Attitude = GuideMath.Attitude(double3.Normalize(context.Velocity), -context.Up);
         state.HasAttitude = true;
         state.Loose = true;

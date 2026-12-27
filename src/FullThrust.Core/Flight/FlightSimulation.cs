@@ -76,6 +76,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         _system = system;
         _bodies = bodies;
+        _near = Array.ConvertAll(system.Bodies.ToArray(), b => $"Near {b.Name}");
 
         foreach (var body in system.Bodies) {
 
@@ -998,6 +999,12 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 TraceRails(vessel, time);
 
+                if (vessel.Guide.Engaged && vessel.Guide.HasAttitude && !vessel.Loose) {
+
+                    Swing(vessel, state);
+
+                }
+
                 vessel.Velocity = frame.Velocity + state.Velocity;
                 vessel.Position = center - vessel.Rotation * vessel.Mass.CenterOfMass;
                 vessel.AngularVelocity = double3.Zero;
@@ -1026,6 +1033,18 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         FollowHosts();
         Recover(time, time - Time);
         Time = time;
+
+    }
+
+    // Turns a craft that is held to the way it flies along with that way.
+    private void Swing(Vessel vessel, in StateVector to) {
+
+        var frame = _system.StateAt(vessel.RailsBody, Time);
+        var position = vessel.CenterOfMass - frame.Position;
+        var turn = GuideMath.Attitude(to.Velocity, to.Position) * doubleQuat.Conjugate(GuideMath.Attitude(vessel.Velocity - frame.Velocity, position));
+
+        vessel.Rotation = doubleQuat.Normalize(turn * vessel.Rotation);
+        vessel.SasTarget = doubleQuat.Normalize(turn * vessel.SasTarget);
 
     }
 
@@ -1105,68 +1124,6 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             }
 
         }
-
-    }
-
-    // Universal time warp must stop at for a vessel whose guidance is about to act, or infinity.
-    public double WarpLimit {
-
-        get {
-
-            var limit = double.PositiveInfinity;
-
-            foreach (var vessel in _vessels) {
-
-                if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Docked && vessel.Phase is { } phase && vessel.Guide.EventTime > Time) {
-
-                    limit = Math.Min(limit, vessel.Guide.EventTime - phase.Get("lead", 0));
-
-                }
-
-            }
-
-            return limit;
-
-        }
-
-    }
-
-    // Pushed by its thrusters, or told to light its engines, which are only waiting for their propellant.
-    private static bool About(Vessel vessel) => vessel.Shove != double3.Zero || vessel.Controls.Throttle > 0.005 && Array.Exists(vessel.Vehicle.Engines, e => vessel.Stages[e.Stage] && vessel.StageLit[e.Stage] && vessel.EngineOn[e.Index] && !vessel.Engines[e.Index].Failed && !vessel.Engines[e.Index].Starved);
-
-    private static bool Resting(Vessel vessel) => vessel.Environment.GroundAltitude < RestingAltitude && vessel.Environment.AirSpeed < RestingSpeed;
-
-    public bool Allows(TimeWarpMode mode, double rate, out string reason) {
-
-        reason = "";
-
-        if (mode != TimeWarpMode.Rails || rate <= 1) {
-
-            return true;
-
-        }
-
-        foreach (var vessel in _vessels) {
-
-            if (vessel.UnderPower || vessel.Settle > 0 || About(vessel)) {
-
-                reason = "A vessel is under thrust.";
-
-                return false;
-
-            }
-
-            if (vessel.Situation is not (VesselSituation.Held or VesselSituation.Docked) && !vessel.IsDebris && !Resting(vessel) && _system[vessel.Environment.Body].InAtmosphere(vessel.Environment.Altitude)) {
-
-                reason = "A vessel is flying in the atmosphere.";
-
-                return false;
-
-            }
-
-        }
-
-        return true;
 
     }
 

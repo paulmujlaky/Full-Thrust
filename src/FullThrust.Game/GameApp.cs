@@ -240,6 +240,9 @@ public sealed class GameApp : IDisposable {
     // Metres across the column of exhaust and dragged air a launcher leaves in cloud.
     private const double WakeWidth = 9;
 
+    // Milliseconds of a frame that simulating may take; time runs slower where that is not enough.
+    private const double SimulationBudget = 12;
+
     // Of the loading screen as the game starts: how much of it the models get, how many passes come after them, and seconds from one picture of it to the next.
     private const double ModelsShare = 0.5;
     private const double UsualPasses = 50;
@@ -1190,17 +1193,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        var rates = _warp.RailsRates;
-
-        for (var i = 0; i < rates.Length; i++) {
-
-            if (rates[i] <= _options.SmokeWarpRate) {
-
-                _warp.SetLevel(i);
-
-            }
-
-        }
+        _warp.Ask(_options.SmokeWarpRate);
 
     }
 
@@ -1219,21 +1212,21 @@ public sealed class GameApp : IDisposable {
         var t0 = Stopwatch.GetTimestamp();
         var a0 = GC.GetAllocatedBytesForCurrentThread();
 
-        _warp.Seek(_clock.UniversalTime);
+        _warp.Update(_clock.UniversalTime, realDeltaTime);
 
-        var limit = _flight.Simulation.WarpLimit;
-        var steps = _clock.Advance(realDeltaTime, limit);
+        var steps = _clock.Advance(realDeltaTime, _warp.Limit);
 
         _systems.Run(SystemPhase.Update, _world, _clock.FrameTime);
-        _warp.Update();
-
-        if (_warp.Mode == TimeWarpMode.Rails && _clock.UniversalTime >= limit) {
-
-            _warp.Cancel();
-
-        }
 
         for (var i = 0; i < steps; i++) {
+
+            if (i >= _clock.MaxStepsPerFrame && Stopwatch.GetElapsedTime(t0).TotalMilliseconds > SimulationBudget) {
+
+                _clock.Skip();
+
+                break;
+
+            }
 
             _systems.Run(SystemPhase.FixedUpdate, _world, _clock.NextFixedStep());
 

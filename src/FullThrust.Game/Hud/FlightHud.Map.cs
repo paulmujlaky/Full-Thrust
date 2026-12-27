@@ -142,7 +142,7 @@ public sealed partial class FlightHud {
 
         _prompts = 0;
 
-        if (_session.Rate > 1) {
+        if (_session.Warping) {
 
             Prompt(actions.KeyName(GameAction.WarpToEvent), "Stop");
 

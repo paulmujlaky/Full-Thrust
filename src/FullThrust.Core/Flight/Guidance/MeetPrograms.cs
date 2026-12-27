@@ -36,6 +36,10 @@ public class RendezvousProgram : GuideProgram {
 
     // Metres from which it brakes by sight, how hard, and where it is to end up.
     private const double Sight = 6_000;
+
+    // Times faster than now that it may yet come nearer.
+    private const double Quicker = 2;
+
     private const double Brake = 0.035;
     private const double Stand = 45;
 
@@ -75,7 +79,7 @@ public class RendezvousProgram : GuideProgram {
         state.Attitude = GuideMath.Attitude(way / distance, context.Up);
         state.Loose = distance > Seen * 2 && state.Part != Push;
 
-        if (state.Part < Close && distance < Seen) {
+        if (state.Part < Close && (distance < Seen || state.Part == Coast && context.Time >= state.Arrive)) {
 
             state.Part = Close;
 
@@ -126,6 +130,7 @@ public class RendezvousProgram : GuideProgram {
 
             case Wait:
                 state.EventTime = state.PartStart;
+                state.Until = state.PartStart;
 
                 if (context.Time >= state.PartStart) {
 
@@ -173,6 +178,9 @@ public class RendezvousProgram : GuideProgram {
                 }
 
                 state.EventTime = next;
+
+                // It may come into sight before then.
+                state.Until = Math.Min(next, context.Time + (distance - Seen) / Math.Max((own.Velocity - other.Velocity).Length() * Quicker, 1));
 
                 if (context.Time >= next && Needed(context.Time, state.Arrive) is { } correction) {
 
@@ -332,6 +340,7 @@ public sealed class AwaitProgram : GuideProgram {
         var near = way.Length() is > 0 and < Seen;
 
         state.Loose = !near;
+        state.Until = double.PositiveInfinity;
 
         if (!near) {
 

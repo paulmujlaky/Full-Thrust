@@ -9,6 +9,7 @@ public sealed class HoldProgram : GuideProgram {
 
         state.HasAttitude = false;
         state.Throttle = 1;
+        state.Until = state.Step < context.Phase.Steps.Count ? state.StepTime + context.Phase.Steps[state.Step].After : 0;
 
         return false;
 

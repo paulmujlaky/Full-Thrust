@@ -86,6 +86,45 @@ public static class SpacePath {
     // Whether an orbit never leaves where one body alone counts.
     public static bool Plain(CelestialBody body, in OrbitalElements orbit) => orbit.IsClosed && orbit.Apoapsis < (body.IsRoot ? RootNear : body.SphereOfInfluence * ChildNear);
 
+    // Seconds in which something that falls, seen from a body, surely comes no nearer to it than a radius, whatever else pulls at it.
+    public static double Clear(CelestialBody body, double radius, in StateVector seen) {
+
+        var mu = body.GravitationalParameter;
+        var distance = seen.Position.Length();
+        var climb = double3.Dot(seen.Position, seen.Velocity) / distance;
+
+        if (distance <= radius) {
+
+            return 0;
+
+        }
+
+        // Straight down, as fast as it would be there.
+        var clear = (distance - radius) / Fastest(mu, radius, distance, seen);
+
+        if (climb > 0) {
+
+            // Its climb lasts at least as long as the pull it feels now would take to stop it.
+            clear = Math.Max(clear, climb * distance * distance / mu);
+
+        }
+
+        var near = body.IsRoot ? RootNear : body.SphereOfInfluence * ChildNear;
+        var orbit = OrbitalElements.FromState(seen, mu);
+
+        // Close in nothing else counts, and its conic goes by.
+        if (distance < near && orbit.Periapsis > radius) {
+
+            clear = Math.Max(clear, (near - distance) / Fastest(mu, orbit.Periapsis, distance, seen));
+
+        }
+
+        return clear;
+
+    }
+
+    private static double Fastest(double mu, double radius, double distance, in StateVector seen) => Math.Sqrt(Math.Max(seen.Velocity.LengthSquared() + 2 * mu * (1 / radius - 1 / distance), 1));
+
     // Where a state has got to by another time, forward or back. `visit` sees every step and may end it there by returning false.
     public static StateVector Advance(CelestialSystem system, in StateVector start, double from, double to, Func<StateVector, double, bool>? visit = null) {
 

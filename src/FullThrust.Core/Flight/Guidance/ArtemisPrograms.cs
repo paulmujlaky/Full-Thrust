@@ -191,6 +191,7 @@ public sealed class FlybyProgram : GuideProgram {
         state.Throttle = 0;
         state.Engines = 0;
         state.EventTime = state.Arrive + Past;
+        state.Until = state.EventTime;
         context.Vessel.StageLit[context.Stage] &= !state.Engaged;
 
         if (context.Time < state.EventTime) {

@@ -1,225 +1,205 @@
 namespace FullThrust.Core.Simulation;
 
+// Universal time up to which nothing needs simulating, and when there is something to see, with a few plain words for it. `ByHand` where only the pilot can act on it.
+public readonly record struct WarpGate(double Time, double Watch, string Reason, bool ByHand) {
+
+    public static readonly WarpGate Open = new(double.PositiveInfinity, double.PositiveInfinity, "", false);
+
+}
+
 public interface IWarpConstraint {
 
     // `reason` must be a static string so the per-frame check never allocates.
     bool Allows(TimeWarpMode mode, double rate, out string reason);
 
+    WarpGate Gate { get; }
+
 }
 
+// Picks how fast time runs: what the pilot asked for, slowed down in time for whatever comes, and on rails only where nothing needs simulating.
 public sealed class TimeWarpController : ITimeWarp {
 
-    public static readonly double[] DefaultRailsRates = [1, 5, 10, 50, 100, 1_000, 10_000, 100_000, 1_000_000];
+    public static readonly double[] Rates = [1, 2, 5, 10, 25, 50, 100, 1_000, 10_000, 100_000, 1_000_000];
 
-    public static readonly double[] DefaultPhysicsRates = [1, 2, 4];
+    // The fastest that is simulated, and that still is where it need not be, so that a craft can be handled there.
+    public const double Simulated = 100;
+    public const double Handled = 10;
 
-    // Real seconds the last rate before an event should still last.
-    private const double Approach = 0.7;
+    // Where something happens time slows to this, unless asked for faster just then.
+    public const double Usual = 10;
 
-    private readonly double[] _railsRates;
-    private readonly double[] _physicsRates;
+    // Real seconds that a rate must last before whatever comes, and that a note stays.
+    private const double Approach = 0.25;
+    private const double NoteSeconds = 4;
+
+    // Seconds from where time is to stop that count as there: more than one step.
+    private const double Near = 0.05;
 
     private readonly List<IWarpConstraint> _constraints = [];
 
-    private int _railsIndex;
-    private int _physicsIndex;
+    private double _asked = 1;
+    private double _busy = Usual;
+    private double _noted;
 
-    public TimeWarpController(double[]? railsRates = null, double[]? physicsRates = null) {
+    // Whether something to see is at hand, whether everything has to be simulated for it, and whether that came up on rails.
+    private bool _acting;
+    private bool _closed;
+    private bool _railed;
 
-        _railsRates = railsRates ?? DefaultRailsRates;
-        _physicsRates = physicsRates ?? DefaultPhysicsRates;
+    public double Rate { get; private set; } = 1;
 
-        if (_railsRates[0] != 1 || _physicsRates[0] != 1) {
+    public TimeWarpMode Mode { get; private set; } = TimeWarpMode.Physics;
 
-            throw new ArgumentException("Warp rate tables must start at 1x.");
+    // Why time runs slower than asked for, or was stopped just now; empty otherwise.
+    public string Reason { get; private set; } = "";
 
-        }
-
-    }
-
-    public ReadOnlySpan<double> RailsRates => _railsRates;
-
-    public ReadOnlySpan<double> PhysicsRates => _physicsRates;
-
-    public TimeWarpMode RequestedMode { get; private set; } = TimeWarpMode.Rails;
-
-    public int Level => RequestedMode == TimeWarpMode.Rails ? _railsIndex : _physicsIndex;
-
-    public double Rate => RequestedMode == TimeWarpMode.Rails ? _railsRates[_railsIndex] : _physicsRates[_physicsIndex];
-
-    // 1x always simulates normally; rails only engage once actually warping.
-    public TimeWarpMode Mode => RequestedMode == TimeWarpMode.Rails && _railsIndex > 0 ? TimeWarpMode.Rails : TimeWarpMode.Physics;
-
-    public bool CanWarp => CanEnter(RequestedMode, NextRate(), out _);
-
-    public string? BlockedReason { get; private set; }
-
-    public void AddConstraint(IWarpConstraint constraint) => _constraints.Add(constraint);
-
-    public void SelectMode(TimeWarpMode mode) {
-
-        if (mode == RequestedMode) {
-
-            return;
-
-        }
-
-        Stop();
-        RequestedMode = mode;
-
-    }
-
-    public bool Increase() => SetLevel(Level + 1);
-
-    public bool Decrease() => SetLevel(Level - 1);
-
-    public void Stop() {
-
-        _railsIndex = 0;
-        _physicsIndex = 0;
-
-    }
-
-    public bool SetLevel(int level) {
-
-        var rates = RequestedMode == TimeWarpMode.Rails ? _railsRates : _physicsRates;
-
-        level = Math.Clamp(level, 0, rates.Length - 1);
-
-        if (level > 0 && !CanEnter(RequestedMode, rates[level], out var reason)) {
-
-            BlockedReason = reason;
-
-            return false;
-
-        }
-
-        BlockedReason = null;
-
-        if (RequestedMode == TimeWarpMode.Rails) {
-
-            _railsIndex = level;
-
-        } else {
-
-            _physicsIndex = level;
-
-        }
-
-        return true;
-
-    }
-
-    // Re-checks constraints each frame and drops to 1x as soon as one fails mid-warp.
-    public void Update() {
-
-        if (Level == 0) {
-
-            return;
-
-        }
-
-        if (!CanEnter(RequestedMode, Rate, out var reason)) {
-
-            BlockedReason = reason;
-            Stop();
-
-        }
-
-    }
+    // Universal time that must not be passed, for the frame to come.
+    public double Limit { get; private set; } = double.PositiveInfinity;
 
     // Universal time being warped to, or infinity.
     public double Target { get; private set; } = double.PositiveInfinity;
 
-    // One rate up or down by hand, on rails wherever nothing needs simulating.
-    public void Step(int direction) {
+    public bool Warping => _asked > 1;
+
+    public void AddConstraint(IWarpConstraint constraint) => _constraints.Add(constraint);
+
+    public void Ask(double rate) {
 
         Target = double.PositiveInfinity;
-
-        if (direction > 0 && (Level == 0 || RequestedMode == TimeWarpMode.Physics)) {
-
-            Take(CanEnter(TimeWarpMode.Rails, _railsRates[Math.Min(1, _railsRates.Length - 1)], out _) ? TimeWarpMode.Rails : TimeWarpMode.Physics);
-
-        }
-
-        SetLevel(Level + direction);
+        _asked = Fit(rate);
+        _noted = 0;
 
     }
 
-    public void WarpTo(double time) => Target = time;
+    // One rate up or down by hand, from the one that shows.
+    public void Step(int direction) {
+
+        var at = Array.IndexOf(Rates, Rate);
+        var next = Rates[Math.Clamp(at + direction, 0, Rates.Length - 1)];
+
+        if (direction < 0) {
+
+            _busy = Math.Max(Math.Min(_busy, next), Usual);
+            Ask(next);
+
+            return;
+
+        }
+
+        if (_closed && next > Simulated) {
+
+            return;
+
+        }
+
+        if (Rate >= _asked) {
+
+            Ask(next);
+
+        }
+
+        // Asked for while something happens, it holds for all that is to happen.
+        if (_acting) {
+
+            _busy = Math.Clamp(next, _busy, Simulated);
+
+        }
+
+    }
+
+    public void WarpTo(double time) {
+
+        Ask(Rates[^1]);
+        Target = time;
+
+    }
 
     public void Cancel() {
 
-        Target = double.PositiveInfinity;
-        Stop();
+        Ask(1);
+        _busy = Usual;
+        _railed = false;
+        (Rate, Mode, Limit) = (1, TimeWarpMode.Physics, double.PositiveInfinity);
 
     }
 
-    // As fast as allowed towards the target, slowing so as not to run past it.
-    public void Seek(double now) {
+    // Once before every frame: how fast it is to go from `now` on.
+    public void Update(double now, double realSeconds) {
 
-        if (double.IsPositiveInfinity(Target)) {
-
-            return;
-
-        }
-
-        if (now >= Target) {
+        if (now >= Target - Near) {
 
             Cancel();
 
-            return;
-
         }
 
-        Take(CanEnter(TimeWarpMode.Rails, _railsRates[Math.Min(1, _railsRates.Length - 1)], out _) ? TimeWarpMode.Rails : TimeWarpMode.Physics);
+        var gate = WarpGate.Open;
+        var top = Simulated;
+        var planning = "";
 
-        var rates = RequestedMode == TimeWarpMode.Rails ? _railsRates : _physicsRates;
-        var level = 0;
+        foreach (var constraint in _constraints) {
 
-        while (level + 1 < rates.Length && rates[level + 1] * Approach < Target - now) {
+            var next = constraint.Gate;
 
-            level++;
+            gate = new WarpGate(Math.Min(gate.Time, next.Time), Math.Min(gate.Watch, next.Watch), next.Time < gate.Time ? next.Reason : gate.Reason, next.Time < gate.Time ? next.ByHand : gate.ByHand);
 
-        }
+            if (!constraint.Allows(TimeWarpMode.Physics, Simulated, out var reason)) {
 
-        SetLevel(level);
-
-    }
-
-    private void Take(TimeWarpMode mode) {
-
-        if (mode != RequestedMode) {
-
-            SelectMode(mode);
-
-        }
-
-    }
-
-    private double NextRate() {
-
-        var rates = RequestedMode == TimeWarpMode.Rails ? _railsRates : _physicsRates;
-
-        return rates[Math.Min(Level + 1, rates.Length - 1)];
-
-    }
-
-    private bool CanEnter(TimeWarpMode mode, double rate, out string reason) {
-
-        for (var i = 0; i < _constraints.Count; i++) {
-
-            if (!_constraints[i].Allows(mode, rate, out reason)) {
-
-                return false;
+                (top, planning) = (1, reason);
 
             }
 
         }
 
-        reason = "";
+        // The pilot has to be there for what comes now.
+        _noted -= realSeconds;
 
-        return true;
+        if (_railed && gate.ByHand && gate.Time <= now + Near) {
+
+            Cancel();
+            (Reason, _noted) = (gate.Reason, NoteSeconds);
+
+        }
+
+        _acting = Before(gate.Watch - now) <= _busy;
+        _closed = gate.Time <= now;
+        _railed &= !_closed;
+
+        var asked = double.IsPositiveInfinity(Target) ? _asked : Math.Min(_asked, Before(Target - now));
+        var free = Fit(Math.Min(asked, Before(gate.Time - now)));
+
+        if (free > Handled) {
+
+            _railed = true;
+            Mode = TimeWarpMode.Rails;
+            Rate = free;
+            Limit = Math.Min(gate.Time, Target);
+
+        } else {
+
+            Mode = TimeWarpMode.Physics;
+            Rate = Fit(Math.Min(asked, Math.Min(top, Math.Max(_busy, Before(gate.Watch - now)))));
+            Limit = _railed && gate.ByHand ? Math.Min(gate.Time, Target) : Target;
+
+        }
+
+        Reason = Rate < asked ? planning.Length > 0 && Mode == TimeWarpMode.Physics ? planning : gate.Reason : _noted > 0 ? Reason : "";
+
+    }
+
+    private static double Before(double seconds) => Math.Max(seconds / Approach, 1);
+
+    // The fastest rate there is that is no faster.
+    private static double Fit(double rate) {
+
+        var at = Rates.Length - 1;
+
+        while (at > 0 && Rates[at] > rate) {
+
+            at--;
+
+        }
+
+        return Rates[at];
 
     }
 

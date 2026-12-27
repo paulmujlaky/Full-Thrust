@@ -92,7 +92,8 @@ public class PatchedConicTests {
         var warp = new TimeWarpController();
         var clock = new SimulationClock(warp);
 
-        warp.SetLevel(7);
+        warp.Ask(100_000);
+        warp.Update(0, 0);
 
         var lastDistanceToMoon = double.MaxValue;
 

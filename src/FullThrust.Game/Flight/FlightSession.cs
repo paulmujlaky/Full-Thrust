@@ -153,7 +153,14 @@ public sealed partial class FlightSession {
 
     public bool Quit { get; set; }
 
-    public double Rate => _warp.Rate;
+    // How fast time really runs, and why it is no faster; empty where nothing holds it back.
+    public double Rate => Slow ? _clock.Pace : _warp.Rate;
+
+    public string RateReason => Slow ? "PC limit" : _warp.Reason;
+
+    public bool Warping => _warp.Warping;
+
+    private bool Slow => _warp.Rate > 1 && _clock.Pace < _warp.Rate * 0.9;
 
     // How far the loading screen has closed, how much of its drawing is to be seen, and how full that is; from 0 to 1.
     public double Cover { get; private set; }
@@ -354,7 +361,7 @@ public sealed partial class FlightSession {
 
         if (Actions.WasPressed(GameAction.WarpToEvent)) {
 
-            if (_warp.Level > 0) {
+            if (_warp.Warping) {
 
                 _warp.Cancel();
 
@@ -379,9 +386,10 @@ public sealed partial class FlightSession {
 
             }
 
+            var time = _clock.UniversalTime + 5;
             var next = vessel.Guide.EventTime - phase.Get("lead", 0);
 
-            return next > _clock.UniversalTime + 5 ? next : null;
+            return next > time ? next : vessel.Guide.EventTime > time ? vessel.Guide.EventTime : null;
 
         }
 

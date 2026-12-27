@@ -160,6 +160,7 @@ public sealed partial class FlightSimulation {
 
         state.Loose = false;
         state.Fixed = false;
+        state.Until = 0;
         state.Shove = Brutal.Numerics.double3.Zero;
 
         var aborted = state.Aborted;
@@ -313,7 +314,7 @@ public sealed partial class FlightSimulation {
 
         for (var r = 0; r < rules.Count; r++) {
 
-            if (vessel.RulesRun[r] || vessel.Situation != VesselSituation.Flying || vessel.Fate != VesselFate.Flying || !vessel.Stages[vessel.Vehicle.StageIndex(rules[r].Stage)] || rules[r].Phase is { } phase && vessel.Phase?.Id != phase || !Holds(vessel, rules[r].When)) {
+            if (!Minds(vessel, r) || !Holds(vessel, rules[r].When)) {
 
                 continue;
 
@@ -329,6 +330,15 @@ public sealed partial class FlightSimulation {
             }
 
         }
+
+    }
+
+    // Whether a rule may still come true for a vessel.
+    private static bool Minds(Vessel vessel, int rule) {
+
+        var data = vessel.Vehicle.Data.Rules[rule];
+
+        return !vessel.RulesRun[rule] && vessel.Situation is VesselSituation.Flying or VesselSituation.Rails && vessel.Fate == VesselFate.Flying && vessel.Stages[vessel.Vehicle.StageIndex(data.Stage)] && (data.Phase is not { } phase || vessel.Phase?.Id == phase);
 
     }
 
@@ -514,9 +524,11 @@ public sealed partial class FlightSimulation {
 
         while (Time < until && _vessels.Exists(v => v.Fate == VesselFate.Flying && !v.IsDebris)) {
 
-            if (Allows(TimeWarpMode.Rails, 100, out _) && WarpLimit - Time > Margin * 1.5 && until - Time > Margin && double.IsFinite(WarpLimit)) {
+            var limit = WarpLimit;
 
-                Coast(Math.Min(Time + Margin / 2, Math.Min(WarpLimit - Margin, until)));
+            if (double.IsFinite(limit) && limit - Time > Margin * 1.5 && until - Time > Margin) {
+
+                Coast(Math.Min(Time + Margin / 2, Math.Min(limit - Margin, until)));
 
                 continue;
 

@@ -76,6 +76,9 @@ public struct GuideState {
     public double Goal;
     public double EventTime;
 
+    // Universal time up to which it only waits, so that nothing has to be simulated for it: in the past while it is at work, infinity where nothing of its own is to come.
+    public double Until;
+
     // Normal of the orbit plane that passes over the site now and again on return.
     public double3 PlaneNormal;
 

@@ -12,6 +12,9 @@ public sealed partial class AudioSystem {
     // Share of its thrust from which an engine counts as lit.
     private const double LitLevel = 0.05;
 
+    // Times faster than life up to which a flight can be heard.
+    private const double Audible = 10;
+
     // Engines from which many of them make one roar.
     private const int Cluster = 5;
 
@@ -110,8 +113,8 @@ public sealed partial class AudioSystem {
 
     private void UpdateVessels() {
 
-        // Nothing burns and nothing is near anything while time is warped.
-        if (_warp.Mode == TimeWarpMode.Rails) {
+        // On rails nothing burns, and much faster than life nothing can be made out.
+        if (_warp.Mode == TimeWarpMode.Rails || _warp.Rate > Audible) {
 
             ClearVessels();
 

@@ -146,6 +146,7 @@ public sealed class GlideEntryProgram : GuideProgram {
         }
 
         state.Loose = state.EventTime > 0 && context.Time < state.EventTime - context.Phase.Get("lead", 300);
+        state.Until = state.EventTime - context.Phase.Get("lead", 300);
 
         if (state.Loose) {
 

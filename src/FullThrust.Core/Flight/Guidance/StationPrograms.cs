@@ -40,11 +40,13 @@ public sealed class StationProgram : GuideProgram {
         state.Fixed = true;
         state.Attitude = Facing(context.Vessel, context.Guest, context.Position, context.Velocity);
         state.Spin = double3.Cross(context.Position, context.Velocity) / context.Position.LengthSquared();
+        state.Until = double.PositiveInfinity;
 
         // Docked, it stays for a while.
         if (context.Phase.Get("hours", 0) is > 0 and var hours) {
 
             state.EventTime = context.Vessel.Guide.PhaseStart + hours * 3600;
+            state.Until = state.EventTime;
 
         }
 
@@ -107,6 +109,7 @@ public sealed class AttendProgram : GuideProgram {
         left += Daylight.Wait(context, phase.Get("light", 0), left);
 
         state.EventTime = phase.Steps.Count == 0 ? context.Time + left : state.Step < phase.Steps.Count ? context.Vessel.Guide.StepTime + phase.Steps[state.Step].After : 0;
+        state.Until = state.EventTime;
 
         return phase.Steps.Count == 0 && left <= 0;
 

@@ -69,6 +69,7 @@ public abstract class BurnProgram : GuideProgram {
             state.Loose = true;
             state.Attitude = GuideMath.Attitude(double3.Normalize(seen.Velocity), context.Up);
             state.EventTime = context.Vessel.Guide.PhaseStart + Hold(context);
+            state.Until = context.Vessel.Thrust > 0 ? 0 : state.EventTime;
             context.Vessel.StageLit[context.Stage] &= !state.Engaged;
 
             if (context.Vessel.Thrust > 0 || context.Elapsed < Math.Max(Hold(context), 1)) {
@@ -80,6 +81,7 @@ public abstract class BurnProgram : GuideProgram {
             if (!Solved(context, ref state, null, out var burn)) {
 
                 state.EventTime = context.Time + 1;
+                state.Until = 0;
 
                 return false;
 
@@ -104,6 +106,7 @@ public abstract class BurnProgram : GuideProgram {
             var start = state.Burn.Start - (small ? 0 : Delay(context));
 
             state.EventTime = start;
+            state.Until = start - lead - (state.Checked ? 0 : Again);
             state.ToGo = speed;
             state.Loose = context.Time < start - lead;
 

@@ -204,7 +204,8 @@ public sealed class ApproachProgram : RendezvousProgram {
 
     protected override double Lowest => StationWay.Lowest;
 
-    protected override double Seen => 1_500;
+    // Any sooner it would brake against the way it is on, which costs most of its gas.
+    protected override double Seen => 250;
 
     protected override bool Finish(GuideContext context, ref GuideState state, in StateVector own, in StateVector other) {
 
@@ -375,6 +376,7 @@ public sealed class LeaveProgram : GuideProgram {
         }
 
         state.Loose = true;
+        state.Until = state.EventTime;
 
         return context.Elapsed >= context.Phase.Get("seconds", 600);
 

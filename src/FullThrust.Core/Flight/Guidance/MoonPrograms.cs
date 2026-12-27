@@ -99,6 +99,7 @@ public sealed class MoonLandingProgram : GuideProgram {
             state.EventTime = state.PartStart;
             state.Throttle = 0;
             state.Loose = context.Time < state.PartStart - lead;
+            state.Until = state.PartStart - lead;
             state.Attitude = GuideMath.Attitude(-double3.Normalize(context.Velocity), context.Up);
 
             if (context.Time < state.PartStart) {
@@ -197,6 +198,8 @@ public sealed class SurfaceProgram : GuideProgram {
             state.Part = 1;
 
         }
+
+        state.Until = state.EventTime;
 
         return false;
 

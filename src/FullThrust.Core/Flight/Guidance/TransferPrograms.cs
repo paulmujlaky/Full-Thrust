@@ -16,6 +16,7 @@ public sealed class CoastProgram : GuideProgram {
         state.Throttle = 0;
         state.Engines = 0;
         state.EventTime = context.Vessel.Guide.PhaseStart + seconds;
+        state.Until = state.EventTime;
         state.Loose = context.Phase.Steps.Count == 0;
         context.Vessel.StageLit[context.Stage] &= !state.Engaged;
 
@@ -63,6 +64,9 @@ public sealed class TransferProgram : GuideProgram {
 
     // Above it a burn near one end of the orbit cannot move that end.
     private const double Stretched = 0.05;
+
+    // Share of the orbit's size by which a burn may turn the end it is at into the opposite one.
+    private const double Turned = 0.001;
 
     public override bool Update(GuideContext context, ref GuideState state) {
 
@@ -131,6 +135,7 @@ public sealed class TransferProgram : GuideProgram {
 
             state.Throttle = 0;
             state.EventTime = start;
+            state.Until = start - phase.Get("lead", 0);
             state.Loose = context.Time < start - phase.Get("lead", 0);
 
             if (context.Time < start && start - context.Time < 30_000_000) {
@@ -160,7 +165,10 @@ public sealed class TransferProgram : GuideProgram {
 
         var tail = context.Vessel.Thrust / context.Mass * context.Engine.Cycle.TailPush;
 
-        if (gain * Math.Sign(state.Bank) > tail) {
+        // Past level with the other end, more push only moves the wrong one.
+        var turned = Math.Sign(state.Bank) == -state.BankSign && state.BankSign * (radius / ((orbit.Periapsis + orbit.Apoapsis) / 2) - 1) > Turned;
+
+        if (gain * Math.Sign(state.Bank) > tail && !turned) {
 
             return false;
 

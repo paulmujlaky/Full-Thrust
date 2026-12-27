@@ -33,6 +33,7 @@ public sealed class OrbitProgram : GuideProgram {
 
         }
 
+        state.Until = state.EventTime > 0 ? state.EventTime - lead : state.PartStart;
         state.Attitude = GuideMath.Attitude(double3.Normalize(-context.Velocity), context.Up);
         state.HasAttitude = true;
         state.Throttle = 0;
@@ -216,6 +217,9 @@ public sealed class EntryProgram : GuideProgram {
 
     private const double BankRate = 5;
 
+    // Seconds before the air, or before it vents, from which it is watched over.
+    private const double Early = 60;
+
     // Seconds it wants to face the right way for before the flip.
     private const double Settling = 14;
 
@@ -319,6 +323,7 @@ public sealed class EntryProgram : GuideProgram {
             }
 
             state.ImpactAge -= context.DeltaTime;
+            state.Until = state.Part == Coast ? state.EventTime - phase.Get("ventLead", 0) - Early : 0;
 
             var lean = state.Bank * Math.PI / 180 * state.BankSign;
             var pull = lift * Math.Cos(lean) + side * Math.Sin(lean);

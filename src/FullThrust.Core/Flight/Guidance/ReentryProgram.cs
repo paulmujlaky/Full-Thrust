@@ -17,6 +17,9 @@ public sealed class ReentryProgram : GuideProgram {
     private const double Bite = 5;
     private const double Band = 0.02;
 
+    // Seconds before the air at which it begins to turn for it.
+    private const double Early = 60;
+
     // Metres a second under which it only falls.
     private const double Slow = 900;
 
@@ -50,6 +53,9 @@ public sealed class ReentryProgram : GuideProgram {
             state.ImpactAge = environment.DynamicPressure > Bite ? 1 : 20;
 
         }
+
+        // Still on its way up, only the air stops it.
+        state.Until = double3.Dot(context.Position, context.Velocity) >= 0 ? double.PositiveInfinity : state.EventTime - Early;
 
         if (environment.AirSpeed < Slow && environment.DynamicPressure > Bite) {
 
