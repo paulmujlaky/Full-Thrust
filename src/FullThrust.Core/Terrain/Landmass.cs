@@ -11,6 +11,9 @@ public enum LandmassChannel {
     // Standard deviation in metres of the real land surface around a texel: where the coarse shapes hide rugged ground.
     Relief = 1,
 
+    // 0..1 dark lunar mare rather than bright highland, from the real albedo.
+    Mare = 2,
+
 }
 
 // A smooth field over the sphere on six cube faces whose stored borders overlap, sampled with a C2 cubic B-spline.
@@ -152,7 +155,8 @@ public sealed class CubeGrid {
 
     }
 
-    private static void Weights(double t, out double w0, out double w1, out double w2, out double w3) {
+    // Shares of the four texels a cubic B-spline reads, t of the way from the second to the third.
+    public static void Weights(double t, out double w0, out double w1, out double w2, out double w3) {
 
         var s = 1 - t;
 
@@ -165,28 +169,30 @@ public sealed class CubeGrid {
 
 }
 
-// Smoothed coarse shape of a body: the broad elevation that procedural detail refines, and where the real ground was rugged.
+// Smoothed coarse shape of a body: the broad elevation that procedural detail refines, and what else the real ground says about it.
 public sealed class Landmass {
 
     public const uint Magic = 0x4D4C5446;
-    public const int Version = 1;
-    public const int ChannelCount = 2;
+    public const int Version = 2;
     public const int Border = CubeGrid.Border;
 
-    private readonly CubeGrid[] _channels;
+    private readonly CubeGrid?[] _channels = new CubeGrid?[Enum.GetValues<LandmassChannel>().Length];
 
-    public Landmass(int faceSize, float[][] channels) {
+    public Landmass(int faceSize, float[][] channels) : this(channels.Select((c, i) => ((LandmassChannel)i, new CubeGrid(faceSize, c))).ToArray()) { }
 
-        if (channels.Length != ChannelCount) {
+    public Landmass(params (LandmassChannel Channel, CubeGrid Grid)[] channels) {
 
-            throw new ArgumentException($"A landmass has {ChannelCount} channels.", nameof(channels));
+        foreach (var (channel, grid) in channels) {
+
+            _channels[(int)channel] = grid;
 
         }
 
-        FaceSize = faceSize;
-        _channels = channels.Select(c => new CubeGrid(faceSize, c)).ToArray();
-        MinHeight = channels[(int)LandmassChannel.Height].Min();
-        MaxHeight = channels[(int)LandmassChannel.Height].Max();
+        var heights = _channels[(int)LandmassChannel.Height] ?? throw new ArgumentException("A landmass needs heights.", nameof(channels));
+
+        FaceSize = heights.FaceSize;
+        MinHeight = heights.Texels.Min();
+        MaxHeight = heights.Texels.Max();
 
     }
 
@@ -202,7 +208,10 @@ public sealed class Landmass {
 
     public double TexelCoordinate(int index) => CubeGrid.Coordinate(FaceSize, index);
 
-    public double Sample(LandmassChannel channel, double3 direction) => _channels[(int)channel].Sample(direction);
+    // Zero for a channel the body's data leaves out.
+    public double Sample(LandmassChannel channel, double3 direction) => _channels[(int)channel]?.Sample(direction) ?? 0;
+
+    public CubeGrid Grid(LandmassChannel channel) => _channels[(int)channel] ?? throw new InvalidDataException($"The landmass has no {channel} channel.");
 
     public static Landmass Load(string path) {
 
@@ -224,7 +233,13 @@ public sealed class Landmass {
 
         var version = reader.ReadInt32();
 
-        if (version != Version) {
+        if (version == Version) {
+
+            return ReadBlocks(reader);
+
+        }
+
+        if (version != 1) {
 
             throw new InvalidDataException($"Landmass version {version} is not supported (expected {Version}).");
 
@@ -234,7 +249,7 @@ public sealed class Landmass {
         var border = reader.ReadInt32();
         var channels = reader.ReadInt32();
 
-        if (border != Border || channels != ChannelCount || faceSize is < 1 or > 8192) {
+        if (border != Border || channels != 2 || faceSize is < 1 or > 8192) {
 
             throw new InvalidDataException("Landmass layout is not supported.");
 
@@ -276,44 +291,68 @@ public sealed class Landmass {
 
     }
 
-    // Each channel is stored as whole steps of its scale, delta coded along rows.
-    public void Write(Stream stream, ReadOnlySpan<float> scales) {
+    // Each channel has a size of its own, and each of its faces a block of its own, so they unpack side by side.
+    private static Landmass ReadBlocks(BinaryReader reader) {
 
-        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
+        var channels = new (LandmassChannel Channel, CubeGrid Grid)[reader.ReadInt32()];
 
-        writer.Write(Magic);
-        writer.Write(Version);
-        writer.Write(FaceSize);
-        writer.Write(Border);
-        writer.Write(ChannelCount);
+        for (var c = 0; c < channels.Length; c++) {
 
-        for (var c = 0; c < ChannelCount; c++) {
+            var channel = (LandmassChannel)reader.ReadInt32();
+            var faceSize = reader.ReadInt32();
+            var scale = reader.ReadSingle();
 
-            writer.Write(scales[c]);
+            if (!Enum.IsDefined(channel) || faceSize is < 1 or > 8192) {
+
+                throw new InvalidDataException("Landmass layout is not supported.");
+
+            }
+
+            var side = faceSize + 2 * Border;
+            var blocks = Enumerable.Range(0, 6).Select(_ => reader.ReadBytes(reader.ReadInt32())).ToArray();
+            var texels = new float[CubeGrid.Count(faceSize)];
+
+            Parallel.For(0, 6, face => HeightCoding.Unpack(blocks[face], texels.AsSpan(face * side * side, side * side), side, scale));
+
+            channels[c] = (channel, new CubeGrid(faceSize, texels));
 
         }
 
-        writer.Flush();
+        return new Landmass(channels);
 
-        using var deflate = new ZLibStream(stream, CompressionLevel.SmallestSize, true);
-        using var data = new BinaryWriter(deflate);
+    }
 
-        for (var c = 0; c < ChannelCount; c++) {
+    // Each channel is stored as whole steps of its scale.
+    public void Write(Stream stream, params ReadOnlySpan<float> scales) {
 
-            var texels = _channels[c].Texels;
+        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
+        var kept = 0;
 
-            for (var row = 0; row < 6 * Side; row++) {
+        writer.Write(Magic);
+        writer.Write(Version);
+        writer.Write(_channels.Count(c => c is not null));
 
-                var previous = 0;
+        for (var c = 0; c < _channels.Length; c++) {
 
-                for (var x = 0; x < Side; x++) {
+            if (_channels[c] is not { } grid) {
 
-                    var value = (int)Math.Clamp(Math.Round(texels[row * Side + x] / scales[c]), short.MinValue, short.MaxValue);
+                continue;
 
-                    data.Write((short)(value - previous));
-                    previous = value;
+            }
 
-                }
+            var scale = scales[kept++];
+            var blocks = new byte[6][];
+
+            Parallel.For(0, 6, face => blocks[face] = HeightCoding.Pack(grid.Texels.AsSpan(face * grid.Side * grid.Side, grid.Side * grid.Side), grid.Side, scale));
+
+            writer.Write(c);
+            writer.Write(grid.FaceSize);
+            writer.Write(scale);
+
+            foreach (var block in blocks) {
+
+                writer.Write(block.Length);
+                writer.Write(block);
 
             }
 

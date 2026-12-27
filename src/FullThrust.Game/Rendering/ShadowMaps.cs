@@ -214,6 +214,15 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     // Terrain shadows from the last cascade out to the horizon, and across the whole lit face from orbit.
     public bool HorizonShadows { get; set; } = true;
 
+    // Changes when the ground under the horizon map does; the map drawn before finer ground streamed in shades crater floors that ground had bridged.
+    public ulong GroundStamp { get; set; }
+
+    // Frames a redraw for changed ground waits after the last.
+    private const int GroundPeriod = 20;
+
+    private ulong _drawnStamp;
+    private long _drawnFrame;
+
     // Smallest half-width the horizon map covers, which sets its finest texel.
     public float HorizonMinimumRadius { get; set; } = 24000.0f;
 
@@ -319,8 +328,21 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         var center = eye + new float3(body.X, body.Y, body.Z) + up * (body.W * cosine);
 
+        if (GroundStamp != _drawnStamp && _frame - _drawnFrame >= GroundPeriod) {
+
+            _cached[HorizonIndex].Valid = false;
+
+        }
+
         _horizonViewProjection = Place(HorizonIndex, center, need, radius, light, HorizonResolution, int.MaxValue, _anchor);
         _horizonTexel = 2 * _cached[HorizonIndex].Radius / HorizonResolution;
+
+        if (_render[HorizonIndex]) {
+
+            _drawnStamp = GroundStamp;
+            _drawnFrame = _frame;
+
+        }
 
     }
 

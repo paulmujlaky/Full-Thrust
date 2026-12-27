@@ -1,0 +1,10 @@
+{
+  "id": "apollo-parking",
+  "name": "Apollo to parking orbit",
+  "description": "Apollo 11's climb to the orbit it left for the Moon from.",
+  "site": "lc-39a-apollo",
+  "climb": { "maxLoad": 4 },
+  "inclination": 32.5,
+  "endings": [ { "stage": "s-ic", "do": "expend" }, { "stage": "s-ii", "do": "expend" }, { "stage": "s-ivb", "do": "stay" } ],
+  "steps": [ { "do": "reach", "perigee": 185000, "apogee": 185000 } ]
+}

@@ -9,7 +9,42 @@ using FullThrust.Game.Rendering.Ui;
 namespace FullThrust.Game.Hud;
 
 // Outlines of one stage: from the front, with finer lines for where there is room, what of it is light, what faces the eye in the larger drawings, and the nozzle that hangs into the stage under it; and from the side with its belly to the right.
-public sealed record StageArt(UiPath Front, UiPath? Details, UiPath? Body, UiPath? Facing, UiPath? Nozzle, UiPath? Side, UiPath? SideParts);
+public sealed record StageArt(UiPath Front, UiPath? Details, UiPath? Body, UiPath? Facing, UiPath? Nozzle, UiPath? Side, UiPath? SideParts) {
+
+    // Wings of solar cells, for what is drawn too small for lines and so is filled; and how it looks from its nose, docked by its side.
+    public UiPath? Panels { get; init; }
+    public UiPath? End { get; init; }
+
+    // Metres it reaches to either side, and under its foot with its legs and nozzle.
+    public double Half { get; } = Front.Contours.SelectMany(c => c.Points).Max(p => Math.Abs(p.X));
+    public double Under { get; } = Math.Max(Front.Contours.Concat(Nozzle?.Contours ?? []).SelectMany(c => c.Points).Max(p => p.Y), 0);
+
+    // Metres from its middle to its hull so high over its foot, without fins and legs where those are told apart; more than any tank where there is no hull.
+    public double Wide(double height) => Body is { } body && Across(body, height) is >= 0 and var inner ? inner : Across(Front, height) is >= 0 and var outer ? outer : double.MaxValue;
+
+    private static double Across(UiPath path, double height) {
+
+        var outline = path.Contours[0].Points;
+        var y = (float)-height;
+        var wide = -1.0;
+
+        for (int i = 0, j = outline.Length - 1; i < outline.Length; j = i++) {
+
+            var (a, b) = (outline[i], outline[j]);
+
+            if (a.Y > y != b.Y > y) {
+
+                wide = Math.Max(wide, Math.Abs(a.X + (b.X - a.X) * (y - a.Y) / (b.Y - a.Y)));
+
+            }
+
+        }
+
+        return wide;
+
+    }
+
+}
 
 // The launch tower and mount from the south, and one of its arms from above.
 public sealed record PadArt(UiPath Tower, UiPath Bracing, UiPath Arms, UiPath Mount, UiPath Arm, double HingeX, double HingeY, double CloseDeg, double Back);
@@ -30,6 +65,8 @@ public sealed class HudArt {
         public string[]? Nozzle { get; set; }
         public string[]? Side { get; set; }
         public string[]? SideParts { get; set; }
+        public string[]? Panels { get; set; }
+        public string[]? End { get; set; }
 
         // Shapes for what a stage may go without, by the option's name.
         public Dictionary<string, string[]> Options { get; set; } = [];
@@ -168,7 +205,7 @@ public sealed class HudArt {
 
         UiPath? Draw(string[]? shapes) => shapes is null ? null : new UiPath(shapes).Moved(Move);
 
-        return new StageArt(Draw([.. file.Front, .. options])!, Draw(file.Details), Draw(file.Body), facing.Length > 0 ? Draw(facing) : null, Draw(file.Nozzle), Draw(file.Side), Draw(file.SideParts));
+        return new StageArt(Draw([.. file.Front, .. options])!, Draw(file.Details), Draw(file.Body), facing.Length > 0 ? Draw(facing) : null, Draw(file.Nozzle), Draw(file.Side), Draw(file.SideParts)) { Panels = Draw(file.Panels), End = file.End is null ? null : new UiPath(file.End) };
 
     }
 

@@ -51,6 +51,10 @@ public struct GuideState {
     // Nothing hangs on where it points for now.
     public bool Loose;
 
+    // Its flywheels hold it exactly there, turning so many radians a second about the world's axes.
+    public bool Fixed;
+    public double3 Spin;
+
     public double Throttle;
     public int Engines;
 
@@ -84,8 +88,43 @@ public struct GuideState {
     // The main tanks were told to empty for the entry.
     public bool Dumped;
 
+    // The burn it is making or waiting to make, how much of its speed is there already, and whether it was worked out once more shortly before.
+    public Orbits.Burn Burn;
+    public double Gained;
+    public bool Checked;
+
+    // Orbital energy the burn is to end with, in J/kg about the body it is worked out for.
+    public double Energy;
+
+    // The burn while it is still being worked out.
+    public Task<Guidance.Solution>? Solving;
+
+    // Universal time of the arrival its whole way is laid for, or 0.
+    public double Arrive;
+
+    // Universal time at which its far orbit crosses behind the Moon.
+    public double Far;
+
+    // Acceleration asked of the thrusters, in m/s^2 along the world's axes.
+    public double3 Shove;
+
+    // Where it means to come down, fixed to the body; zero until it has chosen.
+    public double3 Mark;
+
+    // Its collar has met the other craft's.
+    public bool Contact;
+
     // Offset from the catch point in the pad's axes, and how the arms stand to it.
     public double3 Offset;
     public bool HasOffset;
+
+    // The way out it has taken, the main engines it has lost, and universal time of the last loss.
+    public Guidance.AbortMode Abort;
+    public int Lost;
+    public double LostAt;
+    public bool LostSeen;
+
+    // The way home of a craft with wings.
+    public Guidance.GlideState Glide;
 
 }

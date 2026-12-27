@@ -10,6 +10,8 @@ public static partial class BlockCompression {
 
     public const int Bc3BlockBytes = 16;
 
+    public const int Bc4BlockBytes = 8;
+
     public static readonly float3 Luminance = new(0.3f, 0.59f, 0.11f);
 
     public static int Bytes(int width, int height, int blockBytes) => (width + 3) / 4 * ((height + 3) / 4) * blockBytes;
@@ -44,7 +46,7 @@ public static partial class BlockCompression {
 
                 var block = output.AsSpan(outputOffset + (by * blocksX + bx) * Bc3BlockBytes, Bc3BlockBytes);
 
-                EncodeChannel(rgba, 3, width, height, bx, by, block[..8]);
+                EncodeChannel(rgba, 4, 3, width, height, bx, by, block[..8]);
                 EncodeColour(rgba, 4, width, height, bx, by, weights, block[8..]);
 
             }
@@ -53,7 +55,27 @@ public static partial class BlockCompression {
 
     }
 
-    private static void EncodeChannel(ReadOnlySpan<byte> rgba, int channel, int width, int height, int bx, int by, Span<byte> output) {
+    // One byte a pixel.
+    public static byte[] EncodeBc4(byte[] values, int width, int height) {
+
+        var blocksX = (width + 3) / 4;
+        var output = new byte[Bytes(width, height, Bc4BlockBytes)];
+
+        Parallel.For(0, (height + 3) / 4, by => {
+
+            for (var bx = 0; bx < blocksX; bx++) {
+
+                EncodeChannel(values, 1, 0, width, height, bx, by, output.AsSpan((by * blocksX + bx) * Bc4BlockBytes, Bc4BlockBytes));
+
+            }
+
+        });
+
+        return output;
+
+    }
+
+    private static void EncodeChannel(ReadOnlySpan<byte> pixels, int stride, int channel, int width, int height, int bx, int by, Span<byte> output) {
 
         Span<byte> values = stackalloc byte[16];
         byte lo = 255;
@@ -63,7 +85,7 @@ public static partial class BlockCompression {
 
             var x = Math.Min(bx * 4 + (p & 3), width - 1);
             var y = Math.Min(by * 4 + (p >> 2), height - 1);
-            var a = rgba[(y * width + x) * 4 + channel];
+            var a = pixels[(y * width + x) * stride + channel];
 
             values[p] = a;
             lo = Math.Min(lo, a);

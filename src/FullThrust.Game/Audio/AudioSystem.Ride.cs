@@ -34,15 +34,19 @@ public sealed partial class AudioSystem {
     private Loop _vent = null!;
     private Loop _servo = null!;
     private Loop _canopy = null!;
+    private Loop _tyres = null!;
 
-    private (Sound Rumble, Sound RattleLow, Sound RattleHigh, Sound Plasma, Sound Thruster, Sound Puff, Sound Vent, Sound Servo, Sound Canopy) _ride;
+    private (Sound Rumble, Sound RattleLow, Sound RattleHigh, Sound Plasma, Sound Thruster, Sound Puff, Sound Vent, Sound Servo, Sound Canopy, Sound Tyres) _ride;
+
+    // Metres a second at which tyres are as loud as the bank says.
+    private const double RollSpeed = 80;
 
     private double _steering;
     private double _puffed;
 
     private void MakeRide(SoundLibrary library) {
 
-        _ride = (library.Sound("hull-rumble"), library.Sound("rattle-low"), library.Sound("rattle-high"), library.Sound("plasma"), library.Sound("thruster"), library.Sound("thruster-puff"), library.Sound("vent"), library.Sound("servo"), library.Sound("canopy"));
+        _ride = (library.Sound("hull-rumble"), library.Sound("rattle-low"), library.Sound("rattle-high"), library.Sound("plasma"), library.Sound("thruster"), library.Sound("thruster-puff"), library.Sound("vent"), library.Sound("servo"), library.Sound("canopy"), library.Sound("tyres"));
 
         _rumble = Hold(_ride.Rumble);
         _rattleLow = Hold(_ride.RattleLow);
@@ -52,6 +56,7 @@ public sealed partial class AudioSystem {
         _vent = Hold(_ride.Vent);
         _servo = Hold(_ride.Servo);
         _canopy = Hold(_ride.Canopy);
+        _tyres = Hold(_ride.Tyres);
 
     }
 
@@ -174,15 +179,23 @@ public sealed partial class AudioSystem {
 
         var moving = false;
 
-        foreach (var share in vessel.GroupFraction) {
+        for (var g = 0; g < vessel.GroupFraction.Length; g++) {
 
-            moving |= share is > 0 and < 1;
+            moving |= Math.Abs(vessel.GroupTarget[g] - vessel.GroupFraction[g]) > 1e-3;
 
         }
 
         if (moving) {
 
             _servo.Play(OffHull(vessel, _ride.Servo.Level));
+
+        }
+
+        if (vessel.WheelsDown > 0 && vessel.Environment.AirSpeed > 1) {
+
+            var speed = vessel.Environment.AirSpeed / RollSpeed;
+
+            _tyres.Play(OffHull(vessel, _ride.Tyres.Level + 1.5 * Acoustics.Decibels(speed)) with { Pitch = Math.Clamp(0.6 + 0.4 * speed, 0.6, 1.2) });
 
         }
 

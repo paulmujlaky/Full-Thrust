@@ -423,6 +423,12 @@ void SampleJetLayers(
         // The tail breaks up into tongues of unequal length instead of ending on a plane.
         float tongue = clamp(t + (0.5 - eddy) * mix(0.30, 0.85, t) * edgeOnset, 0.0, 1.0);
         float axial = pow(1.0 - tongue, axialFalloff) * (1.0 - t * t) * lipFade;
+
+        if (layer.motion.w > 0.0) {
+
+            axial *= mix(0.05, 1.0, smoothstep(0.35, 1.0, t / layer.motion.w));
+
+        }
         float dilution = (exitR * exitR) / max(radius * radius, 1e-4);
 
         // Outer turbulent displacement + Kelvin-Helmholtz boundary waves stay laminar right at the nozzle lip

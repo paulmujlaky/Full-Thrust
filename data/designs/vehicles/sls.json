@@ -1,0 +1,26 @@
+{
+  "id": "sls",
+  "name": "SLS",
+  "manufacturer": "NASA",
+  "description": "Block 1 with Orion, as flown on Artemis I and II.",
+  "sources": [
+    "https://planet4589.org/space/misc/artemis1.txt",
+    "https://www.nasa.gov/humans-in-space/space-launch-system/",
+    "https://en.wikipedia.org/wiki/Space_Launch_System",
+    "https://en.wikipedia.org/wiki/Artemis_I",
+    "https://ntrs.nasa.gov/citations/20240003648",
+    "https://www.esa.int/Science_Exploration/Human_and_Robotic_Exploration/Orion"
+  ],
+  "stages": [
+    { "id": "core", "name": "Core stage", "kit": "sls-core", "diameter": 8.4, "propellant": 978000, "engines": [ { "engine": "rs-25d", "count": 4 } ] },
+    { "id": "icps", "name": "Upper stage", "kit": "sls-icps", "diameter": 5.1, "propellant": 28800, "engines": [ { "engine": "rl10b-2", "count": 1 } ] },
+    { "id": "service-module", "name": "Service module", "kit": "orion-service-module", "diameter": 5.02, "propellant": 8000, "engines": [ { "engine": "aj10-190", "count": 1 } ] },
+    { "id": "crew-module", "name": "Crew module", "kit": "orion-crew-module", "diameter": 5.02, "propellant": 0 }
+  ],
+  "side": {
+    "count": 2,
+    "stage": { "id": "side", "name": "Solid booster", "kit": "sls-srb", "diameter": 3.71, "propellant": 627000, "engines": [ { "engine": "sls-srb", "count": 1 } ] }
+  },
+  "capacity": 95000,
+  "mission": "artemis-2"
+}

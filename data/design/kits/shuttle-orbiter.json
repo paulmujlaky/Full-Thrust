@@ -1,0 +1,186 @@
+{
+  // The Space Shuttle orbiter. PUB: NASA figures. REP: press and Wikipedia. EST: derived here.
+  // Every place is from NASA's stations: y = (1613.5 - Xo) in, x = -(Zo - 400) in, so its belly faces +X.
+  "id": "shuttle-orbiter", "name": "Shuttle orbiter", "role": "upper", "capped": true, "endings": [ "stay", "runway" ],
+  "runways": [ "Kennedy 15", "Kennedy 33", "Edwards 22", "Rogers 23" ],
+  "variants": [
+    // Without what burns: 78.2, 80.5 and 83.9 t, and 2.4, 2.5 and 3.2 t of stores (PUB).
+    { "id": "columbia", "name": "Columbia", "models": { "kits/shuttle/hull-discovery.glb": "kits/shuttle/hull-columbia.glb", "kits/shuttle/bay-door-port-discovery.glb": "kits/shuttle/bay-door-port-columbia.glb", "kits/shuttle/bay-door-starboard-discovery.glb": "kits/shuttle/bay-door-starboard-columbia.glb" }, "dryMass": 80570 },
+    { "id": "discovery", "name": "Discovery", "dryMass": 83040 },
+    { "id": "atlantis", "name": "Atlantis", "models": { "kits/shuttle/hull-discovery.glb": "kits/shuttle/hull-atlantis.glb", "kits/shuttle/bay-door-port-discovery.glb": "kits/shuttle/bay-door-port-atlantis.glb", "kits/shuttle/bay-door-starboard-discovery.glb": "kits/shuttle/bay-door-starboard-atlantis.glb" }, "dryMass": 87140 }
+  ],
+  // 18.3 m by 4.6 m, Xo 582 to 1302 (PUB).
+  "bay": { "bottom": 7.9, "top": 26.2, "off": 0, "diameter": 4.6 },
+  // Joints, their limits and lengths from NASA's own handbook (PUB): 6.4 m, 7.1 m and 1.9 m from shoulder to elbow to wrist to tip.
+  "arm": {
+    "group": "arm", "pedestal": "arm-pedestal", "joints": [ "arm-shoulder", "arm-upper", "arm-lower", "arm-wrist", "arm-wrist-yaw", "arm-hand" ],
+    "limits": [ [-177, 177], [-0.6, 142], [-157, 0.4], [-116, 116], [-116, 116], [-442, 442] ],
+    "grip": [0, -0.729, 0], "reach": [0, -1, 0], "lift": 5.5, "ahead": 0, "seconds": 900
+  },
+  "flight": {
+    // Pitch against speed over the ground is NASA's own table for a typical flight, and the bucket as STS-31 and STS-135 flew it (PUB).
+    "ascent": {
+      "mode": "Main engines", "engines": [3], "headsDown": 1, "rollStart": 118, "rollRate": 15, "turnRate": 12, "endPitch": 22, "turnEnd": 60000,
+      "pitchSpeeds": [38.7, 45, 103.9, 174, 206.7, 257.9, 325.5, 397.5, 472.4, 547.7, 656.5, 737.9, 837, 1021, 1204, 1524],
+      "pitchDegs": [90, 72, 70.1, 69.4, 68.6, 66.2, 62.1, 59, 57.1, 52.9, 46.4, 41.6, 38.6, 33.9, 29.8, 22.6],
+      "bucketSpeeds": [0, 18, 215, 400], "bucketThrottles": [0.917, 0.959, 0.615, 0.959], "windAngle": 5, "windLimit": 12000
+    },
+    "insertion": { "mode": "Main engines", "engines": [3], "line": 1, "turnRate": 3, "throttle": 0.959, "cutoff": 109000, "partAfter": 18 },
+    "burn": { "mode": "Orbital engines", "engines": [2], "line": 1, "turnRate": 2, "lead": 300 },
+    // Its ring is 11 m off its middle, so it holds its nose tighter than most.
+    "docking": { "grip": 0.8, "stray": 0.02, "prompt": 1, "center": 0.15, "stand": 40, "closing": 0.006, "slowest": 0.035, "fastest": 0.25 },
+    "chase": { "mode": "Orbital engines", "engines": [2], "line": 1, "turnRate": 2, "lead": 300 },
+    "match": { "mode": "Orbital engines", "engines": [2], "line": 1, "turnRate": 2, "lead": 300 },
+    // Home: 1.2 deg down into the air 8,150 km short of the runway, at most 1,150 km aside, and down the slopes and speeds of the last flights (PUB).
+    "waiting": { "mode": "Orbital engines", "engines": [2], "lead": 300, "angle": 1.2, "range": 8150000, "crossRange": 1150000 },
+    "deorbit": { "mode": "Orbital engines", "engines": [2], "line": 1, "turnRate": 2, "angle": 1.2, "lead": 180 },
+    "entry": { "lead": 300, "turnRate": 6, "grip": 1 },
+    "energy": { "turnRate": 20, "grip": 2 },
+    "landing": { "turnRate": 20, "grip": 2.5, "aim": -2286, "inner": 305, "angle": 20, "heavyAngle": 18, "heavy": 100700, "touch": 100.3, "heavyTouch": 105.5 },
+    // Back to the pad on two engines: the pitch outwards for an engine lost every 30 s from liftoff on, and the tank let go of at 68 km and 1,880 to 1,990 m/s, 420 to 450 km out (PUB). Meanwhile both orbital engines burn off what they hold, 17 kg/s (PUB); the thrusters that help are left out.
+    "rtls": {
+      "mode": "Main engines", "engines": [3], "line": 1, "turnRate": 10, "sites": [ "Kennedy 15", "Kennedy 33" ],
+      "outward": [60, 56, 57, 56, 49, 42, 38, 34, 30], "height": 70000, "climb": 300, "speed": 1878, "range": 390000, "metres": 270, "kept": 14000, "early": 400000, "partAfter": 16, "dump": 17, "dumpTo": 1500
+    },
+    "recovery": { "turnRate": 10, "grip": 1, "angle": 50, "dump": 17, "dumpTo": 1500 },
+    // Across the Atlantic: cut off at about 7,315 m/s round the Earth some 5,200 km short of the runway, at most 900 km aside (PUB).
+    "tal": {
+      "mode": "Main engines", "engines": [3], "line": 1, "turnRate": 3, "sites": [ "Zaragoza 30L", "Moron 20" ],
+      "height": 109700, "climb": 18, "speed": 6930, "range": 5200000, "metres": 4000, "crossRange": 900000, "partAfter": 18, "dump": 17, "dumpTo": 1500
+    },
+    "adrift": { "mode": "Main engines", "engines": [3], "line": 1, "turnRate": 8, "partAfter": 3, "sites": [ "Kennedy 15", "Zaragoza 30L", "Moron 20" ], "dump": 17, "dumpTo": 1500 }
+  },
+  "stage": {
+    // 37.2 m long and 23.8 m across, and its middle of mass from flown balances (PUB).
+    "id": "shuttle-orbiter", "name": "Orbiter", "hull": [ { "model": "kits/shuttle/hull-discovery.glb" }, { "model": "kits/shuttle/payload-bay.glb" } ], "length": 34.98, "diameter": 5.2, "dryMass": 83040, "dryCenter": 13.3, "dryOff": [0.75, 0], "noseFineness": 0.5, "noseLength": 8,
+    "perch": [-8.547, -5.144, 0], "feed": "tank", "separationSpeed": 0.4,
+    "tanks": [
+      { "propellant": "NTO", "mass": 7070, "bottom": 1.5, "top": 6, "diameter": 1.7 },
+      { "propellant": "MMH", "mass": 4290, "bottom": 1.5, "top": 6, "diameter": 1.7 },
+      { "propellant": "Thruster gas", "mass": 3260, "bottom": 1.5, "top": 6, "diameter": 1.2, "bottle": true }
+    ],
+    // Gimbals at Xo 1445 and 1468, thrust lines 16 and 10 deg off the length and 3.5 deg out (PUB).
+    "engines": [
+      { "engine": "rs-25d", "group": "upper", "count": 1, "ringRadius": 1.092, "phaseDeg": 180, "y": 4.28, "push": [0.2756, 0.9613, 0] },
+      { "engine": "rs-25d", "group": "left", "count": 1, "ringRadius": 1.984, "phaseDeg": 42.7, "y": 3.69, "push": [0.1736, 0.983, 0.06] },
+      { "engine": "rs-25d", "group": "right", "count": 1, "ringRadius": 1.984, "phaseDeg": 317.3, "y": 3.69, "push": [0.1736, 0.983, -0.06] },
+      { "engine": "shuttle-oms", "group": "oms-left", "count": 1, "ringRadius": 3.234, "phaseDeg": 136.3, "y": 2.43, "push": [0.2706, 0.956, 0.1132] },
+      { "engine": "shuttle-oms", "group": "oms-right", "count": 1, "ringRadius": 3.234, "phaseDeg": 223.7, "y": 2.43, "push": [0.2706, 0.956, -0.1132] }
+    ],
+    "engineModes": [
+      { "name": "Main engines", "groups": [ "upper", "left", "right" ] },
+      { "name": "Orbital engines", "groups": [ "oms-left", "oms-right" ] }
+    ],
+    // 14 thrusters of 3.87 kN in the nose and 12 in each pod (PUB). Places off a scan of the real one.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 2,
+      "ports": [
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [0.05, 33.25, 0], "direction": [-0.2, 0.98, 0], "mirror": false },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [0.05, 33.25, 0.37], "direction": [-0.2, 0.98, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-0.4, 32.08, 0], "direction": [-1, 0, 0], "mirror": false },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-0.4, 32.08, 0.37], "direction": [-1, 0, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [0.63, 31.77, 1.76], "direction": [0, 0, 1], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [1, 31.72, 1.82], "direction": [0, 0, 1], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [1.05, 32.49, 1.53], "direction": [0.7, 0, 0.714], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [1.03, 32.14, 1.64], "direction": [0.7, 0, 0.714], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-1.92, 1.14, 3.15], "direction": [0, -1, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-1.92, 1.14, 3.48], "direction": [0, -1, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-1.53, 2.48, 3.83], "direction": [0, 0, 1], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-1.53, 2.15, 3.83], "direction": [0, 0, 1], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-1.53, 1.82, 3.83], "direction": [0, 0, 1], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-1.53, 1.49, 3.83], "direction": [0, 0, 1], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-2.42, 2.48, 3.36], "direction": [-1, 0, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-2.42, 2.15, 3.36], "direction": [-1, 0, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-2.42, 1.82, 3.36], "direction": [-1, 0, 0], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-0.75, 2.42, 2.93], "direction": [0.92, -0.2, 0.33], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-0.75, 2.09, 2.93], "direction": [0.92, -0.2, 0.33], "mirror": true },
+        { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0552, "position": [-0.75, 1.76, 2.93], "direction": [0.92, -0.2, 0.33], "mirror": true }
+      ]
+    },
+    // Lift and drag trimmed and with the speedbrake shut, after Rockwell's data book (REP); below Mach 0.8 it lifts a tenth better, as it flew (REP). Rows are Mach numbers.
+    "wing": {
+      "area": 249.9, "chord": 12.06, "span": 23.79,
+      "alphaDeg": [-5, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45],
+      "mach": [0.25, 0.6, 0.95, 1.2, 2, 3, 5, 10, 20, 25, 27],
+      "lift": [
+        [-0.302, -0.055, 0.193, 0.444, 0.704, 1.009, 1.199, 1.199, 1.199, 1.21, 1.251],
+        [-0.318, -0.061, 0.197, 0.459, 0.741, 1.022, 1.149, 1.149, 1.165, 1.225, 1.261],
+        [-0.381, -0.064, 0.254, 0.551, 0.813, 1.024, 1.086, 1.099, 1.175, 1.222, 1.24],
+        [-0.3, -0.025, 0.25, 0.518, 0.76, 0.956, 1.1, 1.155, 1.205, 1.223, 1.211],
+        [-0.195, -0.017, 0.161, 0.331, 0.508, 0.689, 0.846, 0.998, 0.998, 1.079, 1.157],
+        [-0.16, -0.037, 0.086, 0.225, 0.366, 0.522, 0.684, 0.843, 0.972, 1.079, 1.157],
+        [-0.134, -0.047, 0.04, 0.152, 0.278, 0.423, 0.57, 0.72, 0.846, 0.961, 1.036],
+        [-0.127, -0.055, 0.017, 0.1, 0.217, 0.355, 0.509, 0.644, 0.783, 0.884, 0.968],
+        [-0.127, -0.055, 0.017, 0.1, 0.217, 0.355, 0.509, 0.644, 0.783, 0.884, 0.968],
+        [-0.077, -0.036, 0.005, 0.083, 0.2, 0.34, 0.489, 0.618, 0.753, 0.85, 0.935],
+        [-0.041, -0.018, 0.005, 0.065, 0.182, 0.322, 0.465, 0.588, 0.718, 0.81, 0.896]
+      ],
+      "drag": [
+        [0.068, 0.061, 0.063, 0.089, 0.151, 0.282, 0.448, 0.608, 0.678, 0.883, 1.114],
+        [0.071, 0.063, 0.067, 0.094, 0.181, 0.349, 0.497, 0.667, 0.706, 0.909, 1.137],
+        [0.121, 0.108, 0.124, 0.189, 0.305, 0.458, 0.593, 0.713, 0.766, 0.965, 1.183],
+        [0.172, 0.154, 0.174, 0.236, 0.346, 0.494, 0.663, 0.743, 0.879, 1.068, 1.263],
+        [0.143, 0.128, 0.135, 0.172, 0.242, 0.352, 0.491, 0.668, 0.703, 0.992, 1.24],
+        [0.112, 0.1, 0.1, 0.126, 0.18, 0.269, 0.396, 0.563, 0.758, 0.986, 1.24],
+        [0.09, 0.08, 0.074, 0.091, 0.138, 0.218, 0.332, 0.485, 0.665, 0.883, 1.118],
+        [0.082, 0.073, 0.064, 0.074, 0.112, 0.185, 0.297, 0.436, 0.617, 0.814, 1.047],
+        [0.082, 0.073, 0.064, 0.074, 0.112, 0.185, 0.297, 0.436, 0.617, 0.814, 1.047],
+        [0.129, 0.115, 0.106, 0.116, 0.154, 0.227, 0.341, 0.482, 0.66, 0.855, 1.081],
+        [0.184, 0.164, 0.155, 0.165, 0.203, 0.276, 0.391, 0.535, 0.71, 0.902, 1.119]
+      ],
+      // Close to its middle of mass, which its flap and elevons see to (EST).
+      "center": [13.1, 13.1, 12.9, 12.7, 12.8, 13, 13.2, 13.3, 13.3, 13.3, 13.3],
+      "side": 0.9, "vane": 0.07, "damping": [2, 0.23, 0.3],
+      "drags": { "gear": 0.021, "speedbrake": 0.052 },
+      "mostLoad": 2.5
+    },
+    // Hinges and areas PUB; outlines EST. The arm as it lies in its cradles along the port sill, leant in over the bay (PUB).
+    "parts": [
+      { "id": "arm-pedestal", "model": "kits/shuttle/arm-pedestal.glb", "at": [-0.311, 23.724, -2.451], "motions": [ { "group": "arm", "axis": [0, 1, 0], "angleDeg": -31.36 } ] },
+      { "id": "arm-shoulder", "model": "kits/shuttle/arm-shoulder.glb", "on": "arm-pedestal", "at": [-1.1683, 23.724, -2.2705], "motions": [ { "group": "arm", "axis": [-0.9785, 0, 0.206] } ] },
+      { "id": "arm-upper", "model": "kits/shuttle/arm-upper.glb", "on": "arm-shoulder", "at": [-1.1683, 23.724, -2.2705], "motions": [ { "group": "arm", "axis": [-0.206, 0, -0.9785] } ] },
+      { "id": "arm-lower", "model": "kits/shuttle/arm-lower.glb", "on": "arm-upper", "at": [-1.1683, 17.347, -2.2705], "motions": [ { "group": "arm", "axis": [-0.206, 0, -0.9785] } ] },
+      { "id": "arm-wrist", "model": "kits/shuttle/arm-wrist.glb", "on": "arm-lower", "at": [-1.1683, 10.287, -2.2705], "motions": [ { "group": "arm", "axis": [-0.206, 0, -0.9785] } ] },
+      { "id": "arm-wrist-yaw", "model": "kits/shuttle/arm-wrist-yaw.glb", "on": "arm-wrist", "at": [-1.1683, 9.83, -2.2705], "motions": [ { "group": "arm", "axis": [-0.9785, 0, 0.206] } ] },
+      { "id": "arm-hand", "model": "kits/shuttle/arm-hand.glb", "on": "arm-wrist-yaw", "at": [-1.1683, 9.124, -2.2705], "motions": [ { "group": "arm", "axis": [0, -1, 0] } ] },
+      { "id": "elevon-inboard-port", "model": "kits/shuttle/elevon-inboard-port.glb", "at": [2.768, 5.597, -5.551], "motions": [ { "kind": "steer", "axis": [0.0649, -0.0005, 0.9979], "rangeDeg": 20 } ], "surface": { "area": 11.2, "center": [0, -1.3, 0], "normal": [1, 0, 0], "slope": 2.2, "flap": true } },
+      { "id": "elevon-outboard-port", "model": "kits/shuttle/elevon-outboard-port.glb", "at": [2.482, 5.595, -9.876], "motions": [ { "kind": "steer", "axis": [0.068, 0.002, 0.9977], "rangeDeg": 20 } ], "surface": { "area": 8, "center": [0, -0.9, 0], "normal": [1, 0, 0], "slope": 2.2, "flap": true } },
+      { "id": "elevon-inboard-starboard", "model": "kits/shuttle/elevon-inboard-starboard.glb", "at": [2.763, 5.592, 5.554], "motions": [ { "kind": "steer", "axis": [-0.0734, -0.005, 0.9973], "rangeDeg": 20 } ], "surface": { "area": 11.2, "center": [0, -1.3, 0], "normal": [1, 0, 0], "slope": 2.2, "flap": true } },
+      { "id": "elevon-outboard-starboard", "model": "kits/shuttle/elevon-outboard-starboard.glb", "at": [2.492, 5.604, 9.875], "motions": [ { "kind": "steer", "axis": [-0.0662, 0.0006, 0.9978], "rangeDeg": 20 } ], "surface": { "area": 8, "center": [0, -0.9, 0], "normal": [1, 0, 0], "slope": 2.2, "flap": true } },
+      { "id": "body-flap", "model": "kits/shuttle/body-flap.glb", "at": [2.853, 2.1, 0] },
+      { "id": "rudder-port", "model": "kits/shuttle/rudder-port.glb", "at": [-7.152, 0.987, 0], "motions": [ { "kind": "steer", "axis": [-0.8315, -0.5555, 0], "rangeDeg": 20 }, { "group": "speedbrake", "seconds": 14, "axis": [-0.8315, -0.5555, 0], "angleDeg": -49.3 } ], "surface": { "area": 4.65, "center": [0.35, -0.5, 0], "normal": [0, 0, 1], "slope": 2, "flap": true } },
+      { "id": "rudder-starboard", "model": "kits/shuttle/rudder-starboard.glb", "at": [-7.132, 1.001, 0], "motions": [ { "kind": "steer", "axis": [-0.8315, -0.5555, 0], "rangeDeg": 20 }, { "group": "speedbrake", "seconds": 14, "axis": [-0.8315, -0.5555, 0], "angleDeg": 49.3 } ], "surface": { "area": 4.65, "center": [0.35, -0.5, 0], "normal": [0, 0, 1], "slope": 2, "flap": true } },
+      { "id": "nose-gear", "model": "kits/shuttle/nose-gear.glb", "at": [2.66, 31.42, 0], "motions": [ { "group": "gear", "seconds": 6, "axis": [0, 0, 1], "angleDeg": -112, "from": 0.3, "until": 1 } ], "wheel": { "point": [-0.459, 1.562, 0], "stroke": 0.5, "load": 180000, "steerDeg": 9 } },
+      { "id": "nose-brace", "model": "kits/shuttle/nose-brace.glb", "at": [2.29, 32.85, 0], "motions": [ { "group": "gear", "seconds": 6, "axis": [0, 0, 1], "angleDeg": 30, "from": 0.3, "until": 1 } ] },
+      { "id": "nose-gear-door-port", "model": "kits/shuttle/nose-gear-door-port.glb", "at": [2.445, 32.73, -0.718], "motions": [ { "group": "gear", "seconds": 6, "axis": [-0.2382, 0.9709, -0.0267], "angleDeg": 64.1, "from": 0, "until": 0.35 } ] },
+      { "id": "nose-gear-door-starboard", "model": "kits/shuttle/nose-gear-door-starboard.glb", "at": [2.446, 32.73, 0.719], "motions": [ { "group": "gear", "seconds": 6, "axis": [-0.2529, 0.9672, 0.0239], "angleDeg": -56.3, "from": 0, "until": 0.35 } ] },
+      { "id": "main-gear-port", "model": "kits/shuttle/main-gear-port.glb", "at": [3, 11, -3.45], "motions": [ { "group": "gear", "seconds": 6, "axis": [0, 0, 1], "angleDeg": -103, "from": 0.3, "until": 1 } ], "wheel": { "point": [-0.688, 2.714, 0], "stroke": 0.6, "load": 480000, "brake": 0.32 } },
+      { "id": "main-brace-port", "model": "kits/shuttle/main-brace-port.glb", "at": [2, 13.03, -3.45], "motions": [ { "group": "gear", "seconds": 6, "axis": [0, 0, 1], "angleDeg": 62, "from": 0.3, "until": 1 } ] },
+      { "id": "main-gear-door-port", "model": "kits/shuttle/main-gear-door-port.glb", "at": [2.978, 12.825, -4.429], "motions": [ { "group": "gear", "seconds": 6, "axis": [-0.0375, 0.9992, -0.0169], "angleDeg": 87.6, "from": 0, "until": 0.35 } ] },
+      { "id": "main-gear-starboard", "model": "kits/shuttle/main-gear-starboard.glb", "at": [3, 11, 3.45], "motions": [ { "group": "gear", "seconds": 6, "axis": [0, 0, 1], "angleDeg": -103, "from": 0.3, "until": 1 } ], "wheel": { "point": [-0.688, 2.714, 0], "stroke": 0.6, "load": 480000, "brake": 0.32 } },
+      { "id": "main-brace-starboard", "model": "kits/shuttle/main-brace-starboard.glb", "at": [2, 13.03, 3.45], "motions": [ { "group": "gear", "seconds": 6, "axis": [0, 0, 1], "angleDeg": 62, "from": 0.3, "until": 1 } ] },
+      { "id": "main-gear-door-starboard", "model": "kits/shuttle/main-gear-door-starboard.glb", "at": [2.978, 12.825, 4.429], "motions": [ { "group": "gear", "seconds": 6, "axis": [-0.0375, 0.9992, 0.0169], "angleDeg": -87.6, "from": 0, "until": 0.35 } ] },
+      { "id": "bay-door-starboard", "model": "kits/shuttle/bay-door-starboard-discovery.glb", "at": [-0.508, 17.36, 2.682], "motions": [ { "group": "doors", "seconds": 180, "axis": [0, 1, 0], "angleDeg": 175.5, "from": 0, "until": 0.4 } ] },
+      { "id": "bay-door-port", "model": "kits/shuttle/bay-door-port-discovery.glb", "at": [-0.508, 17.36, -2.682], "motions": [ { "group": "doors", "seconds": 180, "axis": [0, 1, 0], "angleDeg": -175.5, "from": 0.4, "until": 0.8 } ] },
+      { "id": "tank-door-port", "model": "kits/shuttle/tank-door-port.glb", "at": [3.497, 7, -1.37], "motions": [ { "group": "tank-doors", "seconds": 25, "axis": [0, 1, 0], "keys": [[0, -180], [1, 0]] } ] },
+      { "id": "tank-door-starboard", "model": "kits/shuttle/tank-door-starboard.glb", "at": [3.497, 7, 1.37], "motions": [ { "group": "tank-doors", "seconds": 25, "axis": [0, 1, 0], "keys": [[0, 180], [1, 0]] } ] },
+      { "id": "antenna-mount", "model": "kits/shuttle/ku-antenna-mount.glb", "at": [0, 0, 0] },
+      { "id": "antenna-arm", "model": "kits/shuttle/ku-antenna-kuarm001.glb", "at": [0, 0, 0], "motions": [ { "group": "doors", "seconds": 180, "pivot": [-0.771, 25.4, 2.286], "axis": [-1, 0, 0], "angleDeg": 105, "from": 0.829, "until": 0.9334 } ] },
+      { "id": "antenna-joint", "model": "kits/shuttle/ku-antenna-kujoint1000.glb", "at": [0, 0, 0], "motions": [ { "group": "doors", "seconds": 180, "pivot": [-0.771, 25.4, 2.286], "axis": [-1, 0, 0], "angleDeg": 105, "from": 0.829, "until": 0.9334 }, { "group": "doors", "seconds": 180, "pivot": [-1.048, 24.551, 2.286], "axis": [0, -1, 0], "angleDeg": 151.83, "from": 0.937, "until": 0.9856 } ] },
+      { "id": "antenna-dish", "model": "kits/shuttle/ku-antenna-kujoint2002.glb", "at": [0, 0, 0], "motions": [ { "group": "doors", "seconds": 180, "pivot": [-0.771, 25.4, 2.286], "axis": [-1, 0, 0], "angleDeg": 105, "from": 0.829, "until": 0.9334 }, { "group": "doors", "seconds": 180, "pivot": [-1.048, 24.551, 2.286], "axis": [0, -1, 0], "angleDeg": 151.83, "from": 0.937, "until": 0.9856 }, { "group": "doors", "seconds": 180, "pivot": [-1.048, 24.369, 2.286], "axis": [-0.882, 0, -0.472], "angleDeg": 15, "from": 0.8236, "until": 0.9586 } ] },
+      { "id": "chute-door", "model": "kits/shuttle/chute-door.glb", "at": [-3.62, 2.35, 0], "mass": 8, "jettison": "chute-door", "push": [-1, -4, 0] },
+      { "id": "chute-pack", "name": "Drag chute", "at": [-3.62, 2.35, 0], "parachute": { "group": "chute", "area": 116.7, "drag": 0.53, "reefed": 0.4, "reefSeconds": 3.5, "fill": 1.2, "mostPressure": 9000, "lines": 20, "riserLength": 12, "mass": 60, "canopy": "kits/shuttle/drag-chute.glb", "riser": "kits/parachutes/drogue-riser.glb" } },
+      { "id": "dock", "model": "kits/shuttle/docking-system.glb", "at": [0, 0, 0] }
+    ],
+    // The ring of its docking system over the airlock, station Xo 649.
+    "dock": { "height": 24.5, "off": [-2.35, 0], "faces": [-1, 0, 0], "yawDeg": 180 },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "shieldAzimuthDeg": 0, "shieldSpanDeg": 95,
+      "tiles": { "radius": 3, "capacity": 4000, "emissivity": 0.85, "limit": 1750 },
+      "skin": { "radius": 2.6, "capacity": 9000, "emissivity": 0.8, "limit": 950 },
+      "nose": { "radius": 0.75, "capacity": 15000, "emissivity": 0.85, "limit": 2000 },
+      "engines": { "radius": 1.2, "capacity": 25000, "emissivity": 0.8, "limit": 1500 }
+    }
+  }
+}

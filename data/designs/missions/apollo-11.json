@@ -1,0 +1,27 @@
+{
+  "id": "apollo-11",
+  "name": "Apollo 11",
+  "description": "To the Sea of Tranquility and home, as flown in July 1969.",
+  "sources": [
+    "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_11i_Timeline.htm",
+    "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_18-24_Translunar_Injection.htm"
+  ],
+  "site": "lc-39a-apollo",
+  "climb": { "maxLoad": 4 },
+  "inclination": 32.5,
+  "endings": [ { "stage": "s-ic", "do": "expend" }, { "stage": "s-ii", "do": "expend" }, { "stage": "s-ivb", "do": "expend" } ],
+  "steps": [
+    { "do": "reach", "perigee": 185000, "apogee": 185000 },
+    { "do": "moon", "minutes": 75, "hours": 73, "perigee": 111000 },
+    { "do": "extract" },
+    { "do": "correct", "hours": 49 },
+    { "do": "correct", "hours": 5 },
+    { "do": "capture", "perigee": 111000, "apogee": 314000 },
+    { "do": "change", "perigee": 111000, "apogee": 111000, "at": "perigee" },
+    { "do": "land", "latitude": 0.674, "longitude": 23.473, "hours": 21.6 },
+    { "do": "home", "minutes": 270, "hours": 60, "longitude": -169 },
+    { "do": "correct", "hours": 45 },
+    { "do": "correct", "hours": 3 },
+    { "do": "splashdown" }
+  ]
+}

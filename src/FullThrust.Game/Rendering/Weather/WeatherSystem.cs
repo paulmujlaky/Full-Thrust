@@ -14,6 +14,10 @@ public sealed class WeatherSystem {
     private const double FogFadeStart = 15000;
     private const double FogFadeEnd = 60000;
 
+    // Metres a second the air slides over itself from one sheet to the next, and the height of a sheet over a radian.
+    private const double Shear = 4.5;
+    private const double SheetHeight = 520;
+
     // From here up, flashes show as glows in the tops of storms all round the horizon rather than as channels overhead.
     private const double AloftStart = 9000;
     private const double AloftEnd = 30000;
@@ -190,7 +194,7 @@ public sealed class WeatherSystem {
         UpdateFog();
         UpdateLightning(body, seconds);
 
-        Wake.Drift(_steering, Vector(Probe.LowWind), Vector(Probe.HighWind), seconds, Time);
+        Wake.Drift(_steering, seconds, Time);
 
     }
 
@@ -268,7 +272,7 @@ public sealed class WeatherSystem {
         state.MoonIlluminance = new float4(MoonIlluminance, 0);
 
         var flashes = FillFlashes(ref state);
-        var nodes = Body is null ? 0 : Wake.Fill(ref state.Wake, ref state.Trail, ToLocal, Time);
+        var nodes = Body is null ? 0 : Wake.Fill(ref state.Wake, ToLocal, Time);
 
         state.Clock = new float4((float)(Time % 3600), flashes, nodes, (float)Math.Abs(Elapsed));
 
@@ -323,6 +327,18 @@ public sealed class WeatherSystem {
         }
 
         return count;
+
+    }
+
+    // Metres a second the air moves over the body, at a point from its middle: each height has a wind of its own, sliding over the one below.
+    public double3 WindAt(double3 place, double altitude) {
+
+        var (low, high) = (Vector(Probe.LowWind), Vector(Probe.HighWind));
+        var aside = double3.NormalizeOrZero(double3.Cross(place, high - low));
+        var slide = Shear * (Math.Sin(altitude / SheetHeight) + 0.6 * Math.Sin(altitude / SheetHeight * 2.3 + 1)) * AirPhysics.SmoothStep(100, 1500, altitude);
+        var wind = double3.Lerp(low, high, AirPhysics.SmoothStep(1000, 11000, altitude)) * double.Lerp(AirPhysics.SurfaceWindShare(Probe.Air.Z), 1, AirPhysics.SmoothStep(0, 700, altitude));
+
+        return wind + aside * slide;
 
     }
 

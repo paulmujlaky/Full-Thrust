@@ -1,0 +1,28 @@
+{
+  // The International Space Station as it was in July 2011. PUB: NASA figures. REP: press and Wikipedia. EST: derived here.
+  "id": "iss", "name": "International Space Station", "role": "station",
+  "stage": {
+    // Flies with +Y ahead and +X to the ground; 52 m from Zvezda's stern to the collar Shuttles dock at, and 417 t (REP).
+    "id": "iss", "name": "International Space Station", "length": 52, "diameter": 4.4, "dryMass": 417000, "dryCenter": 26,
+    // Four gyroscopes hold it, and no thruster fires on such a visit (EST as one strong one).
+    "gyro": 200000,
+    "dock": { "height": 52, "yawDeg": 180 },
+    // Built up as it was that summer, its wings flat to the sky.
+    "parts": [
+      { "id": "modules", "model": "kits/iss/station.glb", "at": [0, 52, 0] },
+      { "id": "truss-port", "model": "kits/iss/truss-port.glb", "at": [-5.65, 36.29, -18.07] },
+      { "id": "truss-starboard", "model": "kits/iss/truss-starboard.glb", "at": [-5.65, 36.29, 18.07] },
+      { "id": "radiator-port", "model": "kits/iss/radiator-port.glb", "at": [-5.65, 35.54, -14.92] },
+      { "id": "radiator-starboard", "model": "kits/iss/radiator-starboard.glb", "at": [-5.65, 35.54, 14.92] },
+      { "id": "array-1a", "on": "truss-starboard", "model": "kits/iss/array-wing.glb", "at": [-6.321, 37.782, 33.918], "rotationDeg": [0, 90, 0] },
+      { "id": "array-3a", "on": "truss-starboard", "model": "kits/iss/array-wing.glb", "at": [-4.979, 35.515, 33.918], "rotationDeg": [0, 90, 180] },
+      { "id": "array-3b", "on": "truss-starboard", "model": "kits/iss/array-wing.glb", "at": [-6.318, 37.782, 49.242], "rotationDeg": [0, 90, 0] },
+      { "id": "array-1b", "on": "truss-starboard", "model": "kits/iss/array-wing.glb", "at": [-4.975, 35.515, 49.24], "rotationDeg": [0, 90, 180] },
+      { "id": "array-4a", "on": "truss-port", "model": "kits/iss/array-wing.glb", "at": [-4.978, 37.065, -33.984], "rotationDeg": [0, 90, 0] },
+      { "id": "array-2a", "on": "truss-port", "model": "kits/iss/array-wing.glb", "at": [-6.321, 34.798, -33.984], "rotationDeg": [0, 90, 180] },
+      { "id": "array-2b", "on": "truss-port", "model": "kits/iss/array-wing.glb", "at": [-4.984, 37.066, -49.242], "rotationDeg": [0, 90, 0] },
+      { "id": "array-4b", "on": "truss-port", "model": "kits/iss/array-wing.glb", "at": [-6.325, 34.798, -49.241], "rotationDeg": [0, 90, 180] }
+    ],
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false }
+  }
+}

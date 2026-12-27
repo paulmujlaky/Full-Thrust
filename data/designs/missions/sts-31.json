@@ -1,0 +1,21 @@
+{
+  "id": "sts-31",
+  "name": "STS-31 with Hubble",
+  "description": "Discovery puts the Hubble telescope in orbit, April 1990.",
+  "site": "lc-39a-shuttle",
+  "craft": "discovery",
+  "without": [ "dock", "chute" ],
+  "runway": "Edwards 22",
+  "cargo": "hubble",
+  "climb": { "maxLoad": 3 },
+  "inclination": 28.5,
+  "endings": [ { "stage": "side", "do": "parachute" } ],
+  "steps": [
+    { "do": "reach", "perigee": 50000, "apogee": 602000 },
+    { "do": "change", "perigee": 602000, "apogee": 613000, "at": "apogee" },
+    { "do": "open", "minutes": 60 },
+    { "do": "deploy" },
+    { "do": "coast", "minutes": 60 },
+    { "do": "runway" }
+  ]
+}

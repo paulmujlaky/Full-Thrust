@@ -23,7 +23,7 @@ public struct ChannelVectors {
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainBodyUniforms {
 
-    // w: 1 on bodies with an ocean, -1 on airless cratered ones shaded as regolith; ShallowWater.w: the body's radius in metres.
+    // w: 1 on bodies with an ocean, -1 on airless cratered ones shaded as regolith, -2 on those drawn from GroundMaps; ShallowWater.w: the body's radius in metres.
     public float4 DeepWater;
     public float4 ShallowWater;
 
@@ -228,7 +228,7 @@ public sealed class TerrainMaterials : IDisposable {
 
         var result = new TerrainBodyUniforms {
 
-            DeepWater = new float4(palette.DeepWater, data.Ocean ? 1 : data.Type == "cratered" ? -1 : 0),
+            DeepWater = new float4(palette.DeepWater, data.Ocean ? 1 : data.Type != "cratered" ? 0 : data.Albedo.Length > 0 ? -2 : -1),
             ShallowWater = new float4(palette.ShallowWater, (float)radius),
 
         };

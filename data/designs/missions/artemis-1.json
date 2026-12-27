@@ -1,0 +1,32 @@
+{
+  "id": "artemis-1",
+  "name": "Artemis I",
+  "description": "Past the Moon to a distant orbit about it and home, as flown in November 2022.",
+  "sources": [
+    "https://www.nasa.gov/reference/artemis-i-mission-timeline/",
+    "https://www.nasa.gov/blogs/missions/2022/11/25/artemis-i-flight-day-10-orion-enters-distant-retrograde-orbit/",
+    "https://www.nasa.gov/blogs/missions/2022/12/01/artemis-i-flight-day-16-orion-successfully-completes-distant-retrograde-departure-burn",
+    "https://www.nasa.gov/blogs/missions/2022/12/05/artemis-i-flight-day-20-orion-conducts-return-powered-flyby"
+  ],
+  "site": "lc-39b",
+  "climb": { "maxLoad": 3.5 },
+  "inclination": 30.5,
+  "endings": [ { "stage": "side", "do": "expend" }, { "stage": "core", "do": "expend" }, { "stage": "icps", "do": "expend" } ],
+  "steps": [
+    { "do": "reach", "perigee": 30000, "apogee": 1805000 },
+    { "do": "change", "perigee": 185000, "apogee": 1805000, "at": "apogee" },
+    { "do": "moon", "minutes": 20, "hours": 124 },
+    { "do": "correct", "hours": 90 },
+    { "do": "correct", "hours": 48 },
+    { "do": "correct", "hours": 6 },
+    { "do": "flyby", "perigee": 130000 },
+    { "do": "distant", "apogee": 70000000, "hours": 144 },
+    { "do": "depart", "hours": 91 },
+    { "do": "correct", "hours": 48 },
+    { "do": "correct", "hours": 6 },
+    { "do": "flyby", "perigee": 127000, "hours": 145, "longitude": -118 },
+    { "do": "correct", "hours": 72 },
+    { "do": "correct", "hours": 5 },
+    { "do": "splashdown" }
+  ]
+}

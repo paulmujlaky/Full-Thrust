@@ -223,6 +223,16 @@ public sealed partial class ExhaustSystem {
 
             }
 
+            foreach (var part in vehicle.Parts) {
+
+                if (part.Motor?.Slot.Engine.Data is { } data) {
+
+                    _engineEffects[data] = _catalog.Find(data.Exhaust);
+
+                }
+
+            }
+
             _knownHull = BuildVehicleHullCache(vehicle, _flight, _models);
 
         }
@@ -532,6 +542,8 @@ public sealed partial class ExhaustSystem {
             var vessel = vessels[v];
             var vehicle = vessel.Vehicle;
 
+            CollectMotor(vessel, overrideEffect);
+
             for (var s = 0; s < vessel.Stages.Length; s++) {
 
                 if (!vessel.Stages[s]) {
@@ -588,6 +600,42 @@ public sealed partial class ExhaustSystem {
                 }
 
             }
+
+        }
+
+    }
+
+    // The nozzles of a part that flies off on its own motor.
+    private void CollectMotor(Vessel vessel, ExhaustEffectDefinition? overrideEffect) {
+
+        if (vessel.Motor is not { } motor || motor.Level(vessel.MotorClock) is not (> 0.005 and var level)) {
+
+            return;
+
+        }
+
+        for (var n = 0; n < motor.Nozzles.Length && _activeEngineCount < _engines.Length; n++) {
+
+            var axis = vessel.Rotation * motor.Nozzles[n].Axis;
+
+            _engines[_activeEngineCount++] = new ActiveEngine {
+
+                Vessel = vessel,
+                EngineIndex = n,
+                StageIndex = motor.Slot.Stage,
+                Slot = motor.Slot,
+                Effect = overrideEffect ?? _engineEffects[motor.Slot.Engine.Data],
+                WorldExit = vessel.Position + vessel.Rotation * motor.Nozzles[n].Exit,
+                WorldAxis = axis,
+                WorldRight = double3.Normalize(double3.Cross(axis, vessel.Rotation * double3.UnitZ)),
+                ExitRadius = (float)(motor.Slot.Engine.Data.ExitDiameter * 0.5),
+                Level = (float)level,
+                Throttle = 1,
+                Thrust = (float)(level * motor.Slot.Engine.Data.ThrustVacuum),
+                Cycle = FlameCycle.Steady,
+                ClusterId = -1,
+
+            };
 
         }
 
@@ -815,7 +863,13 @@ public sealed partial class ExhaustSystem {
 
             }
 
-            var column = FindGaps(_engines[seed].Vessel, _engines[seed].StageIndex, Measure(members[..memberCount]));
+            var column = Measure(members[..memberCount]);
+
+            if (_engines[seed].Slot.Index >= 0) {
+
+                column = FindGaps(_engines[seed].Vessel, _engines[seed].StageIndex, column);
+
+            }
 
             // Bells that swing well away from those that cannot, or burn differently, make a jet of their own; the rest feed one column.
             var fixedCount = 0;
@@ -1114,7 +1168,7 @@ public sealed partial class ExhaustSystem {
 
                 var clusterSteps = Math.Max((int)MathF.Round(ClusterStepCount * screenFactor), 18);
 
-                Motions.Track(vessel.Id, first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), clusterStartLocal, clusterAxisF, clusterBounds.X, clusterBounds.Y, boundLength);
+                Motions.Track(vessel.Id, first.Slot.Index < 0 ? -1 - first.EngineIndex : first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), clusterStartLocal, clusterAxisF, clusterBounds.X, clusterBounds.Y, boundLength);
 
                 _volumes[_volumeCount++] = new GpuPlumeVolume {
 
@@ -1560,7 +1614,7 @@ public sealed partial class ExhaustSystem {
                 AlbedoHollow = new float4(layer.Albedo, layer.Hollowness),
                 Geometry = new float4(MathF.Max(length, 0.2f), MathF.Max(radius, 0.05f), MathF.Max(spread, 0.0f), layer.RadialPower),
                 Detail = new float4(layer.DiamondSharpness, layer.DiamondCount, layer.NoiseAmplitude * Debug.TurbulenceBoost, layer.NoiseFrequency),
-                Motion = new float4(layer.ScrollSpeed, layer.TurbulenceStart, (float)layer.Kind, 0.0f),
+                Motion = new float4(layer.ScrollSpeed, layer.TurbulenceStart, (float)layer.Kind, layer.Onset),
 
             };
 

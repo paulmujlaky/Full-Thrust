@@ -23,7 +23,7 @@ public struct TerrainPush {
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     public float4 Center;
 
-    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; y: the chunk's place among those drawn; z: its first vertex; w unused.
+    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; y: the chunk's place among those drawn; z: its first vertex; w: the chunk centre's metres above the reference sphere, as a float's bits.
     public int4 Body;
 
     // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z: the body's radius in metres; w: metres between the chunk's vertices.
@@ -86,12 +86,19 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private readonly TerrainWorkers _workers;
     private readonly TerrainMaterials _materials;
 
+    // The body drawn from measured maps, if one is, in a pass of its own.
+    private readonly GroundMaps? _ground;
+    private readonly VkPipelineLayout _groundLayout;
+    private readonly VkPipeline _groundPipeline;
+
     private readonly Dictionary<ulong, int> _slotOf = new(SlotCount + JobCount * 2);
     private readonly Slot[] _slots = new Slot[SlotCount];
     private readonly int[] _freeSlots = new int[SlotCount];
     private readonly TerrainChunkRecord[] _records = new TerrainChunkRecord[SlotCount];
 
     private int _recordCount;
+    private bool _plainInView;
+    private bool _groundInView;
     private long _uploadCounter;
 
     private readonly BufferEx _vertices;
@@ -154,6 +161,14 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         _bodies = bodies.ToArray();
         _materials = new TerrainMaterials(device, uploader, anisotropy, texturesRoot, bodies.Select(b => (b.Data, b.Palette, b.Body.Radius, b.Terrain)).ToArray());
+
+        if (bodies.Find(b => b.Data.Albedo.Length > 0 && b.Terrain is PlanetTerrain) is { } mapped) {
+
+            var measured = (PlanetTerrain)mapped.Terrain;
+
+            _ground = new GroundMaps(device, uploader, Path.Combine(texturesRoot, "..", mapped.Data.Albedo), measured, measured.Seed, mapped.Body.Radius, mapped.Slot, anisotropy);
+
+        }
 
         // Generation is the costly part of a chunk, so it gets half the cores the process may use, leaving the rest to the frame.
         _workers = new TerrainWorkers(JobCount, Math.Clamp(Environment.ProcessorCount / 2 - 1, 1, 8));
@@ -244,6 +259,22 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             Adaptive = target.RateTexel > 0,
 
         });
+
+        if (_ground is not null) {
+
+            _groundLayout = device.CreatePipelineLayout([frameLayout, _materials.SetLayout, _surfaceSetLayout, _ground.SetLayout], [], null);
+
+            _groundPipeline = Pipelines.Create(device, shaders, new PipelineDesc {
+
+                RenderPass = target.GroundPass,
+                Layout = _groundLayout,
+                VertexShader = "fullscreen.vert",
+                FragmentShader = "terrain_regolith.frag",
+                Adaptive = target.RateTexel > 0,
+
+            });
+
+        }
 
         _layout = device.CreatePipelineLayout([frameLayout, _materials.SetLayout], [
 
@@ -601,13 +632,26 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         }
 
+        var stamp = 0ul;
+
         for (var i = 0; i < _recordCount; i++) {
 
             pushes[i] = Describe(i, -1);
 
+            if (_records[i].BodySlot == _ground?.Slot) {
+
+                stamp = (stamp ^ _records[i].Node.Key) * 0x100000001B3ul + 1;
+
+            }
+
         }
 
+        GroundStamp = stamp;
+
     }
+
+    // Tells one set of mapped ground's drawn chunks from another; 0 with none.
+    public ulong GroundStamp { get; private set; }
 
     // This frame's drawn chunks, valid after Upload.
     public ReadOnlySpan<TerrainChunkRecord> Chunks => _records.AsSpan(0, _recordCount);
@@ -650,10 +694,27 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         var cmd = frame.CommandBuffer;
 
-        cmd.BindPipeline(VkPipelineBindPoint.Graphics, _pipeline);
-        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _surfaceLayout, 0, frame.FrameSet, []);
-        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _surfaceLayout, 1, _materials.Set, []);
-        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _surfaceLayout, 2, _surfaceSets[frame.FrameIndex], []);
+        if (_plainInView) {
+
+            Shade(cmd, frame, _pipeline, _surfaceLayout);
+
+        }
+
+        if (_groundInView && _ground is not null) {
+
+            cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _groundLayout, 3, _ground.Set, []);
+            Shade(cmd, frame, _groundPipeline, _groundLayout);
+
+        }
+
+    }
+
+    private void Shade(CommandBuffer cmd, in FrameContext frame, VkPipeline pipeline, VkPipelineLayout layout) {
+
+        cmd.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, layout, 0, frame.FrameSet, []);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, layout, 1, _materials.Set, []);
+        cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, layout, 2, _surfaceSets[frame.FrameIndex], []);
         cmd.Draw(3, 1, 0, 0);
 
     }
@@ -672,6 +733,37 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         if (camera) {
 
             DrawCount = draws;
+            FindShaded(context.Frustum);
+
+        }
+
+    }
+
+    // Each kind of ground pays for its pass only while some of it may be on screen.
+    private void FindShaded(in Frustum frustum) {
+
+        _plainInView = false;
+        _groundInView = false;
+
+        for (var i = 0; i < _recordCount && !(_plainInView && _groundInView); i++) {
+
+            ref readonly var record = ref _records[i];
+
+            if (!frustum.Intersects(record.LocalCenter, record.Radius)) {
+
+                continue;
+
+            }
+
+            if (record.BodySlot == _ground?.Slot) {
+
+                _groundInView = true;
+
+            } else {
+
+                _plainInView = true;
+
+            }
 
         }
 
@@ -722,7 +814,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             Model = record.Model,
             Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -body.CanopyReach),
             Center = new float4(SpaceMath.ToFloat(c), cascade),
-            Body = new int4(slot, index, record.Slot * TerrainChunkBuilder.VertexCount, 0),
+            Body = new int4(slot, index, record.Slot * TerrainChunkBuilder.VertexCount, BitConverter.SingleToInt32Bits((float)(c.Length() - body.Body.Radius))),
             Morph = new float4(record.MorphStart, record.MorphEnd, (float)body.Body.Radius, (float)(CubeSphere.EdgeLength(record.Node, body.Body.Radius) / TerrainChunkBuilder.Quads)),
 
         };
@@ -739,6 +831,14 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         _workers.Dispose();
         _materials.Dispose();
+
+        if (_ground is not null) {
+
+            _ground.Dispose();
+            _device.DestroyPipeline(_groundPipeline, null);
+            _device.DestroyPipelineLayout(_groundLayout, null);
+
+        }
 
         _device.DestroyPipeline(_pipeline, null);
         _device.DestroyPipeline(_depthPipeline, null);

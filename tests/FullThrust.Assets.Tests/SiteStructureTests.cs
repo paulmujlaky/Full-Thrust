@@ -1,3 +1,4 @@
+using FullThrust.Core.Terrain;
 using FullThrust.Core.Bodies;
 
 namespace FullThrust.Assets.Tests;
@@ -5,7 +6,7 @@ namespace FullThrust.Assets.Tests;
 public class SiteStructureTests {
 
     // Built by each developer from mods that may not be redistributed, so a fresh clone lacks them.
-    private static readonly string[] Private = ["site/pad-b/", "site/falcon/", "site/drone-ship/", "site/jacklyn/", "site/lc-36/", "site/launch-site-one/"];
+    private static readonly string[] Private = ["site/pad-b/", "site/falcon/", "site/drone-ship/", "site/jacklyn/", "site/lc-36/", "site/launch-site-one/", "site/lc-39a-apollo/", "site/lc-39a-shuttle/", "site/lc-39b/"];
 
     // Metres a slab's skirt may go down into the ground.
     private const double Foundation = 7;
@@ -23,7 +24,15 @@ public class SiteStructureTests {
 
             Assert.Equal(3, structure.Position.Length);
             Assert.True(structure.Count > 0);
-            Assert.True(Math.Sqrt(structure.Position[0] * structure.Position[0] + structure.Position[2] * structure.Position[2]) < site.Radius, $"{structure.Model} is off {site.Name}'s level ground.");
+
+            // The ground is level all along a runway, so only what lies past its ends counts.
+            var strip = structure.OnRunway ? site.Runway : null;
+            var along = strip is null ? structure.Position[0] : structure.Position[0] - Math.Clamp(structure.Position[0], -strip.Overrun, strip.Length + strip.Overrun);
+
+            Assert.True(!structure.OnRunway || strip is not null, $"{site.Name} has no runway for {structure.Model}.");
+            Assert.True(Math.Sqrt(along * along + structure.Position[2] * structure.Position[2]) < site.Radius, $"{structure.Model} is off {site.Name}'s level ground.");
+
+            Assert.True(structure.Lamps.Length == 0 || StripLamps.Of(structure.Lamps, site.Runway).Count > 0, $"{structure.Model} has no lamps.");
 
             foreach (var motion in structure.Motions) {
 

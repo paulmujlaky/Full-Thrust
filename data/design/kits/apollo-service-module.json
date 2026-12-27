@@ -1,0 +1,69 @@
+{
+  // Apollo's service module, as Columbia's. REP: NASA SP-4029 (Apollo by the Numbers) and the Apollo spacecraft news reference. EST: derived here.
+  "id": "apollo-service-module", "name": "Apollo service module", "role": "craft",
+  "depth": 2, "endings": [ "expend" ],
+  "flight": {
+    "docking": { "turnRate": 2 },
+    "trim": { "engines": [1], "turnRate": 2 },
+    "capture": { "engines": [1], "turnRate": 2 },
+    "return": { "engines": [1], "turnRate": 2 }
+  },
+  "stage": {
+    // 12 ft 10 in across; 51,243 lb with 40,803 lb of propellant and 1,342 lb for the thrusters. Length is the model's, tank stations EST.
+    "id": "service-module", "name": "Service module", "length": 3.963, "diameter": 3.91, "dryMass": 4741, "dryCenter": 1.9,
+    "separationSpeed": 1, "separationThrottle": 0,
+    "hull": [ { "model": "kits/apollo/service-module.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "Aerozine 50", "mass": 7118, "bottom": 0.35, "top": 1.75 },
+      { "propellant": "NTO", "mass": 11390, "bottom": 1.75, "top": 3.15 },
+      { "propellant": "Thruster gas", "mass": 608, "bottom": 3.3, "top": 3.7, "diameter": 1.4, "bottle": true }
+    ],
+    "engines": [ { "engine": "sps", "group": "main", "count": 1, "ringRadius": 0, "y": -0.143 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": 0.0001, "peak": 200, "spread": 200, "relight": 0.0003 } },
+    // Four clusters of four, 100 lbf each; places from the model.
+    "rcs": {
+      "pressure": 700000, "turnRateDeg": 2,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [2.03, 3.39, 0], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [2.03, 2.45, 0], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [2.03, 2.92, 0.36], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [2.03, 2.92, -0.36], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [0, 3.39, 2.03], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [0, 2.45, 2.03], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-0.36, 2.92, 2.03], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [0.36, 2.92, 2.03], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-2.03, 3.39, 0], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-2.03, 2.45, 0], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-2.03, 2.92, -0.36], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-2.03, 2.92, 0.36], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [0, 3.39, -2.03], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [0, 2.45, -2.03], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [0.36, 2.92, -2.03], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-0.36, 2.92, -2.03], "direction": [-1, 0, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [1.75, 3.7, 1.35], "target": [2.6, -6, 2], "up": [0.79, 0, 0.61], "fovDeg": 80 },
+    "limits": { "sideLoad": 20000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.95, "capacity": 5000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 1.95, "capacity": 5000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 1, "capacity": 5000, "emissivity": 0.8, "limit": 1600 }
+    },
+    "parts": [
+      // The high gain antenna swings out once the adapter has gone; how it moves is the model's.
+      { "id": "antenna-foot", "model": "kits/apollo/antenna-foot.glb", "y": 0 },
+      {
+        "id": "antenna-boom", "model": "kits/apollo/antenna-hga-armrotate.glb", "y": 0,
+        "motions": [ { "group": "antenna", "pivot": [-1.211, -0.215, -1.211], "axis": [0.707, 0, -0.707], "angleDeg": 103.84, "seconds": 8, "from": 0.04, "until": 0.72 } ]
+      },
+      {
+        "id": "antenna-dish", "model": "kits/apollo/antenna-hga-assemblyrotate.glb", "y": 0,
+        "motions": [
+          { "group": "antenna", "pivot": [-1.211, -0.215, -1.211], "axis": [0.707, 0, -0.707], "angleDeg": 103.84, "seconds": 8, "from": 0.04, "until": 0.72 },
+          { "group": "antenna", "pivot": [-1.014, -1.349, -1.014], "axis": [0.707, 0, -0.707], "angleDeg": 156.42, "seconds": 8, "from": 0.27, "until": 0.97 }
+        ]
+      }
+    ]
+  }
+}

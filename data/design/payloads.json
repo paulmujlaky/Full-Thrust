@@ -2,6 +2,57 @@
   // Sizes are the models' own; masses EST from the spacecraft they are after.
   "payloads": [
     { "id": "satellite", "name": "Satellite", "model": "kits/falcon/satellite.glb", "height": 3.1, "width": 2.07, "mass": 860 },
+    // 13.2 m by 4.2 m and 10,476 kg as weighed (PUB); where it lay in the hold EST. Its wings are turned along it before they unroll.
+    {
+      "id": "hubble", "name": "Hubble", "bay": true, "model": "kits/hubble/body.glb", "height": 13.2, "width": 4.27, "mass": 10476, "middle": 5.6, "seat": 4.1, "yawDeg": -90,
+      "grapple": [-1.25, 6.46, 1.2], "facing": [0, 0, 1],
+      "unfold": [{ "name": "Turn solar arrays out", "after": 60, "actions": [{ "do": "deploy", "group": "arrays" }] }, { "name": "Unroll solar arrays", "after": 150, "actions": [{ "do": "deploy", "group": "blankets" }] }, { "name": "Turn antennas out", "after": 60, "actions": [{ "do": "deploy", "group": "antennas" }] }],
+      "parts": [
+        { "id": "door", "model": "kits/hubble/door.glb", "at": [0, 12.896, -1.519], "motions": [{ "group": "door", "axis": [1, 0, 0], "angleDeg": -107, "seconds": 60 }] },
+        { "id": "antenna-a", "model": "kits/hubble/antenna.glb", "at": [0, 5.95, -1.712], "rotationDeg": [90, 0, 0], "motions": [{ "group": "antennas", "axis": [1, 0, 0], "angleDeg": -90, "seconds": 40 }] },
+        { "id": "antenna-b", "model": "kits/hubble/antenna.glb", "at": [0, 5.95, 1.712], "rotationDeg": [90, 180, 0], "motions": [{ "group": "antennas", "axis": [1, 0, 0], "angleDeg": -90, "seconds": 40 }] },
+        { "id": "array-a", "model": "kits/hubble/array-arm.glb", "at": [1.6, 5.65, 0], "rotationDeg": [0, 0, 90], "motions": [{ "group": "arrays", "axis": [0, 0, 1], "angleDeg": -90, "until": 0.6, "seconds": 50 }, { "group": "arrays", "axis": [1, 0, 0], "angleDeg": 90, "from": 0.6, "seconds": 50 }] },
+        { "id": "blanket-a-a", "on": "array-a", "model": "kits/hubble/array-blanket-a.glb", "at": [1.6, 5.65, 0], "rotationDeg": [0, 0, 90], "motions": [{ "kind": "grow", "group": "blankets", "axis": [0, 0, 1], "from": 0, "until": 1, "seconds": 140 }] },
+        { "id": "blanket-a-b", "on": "array-a", "model": "kits/hubble/array-blanket-b.glb", "at": [1.6, 5.65, 0], "rotationDeg": [0, 0, 90], "motions": [{ "kind": "grow", "group": "blankets", "axis": [0, 0, 1], "from": 0, "until": 1, "seconds": 140 }] },
+        { "id": "array-b", "model": "kits/hubble/array-arm.glb", "at": [-1.6, 5.65, 0], "rotationDeg": [0, 180, 90], "motions": [{ "group": "arrays", "axis": [0, 0, 1], "angleDeg": -90, "until": 0.6, "seconds": 50 }, { "group": "arrays", "axis": [1, 0, 0], "angleDeg": 90, "from": 0.6, "seconds": 50 }] },
+        { "id": "blanket-b-a", "on": "array-b", "model": "kits/hubble/array-blanket-a.glb", "at": [-1.6, 5.65, 0], "rotationDeg": [0, 180, 90], "motions": [{ "kind": "grow", "group": "blankets", "axis": [0, 0, 1], "from": 0, "until": 1, "seconds": 140 }] },
+        { "id": "blanket-b-b", "on": "array-b", "model": "kits/hubble/array-blanket-b.glb", "at": [-1.6, 5.65, 0], "rotationDeg": [0, 180, 90], "motions": [{ "kind": "grow", "group": "blankets", "axis": [0, 0, 1], "from": 0, "until": 1, "seconds": 140 }] }
+      ]
+    },
+    // Compton Gamma Ray Observatory, 15,714 kg (PUB), size EST.
+    {
+      "id": "compton", "name": "Compton", "bay": true, "model": "kits/satellites/gro-body.glb", "height": 6.75, "width": 4.55, "mass": 15714, "middle": 3.4, "seat": 7, "yawDeg": -90,
+      "grapple": [-1.34, 5.22, 0.95], "facing": [-0.755, 0.187, 0.629],
+      "unfold": [{ "name": "Spread solar arrays", "after": 60, "actions": [{ "do": "deploy", "group": "arrays" }] }, { "name": "Turn antenna out", "after": 110, "actions": [{ "do": "deploy", "group": "antenna" }] }],
+      "parts": [
+        { "id": "antenna", "model": "kits/satellites/gro-antenna.glb", "at": [0, 0.962, -1.68], "motions": [{ "group": "antenna", "axis": [1, 0, 0], "angleDeg": -135, "seconds": 50 }] },
+        { "id": "array-a", "model": "kits/satellites/gro-array-arm.glb", "at": [1.2, 3.751, -1.2], "rotationDeg": [0, 0, 0], "motions": [{ "kind": "grow", "group": "arrays", "axis": [1, 0, 0], "from": 0, "until": 1, "seconds": 100 }] },
+        { "id": "panel-a-1", "model": "kits/satellites/gro-panel.glb", "at": [1.42, 3.751, -0.4], "rotationDeg": [0, 90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": -90, "slide": [0.8, 0, 3.164], "seconds": 100 }] },
+        { "id": "panel-a-2", "model": "kits/satellites/gro-panel.glb", "at": [1.48, 3.751, -0.4], "rotationDeg": [0, 90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": -90, "slide": [0.8, 0, 4.511], "seconds": 100 }] },
+        { "id": "panel-a-3", "model": "kits/satellites/gro-panel.glb", "at": [1.54, 3.751, -0.4], "rotationDeg": [0, 90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": -90, "slide": [0.8, 0, 5.857], "seconds": 100 }] },
+        { "id": "panel-a-4", "model": "kits/satellites/gro-panel.glb", "at": [1.6, 3.751, -0.4], "rotationDeg": [0, 90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": -90, "slide": [0.8, 0, 7.204], "seconds": 100 }] },
+        { "id": "array-b", "model": "kits/satellites/gro-array-arm.glb", "at": [-1.2, 3.751, -1.2], "rotationDeg": [0, 0, 180], "motions": [{ "kind": "grow", "group": "arrays", "axis": [1, 0, 0], "from": 0, "until": 1, "seconds": 100 }] },
+        { "id": "panel-b-1", "model": "kits/satellites/gro-panel.glb", "at": [-1.42, 3.751, -0.4], "rotationDeg": [0, -90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": 90, "slide": [-0.8, 0, 3.164], "seconds": 100 }] },
+        { "id": "panel-b-2", "model": "kits/satellites/gro-panel.glb", "at": [-1.48, 3.751, -0.4], "rotationDeg": [0, -90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": 90, "slide": [-0.8, 0, 4.511], "seconds": 100 }] },
+        { "id": "panel-b-3", "model": "kits/satellites/gro-panel.glb", "at": [-1.54, 3.751, -0.4], "rotationDeg": [0, -90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": 90, "slide": [-0.8, 0, 5.857], "seconds": 100 }] },
+        { "id": "panel-b-4", "model": "kits/satellites/gro-panel.glb", "at": [-1.6, 3.751, -0.4], "rotationDeg": [0, -90, 0], "motions": [{ "group": "arrays", "axis": [0, 1, 0], "angleDeg": 90, "slide": [-0.8, 0, 7.204], "seconds": 100 }] }
+      ]
+    },
+    // First of the tracking and data relay satellites and Chandra, each on its two solid stages, tipped up 58 degrees and pushed off by springs (PUB).
+    {
+      "id": "tdrs-ius", "name": "TDRS", "bay": true, "model": "kits/satellites/ius-first.glb", "height": 10.06, "width": 3.6, "mass": 16783, "middle": 3.2, "seat": 0.5, "yawDeg": -90, "tilt": 58, "hinge": 1.5,
+      "parts": [
+        { "id": "ius", "model": "kits/satellites/ius-second.glb", "at": [0, 0, 0] },
+        { "id": "satellite", "model": "kits/satellites/tdrs-folded.glb", "at": [0, 5.03, 0] }
+      ]
+    },
+    {
+      "id": "chandra-ius", "name": "Chandra", "bay": true, "model": "kits/satellites/ius-first.glb", "height": 16.83, "width": 4.57, "mass": 19737, "middle": 4.3, "seat": 0.5, "yawDeg": -90, "tilt": 58, "hinge": 1.5,
+      "parts": [
+        { "id": "ius", "model": "kits/satellites/ius-second.glb", "at": [0, 0, 0] },
+        { "id": "satellite", "model": "kits/satellites/chandra-folded.glb", "at": [0, 5.03, 0] }
+      ]
+    },
     { "id": "ballast", "name": "Ballast", "height": 3, "width": 2.4, "mass": 5000 }
   ]
 }

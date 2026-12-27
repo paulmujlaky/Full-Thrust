@@ -78,7 +78,10 @@ void main() {
     s.roughness = leaves ? max(s.roughness, 0.85) : s.roughness;
     s.geometricNormal = geometric;
     s.relief = 0.0;
-    s.regolith = 0.0;
+
+    // Without air the rocks wear the same dust as the ground.
+    s.regolith = Airless() ? 1.0 : 0.0;
+    s.albedo *= Airless() ? AirlessRock : 1.0;
     s.probe = 0.0;
 
     vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);

@@ -237,28 +237,32 @@ public sealed class UiCanvas {
 
     private void Dash(ReadOnlySpan<float2> points, double width, UiColor color, double dash, double gap) {
 
-        var along = 0f;
-        var cycle = (float)(dash + gap);
+        var along = 0.0;
+        var cycle = dash + gap;
 
         for (var i = 0; i + 1 < points.Length; i++) {
 
             var step = points[i + 1] - points[i];
-            var length = step.Length();
+            var length = (double)step.Length();
 
-            if (length <= 1e-4f) {
+            if (!(length > 1e-4) || !double.IsFinite(length)) {
 
                 continue;
 
             }
 
-            for (var at = -(along % cycle); at < length; at += cycle) {
+            // A point beside the camera lies millions of lengths off the screen, so only what is near it is cut up.
+            var (enters, leaves) = Near(points[i], step);
+            var begin = Math.Floor((along + enters * length) / cycle) * cycle - along;
+
+            for (var at = begin; at < leaves * length; at += cycle) {
 
                 var from = Math.Max(at, 0);
-                var to = Math.Min(at + (float)dash, length);
+                var to = Math.Min(at + dash, length);
 
                 if (to > from) {
 
-                    Polyline([points[i] + step * (from / length), points[i] + step * (to / length)], width, color);
+                    Polyline([points[i] + step * (float)(from / length), points[i] + step * (float)(to / length)], width, color);
 
                 }
 
@@ -267,6 +271,35 @@ public sealed class UiCanvas {
             along += length;
 
         }
+
+    }
+
+    // The shares of a step between which it is within a screen's height of the screen; none of it if they are the wrong way round.
+    private (double Enters, double Leaves) Near(float2 from, float2 step) {
+
+        var (enters, leaves) = (0.0, 1.0);
+
+        void Clip(double at, double along, double least, double most) {
+
+            if (Math.Abs(along) < 1e-9) {
+
+                leaves = at < least || at > most ? -1 : leaves;
+
+                return;
+
+            }
+
+            var (one, two) = ((least - at) / along, (most - at) / along);
+
+            enters = Math.Max(enters, Math.Min(one, two));
+            leaves = Math.Min(leaves, Math.Max(one, two));
+
+        }
+
+        Clip(from.X, step.X, -Height, Width + Height);
+        Clip(from.Y, step.Y, -Height, Height * 2);
+
+        return (enters, leaves);
 
     }
 
@@ -290,6 +323,36 @@ public sealed class UiCanvas {
             middle - reach, middle + new float2(reach.X, -reach.Y), middle + reach, middle + new float2(-reach.X, reach.Y),
             -reach, new float2(reach.X, -reach.Y), reach, new float2(-reach.X, reach.Y),
             shape, Shown(color), Box);
+
+    }
+
+    // The same on either side of a line that runs down, as wide at each height as is given there.
+    public void Column(double x, ReadOnlySpan<(float Y, float Half)> rows, UiColor color) {
+
+        var blended = Shown(color);
+
+        float2 At(float y, float side) => new float2((float)x + side, y) * _scale;
+
+        for (var i = 1; i < rows.Length; i++) {
+
+            var (from, to) = (rows[i - 1], rows[i]);
+            var (a, b, c, d) = (At(from.Y, -from.Half), At(from.Y, from.Half), At(to.Y, to.Half), At(to.Y, -to.Half));
+
+            foreach (var corner in (ReadOnlySpan<float2>)[a, b, c, a, c, d]) {
+
+                Add(corner, default, default, blended, Solid);
+
+            }
+
+            // As in Fill: a hairline smooths what slants.
+            if (Math.Abs(to.Half - from.Half) > 0.02f) {
+
+                Line(x - from.Half, from.Y, x - to.Half, to.Y, 1 / _scale, color);
+                Line(x + from.Half, from.Y, x + to.Half, to.Y, 1 / _scale, color);
+
+            }
+
+        }
 
     }
 

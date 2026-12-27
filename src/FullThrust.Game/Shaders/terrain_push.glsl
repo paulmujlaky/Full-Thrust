@@ -9,7 +9,7 @@ struct TerrainChunk {
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     vec4 center;
 
-    // x: the body's slot in the terrain material uniforms, with the detail page in bits 8-19; y: the chunk's place among those drawn; z: its first vertex.
+    // x: the body's slot in the terrain material uniforms, with the detail page in bits 8-19; y: the chunk's place among those drawn; z: its first vertex; w: the chunk centre's metres above the reference sphere, as a float's bits.
     ivec4 body;
 
     // x, y: camera distances between which a vertex slides from its own level's surface onto its parent's; z: the body's radius in metres; w: metres between the chunk's vertices.

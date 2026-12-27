@@ -43,16 +43,68 @@ public static class VehicleCompiler {
 
         AddStages(data, design, library, problems);
 
-        if (design.Cargo is { } cargo) {
+        if (library.Kit(design.Stages[^1].Kit).Bay is { } bay) {
+
+            BayLoader.Load(data.Stages[^1], library.Kit(design.Stages[^1].Kit), bay, design.Cargo, mission, library, problems);
+
+        } else if (design.Cargo is { } cargo) {
 
             AddCargo(data.Stages[^1], library.Kit(design.Stages[^1].Kit), cargo, library, problems);
 
         }
 
+        foreach (var stage in data.Stages) {
+
+            Dress(stage, library.Kits.Find(k => k.Id + ".json" == stage.Outline), mission);
+
+        }
+
+        if (mission.Station.Length > 0) {
+
+            var kit = library.Kit(mission.Station);
+            var station = StageBuilder.Copy(kit.Stage);
+
+            station.Outline = kit.Id + ".json";
+            station.Abroad = mission.Orbit ?? new StationData();
+            data.Stages.Add(station);
+
+        }
+
         data.Propellants = [.. library.Propellants.Where(p => data.Stages.Exists(s => s.Tanks.Exists(t => t.Propellant == p.Name)))];
+        data.Start = tuning?.Start;
+
         new MissionCompiler(design, mission, library, tuning ?? new MissionTuning(), data, problems).Run();
 
         return new CompiledVehicle(data, problems);
+
+    }
+
+    // Gives a stage the name and paint of one craft of its kit.
+    private static void Dress(StageData stage, KitData? kit, MissionDesign mission) {
+
+        stage.Parts.RemoveAll(p => mission.Without.Exists(w => p.Id == w || p.Id.StartsWith(w + "-")));
+
+        if (kit?.Variants.Find(v => v.Id == mission.Craft) is not { } variant) {
+
+            return;
+
+        }
+
+        stage.Name = variant.Name.Length > 0 ? variant.Name : stage.Name;
+        stage.DryMass = variant.DryMass > 0 ? variant.DryMass : stage.DryMass;
+        stage.Model = stage.Model is { } model ? variant.Models.GetValueOrDefault(model, model) : null;
+
+        foreach (var piece in stage.Hull) {
+
+            piece.Model = piece.Model is { } own ? variant.Models.GetValueOrDefault(own, own) : null;
+
+        }
+
+        foreach (var part in stage.Parts) {
+
+            part.Model = part.Model is { } own ? variant.Models.GetValueOrDefault(own, own) : null;
+
+        }
 
     }
 
@@ -73,19 +125,23 @@ public static class VehicleCompiler {
 
         for (var i = design.Stages.Count - 1; i >= 0; i--) {
 
-            var stage = StageBuilder.Build(design.Stages[i], library.Kit(design.Stages[i].Kit), library, engines, above is null ? 0 : Hang(above, engines), problems);
+            var stage = StageBuilder.Build(design.Stages[i], library.Kit(design.Stages[i].Kit), library, engines, above is null || above.Perch is not null ? 0 : Hang(above, engines) - library.Kit(design.Stages[i].Kit).Stage.Gap, problems);
 
             if (above is not null) {
 
                 var kit = library.Kit(design.Stages[i].Kit);
 
-                if (kit.Capped) {
+                if (kit.Capped && above.Perch is null) {
 
                     problems.Add($"{stage.Name} has a nose, so no stage can go on top of it.");
 
                 }
 
-                Adapt(stage, above.Diameter, kit.Finish);
+                if (above.Perch is null) {
+
+                    Adapt(stage, kit.Neck, above.Diameter, kit.Finish);
+
+                }
 
             }
 
@@ -96,10 +152,22 @@ public static class VehicleCompiler {
 
         var height = 0.0;
 
+        var under = (StageData?)null;
+
         foreach (var stage in stages) {
 
-            stage.Base = height;
-            height += stage.Length;
+            stage.Base = height - stage.Sink;
+
+            // Hung on the side of the one below, or held up off the pad by its boosters.
+            if (stage.Perch is [var x, var y, var z]) {
+
+                stage.Base = (under?.Base ?? 0) + y;
+                stage.Axis = [(under?.Axis[0] ?? 0) + x, (under?.Axis[1] ?? 0) + z];
+
+            }
+
+            height = stage.Base + stage.Length + stage.Gap;
+            under = stage;
 
         }
 
@@ -148,14 +216,14 @@ public static class VehicleCompiler {
 
         var lowest = stage.Engines.Count == 0 ? 0 : stage.Engines.Min(m => m.Y - engines[m.Engine].Length);
 
-        return lowest < -0.01 ? Gap - lowest : 0;
+        return lowest < -0.01 ? Gap - lowest + stage.Sink : stage.Sink;
 
     }
 
     // A cone from one hull's width to the next, carried by the lower stage.
-    private static void Adapt(StageData stage, double diameter, string finish) {
+    private static void Adapt(StageData stage, double neck, double diameter, string finish) {
 
-        if (Math.Abs(stage.Diameter - diameter) < 0.02) {
+        if (Math.Abs((neck > 0 ? neck : stage.Diameter) - diameter) < 0.02) {
 
             return;
 
@@ -194,7 +262,8 @@ public static class VehicleCompiler {
 
         }
 
-        var radius = (core.Diameter + stage.Diameter) / 2 + stage.Diameter * SideGap;
+        var radius = kit.Ring > 0 ? kit.Ring : (core.Diameter + stage.Diameter) / 2 + stage.Diameter * SideGap;
+        var phase = kit.PhaseDeg * Math.PI / 180;
 
         if (radius * 2 * Math.Sin(Math.PI / Math.Max(sides.Count, 2)) < stage.Diameter * 1.02) {
 
@@ -205,11 +274,19 @@ public static class VehicleCompiler {
         for (var i = 0; i < sides.Count; i++) {
 
             var one = StageBuilder.Copy(stage);
-            var place = VehicleDefinition.OnRing(radius, Math.Tau * i / sides.Count, 0);
+            var place = VehicleDefinition.OnRing(radius, phase + Math.Tau * i / sides.Count, 0);
 
             one.Id = SideId(i + 1);
             one.Name = $"{stage.Name} {(char)('A' + i)}";
             one.Axis = [place.X, place.Z];
+
+            if (kit.Facing) {
+
+                one.Hull = one.Model is { } model ? [new HullPieceData { Model = model }] : one.Hull;
+                one.Model = null;
+                one.Hull.ForEach(p => p.YawDeg += kit.PhaseDeg + 360.0 * i / sides.Count);
+
+            }
 
             yield return one;
 

@@ -2,6 +2,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Flight;
 using FullThrust.Core.Scatter;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
@@ -438,6 +439,9 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     }
 
+    // Metres of short grass beside a runway.
+    private const double RunwayVerge = 60;
+
     // Site clearings as capsules in the body-fixed frame.
     private static Capsule[] Clearings(TerrainRenderer.BodyTerrain body) {
 
@@ -450,6 +454,22 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
             var site = sites[s];
             var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
             var center = site.Direction * (body.Body.Radius + site.Height);
+
+            // Nothing grows on a runway or close beside it.
+            if (data[s].Runway is { } strip) {
+
+                var runway = new Runway(body.Body, site, strip, false);
+
+                capsules.Add(new Capsule {
+
+                    A = runway.At(-strip.Overrun, 0, 0),
+                    B = runway.At(strip.Length + strip.Overrun, 0, 0),
+                    Radius = (float)(strip.Width / 2 + strip.Shoulder + RunwayVerge),
+                    Blend = 20,
+
+                });
+
+            }
 
             foreach (var clearing in data[s].Clearings) {
 

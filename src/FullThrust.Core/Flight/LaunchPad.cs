@@ -44,6 +44,11 @@ public sealed partial class LaunchPad : LandingSpot {
 
     public LaunchMountData Data { get; }
 
+    // The pad whose ground it is put up on for the flights that need it, and whether it is there now.
+    public string InsteadOf { get; init; } = "";
+
+    public bool Standing { get; set; } = true;
+
     public double Scorch { get; private set; }
 
     public double3 Mount => Center + Frame * new double3(0, Data.Height, 0);

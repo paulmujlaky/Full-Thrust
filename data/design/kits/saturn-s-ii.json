@@ -1,0 +1,57 @@
+{
+  // Saturn V's second stage. REP: NASA SP-4029 (Apollo by the Numbers) for Apollo 11 unless said otherwise. EST: derived here.
+  "id": "saturn-s-ii", "name": "Saturn S-II", "role": "upper",
+  "depth": 8, "neck": 6.604, "endings": [ "expend" ],
+  "flight": {
+    "climb": { "engines": [5], "turnRate": 1.5, "maxG": 4 }
+  },
+  // Apart 0.8 s after cutoff, and the next stage started 3.2 s after that (REP).
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 0.8 },
+    { "do": "ignite", "stage": "upper", "delay": 3.2 }
+  ],
+  // The ring round its engines went 30 s after staging, the middle engine stopped at 460.6 s, and the mixture turned leaner, and the thrust down, at about 498 s (REP).
+  "cues": [
+    { "name": "Jettison interstage ring", "phase": "climb", "when": { "of": "time", "value": 191.7, "above": true }, "then": [ { "do": "jettison", "group": "interstage" } ] },
+    { "name": "Shut down centre engine", "phase": "climb", "when": { "of": "time", "value": 460, "above": true }, "then": [ { "do": "mode", "group": "4 engines" } ] },
+    { "name": "Lean mixture", "phase": "climb", "when": { "of": "time", "value": 497.4, "above": true }, "then": [ { "do": "throttle", "to": 0.85 } ] }
+  ],
+  "reserve": { "expend": 6511 },
+  "stage": {
+    // 81.5 ft long, and the cone up to the third stage with it. Dry weight with that cone; the ring is a part of its own. Tank stations EST from volumes.
+    "id": "s-ii", "name": "Second stage", "length": 30.085, "diameter": 10.06, "dryMass": 40393, "dryCenter": 12,
+    "separationSpeed": 1.2, "separationThrottle": 0,
+    "hull": [ { "model": "kits/saturn/s-ii.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "LOX", "mass": 371515, "bottom": 5.4, "top": 10 },
+      { "propellant": "LH2", "mass": 71720, "bottom": 10, "top": 24.2 }
+    ],
+    "engines": [
+      { "engine": "j-2", "group": "center", "count": 1, "ringRadius": 0, "y": 3.038, "gimbal": false },
+      { "engine": "j-2", "group": "outer", "count": 4, "ringRadius": 2.679, "phaseDeg": 45, "y": 3.038 }
+    ],
+    "engineModes": [
+      { "name": "5 engines", "groups": [ "center", "outer" ] },
+      { "name": "4 engines", "groups": [ "outer" ] }
+    ],
+    // Two gave out early on Apollo 6 and one on Apollo 13 (REP); odds EST.
+    "trouble": {
+      "center": { "burn": 0.0008, "peak": 250, "spread": 200, "relight": 1 },
+      "outer": { "burn": 0.0006, "peak": 250, "spread": 200, "relight": 1 }
+    },
+    "camera": { "position": [5.7, 21, -2.2], "target": [7.4, -12, -3.1], "up": [0.92, 0, -0.38], "fovDeg": 80 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 5.03, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 5.03, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 1, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    },
+    "parts": [
+      {
+        "id": "ring", "name": "Interstage ring", "model": "kits/saturn/ring.glb", "y": 0, "mass": 5206, "centerOfMass": [0, 2.9, 0],
+        "jettison": "interstage", "push": [0, -4, 0]
+      }
+    ]
+  }
+}

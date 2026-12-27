@@ -447,7 +447,8 @@ public sealed partial class FlightHud {
         _ui.Circle(away.X, away.Y, 4.5, UiColor.White);
         _ui.Text(pad.X + 20, pad.Y + 26, 16, Named(Shed.Library.Site(mission.Site).Name), pale);
 
-        var orbits = mission.Steps.Where(s => s.Do is "reach" or "change").ToList();
+        // About the Earth only; the Moon is where the way leads after that.
+        var orbits = mission.Steps.TakeWhile(s => !MissionChoices.IsFixed(s)).Where(s => s.Do is "reach" or "change").ToList();
 
         if (orbits.Count > 0) {
 
@@ -455,19 +456,19 @@ public sealed partial class FlightHud {
 
             _ui.Text(right + 1530, foot + 318, 16, Named(MissionOutline.Orbit(first)), pale, UiAlign.Right);
 
-            if (last != first) {
+            if (last != first || mission.Lunar) {
 
                 var burn = UiPath.Curve(pad, At(800, 588), At(950, 412), At(1640, 322), 0.72f);
 
                 Curve(burn, burn + new float2(110, -34), At(1420, 270), At(1640, 130), 1.6, UiColor.White.Fade(0.8));
                 _ui.Circle(burn.X, burn.Y, 4.5, UiColor.White);
-                _ui.Text(right + 1530, foot + 160, 16, Named(MissionOutline.Orbit(last)), pale, UiAlign.Right);
+                _ui.Text(right + 1530, foot + 160, 16, Named(mission.Lunar ? "The Moon" : MissionOutline.Orbit(last)), pale, UiAlign.Right);
 
             }
 
         }
 
-        var ways = Shed.Preset.Stages.SkipLast(1).Select(s => s.Id).Concat(Shed.Preset.Side is null ? [] : ["side"]).Select(id => mission.Ending(id).Do).Distinct().ToList();
+        var ways = MissionChoices.Launcher(Shed.Preset, Shed.Library).SkipLast(1).Select(s => s.Id).Concat(Shed.Preset.Side is null ? [] : ["side"]).Select(id => mission.Ending(id).Do).Distinct().ToList();
 
         foreach (var way in ways) {
 
@@ -553,7 +554,16 @@ public sealed partial class FlightHud {
 
         var most = Math.Max(vehicle.Capacity, 1000) / 1000;
 
-        if (vehicle.Capacity > 0 && RowSlider("Payload", (vehicle.Cargo?.Mass ?? 0) / 1000, new Limits(0, most, most > 50 ? 0.5 : 0.1), v => v > 0 ? string.Create(CultureInfo.InvariantCulture, $"{v:0.0} t") : "None") is { } mass) {
+        var top = Shed.Library.Kit(vehicle.Stages[^1].Kit);
+
+        if (top.Bay is not null) {
+
+            EditGlider(vehicle, mission, top);
+
+        }
+
+        // A spacecraft on top is the payload.
+        if (top.Bay is null && vehicle.Capacity > 0 && !vehicle.Stages.Any(s => MissionChoices.IsCraft(s, Shed.Library)) && RowSlider("Payload", (vehicle.Cargo?.Mass ?? 0) / 1000, new Limits(0, most, most > 50 ? 0.5 : 0.1), v => v > 0 ? string.Create(CultureInfo.InvariantCulture, $"{v:0.0} t") : "None") is { } mass) {
 
             Shed.Change((v, _) => Load(v, mass * 1000));
 
@@ -567,8 +577,8 @@ public sealed partial class FlightHud {
 
         foreach (var stage in vehicle.Stages) {
 
-            // The last stage of most only burns up or stays: that is left to the flight plan.
-            if (stage != vehicle.Stages[^1] || Shed.Library.Kit(stage.Kit).Endings.Contains(Endings.Sea)) {
+            // The last stage of most only burns up or stays: that is left to the flight plan, and so is all that a spacecraft does.
+            if (!MissionChoices.IsCraft(stage, Shed.Library) && (stage != vehicle.Stages[^1] || Shed.Library.Kit(stage.Kit).Endings.Contains(Endings.Sea))) {
 
                 EditEnding(stage.Name, stage.Id);
 
@@ -610,11 +620,47 @@ public sealed partial class FlightHud {
 
     }
 
+    // Which of its craft flies, what lies in its hold and where it lands; a flight of old has all but the last settled.
+    private void EditGlider(VehicleDesign vehicle, MissionDesign mission, KitData kit) {
+
+        if (mission.Cargo.Length == 0 && mission.Steps.Exists(s => s.Do == "deploy")) {
+
+            if (RowChoice(kit.Stage.Name, [.. kit.Variants.Select(v => v.Name)], kit.Variants.FindIndex(v => v.Id == mission.Craft)) is { } craft) {
+
+                Shed.Change((_, m) => m.Craft = kit.Variants[craft].Id);
+
+            }
+
+            var loads = Shed.Library.Payloads.FindAll(p => p.Bay);
+
+            if (RowChoice("Payload", [.. loads.Select(p => p.Name)], loads.FindIndex(p => p.Id == vehicle.Cargo?.Payload)) is { } load) {
+
+                Shed.Change((v, _) => v.Cargo = new CargoDesign { Payload = loads[load].Id, Mass = loads[load].Mass });
+
+            }
+
+        }
+
+        if (mission.Steps.Exists(s => s.Do == "runway") && RowChoice("Runway", [.. kit.Runways], kit.Runways.IndexOf(mission.Runway)) is { } runway) {
+
+            Shed.Change((_, m) => m.Runway = kit.Runways[runway]);
+
+        }
+
+    }
+
     private void EditEnding(string label, string stage) {
 
         var last = Shed.Vehicle.Stages[^1].Id == stage;
         var ways = MissionChoices.For(Shed.Preset, Shed.Mission, stage, Shed.Library);
         var now = ways.IndexOf(EndingOf(stage));
+
+        // No choice at all.
+        if (ways.Count < 2) {
+
+            return;
+
+        }
 
         if (RowChoice(label, [.. ways.Select(w => MissionChoices.Name(w, last, KitOf(stage)))], now) is { } way) {
 

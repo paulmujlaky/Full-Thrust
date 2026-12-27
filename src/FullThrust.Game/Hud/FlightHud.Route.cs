@@ -64,15 +64,16 @@ public sealed partial class FlightHud {
         _since.Clear();
         Array.Clear(_legs);
         _legs[Up] = true;
+        _lunar = vehicle.Data.Lunar;
 
         foreach (var phase in vehicle.Data.Phases) {
 
             _legs[Back] |= phase.Program == "boostback";
             _legs[Down] |= phase.Program == "boostback";
             _legs[Ahead] |= phase.Program == "landing" && StageOf(vehicle, phase) is { } stage && !Returns(vehicle, stage) && !Flies(vehicle, stage, "insertion");
-            _legs[Ahead] |= phase.Program == "parachute";
+            _legs[Ahead] |= phase.Program == "parachute" && !_lunar;
             _legs[Round] |= phase.Program == "insertion";
-            _legs[Home] |= phase.Program == "entry" || phase.Program == "transfer" && phase.Get("perigee", 0) < LowestOrbit || phase.Program == "insertion" && phase.Get("other", LowestOrbit) < LowestOrbit;
+            _legs[Home] |= !_lunar && (phase.Program == "entry" || phase.Program == "transfer" && phase.Get("perigee", 0) < LowestOrbit || phase.Program == "insertion" && phase.Get("other", LowestOrbit) < LowestOrbit);
 
         }
 

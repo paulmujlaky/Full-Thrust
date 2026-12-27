@@ -15,9 +15,17 @@ public sealed class MuScene {
 
     private readonly Dictionary<MuObject, Matrix4x4> _world = [];
 
-    public MuScene(string path) {
+    // Set `upright` for a part that its config places as a MODEL, which drops the turn its author left on the root.
+    public MuScene(string path, bool upright = false) {
 
         File = MuFile.Load(path);
+
+        if (upright) {
+
+            File.Root.Rotation = new float4(0, 0, 0, 1);
+
+        }
+
         Folder = Path.GetDirectoryName(path)!;
 
         Place(File.Root, Matrix4x4.Identity, true);
@@ -51,6 +59,7 @@ public sealed class MuScene {
 
         var curves = Clip(carrier, clip).Curves;
         var time = curves.Max(c => c.Keys[^1].X) * share;
+        var turns = new Dictionary<MuObject, Vector3>();
 
         foreach (var curve in curves) {
 
@@ -71,8 +80,19 @@ public sealed class MuScene {
                 case "m_LocalRotation.y": node.Rotation.Y = value; break;
                 case "m_LocalRotation.z": node.Rotation.Z = value; break;
                 case "m_LocalRotation.w": node.Rotation.W = value; break;
+                case "localEulerAnglesRaw.x": turns[node] = turns.GetValueOrDefault(node) with { X = value }; break;
+                case "localEulerAnglesRaw.y": turns[node] = turns.GetValueOrDefault(node) with { Y = value }; break;
+                case "localEulerAnglesRaw.z": turns[node] = turns.GetValueOrDefault(node) with { Z = value }; break;
 
             }
+
+        }
+
+        foreach (var (node, turn) in turns) {
+
+            var turned = Quaternion.CreateFromYawPitchRoll(turn.Y * MathF.PI / 180, turn.X * MathF.PI / 180, turn.Z * MathF.PI / 180);
+
+            node.Rotation = new float4(turned.X, turned.Y, turned.Z, turned.W);
 
         }
 
@@ -116,7 +136,7 @@ public sealed class MuScene {
 
     private static MuClip Clip(MuObject carrier, string name) => carrier.Clips.Find(c => c.Name == name) ?? throw new InvalidDataException($"'{carrier.Name}' has no clip '{name}'.");
 
-    private static MuObject? Along(MuObject carrier, string path) => path.Split('/').Aggregate((MuObject?)carrier, (at, name) => at?.Children.Find(c => c.Name == name));
+    private static MuObject? Along(MuObject carrier, string path) => path.Length == 0 ? carrier : path.Split('/').Aggregate((MuObject?)carrier, (at, name) => at?.Children.Find(c => c.Name == name));
 
     private static float At(MuCurve curve, float time) {
 

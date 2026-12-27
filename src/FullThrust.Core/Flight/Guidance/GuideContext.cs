@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
+using FullThrust.Core.Simulation;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Flight.Guidance;
@@ -12,9 +13,16 @@ public sealed class GuideContext {
     public CelestialSystem System = null!;
     public CelestialBody Body = null!;
 
+    // The other craft the phase is about, if there is one, and what is docked to its own.
+    public Vessel? Mate;
+    public Vessel? Guest;
+
     // The pad it left from, and where it is to land.
     public LaunchPad? Home;
     public LandingSpot? Pad;
+
+    // Long sums are done beside the game rather than in its step.
+    public bool Background;
 
     public double Time;
     public double DeltaTime;
@@ -48,15 +56,32 @@ public sealed class GuideContext {
 
     public double Pressure => Vessel.Environment.Air.Pressure;
 
-    public double3 Nose => Vessel.Rotation * double3.UnitY;
+    // The way it points, or for one pushed askew the way it is pushed.
+    public double3 Nose => Vessel.Rotation * (Phase.Get("line", 0) > 0 ? PushLine() : double3.UnitY);
 
     public StageDefinition StageDefinition => Vessel.Vehicle.Stages[Stage];
 
     // How the tower takes hold of it, if that is where it is going.
     public CatchData? Catch => Pad is LaunchPad ? StageDefinition.Data.Catch : null;
 
-    public void Set(Vessel vessel, PhaseData phase, CelestialSystem system, LaunchPad? home, LandingSpot? pad, double time, double deltaTime) {
+    // As the root's frame has it.
+    public StateVector World => new(Vessel.CenterOfMass, Vessel.Velocity);
 
+    // As it is now and stays, to be read while the game goes on.
+    public GuideContext Freeze() {
+
+        var copy = new GuideContext { Background = Background };
+
+        copy.Guest = Guest;
+        copy.Set(Vessel.Copy(), Phase, System.Copy(), Home, Pad, Mate?.Copy(), Time, DeltaTime);
+
+        return copy;
+
+    }
+
+    public void Set(Vessel vessel, PhaseData phase, CelestialSystem system, LaunchPad? home, LandingSpot? pad, Vessel? mate, double time, double deltaTime) {
+
+        Mate = mate;
         Vessel = vessel;
         Phase = phase;
         System = system;
@@ -88,6 +113,24 @@ public sealed class GuideContext {
 
     }
 
+    // Kilograms its engines may still draw on, wherever they are kept.
+    public double Drawn() {
+
+        var total = 0.0;
+        var engine = Engine;
+
+        foreach (var t in StageDefinition.Sources) {
+
+            var tank = Vessel.Vehicle.Tanks[t];
+
+            total += tank.Propellant == engine.Oxidizer || tank.Propellant == engine.Fuel ? Vessel.Tanks[t] : 0;
+
+        }
+
+        return total;
+
+    }
+
     // From the middle of the running engines to the centre of mass, along the vessel's own axes.
     public double3 ThrustLine() {
 
@@ -110,11 +153,15 @@ public sealed class GuideContext {
     }
 
     // Thrust at a full lever of the engines now asked for, and of what burns strapped to the side, with the mass they use a second.
-    public double FullThrust(double pressure, out double massFlow) {
+    public double FullThrust(double pressure, out double massFlow) => FullThrust(pressure, out massFlow, out _);
 
-        var total = 0.0;
+    // And how much of it comes from solid motors, which no lever reaches.
+    private double FullThrust(double pressure, out double massFlow, out double solid) {
+
+        var total = double3.Zero;
 
         massFlow = 0;
+        solid = 0;
 
         for (var s = 0; s <= Stage; s++) {
 
@@ -129,9 +176,11 @@ public sealed class GuideContext {
                 if (Vessel.EngineOn[e] && !Vessel.Engines[e].Failed) {
 
                     var engine = Vessel.Vehicle.Engines[e].Engine;
+                    var share = engine.Solid ? FlightDynamics.Grain(Vessel, Vessel.Vehicle.Engines[e]) : Vessel.StageThrottle[s];
 
-                    total += engine.ThrustAt(pressure) * Vessel.StageThrottle[s];
-                    massFlow += engine.MassFlow * Vessel.StageThrottle[s];
+                    total += Vessel.Vehicle.Engines[e].Axis * (engine.ThrustAt(pressure) * share);
+                    massFlow += engine.MassFlow * share;
+                    solid += engine.Solid ? engine.ThrustAt(pressure) * share : 0;
 
                 }
 
@@ -139,7 +188,33 @@ public sealed class GuideContext {
 
         }
 
-        return total;
+        return total.Length();
+
+    }
+
+    // An engine that stands for those now asked for.
+    public EngineData Engine => Vessel.Vehicle.Engines[Array.Find(StageDefinition.Engines, e => Vessel.EngineOn[e]) is var on && Array.IndexOf(StageDefinition.Engines, on) >= 0 ? on : StageDefinition.Engines[0]].Engine.Data;
+
+    // The way its engines push it along, in its own frame, once each leans so that together they push through its middle.
+    public double3 PushLine() {
+
+        var line = double3.Zero;
+        var moment = double3.Zero;
+        var center = Vessel.Mass.CenterOfMass;
+
+        for (var e = 0; e < Vessel.Engines.Length; e++) {
+
+            var slot = Vessel.Vehicle.Engines[e];
+            var thrust = Vessel.Stages[slot.Stage] && Vessel.EngineOn[e] && !Vessel.Engines[e].Failed && (slot.Stage == Stage || Vessel.StageLit[slot.Stage]) ? slot.Engine.Data.ThrustVacuum : 0;
+
+            line += slot.Axis * thrust;
+            moment += slot.Position * thrust;
+
+        }
+
+        var total = line.Length();
+
+        return total <= 0 ? double3.UnitY : Vessel.Aside(0) ? line / total : double3.Normalize(center - moment / total);
 
     }
 
@@ -165,9 +240,9 @@ public sealed class GuideContext {
     // Throttle that keeps the push under a number of gravities.
     public double Limited(double gravities) {
 
-        var full = FullThrust(Pressure, out _);
+        var full = FullThrust(Pressure, out _, out var solid);
 
-        return full > 0 ? Math.Min(1, gravities * EngineDefinition.StandardGravity * Mass / full) : 1;
+        return full > solid ? Math.Clamp((gravities * EngineDefinition.StandardGravity * Mass - solid) / (full - solid), 0.01, 1) : 1;
 
     }
 

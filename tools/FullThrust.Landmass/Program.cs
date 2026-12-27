@@ -5,6 +5,7 @@ using FullThrust.Core.Terrain;
 using FullThrust.LandmassTool;
 
 var sources = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FullThrust", "terrain-sources");
+var moonSources = Path.Combine(FindRoot(), "external", "moon");
 var output = Path.Combine(FindRoot(), "data", "landmass");
 var targets = new List<string>();
 
@@ -14,6 +15,10 @@ for (var i = 0; i < args.Length; i++) {
 
         case "--sources":
             sources = args[++i];
+            break;
+
+        case "--moon-sources":
+            moonSources = args[++i];
             break;
 
         case "--output":
@@ -39,7 +44,7 @@ if (targets.Count > 0 && targets[0] == "profile") {
     var body = system.Bodies.First(b => string.Equals(b.Name, targets[1], StringComparison.OrdinalIgnoreCase));
     var data = body.Terrain!;
     var land = Landmass.Load(TerrainFactory.FindLandmass(data.Landmass)!);
-    var terrain = new PlanetTerrain(data, body.Radius, land);
+    var terrain = new PlanetTerrain(data, body.Radius, land, TerrainFactory.Patches(data));
     var numbers = targets.Skip(2).Select(double.Parse).ToArray();
     var layers = new List<(string Name, ITerrainLayer Layer)>();
 
@@ -111,7 +116,7 @@ if (targets.Count > 0 && targets[0] == "scan") {
     // scan <body> <south> <north> <west> <east> <rows> <columns>: a character map of the ground, for placing views on it.
     var system = FullThrust.Core.Bodies.CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(FindRoot(), "data", "celestial", "earth-moon.json")));
     var body = system.Bodies.First(b => string.Equals(b.Name, targets[1], StringComparison.OrdinalIgnoreCase));
-    var terrain = new PlanetTerrain(body.Terrain!, body.Radius, Landmass.Load(TerrainFactory.FindLandmass(body.Terrain!.Landmass)!));
+    var terrain = new PlanetTerrain(body.Terrain!, body.Radius, Landmass.Load(TerrainFactory.FindLandmass(body.Terrain!.Landmass)!), TerrainFactory.Patches(body.Terrain!));
     var numbers = targets.Skip(2).Select(double.Parse).ToArray();
     var (rows, columns) = ((int)numbers[4], (int)numbers[5]);
 
@@ -159,7 +164,7 @@ if (targets.Count > 0 && targets[0] == "preview") {
     var land = Landmass.Load(TerrainFactory.FindLandmass(data.Landmass) ?? Path.Combine(output, data.Landmass));
     var name = targets.Count > 5 ? targets[5] : $"{targets[1]}-{targets[2]}-{targets[3]}-{targets[4]}";
     var watch = Stopwatch.StartNew();
-    var terrain = new PlanetTerrain(data, body.Radius, land);
+    var terrain = new PlanetTerrain(data, body.Radius, land, TerrainFactory.Patches(data));
 
     Console.WriteLine($"Generator ready in {watch.ElapsedMilliseconds} ms, heights {terrain.MinHeight:F0} to {terrain.MaxHeight:F0} m");
 
@@ -209,10 +214,18 @@ foreach (var target in targets) {
 
     var watch = Stopwatch.StartNew();
 
+    if (target == "moon") {
+
+        MoonBuilder.Build(moonSources, output, Path.Combine(output, "..", "textures", "moon"));
+        Console.WriteLine($"moon: {watch.Elapsed.TotalSeconds:F0} s");
+
+        continue;
+
+    }
+
     var landmass = target switch {
 
         "earth" => Builder.Earth(sources),
-        "moon" => Builder.Moon(sources),
         _ => throw new ArgumentException($"Unknown target '{target}'. Use earth, moon or all."),
 
     };
@@ -380,66 +393,6 @@ namespace FullThrust.LandmassTool {
             });
 
             return Faces(grid, 2048, 6_371_000, 7_000, 14_000);
-
-        }
-
-        // LOLA LDEM_128 (int16 half metres, 0 to 360 east) averaged into 1/16 degree cells.
-        public static Landmass Moon(string sources) {
-
-            const int Width = 46080;
-            const int Height = 23040;
-            const int Per = 8;
-
-            var path = Path.Combine(sources, "lola", "LDEM_128.IMG");
-
-            if (!File.Exists(path)) {
-
-                throw new FileNotFoundException($"{path} is missing. Download it from https://imbrium.mit.edu/DATA/LOLA_GDR/CYLINDRICAL/IMG/LDEM_128.IMG.");
-
-            }
-
-            var grid = new Grid(Width / Per, Height / Per, 0);
-
-            Console.WriteLine("Averaging LOLA LDEM_128");
-
-            Parallel.For(0, grid.Height, cy => {
-
-                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                var band = new byte[Width * 2 * Per];
-
-                file.Position = (long)cy * Per * Width * 2;
-                file.ReadExactly(band);
-
-                for (var cx = 0; cx < grid.Width; cx++) {
-
-                    double sum = 0, squared = 0;
-
-                    for (var y = 0; y < Per; y++) {
-
-                        for (var x = 0; x < Per; x++) {
-
-                            var offset = (y * Width + cx * Per + x) * 2;
-                            var h = (short)(band[offset] | band[offset + 1] << 8) * 0.5;
-
-                            sum += h;
-                            squared += h * h;
-
-                        }
-
-                    }
-
-                    var i = cy * grid.Width + cx;
-
-                    grid.Mean[i] = (float)(sum / (Per * Per));
-                    grid.Relief[i] = grid.Mean[i];
-                    grid.ReliefSquared[i] = (float)(squared / (Per * Per));
-                    grid.Land[i] = 1;
-
-                }
-
-            });
-
-            return Faces(grid, 512, 1_737_400, 6_000, 6_000);
 
         }
 

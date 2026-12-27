@@ -1,0 +1,23 @@
+{
+  "id": "saturn-v",
+  "name": "Saturn V",
+  "manufacturer": "NASA",
+  "description": "Took Apollo 11 to the Moon in July 1969.",
+  "sources": [
+    "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_18-19_Ground_Ignition_Weights.htm",
+    "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_18-23b_Launch_Vehicle_Propellant_Use.htm",
+    "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_18-37_Selected_Mission_Weights.htm",
+    "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_11d_Ascent_Phase.htm"
+  ],
+  "stages": [
+    { "id": "s-ic", "name": "First stage", "kit": "saturn-s-ic", "diameter": 10.06, "propellant": 2145798, "engines": [ { "engine": "f-1", "count": 5 } ] },
+    { "id": "s-ii", "name": "Second stage", "kit": "saturn-s-ii", "diameter": 10.06, "propellant": 443235, "engines": [ { "engine": "j-2", "count": 5 } ] },
+    { "id": "s-ivb", "name": "Third stage", "kit": "saturn-s-ivb", "diameter": 6.604, "propellant": 107095, "engines": [ { "engine": "j-2", "count": 1 } ] },
+    { "id": "lm-descent", "name": "Descent stage", "kit": "apollo-lm-descent", "diameter": 4.2, "propellant": 8248, "engines": [ { "engine": "dps", "count": 1 } ] },
+    { "id": "lm-ascent", "name": "Lunar module", "kit": "apollo-lm-ascent", "diameter": 3.2, "propellant": 2376, "engines": [ { "engine": "aps", "count": 1 } ] },
+    { "id": "service-module", "name": "Service module", "kit": "apollo-service-module", "diameter": 3.91, "propellant": 18508, "engines": [ { "engine": "sps", "count": 1 } ] },
+    { "id": "command-module", "name": "Command module", "kit": "apollo-command-module", "diameter": 3.91, "propellant": 0, "engines": [] }
+  ],
+  "capacity": 118000,
+  "mission": "apollo-11"
+}

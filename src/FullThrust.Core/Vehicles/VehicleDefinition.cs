@@ -68,7 +68,7 @@ public sealed class EngineDefinition {
     public const double Tearing = 0.25;
 
     // Pascals of air in which the nozzle no longer runs full and its bell is shaken apart.
-    public double SeparationPressure => ExitPressure / Tearing;
+    public double SeparationPressure => ExitPressure * Data.Lip / Tearing;
 
     // Mach number the jet reaches once it has settled to an ambient pressure, at a throttle level; shock cells scale with it.
     public double JetMach(double pressure, double level) {
@@ -108,6 +108,22 @@ public sealed class EngineDefinition {
 
     public double OxidizerShare => Data.MixtureRatio / (1 + Data.MixtureRatio);
 
+    // A solid motor: lit once, it burns to its end however the lever stands.
+    public bool Solid => Data.Grain.Length > 0;
+
+    // Of its full thrust, what it makes on average until it is empty.
+    public double Share => Solid ? (Data.Grain.Length - 1) / Data.Grain.Zip(Data.Grain.Skip(1), (a, b) => 2 / Math.Max(a + b, 0.05)).Sum() : 1;
+
+    // Share of full thrust a solid motor's grain makes with this much of it burnt.
+    public double GrainAt(double burnt) {
+
+        var at = Math.Clamp(burnt, 0, 1) * (Data.Grain.Length - 1);
+        var i = Math.Min((int)at, Data.Grain.Length - 2);
+
+        return double.Lerp(Data.Grain[i], Data.Grain[i + 1], at - i);
+
+    }
+
     // Full-throttle thrust against an ambient pressure; never negative, as a vacuum nozzle at sea level would otherwise be.
     public double ThrustAt(double pressure) => Math.Max(0, Data.ThrustVacuum - PressureLoss * pressure);
 
@@ -133,6 +149,31 @@ public sealed class EngineSlot {
 
     public required bool Gimbal { get; init; }
 
+    // Unit vector it pushes along with its gimbal at rest.
+    public double3 Axis { get; init; } = double3.UnitY;
+
+    // The same once it has swung by a small rotation.
+    public double3 Push(double3 gimbal) => double3.Normalize(Axis + double3.Cross(gimbal, Axis));
+
+}
+
+// The motor of a part, its nozzles as the middle of each exit and the way it blows, in the vehicle frame.
+public sealed class MotorSlot {
+
+    private const double Rise = 0.06;
+    private const double Fall = 0.3;
+
+    public required EngineSlot Slot { get; init; }
+
+    public required double Seconds { get; init; }
+
+    public required (double3 Exit, double3 Axis)[] Nozzles { get; init; }
+
+    public double Ends => Seconds + 0.5 * (Rise + Fall);
+
+    // Share of full thrust some seconds after it lights; adds up to its seconds.
+    public double Level(double time) => Math.Clamp(Math.Min(time / Rise, (Ends - time) / Fall), 0, 1);
+
 }
 
 // One placed part: a leg, a fin, a fairing half.
@@ -153,8 +194,13 @@ public sealed class PartSlot {
 
     public required double Azimuth { get; init; }
 
+    public MotorSlot? Motor { get; init; }
+
     // Per motion, the slot an aim motion points at; -1 otherwise.
     public required int[] Targets { get; init; }
+
+    // The slot that carries it along, or -1.
+    public int On { get; set; } = -1;
 
     public MotionData? Steer => Data.Motions.Find(m => m.Kind == "steer");
 
@@ -229,11 +275,17 @@ public sealed class StageDefinition {
 
     public required int[] Tanks { get; init; }
 
+    // Those its engines draw on, its own first.
+    public required int[] Sources { get; init; }
+
     // Where its axis meets the plane through the vehicle's origin.
     public required double3 Axis { get; init; }
 
     // Strapped to the side of the stage after it rather than standing under it.
-    public bool Side => Axis != double3.Zero;
+    public bool Side => Axis != double3.Zero && !Data.Rides;
+
+    // Of its collar in the vehicle frame, with +Y out of its face.
+    public (double3 Position, doubleQuat Rotation) Collar => Data.Dock is { } dock ? (Origin + new double3(dock.Off[0], dock.Height, dock.Off[1]), Space.SpaceMath.FromTo(double3.UnitY, double3.Normalize(new double3(dock.Faces[0], dock.Faces[1], dock.Faces[2])))) : (Origin, doubleQuat.Identity);
 
     // Lowest point of its deployed legs above its base, usually below it, and how far out they stand; zero without any.
     public double Foot { get; set; }
@@ -274,9 +326,14 @@ public sealed class VehicleDefinition {
         Tanks = tanks;
         Ports = ports;
 
+        Lopsided = Array.Exists(engines, e => e.Axis != double3.UnitY) || Array.Exists(stages, s => s.Data.Rides);
+
         MeasureLegs();
 
     }
+
+    // Pushed from beside its middle, so that its engines have to lean to hold it.
+    public bool Lopsided { get; }
 
     // Where the legs reach once they are out, which takes placing every part as it will be then.
     private void MeasureLegs() {
@@ -338,7 +395,7 @@ public sealed class VehicleDefinition {
 
     public int PhaseIndex(string? id) => string.IsNullOrEmpty(id) ? -1 : Data.Phases.FindIndex(p => p.Id == id);
 
-    public double Height => Stages.Max(s => s.Top);
+    public double Height => Stages.Max(s => s.Data.Abroad is null ? s.Top : 0);
 
     // What stands on a stage and meets the air in its place; `there` says which parts still are, and leaving it out means all.
     public Crown? CrownOn(int stage, bool[]? there = null) {
@@ -363,7 +420,41 @@ public sealed class VehicleDefinition {
 
     public int StageIndex(string id) => Array.FindIndex(Stages, s => s.Data.Id == id);
 
-    public double LiftoffMass => Stages.Sum(s => s.Data.DryMass) + Tanks.Sum(t => t.Bottle ? 0 : t.Capacity) + Parts.Sum(p => p.Data.Mass);
+    public double LiftoffMass => Stages.Where(s => s.Data.Abroad is null).Sum(s => s.Data.DryMass) + Tanks.Sum(t => t.Bottle ? 0 : t.Capacity) + Parts.Sum(p => p.Data.Mass);
+
+    private static MotorSlot Place(MotorData motor, int stage, double3 foot, double turn) {
+
+        var nozzles = new (double3 Exit, double3 Axis)[motor.Count];
+        var cant = motor.CantDeg * Math.PI / 180;
+
+        for (var i = 0; i < nozzles.Length; i++) {
+
+            var azimuth = turn + (motor.PhaseDeg + 360.0 * i / motor.Count) * Math.PI / 180;
+
+            nozzles[i] = (foot + OnRing(motor.RingRadius, azimuth, motor.Y), OnRing(Math.Sin(cant), azimuth, -Math.Cos(cant)));
+
+        }
+
+        return new MotorSlot {
+
+            Seconds = motor.Seconds,
+            Nozzles = nozzles,
+
+            Slot = new EngineSlot {
+
+                Index = -1,
+                Stage = stage,
+                Engine = new EngineDefinition(motor.Engine),
+                Group = "",
+                Position = foot,
+                Azimuth = turn,
+                Gimbal = false,
+
+            },
+
+        };
+
+    }
 
     public static double3 OnRing(double radius, double azimuth, double y) => new(radius * Math.Cos(azimuth), y, -radius * Math.Sin(azimuth));
 
@@ -434,6 +525,7 @@ public sealed class VehicleDefinition {
                         Position = axis + OnRing(mount.RingRadius, azimuth, stage.Base + mount.Y),
                         Azimuth = azimuth,
                         Gimbal = mount.Gimbal && type.Data.GimbalDeg > 0,
+                        Axis = double3.Normalize(Vector(mount.Push, $"{where}: engine push")),
 
                     });
 
@@ -470,9 +562,10 @@ public sealed class VehicleDefinition {
                         Stage = s,
                         Data = part,
                         Name = part.Count > 1 ? $"{part.Id}.{i}" : part.Id,
-                        Position = axis + OnRing(part.RingRadius, azimuth, stage.Base + part.Y),
+                        Position = part.At is [var atX, var atY, var atZ] ? axis + new double3(atX, stage.Base + atY, atZ) : axis + OnRing(part.RingRadius, azimuth, stage.Base + part.Y),
                         Rotation = doubleQuat.Normalize(AboutAxis(azimuth) * turn),
                         Azimuth = azimuth,
+                        Motor = part.Motor is { } motor ? Place(motor, s, axis + OnRing(part.RingRadius, azimuth, stage.Base + part.Y), azimuth) : null,
                         Targets = new int[part.Motions.Count],
                         SteerRange = (part.Motions.Find(m => m.Kind == "steer")?.RangeDeg ?? 0) * Math.PI / 180,
 
@@ -486,6 +579,19 @@ public sealed class VehicleDefinition {
             for (var p = firstPart; p < parts.Count; p++) {
 
                 var slot = parts[p];
+
+                if (slot.Data.On is { } carrier) {
+
+                    slot.On = parts.FindIndex(firstPart, other => other.Data.Id == carrier);
+
+                    if (slot.On < 0 || slot.On >= p) {
+
+                        throw new InvalidDataException($"{where}: part '{slot.Data.Id}' has to come after '{carrier}', which carries it.");
+
+                    }
+
+                }
+
                 var ordinal = p - parts.FindIndex(firstPart, other => other.Data == slot.Data);
 
                 for (var m = 0; m < slot.Data.Motions.Count; m++) {
@@ -528,7 +634,7 @@ public sealed class VehicleDefinition {
 
                 }
 
-                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve || tank.Bottle, Bottle = tank.Bottle, Contents = contents });
+                tanks.Add(new TankDefinition { Stage = s, Propellant = tank.Propellant, Capacity = tank.Mass, Bottom = stage.Base + tank.Bottom, Top = stage.Base + tank.Top, Radius = (tank.Diameter > 0 ? tank.Diameter : stage.Diameter) / 2, Reserve = tank.Reserve || tank.Bottle, Bottle = tank.Bottle, Contents = tank.Foamed ? contents with { Cold = false } : contents });
 
             }
 
@@ -546,14 +652,14 @@ public sealed class VehicleDefinition {
                 Engines = [.. Enumerable.Range(firstEngine, engines.Count - firstEngine)],
                 Parts = [.. Enumerable.Range(firstPart, parts.Count - firstPart)],
                 Tanks = [.. Enumerable.Range(firstTank, tanks.Count - firstTank)],
-
+                Sources = [.. Enumerable.Range(firstTank, tanks.Count - firstTank).Concat(tanks.Select((_, t) => t).Where(t => stage.Feed is { } feed && data.Stages[tanks[t].Stage].Id == feed))],
             };
 
             foreach (var engine in stages[s].Engines) {
 
                 var type = engines[engine].Engine.Data;
 
-                if (!stage.Tanks.Any(t => t.Propellant == type.Oxidizer) || !stage.Tanks.Any(t => t.Propellant == type.Fuel)) {
+                if (!stages[s].Sources.Any(t => tanks[t].Propellant == type.Oxidizer) || !stages[s].Sources.Any(t => tanks[t].Propellant == type.Fuel)) {
 
                     throw new InvalidDataException($"{where} has no tank of {type.Oxidizer} or {type.Fuel} for its {type.Id} engines.");
 

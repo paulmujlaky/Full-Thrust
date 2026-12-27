@@ -17,7 +17,7 @@ public sealed class PlanetTerrain : ITerrain {
     private const float DuneReach = 160;
     private const double DuneHeight = 8;
 
-    public PlanetTerrain(TerrainData data, double radius, Landmass landmass) {
+    public PlanetTerrain(TerrainData data, double radius, Landmass landmass, IReadOnlyList<TerrainPatch>? patches = null) {
 
         _radius = radius;
         _ocean = data.Ocean;
@@ -25,6 +25,7 @@ public sealed class PlanetTerrain : ITerrain {
         _seed = (uint)data.Seed * 0x9E3779B9u;
 
         Landmass = landmass;
+        Patches = patches ?? [];
         Climate = _ocean ? new Climate(landmass) : null;
 
         var layers = new List<ITerrainLayer>();
@@ -44,6 +45,7 @@ public sealed class PlanetTerrain : ITerrain {
                 Seed = _seed,
                 Landmass = landmass,
                 Climate = Climate,
+                Patches = Patches,
                 Earlier = (direction, resolution) => Evaluate(direction, resolution, count).Height,
 
             };
@@ -62,6 +64,11 @@ public sealed class PlanetTerrain : ITerrain {
     }
 
     public Landmass Landmass { get; }
+
+    // What the layers draw their randomness from.
+    public uint Seed => _seed;
+
+    public IReadOnlyList<TerrainPatch> Patches { get; }
 
     public Climate? Climate { get; }
 

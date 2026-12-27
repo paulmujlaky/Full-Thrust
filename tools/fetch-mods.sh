@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetches the Kerbal Space Program mods that the vehicles, launch pads and ships come from into external/, which git ignores, and converts them.
-# Their art is not ours to pass on, so every clone does this for itself, and the game does not start before. Needs curl, unzip and the .NET SDK,
-# about 1.6 GB to download and some minutes to convert.
+# Their art is not ours to pass on, so every clone does this for itself, and the game does not start before. Needs curl, git, unzip, Node and the .NET SDK,
+# about 2 GB to download and some minutes to convert.
 set -e
 
 cd "$(dirname "$0")/.."
@@ -47,7 +47,87 @@ spacedock gravity-issue 3895 1.0.1
 spacedock new-shepard 2181 1.2
 fetch new-glenn-standalone https://codeload.github.com/tylerraiz/New-Glenn-Standalone/zip/da08dd68a22beea9e7924a5c93de5cce22a3274d
 
-for part in vehicles pad-b falcon recovery falcon-pads blue-origin; do
+spacedock launch-pads 1767 2.9.0
+spacedock artemis 3098 1.4.0
+spacedock sock 2176 1.1.8
+spacedock redirect 1742 0.10.1
+spacedock lc-39 2922 0.1.0
+spacedock real-launch-sites 459 2.0
+
+# Discovery as the Smithsonian scanned it.
+fetch discovery-scan "https://3d-api.si.edu/content/document/3d_package:d8c636ce-4ebc-11ea-b77f-2e728ce88125/resources/SShuttle_Exterior-Medium_resolution.zip"
+
+# One model of a mod that is hundreds of megabytes whole.
+if [ ! -f external/cape-canaveral/LC_39_69_Deflector.mu ]; then
+
+    mkdir -p external/cape-canaveral
+    curl -fSL -o external/cape-canaveral/LC_39_69_Deflector.mu "https://raw.githubusercontent.com/Katniss218/KatnisssCapeCanaveral/15d29970db810ae74e3b7cf1b1e06b81d3e6f2df/GameData/KatnisssCapeCanaveral/Assets/LC_39_69_Deflector.mu"
+
+fi
+
+# NASA packs its launcher in a way that the converter does not read.
+if [ ! -f external/mobile-launcher/launcher.glb ]; then
+
+    mkdir -p external/mobile-launcher
+    curl -fSL -o external/mobile-launcher/packed.glb "https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model/mobile-launcher/Mobile%20Launcher%20(assembled).glb"
+    npx --yes @gltf-transform/cli@4 png --formats "*" external/mobile-launcher/packed.glb external/mobile-launcher/launcher.glb
+    rm external/mobile-launcher/packed.glb
+
+fi
+
+# What the Shuttle carries and visits, packed the same way.
+nasa() {
+
+    # nasa <name> <address>
+    if [ ! -f "external/nasa-3d/$1.glb" ]; then
+
+        mkdir -p external/nasa-3d
+        curl -fSL -o "external/nasa-3d/$1.packed.glb" "$2"
+        npx --yes @gltf-transform/cli@4 png --formats "*" "external/nasa-3d/$1.packed.glb" "external/nasa-3d/$1.part.glb"
+        mv "external/nasa-3d/$1.part.glb" "external/nasa-3d/$1.glb"
+        rm "external/nasa-3d/$1.packed.glb"
+
+    fi
+
+}
+
+models="https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Models"
+
+nasa iss "$models/International%20Space%20Station%20(ISS)%20(D)%20(IGOAL)/International%20Space%20Station%20(ISS).glb"
+nasa hubble-a "$models/Hubble%20Space%20Telescope%20(A)/Hubble%20Space%20Telescope%20(A).glb"
+nasa hubble-c "https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09/h/Hubble.glb"
+nasa tdrs-b "$models/Tracking%20and%20Data%20Relay%20Satellites%20(TDRS)%20(B)/Tracking%20and%20Data%20Relay%20Satellites%20(TDRS)%20(B).glb"
+nasa gro "$models/Gamma%20Ray%20Observatory/Gamma%20Ray%20Observatory.glb"
+nasa chandra "$models/Chandra%20X-ray%20Observatory/Chandra%20X-ray%20Observatory.glb"
+
+# The Inertial Upper Stage alone.
+if [ ! -d external/bdb-ius ]; then
+
+    rm -rf external/bdb-ius.part
+    mkdir -p external/bdb-ius.part
+
+    for file in .dds _NRM.dds _Emit.dds _Orbus21.mu _Interstage.mu _Orbus6.mu _Avionics.mu; do
+
+        curl -fSL -o "external/bdb-ius.part/bluedog_IUS$file" "https://raw.githubusercontent.com/CobaltWolf/Bluedog-Design-Bureau/d1065e99e89a205c60b848b08d80ec105e66c25b/Gamedata/Bluedog_DB/Parts/Solids/IUS/bluedog_IUS$file"
+
+    done
+
+    mv external/bdb-ius.part external/bdb-ius
+
+fi
+
+# All of it would be gigabytes; only the Saturn and Apollo parts are used.
+if [ ! -d external/bdb ]; then
+
+    rm -rf external/bdb.part
+    git clone --filter=blob:none --no-checkout https://github.com/CobaltWolf/Bluedog-Design-Bureau.git external/bdb.part
+    git -C external/bdb.part sparse-checkout set Gamedata/Bluedog_DB/Parts/Apollo Gamedata/Bluedog_DB/Parts/Saturn
+    git -C external/bdb.part checkout d1065e99e89a205c60b848b08d80ec105e66c25b
+    mv external/bdb.part external/bdb
+
+fi
+
+for part in vehicles pad-b falcon recovery falcon-pads blue-origin artemis saturn shuttle shuttle-pad payloads; do
 
     echo "Converting $part."
     dotnet run --project tools/FullThrust.ModelGen -c Release -- $part

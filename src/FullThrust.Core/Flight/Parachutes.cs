@@ -310,7 +310,7 @@ public static class Parachutes {
 
             }
 
-            var ground = vessel.Velocity - environment.AirVelocity + double3.Cross(body.AngularVelocity, canopy.Place);
+            var ground = vessel.Velocity - environment.AirVelocity - environment.Wind + double3.Cross(body.AngularVelocity, canopy.Place);
             var fixedTo = system.WorldToBodyFixed(body.Index, vessel.CenterOfMass + canopy.Place, time);
 
             if (canopy.Down) {
@@ -490,7 +490,7 @@ public static class Parachutes {
     // Slides off its load and comes to lie on the ground.
     private static void Settle(Vessel vessel, ParachuteData data, ref CanopyState canopy, double3 air, double3 up, double small) {
 
-        var ground = vessel.Velocity - vessel.Environment.AirVelocity;
+        var ground = vessel.Velocity - vessel.Environment.AirVelocity - vessel.Environment.Wind;
 
         canopy.Height += double3.Dot(canopy.Velocity - ground, up) * small;
 

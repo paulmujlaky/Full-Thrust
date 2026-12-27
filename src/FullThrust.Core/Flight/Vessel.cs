@@ -50,6 +50,22 @@ public struct Pose {
 
 }
 
+// How a wheel stands on the ground.
+public struct WheelContact {
+
+    // Metres its strut is pressed in, and newtons it carries.
+    public double Give;
+    public double Load;
+
+    // Metres a second that its tread runs, and how far round it has gone in radians.
+    public double Speed;
+    public double Turn;
+
+    // Radians it steers.
+    public double Steer;
+
+}
+
 // What exhaust does to the two ends of a stage.
 public struct EndState {
 
@@ -88,6 +104,9 @@ public struct VesselControls {
     // The pilot's demand about the vehicle's axes, each -1 to 1: X and Z tip the nose, Y rolls.
     public double3 Input;
 
+    // Which way the pilot has the thrusters push it along those axes, each -1 to 1.
+    public double3 Translate;
+
     public bool Sas;
 
     public bool Rcs;
@@ -105,8 +124,9 @@ public struct VesselEnvironment {
 
     public AtmosphereSample Air;
 
-    // Velocity through the air, which turns with the body.
+    // Velocity through the air, which turns with the body, and that of the air over the ground.
     public double3 AirVelocity;
+    public double3 Wind;
 
     public double AirSpeed;
     public double Mach;
@@ -125,6 +145,9 @@ public enum VesselSituation {
 
     // Coasting on a conic or resting on the ground while time is warped.
     Rails,
+
+    // Fast to another craft's collar, and carried by it.
+    Docked,
 
 }
 
@@ -163,6 +186,7 @@ public sealed class Vessel {
         StageLit = new bool[vehicle.Stages.Length];
         EngineCount = [.. vehicle.Stages.Select(s => s.Engines.Length)];
         EngineOn = new bool[vehicle.Engines.Length];
+        StageMode = new EngineModeData?[vehicle.Stages.Length];
         Array.Fill(EngineOn, true);
         StageThrottle = new double[vehicle.Stages.Length];
         Array.Fill(StageThrottle, 1);
@@ -179,6 +203,7 @@ public sealed class Vessel {
         SteerEffect = new double3[vehicle.Parts.Length];
         SteerAxis = new double3[vehicle.Parts.Length];
         PartPoses = new Pose[vehicle.Parts.Length];
+        Wheels = new WheelContact[vehicle.Parts.Length];
         EnginePoses = new Pose[vehicle.Engines.Length];
 
         RulesRun = new bool[vehicle.Data.Rules.Count];
@@ -229,6 +254,9 @@ public sealed class Vessel {
     public int[] EngineCount { get; private set; }
 
     public bool[] EngineOn { get; private set; }
+
+    // The set each stage's engines are chosen from, null for all of them.
+    public EngineModeData?[] StageMode { get; private set; }
 
     // Share of the lever's setting that each stage's engines run at.
     public double[] StageThrottle { get; private set; }
@@ -298,6 +326,9 @@ public sealed class Vessel {
     // Left to turn freely after a separation until the pilot takes the stick.
     public bool Adrift;
 
+    // Acceleration asked of its thrusters, in m/s^2 along its own axes.
+    public double3 Shove;
+
     // Its thrusters only keep it from tumbling, to save gas.
     public bool Loose;
 
@@ -308,6 +339,9 @@ public sealed class Vessel {
     public double3 RcsForce;
     public double3 RcsTorque;
     public int RcsAxes;
+
+    // What its flywheels turn it with this step, in the vehicle frame.
+    public double3 GyroTorque;
 
     // Seconds left of pushing the propellant to the bottom of its tanks.
     public double Settle;
@@ -333,12 +367,25 @@ public sealed class Vessel {
     public double TurnLimit;
     public double Stiffness;
 
+    // Radians a second, along the world's axes, that the attitude it holds is itself turning at.
+    public double3 Swing;
+
     public VesselFate Fate;
     public double FateTime;
 
     // Index of the pad whose arms hold it, or -1, and where it hangs in that pad's axes from the arms' rails.
     public int Catcher = -1;
     public double3 HangOffset;
+
+    // Id of the craft it is docked to, or -1, and how it sits in that one's frame: now, and once it has been drawn in.
+    public int Host = -1;
+    public double3 HostPosition;
+    public doubleQuat HostRotation;
+    public double3 SeatPosition;
+    public doubleQuat SeatRotation;
+
+    // What is docked to it, in its own frame; without mass while nothing is.
+    public MassDistribution Burden;
 
     // Set down on the mount and let go of by the arms.
     public bool SetDown;
@@ -379,6 +426,18 @@ public sealed class Vessel {
     // Legs that are out and locked.
     public int FeetDown { get; private set; }
 
+    // Wheels with weight on them, and how hard its brakes are on, 0 to 1.
+    public int WheelsDown;
+    public double Braked;
+
+    // Radians its nose wheel steers, as asked.
+    public double Steering;
+
+    // Metres a second it came down at when its wheels first met the ground, when that was, and how fast it flew.
+    public double SinkAtTouch;
+    public double TouchTime;
+    public double SpeedAtTouch;
+
     // Height in the vehicle frame of what it would stand on now: its feet once they are out, its engines until then.
     public double Sole => Vehicle.Stages[Math.Max(LowestStage, 0)] is var stage && FeetDown > 0 ? stage.Base + stage.Foot : stage.Base;
 
@@ -418,6 +477,11 @@ public sealed class Vessel {
     }
 
     public int HighestStage => Array.LastIndexOf(Stages, true);
+
+    // Alone on its own wings.
+    public bool Winged => LowestStage is >= 0 and var stage && stage == HighestStage && Vehicle.Stages[stage].Data.Wing is not null;
+
+    public WheelContact[] Wheels { get; private set; }
 
     public bool HasGuidance {
 
@@ -502,6 +566,21 @@ public sealed class Vessel {
     // Nothing more is asked of it: its plan is flown, or never had anything for it.
     public bool Spent => Guide.Phase < 0 || Guide.Done;
 
+    // Goes over to one of a stage's sets of engines, by name, with all of it to burn.
+    public void AskMode(int stage, string name) {
+
+        if (stage < 0 || StageMode[stage]?.Name == name || Vehicle.Stages[stage].Data.EngineModes.Find(m => m.Name == name) is not { } mode) {
+
+            return;
+
+        }
+
+        StageMode[stage] = mode;
+        EngineCount[stage] = EngineSelector.Count(Vehicle, stage, mode);
+        EngineSelector.Select(this, stage);
+
+    }
+
     // Asks for a number of engines; 0 or fewer leaves the choice as it is.
     public void AskEngines(int stage, int count) {
 
@@ -531,6 +610,13 @@ public sealed class Vessel {
     }
 
     // A copy that shares only the vehicle, with no body in the physics world yet.
+    // The part whose own motor carries it, -1 for none, and seconds since that lit.
+    public int MotorPart { get; set; } = -1;
+
+    public double MotorClock { get; set; }
+
+    public MotorSlot? Motor => MotorPart < 0 ? null : Vehicle.Parts[MotorPart].Motor;
+
     public Vessel Copy() {
 
         var copy = (Vessel)MemberwiseClone();
@@ -544,6 +630,7 @@ public sealed class Vessel {
         copy.StageLit = [.. StageLit];
         copy.EngineCount = [.. EngineCount];
         copy.EngineOn = [.. EngineOn];
+        copy.StageMode = [.. StageMode];
         copy.StageThrottle = [.. StageThrottle];
         copy.ReserveOpen = [.. ReserveOpen];
         copy.Wash = [.. Wash];
@@ -557,6 +644,7 @@ public sealed class Vessel {
         copy.SteerEffect = [.. SteerEffect];
         copy.SteerAxis = [.. SteerAxis];
         copy.PartPoses = [.. PartPoses];
+        copy.Wheels = [.. Wheels];
         copy.EnginePoses = [.. EnginePoses];
         copy.RulesRun = [.. RulesRun];
         copy.Pending = [.. Pending];
@@ -597,7 +685,7 @@ public sealed class Vessel {
             var slot = vehicle.Engines[e];
             var gimbal = Engines[e].Gimbal;
             var angle = gimbal.Length();
-            var mount = VehicleDefinition.AboutAxis(slot.Azimuth);
+            var mount = slot.Axis == double3.UnitY ? VehicleDefinition.AboutAxis(slot.Azimuth) : doubleQuat.Normalize(Space.SpaceMath.FromTo(double3.UnitY, slot.Axis) * VehicleDefinition.AboutAxis(slot.Azimuth));
 
             EnginePoses[e] = new Pose {
 
@@ -636,10 +724,28 @@ public sealed class Vessel {
         var rotation = slot.Rotation;
         var motions = slot.Data.Motions;
 
+        if (slot.On >= 0 && Parts[slot.On] && Carries(slot)) {
+
+            var carrier = Vehicle.Parts[slot.On];
+            var (rest, turn) = slot.Data.Take is { } take ? Reached(slot.On, take) : (carrier.Position, carrier.Rotation);
+            var moved = doubleQuat.Normalize(PartPoses[slot.On].Rotation * doubleQuat.Conjugate(turn));
+
+            position = PartPoses[slot.On].Position + moved * (position - rest);
+            rotation = doubleQuat.Normalize(moved * rotation);
+
+        }
+
         // The first motion listed is the outermost: later ones act in the part's own coordinates first.
         for (var m = 0; m < motions.Count; m++) {
 
             var motion = motions[m];
+
+            if (motion.Kind == "grow") {
+
+                continue;
+
+            }
+
             var pivot = VehicleDefinition.Vector(motion.Pivot, "pivot");
 
             if (motion.Kind == "aim") {
@@ -674,10 +780,10 @@ public sealed class Vessel {
 
             } else {
 
-                var fraction = Math.Clamp((GroupDeployed(Vehicle.GroupIndex(motion.Group)) - motion.From) / (motion.Until - motion.From), 0, 1);
-                var eased = fraction * fraction * (3 - 2 * fraction);
+                var far = GroupDeployed(Vehicle.GroupIndex(motion.Group));
+                var eased = Eased(motion, far);
 
-                angle = eased * motion.AngleDeg * Math.PI / 180;
+                angle = (motion.Keys.Count > 0 ? Key(motion.Keys, far) : eased * motion.AngleDeg) * Math.PI / 180;
                 slide = VehicleDefinition.Vector(motion.Slide, "slide") * eased;
 
             }
@@ -690,6 +796,102 @@ public sealed class Vessel {
         }
 
         return new Pose { Position = position, Rotation = rotation };
+
+    }
+
+    // The way in the vehicle frame that a part is still flat along, and how much of its size that way is missing.
+    public (double3 Axis, double Missing) Flat(int part) {
+
+        foreach (var motion in Vehicle.Parts[part].Data.Motions) {
+
+            if (motion.Kind == "grow") {
+
+                return (PartPoses[part].Rotation * double3.Normalize(VehicleDefinition.Vector(motion.Axis, "axis")), 1 - Eased(motion, GroupDeployed(Vehicle.GroupIndex(motion.Group))));
+
+            }
+
+        }
+
+        return default;
+
+    }
+
+    private static double Eased(MotionData motion, double far) {
+
+        var fraction = Math.Clamp((far - motion.From) / (motion.Until - motion.From), 0, 1);
+
+        return fraction * fraction * (3 - 2 * fraction);
+
+    }
+
+    // The angle a joint has come to on a smooth way through its keys, which never swings past any of them.
+    public static double Key(List<double[]> keys, double far) {
+
+        var k = 1;
+
+        while (k < keys.Count - 1 && far >= keys[k][0]) {
+
+            k++;
+
+        }
+
+        if (keys.Count < 2) {
+
+            return keys[0][1];
+
+        }
+
+        double Slope(int i) => i < 0 || i >= keys.Count - 1 ? 0 : (keys[i + 1][1] - keys[i][1]) / Math.Max(keys[i + 1][0] - keys[i][0], 1e-9);
+        double Through(int i) => Slope(i - 1) * Slope(i) <= 0 ? 0 : 2 * Slope(i - 1) * Slope(i) / (Slope(i - 1) + Slope(i));
+
+        var width = Math.Max(keys[k][0] - keys[k - 1][0], 1e-9);
+        var t = Math.Clamp((far - keys[k - 1][0]) / width, 0, 1);
+        var (square, cube) = (t * t, t * t * t);
+
+        return keys[k - 1][1] * (2 * cube - 3 * square + 1) + keys[k][1] * (3 * square - 2 * cube) + Through(k - 1) * width * (cube - 2 * square + t) + Through(k) * width * (cube - square);
+
+    }
+
+    private bool Carries(PartSlot slot) => slot.Data.Take is not { } take || GroupDeployed(Vehicle.GroupIndex(take.Group)) >= take.At;
+
+    // Where a part that moves by keys stands once its group has come so far, however far it is now.
+    private (double3 Position, doubleQuat Rotation) Reached(int index, TakeData take) {
+
+        var group = Vehicle.GroupIndex(take.Group);
+        var slot = Vehicle.Parts[index];
+        var position = slot.Position;
+        var rotation = slot.Rotation;
+
+        if (slot.On >= 0) {
+
+            var (rest, turn) = (Vehicle.Parts[slot.On].Position, Vehicle.Parts[slot.On].Rotation);
+            var (at, way) = Reached(slot.On, take);
+            var moved = doubleQuat.Normalize(way * doubleQuat.Conjugate(turn));
+
+            position = at + moved * (position - rest);
+            rotation = doubleQuat.Normalize(moved * rotation);
+
+        }
+
+        foreach (var motion in slot.Data.Motions) {
+
+            if (motion.Kind != "deploy") {
+
+                continue;
+
+            }
+
+            var far = Vehicle.GroupIndex(motion.Group) == group ? take.At : GroupDeployed(Vehicle.GroupIndex(motion.Group));
+            var pivot = VehicleDefinition.Vector(motion.Pivot, "pivot");
+            var angle = (motion.Keys.Count > 0 ? Key(motion.Keys, far) : Eased(motion, far) * motion.AngleDeg) * Math.PI / 180;
+            var turn = doubleQuat.CreateFromAxisAngle(double3.Normalize(VehicleDefinition.Vector(motion.Axis, "axis")), angle);
+
+            position += rotation * (pivot + VehicleDefinition.Vector(motion.Slide, "slide") * Eased(motion, far) - turn * pivot);
+            rotation = doubleQuat.Normalize(rotation * turn);
+
+        }
+
+        return (position, rotation);
 
     }
 
@@ -739,8 +941,18 @@ public sealed class Vessel {
 
         }
 
+        mass += Burden.Mass;
+        moment += Burden.CenterOfMass * Burden.Mass;
+
         var center = mass > 0 ? moment / mass : double3.Zero;
         var inertia = default(InertiaTensor);
+
+        if (Burden.Mass > 0) {
+
+            inertia.Add(Burden.Inertia);
+            inertia.AddOffset(Burden.Mass, Burden.CenterOfMass - center);
+
+        }
 
         for (var s = 0; s < Stages.Length; s++) {
 
@@ -785,7 +997,7 @@ public sealed class Vessel {
 
     }
 
-    private static double3 DryCenter(StageDefinition stage) => stage.Axis + new double3(0, stage.Base + (stage.Data.DryCenter ?? stage.Data.Length * 0.45), 0);
+    private static double3 DryCenter(StageDefinition stage) => stage.Axis + new double3(stage.Data.DryOff[0], stage.Base + (stage.Data.DryCenter ?? stage.Data.Length * 0.45), stage.Data.DryOff[1]);
 
     // Height of the liquid's surface in the vehicle frame.
     public double LiquidTop(int tank) {

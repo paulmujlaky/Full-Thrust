@@ -12,6 +12,9 @@ public sealed class TerrainSites {
     private readonly double[] _minimum;
     private readonly double3[] _landEnds;
 
+    // Between which each site's flat ground stretches; both its middle for a round one.
+    private readonly (double3 From, double3 To)[] _spines;
+
     // natural gives the undisturbed height at a direction; it runs once per site, here.
     public TerrainSites(IReadOnlyList<SiteData> data, double radius, bool ocean, Func<double3, double> natural) {
 
@@ -21,6 +24,7 @@ public sealed class TerrainSites {
         _land = data.Select(s => s.Land).ToArray();
         _minimum = data.Select(s => s.MinimumHeight).ToArray();
         _landEnds = new double3[data.Count];
+        _spines = new (double3, double3)[data.Count];
 
         for (var i = 0; i < _sites.Length; i++) {
 
@@ -28,7 +32,7 @@ public sealed class TerrainSites {
             var latitude = site.LatitudeDeg * Math.PI / 180;
             var longitude = site.LongitudeDeg * Math.PI / 180;
             var direction = Direction(latitude, longitude);
-            var height = natural(direction);
+            var height = site.Level ?? natural(direction);
 
             if (ocean) {
 
@@ -39,6 +43,7 @@ public sealed class TerrainSites {
             _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height, site.Radius, site.Blend);
             _covers[i] = string.IsNullOrEmpty(site.Cover) ? TerrainCover.Grass : TerrainCovers.Parse(site.Cover);
             _landEnds[i] = site.LandToward is [var toLatitude, var toLongitude] ? Direction(toLatitude * Math.PI / 180, toLongitude * Math.PI / 180) : direction;
+            _spines[i] = site.Toward is [var endLatitude, var endLongitude] ? (direction, Direction(endLatitude * Math.PI / 180, endLongitude * Math.PI / 180)) : site.Runway is { } strip ? Ends(strip, radius) : (direction, direction);
 
         }
 
@@ -55,6 +60,22 @@ public sealed class TerrainSites {
 
     }
 
+    // Of a strip's hard ground, its overruns included.
+    private static (double3, double3) Ends(RunwayData strip, double radius) {
+
+        var up = Direction(strip.LatitudeDeg * Math.PI / 180, strip.LongitudeDeg * Math.PI / 180);
+        var east = double3.Normalize(double3.Cross(double3.UnitY, up));
+        var heading = strip.HeadingDeg * Math.PI / 180;
+        var ahead = double3.Cross(up, east) * Math.Cos(heading) + east * Math.Sin(heading);
+
+        double3 At(double along) => up * Math.Cos(along / radius) + ahead * Math.Sin(along / radius);
+
+        return (At(-strip.Overrun), At(strip.Length + strip.Overrun));
+
+    }
+
+    private double Distance(int site, double3 direction) => SegmentDistance(direction, _spines[site].From, _spines[site].To) * _radius;
+
     // 1 on the plateau, falling to 0 where natural ground resumes; callers fade fine relief with it so the apron stays smooth.
     public double Influence(double3 direction) {
 
@@ -64,7 +85,7 @@ public sealed class TerrainSites {
 
             ref readonly var site = ref _sites[i];
 
-            var distance = (direction - site.Direction).Length() * _radius;
+            var distance = Distance(i, direction);
 
             if (distance >= site.Radius + site.Blend) {
 
@@ -89,7 +110,7 @@ public sealed class TerrainSites {
 
             ref readonly var site = ref _sites[i];
 
-            var distance = (direction - site.Direction).Length() * _radius;
+            var distance = Distance(i, direction);
 
             if (distance >= site.Radius + site.Blend) {
 

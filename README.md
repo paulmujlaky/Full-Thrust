@@ -7,13 +7,15 @@ A spaceflight simulation game in the spirit of Kerbal Space Program, developed o
 - Realistic orbital mechanics, aerodynamics and physics simulation
 - Vehicles designed stage by stage, down to an engine's throat, nozzle, mixture and pumps
 - Missions put together from plain choices: where to land, which orbit, when to release the payload, and rules for the autopilot
-- Starship, Falcon 9, Falcon Heavy, New Glenn and New Shepard to start from
+- Starship, Falcon 9, Falcon Heavy, New Glenn, New Shepard, Saturn V, SLS and the Space Shuttle to start from
+- Apollo 11 to the Moon and back, with docking, and Artemis I and II round it
+- Four Shuttle missions, from the first flight to the last visit to the ISS, with the robot arm at work and a landing on the runway, by autopilot or by hand
 - High-fidelity graphics and effects
 - Sound that travels as it should, with delay, Doppler and sonic booms, and a soundtrack that follows the flight
 
 ## Planned Features
 - Vehicles from more manufacturers
-- Missions beyond Earth orbit
+- Missions beyond the Moon
 
 ## Later Features
 - Multiplayer support
@@ -49,4 +51,7 @@ Every mission is simulated in the background first, to find what
 it needs and to tell whether it works out.
 
 On the pad, press SPACE to launch. F turns the autopilot on or off, W/A/S/D and Q/E steer, Shift and Ctrl throttle, Tab switches vehicle and C the camera.
+When the Shuttle glides, Shift and Ctrl close and open its speedbrake, and G lowers the wheels and then lets out the chute. Fly towards the small diamond.
+
+On the Shuttle's way up, Backspace offers the ways out that are open, one after the other, and Enter takes the one shown: back to the launch site, across the Atlantic, or into a lower orbit. If a main engine fails, the autopilot picks one itself.
 The rest of the keys are under Esc, Settings, Keys.

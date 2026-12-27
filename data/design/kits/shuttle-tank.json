@@ -1,0 +1,22 @@
+{
+  // The Shuttle's external tank. PUB: NASA figures. REP: press and Wikipedia. EST: derived here.
+  "id": "shuttle-tank", "name": "External tank", "role": "booster", "capped": true, "endings": [ "expend" ],
+  // The first two flew under white paint, and heavier (PUB).
+  "variants": [ { "id": "columbia", "models": { "kits/shuttle/tank.glb": "kits/shuttle/tank-white.glb" }, "dryMass": 35886 }, { "id": "discovery", "dryMass": 29937 } ],
+  "stage": {
+    // Super lightweight tank: 26.5 t empty with 725 t left in it at liftoff, 46.88 m by 8.4 m (PUB). Heights run up from its aft dome, station Xt 2152, which the boosters hold 9.68 m over their own nozzles.
+    "id": "shuttle-tank", "name": "External tank", "model": "kits/shuttle/tank.glb", "length": 46.47, "diameter": 8.4, "dryMass": 26535, "dryCenter": 20.9, "noseFineness": 0.8, "noseLength": 13,
+    "perch": [0, 9.68, 0], "guidance": false, "separationSpeed": 0.6,
+    "tanks": [
+      { "propellant": "LH2", "mass": 103650, "bottom": 0, "top": 28.7, "foamed": true },
+      { "propellant": "LOX", "mass": 627300, "bottom": 30.6, "top": 45.2, "foamed": true }
+    ],
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    // Aluminium under foam: it breaks up as it comes down (PUB).
+    "thermal": {
+      "skin": { "radius": 4.2, "capacity": 16000, "emissivity": 0.9, "limit": 750 },
+      "nose": { "radius": 1.2, "capacity": 16000, "emissivity": 0.9, "limit": 1000 },
+      "engines": { "radius": 4.2, "capacity": 16000, "emissivity": 0.9, "limit": 1000 }
+    }
+  }
+}

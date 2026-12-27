@@ -138,6 +138,12 @@ public sealed partial class FlightSimulation {
 
         }
 
+        if (Rolls(vessel, up, time)) {
+
+            return;
+
+        }
+
         var deck = pad ?? DeckAt(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time));
 
         if (deck is LandingDeck && deck == Target(vessel)) {
@@ -186,7 +192,7 @@ public sealed partial class FlightSimulation {
         var after = vessel.Velocity - frame.Velocity - double3.Cross(body.AngularVelocity, vessel.CenterOfMass - frame.Position);
 
         // One that hangs from its parachutes meets the ground at what speed they leave it, and may be built for that.
-        if ((environment.AirVelocity - after).Length() > (Parachutes.Hanging(vessel) ? Math.Max(stage.Data.Limits.Touchdown, KnockSpeed) : KnockSpeed)) {
+        if ((environment.AirVelocity + environment.Wind - after).Length() > (Parachutes.Hanging(vessel) ? Math.Max(stage.Data.Limits.Touchdown, KnockSpeed) : KnockSpeed)) {
 
             Lose(vessel, wet ? "hit the water" : lowest > FlownHeight ? Struck(vessel, pad, time) : "crashed", time);
 
@@ -242,6 +248,9 @@ public sealed partial class FlightSimulation {
 
         Anchor(vessel, time);
 
+        // With a stay in its plan it only stops here for a while.
+        var stays = legs && vessel.Phase?.Next is { } next && vessel.Vehicle.Data.Phases.Exists(p => p.Id == next && p.Program == "surface");
+
         if (legs) {
 
             // Both feet flat: upright over the spot between them.
@@ -251,6 +260,17 @@ public sealed partial class FlightSimulation {
             vessel.Settling = true;
             vessel.RestRotation = upright;
             vessel.RestPosition = rest - double3.Normalize(rest) * (lowest + wide * Math.Sin(tilt)) - upright * (stage.Axis + new double3(0, bottom, 0));
+
+        }
+
+        if (stays) {
+
+            vessel.Controls.Throttle = 0;
+            Array.Fill(vessel.StageLit, false);
+            Note($"{vessel.Name} landed.");
+            EnterPhase(vessel, vessel.Phase!.Next, time);
+
+            return;
 
         }
 
@@ -378,6 +398,13 @@ public sealed partial class FlightSimulation {
         vessel.Fate = VesselFate.Lost;
         FinishPad(vessel);
         Record(vessel, VesselFate.Lost, reason, time);
+
+        if (Guest(vessel) is { } guest) {
+
+            Lose(guest, reason, time);
+
+        }
+
         Remove(vessel);
 
     }

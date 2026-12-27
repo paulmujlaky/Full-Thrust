@@ -1,4 +1,6 @@
+using Brutal.Numerics;
 using FullThrust.Core.Simulation;
+using FullThrust.Core.Space;
 using FullThrust.Core.Flight.Guidance;
 using FullThrust.Core.Orbits;
 using FullThrust.Core.Vehicles;
@@ -30,6 +32,43 @@ public sealed partial class FlightSimulation {
         ["coast"] = new CoastProgram(),
         ["transfer"] = new TransferProgram(),
         ["parachute"] = new ParachuteProgram(),
+        ["to-moon"] = new ToMoonProgram(),
+        ["correction"] = new CorrectionProgram(),
+        ["capture"] = new CaptureProgram(),
+        ["dock"] = new DockProgram(),
+        ["await"] = new AwaitProgram(),
+        ["rendezvous"] = new RendezvousProgram(),
+        ["lower"] = new LowerProgram(),
+        ["moon-landing"] = new MoonLandingProgram(),
+        ["home"] = new HomeProgram(),
+        ["home-correction"] = new HomeCorrectionProgram(),
+        ["reentry"] = new ReentryProgram(),
+        ["high-orbit"] = new HighOrbitProgram(),
+        ["free-return"] = new FreeReturnProgram(),
+        ["to-flyby"] = new ToFlybyProgram(),
+        ["flyby-correction"] = new FlybyCorrectionProgram(),
+        ["flyby"] = new FlybyProgram(),
+        ["flyby-out"] = new FlybyOutProgram(),
+        ["distant"] = new DistantProgram(),
+        ["depart"] = new DepartProgram(),
+        ["flyby-home"] = new FlybyHomeProgram(),
+        ["surface"] = new SurfaceProgram(),
+        ["moon-rise"] = new MoonRiseProgram(),
+        ["station"] = new StationProgram(),
+        ["attend"] = new AttendProgram(),
+        ["chase"] = new ChaseProgram(),
+        ["match"] = new MatchProgram(),
+        ["approach"] = new ApproachProgram(),
+        ["leave"] = new LeaveProgram(),
+        ["runway-orbit"] = new RunwayOrbitProgram(),
+        ["runway-deorbit"] = new RunwayDeorbitProgram(),
+        ["glide-entry"] = new GlideEntryProgram(),
+        ["glide-energy"] = new GlideEnergyProgram(),
+        ["glide-landing"] = new GlideLandingProgram(),
+        ["abort-return"] = new AbortReturnProgram(),
+        ["abort-across"] = new AbortAcrossProgram(),
+        ["abort-adrift"] = new AbortAdriftProgram(),
+        ["abort-recovery"] = new AbortRecoveryProgram(),
 
     };
 
@@ -40,6 +79,12 @@ public sealed partial class FlightSimulation {
 
     // Whether vessels out of focus fly themselves.
     public bool Autopilot { get; set; }
+
+    // Metres a second squared the pilot's hand asks of the thrusters.
+    private const double HandPush = 0.06;
+
+    // Whether long sums are done beside the game, which then goes on without a hitch.
+    public bool Background { get => _guide.Background; set => _guide.Background = value; }
 
     public EngineFailures Failures { get; } = new(1);
 
@@ -54,6 +99,7 @@ public sealed partial class FlightSimulation {
         if (!vessel.IsDebris) {
 
             Mind(vessel);
+            Watch(vessel, time);
 
         }
 
@@ -101,11 +147,20 @@ public sealed partial class FlightSimulation {
 
         }
 
+        if (phase.Mode is { } mode && !state.EngineOverride) {
+
+            vessel.AskMode(vessel.ActiveStage, mode);
+
+        }
+
         Choose(vessel, phase, alone);
         state.Away = state.Aborted || state.Choice == CatchChoice.Divert || state.Choice == CatchChoice.Open && phase.Get("offshore", 0) > 0;
-        _guide.Set(vessel, phase, _system, HomePad(vessel), Target(vessel), time, deltaTime);
+        _guide.Guest = Guest(vessel);
+        _guide.Set(vessel, phase, _system, HomePad(vessel), Target(vessel), Mate(vessel, phase), time, deltaTime);
 
         state.Loose = false;
+        state.Fixed = false;
+        state.Shove = Brutal.Numerics.double3.Zero;
 
         var aborted = state.Aborted;
         var done = program.Update(_guide, ref state);
@@ -127,6 +182,21 @@ public sealed partial class FlightSimulation {
         }
 
         vessel.Loose = state.Engaged && (state.Loose || state.Done);
+        vessel.Shove = state.Engaged && state.Shove != Brutal.Numerics.double3.Zero ? Brutal.Numerics.doubleQuat.Conjugate(vessel.Rotation) * state.Shove : state.Engaged ? Brutal.Numerics.double3.Zero : vessel.Controls.Translate * HandPush;
+
+        if (state.Fixed && state.Engaged) {
+
+            Point(vessel, state.Attitude, deltaTime);
+
+        }
+
+        if (state.Contact && _guide.Mate is { } mate) {
+
+            Dock(vessel, mate, phase);
+
+            return;
+
+        }
 
         if (!state.Engaged) {
 
@@ -135,13 +205,16 @@ public sealed partial class FlightSimulation {
 
         } else {
 
+            vessel.Swing = state.Fixed ? Brutal.Numerics.double3.Zero : state.Spin;
+
             if (state.HasAttitude) {
 
-                vessel.SasTarget = state.Attitude;
+                // Programs speak of the way it is pushed; a lopsided craft holds its nose off that.
+                vessel.SasTarget = phase.Get("line", 0) > 0 ? doubleQuat.Normalize(state.Attitude * SpaceMath.FromTo(_guide.PushLine(), double3.UnitY)) : state.Attitude;
                 vessel.TurnLimit = phase.Get("turnRate", 6) * Math.PI / 180;
                 vessel.Stiffness = phase.Get("grip", 0);
                 vessel.Controls.Sas = true;
-                vessel.Controls.Rcs = true;
+                vessel.Controls.Rcs = !Wings.Steers(vessel);
                 vessel.Adrift = false;
 
             }
@@ -169,6 +242,26 @@ public sealed partial class FlightSimulation {
             EnterPhase(vessel, phase.Next, time + deltaTime);
 
         }
+
+    }
+
+    // Radians a second at which a craft held by its flywheels comes round, and radians from which it is simply there.
+    private const double SwingRate = 0.004;
+    private const double SwingDone = 1e-4;
+
+    // Turns a craft whose attitude its flywheels and its crew see to, with no thought for how.
+    private static void Point(Vessel vessel, doubleQuat attitude, double deltaTime) {
+
+        var turn = doubleQuat.Normalize(attitude * doubleQuat.Conjugate(vessel.Rotation));
+        var angle = 2 * Math.Acos(Math.Clamp(Math.Abs(turn.W), 0, 1));
+        var middle = vessel.CenterOfMass;
+        var next = angle < SwingDone || deltaTime <= 0 ? attitude : doubleQuat.Slerp(vessel.Rotation, turn.W < 0 ? new doubleQuat(-attitude.X, -attitude.Y, -attitude.Z, -attitude.W) : attitude, Math.Min(SwingRate * deltaTime / angle, 1));
+
+        vessel.Rotation = doubleQuat.Normalize(next);
+        vessel.Position = middle - vessel.Rotation * vessel.Mass.CenterOfMass;
+        vessel.AngularVelocity = vessel.Guide.Spin;
+        vessel.SasTarget = attitude;
+        vessel.StateDirty = true;
 
     }
 
@@ -359,9 +452,18 @@ public sealed partial class FlightSimulation {
             MissAcross = old.MissAcross,
 
             EventTime = old.EventTime,
+            Arrive = old.Arrive,
+            Far = old.Far,
             PlaneNormal = old.PlaneNormal,
             Offset = old.Offset,
             HasOffset = old.HasOffset,
+
+            Glide = old.Glide,
+
+            Abort = old.Abort,
+            Lost = old.Lost,
+            LostAt = old.LostAt,
+            LostSeen = old.LostSeen,
 
         };
 
@@ -382,6 +484,12 @@ public sealed partial class FlightSimulation {
                 throw new InvalidDataException($"{vessel.Vehicle.Id}: phase '{phase.Id}' makes for an unknown landing site '{spot}'.");
 
             }
+
+        }
+
+        if (old.Abort != Guidance.AbortMode.None && phase.Program == "glide-entry" && phase.Spot is null) {
+
+            PickEnd(vessel);
 
         }
 
@@ -426,6 +534,14 @@ public sealed partial class FlightSimulation {
     public void Engage(Vessel vessel, bool engaged) {
 
         if (vessel.Phase is null || vessel.Guide.Engaged == engaged) {
+
+            return;
+
+        }
+
+        if (engaged && vessel.Winged && vessel.Gliding && vessel.Environment.GroundAltitude < Wings.LowestAssist) {
+
+            Note($"{vessel.Name} is too low for the assist.");
 
             return;
 
@@ -509,7 +625,7 @@ public sealed partial class FlightSimulation {
 
         foreach (var action in step.Actions) {
 
-            if (action.Do is "separate" or "jettison" && vessel.Situation == VesselSituation.Held) {
+            if (action.Do is "separate" or "jettison" && vessel.Situation == VesselSituation.Held && !vessel.Flown) {
 
                 Note($"{step.Name}: not while clamped to the pad.");
 

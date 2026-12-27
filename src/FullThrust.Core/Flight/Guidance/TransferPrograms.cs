@@ -9,7 +9,7 @@ public sealed class CoastProgram : GuideProgram {
 
     public override bool Update(GuideContext context, ref GuideState state) {
 
-        var seconds = context.Phase.Get("seconds", 60);
+        var seconds = Seconds(context);
 
         state.Attitude = GuideMath.Attitude(double3.Normalize(context.Velocity), context.Up);
         state.HasAttitude = true;
@@ -23,7 +23,16 @@ public sealed class CoastProgram : GuideProgram {
 
     }
 
-    public override bool Ready(GuideContext context, in GuideState state) => context.Elapsed >= context.Phase.Get("seconds", 60);
+    public override bool Ready(GuideContext context, in GuideState state) => context.Elapsed >= Seconds(context);
+
+    // How long it waits: a while, or until so many hours before or after the arrival its way is laid for.
+    private static double Seconds(GuideContext context) {
+
+        var hours = context.Phase.Get("arrival", double.NaN);
+
+        return double.IsNaN(hours) ? context.Phase.Get("seconds", 60) : context.Vessel.Guide.Arrive + hours * 3600 - context.Vessel.Guide.PhaseStart;
+
+    }
 
 }
 
@@ -149,7 +158,7 @@ public sealed class TransferProgram : GuideProgram {
 
         }
 
-        var tail = context.Vessel.Thrust / context.Mass * context.Vessel.Vehicle.Engines[context.StageDefinition.Engines[0]].Engine.Data.Cycle.TailPush;
+        var tail = context.Vessel.Thrust / context.Mass * context.Engine.Cycle.TailPush;
 
         if (gain * Math.Sign(state.Bank) > tail) {
 

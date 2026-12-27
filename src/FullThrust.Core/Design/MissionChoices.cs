@@ -65,13 +65,50 @@ public static class MissionChoices {
 
     public static IReadOnlyList<(string Id, string Name)> Places { get; } = [("now", "Immediately"), ("perigee", "At lowest point"), ("apogee", "At highest point"), ("equator", "At equator")];
 
+    // Whether a stage belongs to the spacecraft that the launcher carries.
+    public static bool IsCraft(StageDesign stage, DesignLibrary library) => library.Kit(stage.Kit).Role == "craft";
+
+    // The stages that put everything else into orbit, from the bottom up.
+    public static List<StageDesign> Launcher(VehicleDesign vehicle, DesignLibrary library) => vehicle.Stages.FindAll(s => !IsCraft(s, library));
+
+    // What a step is called.
+    public static string Name(OrbitStepDesign step) => step.Do switch {
+
+        "reach" => step.Upright ? "Highest point" : "Reach orbit",
+        "change" => "Change orbit",
+        "coast" => "Coast",
+        "release" => "Release payload",
+        "high" => "High orbit",
+        "moon" => "Leave for the Moon",
+        "extract" => "Extract lander",
+        "correct" => "Course correction",
+        "flyby" => "Lunar flyby",
+        "capture" => "Lunar orbit",
+        "distant" => "Distant lunar orbit",
+        "land" => "Moon landing",
+        "depart" => "Leave lunar orbit",
+        "home" => "Return to Earth",
+        "splashdown" => "Splashdown",
+        "open" => "Open payload bay",
+        "deploy" => "Deploy payload",
+        "dock" => "Docking",
+        "undock" => "Undocking",
+        "runway" => "Landing",
+        _ => step.Do,
+
+    };
+
+    // Whether a step is part of the way to the Moon and back, whose order is fixed.
+    public static bool IsFixed(OrbitStepDesign step) => step.Do is not ("reach" or "change" or "coast" or "release" or "return" or "dispose" or "runway");
+
     public static string Name(string ending, bool last, KitData? kit = null) => ending switch {
 
         Endings.Sea => "Land at sea",
         Endings.Ship => (kit?.Ship ?? new DeckData()).Name,
-        Endings.Parachute => "Parachute landing",
+        Endings.Parachute => kit?.Role == "craft" ? "Splashdown" : "Parachute landing",
         Endings.Pad => "Landing pad",
         Endings.Tower => "Tower catch",
+        Endings.Runway => "Runway landing",
         Endings.Stay when last => "Stay in orbit",
         _ => last ? "Burn up" : "Expendable",
 
@@ -83,6 +120,13 @@ public static class MissionChoices {
         var site = library.Site(mission.Site);
         var last = vehicle.Stages[^1].Id == stage;
         var kit = library.Kit(stage == "side" ? vehicle.Side!.Stage.Kit : vehicle.Stages.Find(s => s.Id == stage)!.Kit);
+
+        // What becomes of a spacecraft is all in the steps.
+        if (kit.Role == "craft") {
+
+            return [last ? Finish(mission, stage) : Endings.Expend];
+
+        }
 
         // One stage alone goes up and lands like a first stage.
         var orbital = last && vehicle.Stages.Count > 1;
@@ -106,7 +150,9 @@ public static class MissionChoices {
     public static string Finish(MissionDesign mission, string stage) => mission.Steps.LastOrDefault()?.Do switch {
 
         "return" => mission.Ending(stage).Do,
+        "splashdown" => Endings.Parachute,
         "dispose" => Endings.Expend,
+        "runway" => Endings.Runway,
         _ => Endings.Stay,
 
     };
@@ -129,11 +175,11 @@ public static class MissionChoices {
 
         }
 
-        mission.Steps.RemoveAll(s => s.Do is "return" or "dispose");
+        mission.Steps.RemoveAll(s => s.Do is "return" or "dispose" or "runway");
 
         if (how != Endings.Stay) {
 
-            mission.Steps.Add(new OrbitStepDesign { Do = how == Endings.Expend ? "dispose" : "return" });
+            mission.Steps.Add(new OrbitStepDesign { Do = how switch { Endings.Expend => "dispose", Endings.Runway => "runway", _ => "return" } });
 
         }
 

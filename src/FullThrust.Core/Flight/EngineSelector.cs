@@ -17,12 +17,18 @@ public static class EngineSelector {
 
         var vehicle = vessel.Vehicle;
         var definition = vehicle.Stages[stage];
-        var engines = definition.Engines;
+        var engines = Pool(vessel, stage);
         var wanted = Math.Clamp(vessel.EngineCount[stage], 0, engines.Length);
         var on = vessel.EngineOn;
         var count = 0;
         var center = double3.Zero;
         var mode = definition.Data.EngineModes.Find(m => Count(vehicle, stage, m) == wanted);
+
+        foreach (var e in definition.Engines) {
+
+            on[e] = false;
+
+        }
 
         // Some never relight their fixed engines to land, whatever is dead.
         var swingOnly = SwingOnly(vessel);
@@ -80,6 +86,15 @@ public static class EngineSelector {
             count++;
 
         }
+
+    }
+
+    // The engines a stage has to choose from: all of them, unless it is flown on one of its modes.
+    public static int[] Pool(Vessel vessel, int stage) {
+
+        var engines = vessel.Vehicle.Stages[stage].Engines;
+
+        return vessel.StageMode[stage] is { } mode ? [.. engines.Where(e => mode.Groups.Contains(vessel.Vehicle.Engines[e].Group))] : engines;
 
     }
 

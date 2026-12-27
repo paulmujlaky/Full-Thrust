@@ -40,6 +40,9 @@ public sealed class UiPath {
     // The same drawing with every point moved; none may pass another.
     public UiPath Moved(Func<float2, float2> move) => new([.. Contours.Select(c => new Contour([.. c.Points.Select(move)], c.Closed))], [.. Triangles.Select(move)]);
 
+    // Whether a point lies inside its outer outline, the first one.
+    public bool Covers(float2 point) => Contours.Length > 0 && Contours[0].Closed && Holds(Contours[0].Points, point);
+
     private static void Read(string text, List<Contour> contours) {
 
         var points = new List<float2>();

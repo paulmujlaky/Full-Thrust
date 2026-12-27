@@ -62,7 +62,33 @@ public sealed partial class FlightHud {
         var over = vessel.Fate is VesselFate.Caught or VesselFate.Landed;
         var close = program == "landing" && !guide.Aborted && guide.Choice == CatchChoice.Catch && (over || guide.HasOffset && guide.Offset.Y < ArmHeight && Math.Abs(guide.Offset.X) + Math.Abs(guide.Offset.Z) < ArmSight);
 
-        if (vessel.Fate != VesselFate.Flying && !over) {
+        DrawAbortName(vessel);
+
+        if (_arm is { } arm) {
+
+            DrawArm(arm);
+
+        } else if (Aborting(vessel)) {
+
+            DrawAbort(vessel);
+
+        } else if (_sight is { } sight) {
+
+            DrawDock(vessel, sight);
+
+        } else if (Glides(vessel) && spot is Runway strip) {
+
+            DrawGlide(vessel, strip);
+
+        } else if (Alights(vessel)) {
+
+            DrawGround(vessel);
+
+        } else if (!Entering(vessel) && Travels(vessel)) {
+
+            DrawVoyage(vessel);
+
+        } else if (vessel.Fate != VesselFate.Flying && !over) {
 
             DrawRoute(vessel);
 
@@ -78,7 +104,7 @@ public sealed partial class FlightHud {
 
             DrawFall(vessel, spot);
 
-        } else if (program == "entry") {
+        } else if (Entering(vessel)) {
 
             DrawEntry(vessel);
 
@@ -107,15 +133,16 @@ public sealed partial class FlightHud {
     private void DrawOrbit(Vessel vessel) {
 
         var orbit = _session.Simulation.Orbit(vessel);
-        var radius = _system[vessel.Environment.Body].Radius;
+        var body = _system[vessel.Environment.Body];
+        var radius = body.Radius;
 
         if (orbit.Periapsis > radius) {
 
-            Reading(Middle - 178, 836, "Perigee", (orbit.Periapsis - radius) / 1000, "km", OrbitRoom, align: UiAlign.Right);
+            Reading(Middle - 178, 836, Low(body), (orbit.Periapsis - radius) / 1000, "km", OrbitRoom, align: UiAlign.Right);
 
         }
 
-        Reading(Middle + 178, 836, "Apogee", (orbit.Apoapsis - radius) / 1000, "km", OrbitRoom);
+        Reading(Middle + 178, 836, High(body), (orbit.Apoapsis - radius) / 1000, "km", OrbitRoom);
 
     }
 
@@ -162,7 +189,7 @@ public sealed partial class FlightHud {
 
         }
 
-        _ui.Fill(Pod, UiPlace.At(Middle, foot, LoadWide), UiColor.White);
+        DrawLoad(vessel, foot, LoadWide);
 
         if (vessel.Fate == VesselFate.Landed) {
 
@@ -180,6 +207,29 @@ public sealed partial class FlightHud {
             _ui.Text(Middle + 76, SideGround - 5, 17, Clock(text, Math.Max(vessel.Guide.ImpactTime - _time, 0)), UiColor.White);
 
         }
+
+    }
+
+    // What hangs there: a capsule, or a long stage as it is, with the end up that its lines hold.
+    private void DrawLoad(Vessel vessel, double foot, double wide) {
+
+        const double Tall = 26;
+
+        var stage = Math.Max(vessel.LowestStage, 0);
+        var length = vessel.Vehicle.Stages[stage].Data.Length;
+
+        if (length < vessel.Vehicle.Stages[stage].Radius * 5) {
+
+            _ui.Fill(Pod, UiPlace.At(Middle, foot, wide), UiColor.White);
+            return;
+
+        }
+
+        var place = UiPlace.At(Middle, foot, Tall / length);
+        var shape = _art.For(vessel.Vehicle)[stage].Front;
+
+        _ui.Fill(shape, place, UiColor.White);
+        _ui.Stroke(shape, place, 1.6, UiColor.White);
 
     }
 
@@ -390,7 +440,7 @@ public sealed partial class FlightHud {
         var angle = Math.Acos(Math.Clamp(flow.Y, -1, 1)) * 180 / Math.PI;
         var fall = Math.Asin(Math.Clamp(double3.Dot(double3.NormalizeOrZero(vessel.Environment.AirVelocity), double3.NormalizeOrZero(vessel.Environment.Gravity)), -1, 1));
         var sunk = fall * 180 / Math.PI;
-        var place = UiPlace.At(Middle, 790, 1.72, 90 - angle + sunk, mirrored: flow.X < 0).Then(0, vessel.Vehicle.Stages[stage].Data.Length * 0.5);
+        var place = UiPlace.At(Middle, 790, Math.Max(1.72, 40 / vessel.Vehicle.Stages[stage].Data.Length), 90 - angle + sunk, mirrored: flow.X < 0).Then(0, vessel.Vehicle.Stages[stage].Data.Length * 0.5);
 
         _ui.Fill(art.Side ?? art.Front, place, UiColor.White);
 

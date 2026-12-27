@@ -79,6 +79,9 @@ public sealed class CameraController {
     // Looked at in place of the target itself, over a level horizon.
     public double3? Middle { get; set; }
 
+    // The middle is seen with the system's north up rather than over a horizon.
+    public bool Upright { get; set; }
+
     public void AddTarget(CameraTarget target) => _targets.Add(target);
 
     public string TargetLabel(int index) => _targets[index].Label;
@@ -156,7 +159,7 @@ public sealed class CameraController {
 
         var up = double3.UnitY;
 
-        if (_targets[_current].LocalUp || Middle is not null) {
+        if (_targets[_current].LocalUp || Middle is not null && !Upright) {
 
             up = TargetPosition - _system.StateAt(_system.DominantBodyAt(TargetPosition, universalTime).Index, universalTime).Position;
 

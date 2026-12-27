@@ -8,21 +8,21 @@ public static class TerrainLayers {
 
     public static readonly Dictionary<string, TerrainLayerFactory> Factories = new(StringComparer.OrdinalIgnoreCase) {
 
-        ["landmass"] = (_, c) => new LandmassLayer(c.Landmass, c.Radius),
+        ["landmass"] = (_, c) => new LandmassLayer(c.Landmass, c.Radius, c.Climate is not null),
         ["coast"] = (d, c) => new CoastLayer(d, c.Seed),
         ["mountains"] = (d, c) => new MountainLayer(d, c.Seed),
         ["hills"] = (d, c) => new HillLayer(d, c.Seed),
         ["valleys"] = (d, c) => new ValleyLayer(d, c.Seed),
         ["climate"] = (_, c) => new ClimateLayer(c.Climate ?? throw new InvalidDataException("The climate layer needs a body with an ocean.")),
         ["lakes"] = (d, c) => new LakeLayer(d, c),
-        ["maria"] = (d, c) => new MareLayer(d, c.Seed),
-        ["craters"] = (d, c) => new CraterLayer(d, c),
+        ["maria"] = (_, c) => new MareLayer(c.Landmass),
+        ["craters"] = (_, c) => new CraterLayer(c),
 
     };
 
 }
 
-public sealed class LandmassLayer(Landmass landmass, double radius) : ITerrainLayer {
+public sealed class LandmassLayer(Landmass landmass, double radius, bool ocean) : ITerrainLayer {
 
     // Metres between the taps that measure the coarse slope.
     private const double Reach = 4_000;
@@ -34,10 +34,17 @@ public sealed class LandmassLayer(Landmass landmass, double radius) : ITerrainLa
     public void Apply(ref TerrainPoint point) {
 
         point.Base = landmass.Sample(LandmassChannel.Height, point.Direction);
-        point.Relief = Math.Max(landmass.Sample(LandmassChannel.Relief, point.Direction), 0);
         point.Height = point.Base;
         point.CoverHeight = point.Base;
         point.Shore = TerrainPoint.FarShore;
+
+        if (!ocean) {
+
+            return;
+
+        }
+
+        point.Relief = Math.Max(landmass.Sample(LandmassChannel.Relief, point.Direction), 0);
 
         if (Math.Abs(point.Base) > 600) {
 
@@ -640,61 +647,88 @@ public sealed class LakeLayer : ITerrainLayer {
 
 }
 
-// Lunar maria: the smooth low plains of the landmass, with ragged noisy borders.
-public sealed class MareLayer(TerrainLayerData data, uint seed) : ITerrainLayer {
-
-    private readonly double _smooth = data.Get("smoothRelief", 260);
-    private readonly double _low = data.Get("lowHeight", -1200);
+// Lunar maria, where the real ground is dark.
+public sealed class MareLayer(Landmass landmass) : ITerrainLayer {
 
     public double Lowest => 0;
 
     public double Highest => 0;
 
-    public void Apply(ref TerrainPoint point) {
-
-        var plain = (1 - 0.6 * Noise.SmoothStep(_smooth, _smooth * 3, point.Relief)) * (1 - Noise.SmoothStep(_low - 1500, _low + 900, point.Base));
-        var edge = 0.22 * Noise.Fbm(point.Position / 45_000, seed + 901, 5, 0.55);
-
-        point.Mare = Noise.SmoothStep(0.35, 0.65, plain + edge);
-
-    }
+    public void Apply(ref TerrainPoint point) => point.Mare = Math.Clamp(landmass.Sample(LandmassChannel.Mare, point.Direction), 0, 1);
 
 }
 
-// Impact craters below the landmass's resolution, plus the rolling regolith between them.
-public sealed class CraterLayer : ITerrainLayer {
+// Craters and rolling ground below the measured heights' resolution. Where finer patches were measured they stand in for the made craters they are fine enough to show.
+public sealed class CraterLayer(TerrainLayerContext context) : ITerrainLayer {
 
-    private readonly CraterField _field;
-    private readonly uint _seed;
-    private readonly double _roughness;
+    private readonly RegolithField _field = new(context.Radius, context.Seed);
+    private readonly TerrainPatch[] _patches = [.. context.Patches];
 
-    public CraterLayer(TerrainLayerData data, TerrainLayerContext context) {
+    public double Lowest => Math.Min(_patches.Select(p => p.MinHeight).Append(0).Min() - context.Landmass.MinHeight, 0) - RegolithField.Deepest;
 
-        _field = new CraterField(context.Radius, data.Get("largest", 9_000), data.Get("smallest", 3), data.Get("density", 0.55), (int)context.Seed);
-        _seed = context.Seed + 1001;
-        _roughness = data.Get("roughness", 0.18);
-
-    }
-
-    public double Lowest => -_field.MaxDepth - 300;
-
-    public double Highest => _field.MaxRim + 300;
+    public double Highest => Math.Max(_patches.Select(p => p.MaxHeight).Append(0).Max() - context.Landmass.MaxHeight, 0) + RegolithField.Tallest;
 
     public void Apply(ref TerrainPoint point) {
 
-        var amplitude = (20 + _roughness * point.Relief) * (1 - 0.6 * point.Mare);
-        var before = point.Height;
+        var up = new float3((float)point.Direction.X, (float)point.Direction.Y, (float)point.Direction.Z);
+        var relief = new RegolithRelief();
+        var octave = 0;
 
-        point.Height += amplitude * Noise.Fbm(point.Position / 7_000, _seed, 14, 0.5, point.Resolution / 7_000);
+        foreach (var patch in _patches) {
 
-        var height = point.Height;
-        var feature = 0.0;
+            var measured = patch.Sample(point.Position, out var weight);
 
-        _field.Apply(point.Direction, point.Resolution, point.Mare, ref height, ref feature);
+            if (weight <= 0) {
 
-        point.Height = height;
-        point.CoverHeight += height - before;
-        point.Ejecta = feature;
+                continue;
+
+            }
+
+            if (weight < 1) {
+
+                octave = Add(point, up, octave, patch.Detail, ref relief);
+
+            }
+
+            while (octave < RegolithField.Octaves && RegolithField.Radius(octave) > patch.Detail) {
+
+                octave++;
+
+            }
+
+            point.Height += relief.Height;
+            point.Height += (measured - point.Height) * weight;
+            relief.Height = 0;
+            relief.Ejecta *= (float)(1 - weight);
+
+        }
+
+        Add(point, up, octave, 0, ref relief);
+
+        point.Height += relief.Height;
+        point.CoverHeight = point.Height;
+        point.Ejecta = relief.Ejecta;
+
+    }
+
+    // Adds the octaves from one on whose craters are larger than smallest, and returns the next.
+    private int Add(in TerrainPoint point, float3 up, int octave, double smallest, ref RegolithRelief relief) {
+
+        for (; octave < RegolithField.Octaves && RegolithField.Radius(octave) > smallest; octave++) {
+
+            var carried = RegolithField.Carried(octave, point.Resolution);
+
+            if (carried <= 0) {
+
+                break;
+
+            }
+
+            _field.Apply(point.Position, up, octave, (float)point.Mare, (float)carried, ref relief);
+
+        }
+
+        return octave;
 
     }
 

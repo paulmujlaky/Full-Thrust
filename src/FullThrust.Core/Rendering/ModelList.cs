@@ -19,11 +19,12 @@ public static class ModelList {
             .. library.Kits.Select(k => k.Ship?.Model),
             .. library.Kits.Select(k => k.Seat?.Model),
             .. library.Kits.SelectMany(k => k.Fairings).Select(f => f.Model),
+            .. library.Kits.SelectMany(k => k.Variants).SelectMany(v => v.Models.Values),
             .. stages.Select(s => s.Model),
             .. stages.SelectMany(s => s.Hull).Select(h => h.Model),
             .. stages.SelectMany(s => s.Parts).SelectMany(p => new[] { p.Model, p.Parachute?.Canopy, p.Parachute?.Riser }),
             .. library.Engines.Select(e => e.Data.Model),
-            .. library.Payloads.Select(p => p.Model),
+            .. library.Payloads.SelectMany(p => p.Parts.Select(c => c.Model).Append(p.Model)),
             .. structures.Select(s => s.Model),
 
         ];

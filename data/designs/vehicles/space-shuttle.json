@@ -1,0 +1,21 @@
+{
+  "id": "space-shuttle",
+  "name": "Space Shuttle",
+  "manufacturer": "NASA",
+  "description": "Up on boosters and a tank, home on wings.",
+  "sources": [
+    "https://www.nasa.gov/space-shuttle/",
+    "https://en.wikipedia.org/wiki/Space_Shuttle"
+  ],
+  "stages": [
+    { "id": "tank", "name": "External tank", "kit": "shuttle-tank", "diameter": 8.4, "propellant": 730950 },
+    { "id": "orbiter", "name": "Orbiter", "kit": "shuttle-orbiter", "diameter": 5.2, "propellant": 11360, "engines": [ { "engine": "rs-25d", "count": 3 }, { "engine": "shuttle-oms", "count": 2 } ] }
+  ],
+  "side": {
+    "count": 2,
+    "stage": { "id": "side", "name": "Solid booster", "kit": "shuttle-booster", "diameter": 3.71, "propellant": 501673, "engines": [ { "engine": "shuttle-srm", "count": 1 } ] }
+  },
+  "cargo": { "payload": "compton", "mass": 15714 },
+  "capacity": 24400,
+  "mission": "shuttle-satellite"
+}

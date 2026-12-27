@@ -1,0 +1,73 @@
+{
+  // Orion's crew module under its launch abort system. PUB: NASA figures. REP: press and planet4589. EST: derived here.
+  "id": "orion-crew-module", "name": "Orion crew module", "role": "craft", "capped": true,
+  "endings": [ "parachute" ],
+  // Drogues at 7.6 km and mains at 2.9 km (PUB).
+  "flight": {
+    "entry": { "turnRate": 5 },
+    "drogues": { "height": 7600 },
+    "mains": { "height": 2900 }
+  },
+  // The tower leaves as on Artemis I (REP), and the cover off the parachutes just before the first of them (PUB).
+  "cues": [
+    { "name": "Jettison launch abort system", "when": { "of": "time", "value": 196, "above": true }, "then": [ { "do": "jettison", "group": "escape" } ] },
+    { "name": "Jettison forward bay cover", "phase": "entry", "when": { "of": "height", "value": 8000 }, "then": [ { "do": "jettison", "group": "bay-cover" } ] }
+  ],
+  "stage": {
+    // 10.4 t at launch REP, and 0.5 t of crew and their things EST. 5.02 m across PUB; heights are the model's, from the middle of the heat shield.
+    "id": "orion-crew-module", "name": "Orion crew module", "length": 3.696, "diameter": 5.02, "dryMass": 10500, "dryCenter": 1.15, "noseLength": 3.0, "noseFineness": 0.3,
+    "separationSpeed": 0.6,
+    "hull": [ { "model": "kits/orion/crew-module.glb", "y": 0 } ],
+    "dock": { "height": 3.696 },
+    "tanks": [ { "propellant": "Thruster gas", "mass": 170, "bottom": 0.6, "top": 1.1, "diameter": 0.8, "bottle": true } ],
+    // Twelve thrusters of 710 N (PUB); places EST.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 5,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [1.9, 1.5, 0], "direction": [0.514, 0.857, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [2.08, 1.2, -0.292], "direction": [0.287, 0, -0.958], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [2.08, 1.2, 0.292], "direction": [0.287, 0, 0.958], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [0, 1.5, -1.9], "direction": [0, 0.857, -0.514], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [-0.292, 1.2, -2.08], "direction": [-0.958, 0, -0.287], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [0.292, 1.2, -2.08], "direction": [0.958, 0, -0.287], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [-1.9, 1.5, 0], "direction": [-0.514, 0.857, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [-2.08, 1.2, 0.292], "direction": [-0.287, 0, 0.958], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [-2.08, 1.2, -0.292], "direction": [-0.287, 0, -0.958], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [0, 1.5, 1.9], "direction": [0, 0.857, 0.514], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [0.292, 1.2, 2.08], "direction": [0.958, 0, 0.287], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.02362, "position": [-0.292, 1.2, 2.08], "direction": [-0.958, 0, 0.287], "mirror": false }
+      ]
+    },
+    "camera": { "position": [0, 2.35, -1.75], "target": [0, 6, -3.4], "up": [0, 0.4, -0.9], "fovDeg": 80 },
+    // It has to come through 33 ft/s, as with two of its parachutes lost (PUB).
+    "limits": { "sideLoad": 90000, "stackSideLoad": 20000, "touchdown": 11, "splashdown": 10.1, "slide": 14, "stands": true },
+    // Avcoat over the blunt end, whose shield is part of a 6 m sphere (REP), and tiles round the cone. Figures EST.
+    "thermal": {
+      "skin": { "radius": 2.5, "capacity": 22000, "emissivity": 0.85, "limit": 1650 },
+      "nose": { "radius": 2.5, "capacity": 22000, "emissivity": 0.85, "limit": 1650 },
+      "engines": { "radius": 6.0, "capacity": 60000, "emissivity": 0.85, "limit": 3300 }
+    },
+    "parts": [
+      // 7.3 t with the shell over the crew module (REP). Its jettison motor: over 40,000 lbf for 1.5 s PUB, four nozzles canted 35 deg REP; pressure, exits and the turn aside EST.
+      {
+        "id": "escape", "name": "Launch abort system", "model": "kits/orion/escape.glb", "y": 0, "mass": 7300, "centerOfMass": [0, 8.5, 0],
+        "jettison": "escape", "push": [7, 30, 0], "spinDeg": [0, 0, -6],
+        "motor": {
+          "seconds": 1.5, "count": 4, "ringRadius": 0.8, "phaseDeg": 45, "y": 9.12, "cantDeg": 35,
+          "engine": { "id": "orion-jettison", "name": "Jettison motor", "thrustVacuum": 54300, "ispVacuum": 250, "exitDiameter": 0.4, "oxidizer": "Perchlorate", "fuel": "Binder", "mixtureRatio": 2.3, "chamberPressure": 1.0e7, "exhaust": "solid" }
+        },
+        "body": { "outline": "orion-escape.json", "length": 15.42, "diameter": 5.21, "noseLength": 13.5, "noseFineness": 0.6 }
+      },
+      { "id": "bay-cover", "name": "Forward bay cover", "model": "kits/orion/bay-cover.glb", "y": 2.837, "mass": 400, "centerOfMass": [0, 0.1, 0], "jettison": "bay-cover", "push": [1, 9, 0], "spinDeg": [0, 0, 10] },
+      // Two drogues of 7 m and three mains of 35 m, which set it down at 17 to 20 mph, 7.6 to 8.9 m/s (PUB); reefing and lines EST.
+      {
+        "id": "drogue", "name": "Drogue parachute", "count": 2, "ringRadius": 0.75, "phaseDeg": 90, "y": 2.8,
+        "parachute": { "group": "drogues", "area": 38.6, "drag": 0.55, "fill": 6, "mostPressure": 14000, "lines": 21, "riserLength": 14, "mass": 36, "canopy": "kits/parachutes/drogue-canopy.glb", "riser": "kits/parachutes/drogue-riser.glb" }
+      },
+      {
+        "id": "main", "name": "Main parachute", "count": 3, "ringRadius": 0.75, "phaseDeg": 30, "y": 2.8,
+        "parachute": { "group": "mains", "area": 980, "drag": 0.85, "reefed": 0.05, "reefSeconds": 8, "fill": 6, "mostPressure": 4500, "lines": 53, "riserLength": 14, "mass": 140, "canopy": "kits/parachutes/main-canopy.glb", "riser": "kits/parachutes/main-riser.glb" }
+      }
+    ]
+  }
+}

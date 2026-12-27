@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Collections.Concurrent;
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
@@ -10,7 +11,7 @@ using FullThrust.Core.Vehicles;
 namespace FullThrust.Core.Design;
 
 // How a stage's flight ended, with the propellant it had left and how far from the pad, in kilograms and metres.
-public sealed record StageReport(string Stage, string Name, VesselFate Fate, string Reason, double Left, double Range);
+public sealed record StageReport(string Stage, string Name, VesselFate Fate, string Reason, double Left, double Range, bool Spent = true);
 
 // What came of flying a mission through once.
 public sealed class Rehearsal {
@@ -24,6 +25,15 @@ public sealed class Rehearsal {
 
     // Radians that orbit leans from the equator.
     public double Inclination { get; set; }
+
+    // Where that was along the world's axes, and when, and what pushes it from there on.
+    [JsonIgnore]
+    public StateVector World { get; set; }
+
+    public double Since { get; set; }
+
+    [JsonIgnore]
+    public Push Push { get; set; }
 
     public double Left { get; set; }
 
@@ -39,6 +49,9 @@ public sealed class Rehearsal {
     public double Pressure { get; set; }
 
     public double Duration { get; set; }
+
+    // The part of the plan a flight to the Moon came to an end in too soon, or null if it brought its crew home.
+    public string? Stuck { get; set; }
 
     // Where stages come down that aim for the sea, by their id.
     public Dictionary<string, ShipData> Ships { get; } = [];
@@ -100,8 +113,13 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     private const double ClimbShare = 0.4;
     private const double TrimShare = 0.4;
 
-    // Longest flight worth following, in seconds.
+    // Longest flights worth following, in seconds, and how much of one to the Moon there is at most that cannot be passed over at once.
     private const double Longest = 3 * 86_400;
+    private const double LongestAway = 30 * 86_400;
+    private const double Attended = 12 * 3_600;
+
+    // Seconds before something is to happen that passing over ends.
+    private const double Heed = 20;
 
     // How much of a mission a flight is for; what the rest of it needs is left out.
     private enum Extent {
@@ -131,10 +149,29 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
         }
 
         var fresh = start is null;
+
+        if (mission.Lunar && tuning.Start is null) {
+
+            tuning.Start = LaunchWindow.Find(system, mission, library.Site(mission.Site));
+            made = VehicleCompiler.Compile(design, mission, library, tuning);
+
+        }
         var style = MissionCompiler.Lean(mission.Climb.Style);
         var usual = made.Data.Phases.Find(p => p.Program == "ascent")!.Get("endPitch", 27);
         var orbits = made.Data.Phases.Exists(p => p.Program == "insertion");
-        var pitch = fresh && orbits ? Climb(design, mission, tuning, usual - style, progress, cancel) + style : usual;
+        var pitch = fresh && orbits && !made.Data.Phases.Exists(p => p.Settings.ContainsKey("pitchSpeeds")) ? Climb(design, mission, tuning, usual - style, progress, cancel) + style : usual;
+
+        // The climb itself turns the orbit a little, so liftoff is set right by the one it flew.
+        if (fresh && tuning.Start is { } begin) {
+
+            tuning.EndPitch = pitch;
+
+            var up = Fly(design, VehicleCompiler.Compile(design, mission, library, tuning).Data, Extent.Climb, false, cancel);
+
+            tuning.Start = begin + (up.Orbit is null ? 0 : made.Data.Phases.Find(p => p.Program == "to-moon") is { } leaving ? LaunchWindow.Later(system.Copy(), leaving, up.World, up.Since, up.Push) : LaunchWindow.Later(system, mission, double3.Normalize(double3.Cross(up.World.Position, up.World.Velocity)), up.Since));
+
+        }
+
         Rehearsal last;
 
         while (true) {
@@ -147,10 +184,10 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             }
 
-            last = Fly(VehicleDefinition.Build(made.Data), Extent.Whole, fresh, cancel, progress);
+            last = Fly(design, made.Data, Extent.Whole, fresh, cancel, progress);
 
-            // The flattest climb is no good if a booster cannot come back from it.
-            if (!fresh || pitch >= usual || !last.Stages.Exists(r => Missed(made.Data, mission, r))) {
+            // The flattest climb is no good if a booster cannot come back from it. How the spacecraft fares has nothing to do with that.
+            if (!fresh || pitch >= usual || !last.Stages.Exists(r => !IsCraft(design, r.Stage) && Missed(made.Data, mission, r))) {
 
                 break;
 
@@ -199,10 +236,11 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
                 }
 
-                var trial = new MissionTuning { EndPitch = pitch, Reserve = tuning.Reserve, Ships = tuning.Ships };
-                var flown = Fly(VehicleDefinition.Build(VehicleCompiler.Compile(design, mission, library, trial).Data), Extent.Climb, false, cancel);
+                var trial = new MissionTuning { Start = tuning.Start, EndPitch = pitch, Reserve = tuning.Reserve, Ships = tuning.Ships };
+                var flown = Fly(design, VehicleCompiler.Compile(design, mission, library, trial).Data, Extent.Climb, false, cancel);
 
-                scores[pitch] = flown.Orbit is null ? double.NegativeInfinity : flown.Left;
+                // One too low to go round is worse the lower it is.
+                scores[pitch] = flown.Orbit is null ? double.NegativeInfinity : flown.Left - Short(mission, flown);
                 progress?.Report(ClimbShare * (1 - Math.Pow(0.85, scores.Count)));
 
             });
@@ -233,16 +271,28 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
     }
 
+    // Metres that the low point of the orbit it reached lies too deep, if it was to get round at all.
+    private double Short(MissionDesign mission, Rehearsal flown) => mission.Steps.Find(s => s.Do == "reach") is { Suborbital: false } && flown.Orbit is { } orbit ? Math.Max(system.Root.Radius + OrbitStepDesign.Atmosphere - orbit.Periapsis, 0) : 0;
+
     // What each stage that comes back has to keep, and where the ships wait for it.
     private void Trim(VehicleDesign design, MissionDesign mission, MissionTuning tuning, IProgress<double>? progress, CancellationToken cancel) {
 
         // The most a stage has crashed with, and the least it has landed with.
         var crashed = new Dictionary<string, double>();
         var landed = new Dictionary<string, double>();
+
         for (var flight = 0; flight < Trims; flight++) {
 
             var data = VehicleCompiler.Compile(design, mission, library, tuning).Data;
-            var flown = Fly(VehicleDefinition.Build(data), Extent.Boosters, true, cancel);
+
+            // Nothing comes back.
+            if (!data.Stages.Exists(s => Reserve(data, s.Id) is not null)) {
+
+                return;
+
+            }
+
+            var flown = Fly(design, data, Extent.Boosters, true, cancel);
             var settled = true;
 
             progress?.Report(ClimbShare + TrimShare * (flight + 1) / Trims);
@@ -321,7 +371,14 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             foreach (var step in phase.Steps) {
 
-                if (step.Actions.Exists(a => a.Do == "separate" && a.Stage == stage && a.Phase is not null)) {
+                if (step.Actions.Find(a => a.Do == "separate" && a.Stage == stage && a.Phase is not null) is { } parting) {
+
+                    // Under parachutes it needs nothing to land with.
+                    if (data.Phases.Find(p => p.Id == parting.Phase)?.Program == "parachute") {
+
+                        return null;
+
+                    }
 
                     return step.When switch {
 
@@ -342,15 +399,22 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     }
 
     // Flies a mission through once, or the part of it asked for, sending the ships to where they are needed if `moor`.
-    private Rehearsal Fly(VehicleDefinition vehicle, Extent extent, bool moor, CancellationToken cancel, IProgress<double>? progress = null) {
+    private Rehearsal Fly(VehicleDesign design, VehicleData data, Extent extent, bool moor, CancellationToken cancel, IProgress<double>? progress = null) {
 
         using var bodies = new FreeRigidBodyWorld();
+
+        var vehicle = VehicleDefinition.Build(data);
+        var start = data.Start ?? 0;
+        var crew = Array.FindLastIndex(vehicle.Stages, s => s.Data.Abroad is null);
+        var winged = vehicle.Stages[crew].Data.Wing is not null;
+        var away = data.Lunar || winged;
+        var attended = 0.0;
 
         var own = system.Copy();
         var simulation = new FlightSimulation(own, bodies) { Autopilot = true };
         var pad = simulation.Pads.FirstOrDefault(p => p.Name == vehicle.Data.Site) ?? simulation.Pads[0];
-        var vessel = simulation.Spawn(vehicle, pad.Body, pad.Mount, pad.Frame, 0);
-        var top = vehicle.Stages.Length - 1;
+        var vessel = simulation.Spawn(vehicle, pad.Body, pad.Mount, pad.Frame, start);
+        var top = Array.FindLastIndex(vehicle.Stages, s => s.Data.Abroad is null && !IsCraft(design, s.Data.Id));
         var result = new Rehearsal();
         var phases = new Dictionary<int, int>();
         var tanks = new Dictionary<int, double>();
@@ -358,7 +422,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         simulation.Engage(vessel, true);
 
-        while (simulation.Time < Longest && simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && !v.IsDebris)) {
+        while (simulation.Time - start < (away ? LongestAway : Longest) && simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && !v.IsDebris)) {
 
             cancel.ThrowIfCancellationRequested();
 
@@ -366,7 +430,16 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             var step = simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && (v.Phase?.Program == "landing" || v.Phase?.Program == "parachute" && v.Environment.GroundAltitude < Touch)) ? FineTick : Step;
 
-            simulation.FlyTo(simulation.Time + (Idle(simulation) ? Wait(simulation, vessel) : step * 0.5), step);
+            if (away && Idle(simulation) && result.Orbit is not null) {
+
+                simulation.Coast(simulation.WarpLimit - Heed);
+
+            } else {
+
+                simulation.FlyTo(simulation.Time + (Idle(simulation) ? Wait(simulation, vessel) : step * 0.5), step);
+                attended += away ? simulation.Time - before : 0;
+
+            }
 
             if (simulation.Time <= before) {
 
@@ -374,7 +447,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
             }
 
-            Thin(simulation, vessel, extent);
+            Thin(simulation, vessel, extent, top, away && result.Orbit is not null);
 
             result.Height = Math.Max(result.Height, result.Orbit is null ? vessel.Environment.Altitude : 0);
             result.Load = Math.Max(result.Load, vessel.Stages[top] && result.Orbit is null ? vessel.Load / EngineDefinition.StandardGravity : 0);
@@ -417,13 +490,16 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
                 }
 
-                if (flying == vessel && result.Orbit is null && phase >= 0 && Reached(vehicle, phase, flying)) {
+                if (flying == vessel && result.Orbit is null && phase >= 0 && Reached(vehicle, phase, flying, top)) {
 
                     var body = own[flying.Environment.Body];
                     var state = new StateVector(flying.CenterOfMass, flying.Velocity);
 
                     result.Orbit = OrbitalElements.FromState(state, body.GravitationalParameter);
                     result.Inclination = state.Inclination(body.AngularVelocity);
+                    result.World = state;
+                    result.Since = simulation.Time;
+                    result.Push = Full(flying, top);
                     result.Left = flying.Propellant(top);
 
                     if (extent == Extent.Climb) {
@@ -443,12 +519,19 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
                 var place = simulation.Vessels.FirstOrDefault(v => v.Id == record.Vessel);
                 var range = place is null ? 0 : Range(own, pad, place, simulation.Time);
 
-                result.Stages.Add(new StageReport(stage.Id, stage.Name, record.Fate, record.Reason, tanks.GetValueOrDefault(record.Vessel), range));
+                result.Stages.Add(new StageReport(stage.Id, stage.Name, record.Fate, record.Reason, tanks.GetValueOrDefault(record.Vessel), range, record.Spent));
+
+            }
+
+            // The crew is down, or part of its craft is lost, or nothing comes of waiting any longer.
+            if (away && (result.Stages.Exists(r => r.Stage == vehicle.Stages[crew].Data.Id || IsCraft(design, r.Stage) && r is { Fate: VesselFate.Lost, Spent: false }) || attended > Attended)) {
+
+                break;
 
             }
 
             // Out of propellant with somewhere still to go, it only falls from here on.
-            if (vessel.Phase?.Program is "insertion" or "transfer" && vessel.LowestStage == top && Array.TrueForAll(vehicle.Stages[top].Engines, e => vessel.Engines[e].Starved || !vessel.EngineOn[e])) {
+            if (vessel.Phase?.Program is "insertion" or "transfer" or "to-moon" or "capture" or "home" && vessel.LowestStage >= top && Array.TrueForAll(vehicle.Stages[vessel.LowestStage].Engines, e => vessel.Engines[e].Starved || !vessel.EngineOn[e])) {
 
                 break;
 
@@ -465,11 +548,37 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         result.Rest = vessel.Stages[top] ? vessel.Propellant(top) : 0;
         result.Deliveries.AddRange(simulation.Deliveries);
-        result.Duration = simulation.Time;
+        result.Duration = simulation.Time - start;
+
+        if ((data.Lunar || data.Phases.Exists(p => p.Program == "glide-landing")) && !result.Stages.Exists(r => r.Stage == vehicle.Stages[crew].Data.Id && r.Fate is VesselFate.Landed or VesselFate.Splashed)) {
+
+            result.Stuck = vessel.Phase?.Name ?? vehicle.Data.Phases[phases.GetValueOrDefault(vessel.Id)].Name;
+
+        }
 
         return result;
 
     }
+
+    private static Push Full(Vessel vessel, int stage) {
+
+        var (thrust, flow) = (0.0, 0.0);
+
+        foreach (var e in vessel.Vehicle.Stages[stage].Engines) {
+
+            var engine = vessel.Vehicle.Engines[e].Engine;
+
+            thrust += engine.ThrustAt(0) * vessel.StageThrottle[stage];
+            flow += engine.MassFlow * vessel.StageThrottle[stage];
+
+        }
+
+        return new Push(thrust, flow, vessel.Mass.Mass);
+
+    }
+
+    // Whether a stage belongs to the spacecraft rather than to its launcher.
+    private bool IsCraft(VehicleDesign design, string stage) => design.Stages.Find(s => s.Id == stage) is { } found && MissionChoices.IsCraft(found, library);
 
     // Whether every vessel only falls through empty space for a while.
     private static bool Idle(FlightSimulation simulation) => simulation.Allows(TimeWarpMode.Rails, 100, out _) && double.IsFinite(simulation.WarpLimit) && simulation.WarpLimit - simulation.Time > Leap * 1.5;
@@ -481,16 +590,16 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     private static bool Alone(FlightSimulation simulation, Vessel vessel) => simulation.Vessels.All(v => v == vessel || v.IsDebris || (v.Position - vessel.Position).Length() > Reach);
 
     // Leaves out what this flight is not about.
-    private static void Thin(FlightSimulation simulation, Vessel vessel, Extent extent) {
+    private static void Thin(FlightSimulation simulation, Vessel vessel, Extent extent, int top, bool away) {
 
         for (var i = simulation.Vessels.Count - 1; i >= 0; i--) {
 
             var other = simulation.Vessels[i];
-            var top = other.Vehicle.Stages.Length - 1;
 
             var idle = other.IsDebris
                 || extent == Extent.Climb && other != vessel
-                || extent == Extent.Boosters && (other.LowestStage == top || other.LowestStage > 0 && other.Vehicle.Stages[other.LowestStage].Side) && Alone(simulation, other);
+                || extent == Extent.Boosters && (other.LowestStage >= top || other.LowestStage > 0 && other.Vehicle.Stages[other.LowestStage].Side) && Alone(simulation, other)
+                || away && other != vessel && other.Spent && other.Situation is VesselSituation.Flying or VesselSituation.Rails && Alone(simulation, other);
 
             if (idle) {
 
@@ -503,7 +612,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     }
 
     // Whether the last stage has just come out of the burn that takes it to its first orbit.
-    private static bool Reached(VehicleDefinition vehicle, int before, Vessel vessel) => vehicle.Data.Phases[before].Program == "insertion" && vessel.LowestStage == vehicle.Stages.Length - 1 && vessel.Phase?.Program != "insertion";
+    private static bool Reached(VehicleDefinition vehicle, int before, Vessel vessel, int top) => vehicle.Data.Phases[before].Program == "insertion" && vessel.LowestStage == top && vessel.Phase?.Program != "insertion";
 
     private static void Moor(FlightSimulation simulation, CelestialBody body, Vessel vessel, string spot, Rehearsal result) {
 
@@ -556,11 +665,11 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
     }
 
     // What a pilot ought to know before flying it.
-    private static List<string> Judge(VehicleData data, VehicleDesign design, MissionDesign mission, Rehearsal flown) {
+    private List<string> Judge(VehicleData data, VehicleDesign design, MissionDesign mission, Rehearsal flown) {
 
         var problems = new List<string>();
 
-        if (flown.Orbit is null && data.Phases.Exists(p => p.Program == "insertion")) {
+        if ((flown.Orbit is null || Short(mission, flown) > 0) && data.Phases.Exists(p => p.Program == "insertion")) {
 
             problems.Add("The vehicle does not reach orbit.");
 
@@ -578,14 +687,14 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
 
         }
 
-        if (mission.Steps.Exists(s => s.Do == "release") && flown.Deliveries.Count == 0) {
+        if (mission.Steps.Exists(s => s.Do is "release" or "deploy") && flown.Deliveries.Count == 0) {
 
             problems.Add("The payload does not reach its orbit.");
 
         }
 
         // What is never let go of comes back down with the last stage.
-        var kept = mission.Steps.Exists(s => s.Do == "release") ? 0 : design.Cargo?.Mass ?? 0;
+        var kept = library.Kit(design.Stages[^1].Kit).Bay is not null || mission.Steps.Exists(s => s.Do == "release") ? 0 : design.Cargo?.Mass ?? 0;
 
         foreach (var report in flown.Stages) {
 
@@ -594,6 +703,20 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
                 problems.Add(kept > 0 && report.Stage == data.Stages[^1].Id ? $"{report.Name} will not re-enter nominally with {kept / 1000:0.0} t still aboard." : $"{report.Name} {report.Reason}.");
 
             }
+
+        }
+
+        // Of a craft of more than one stage the last says it all.
+        if (flown.Stages.FindLast(r => r is { Spent: false, Fate: VesselFate.Lost } && (IsCraft(design, r.Stage) || data.Stages.Find(s => s.Id == r.Stage)?.Wing is not null)) is { } lost && !Missed(data, mission, lost)) {
+
+            problems.Add($"{lost.Name} {lost.Reason}.");
+
+        }
+
+        // Without an orbit, or with something lost, it is clear enough why.
+        if (flown.Stuck is { } stuck && problems.Count == 0) {
+
+            problems.Add($"The mission ends early, during {stuck.ToLowerInvariant()}.");
 
         }
 

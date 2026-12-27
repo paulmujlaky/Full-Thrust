@@ -197,6 +197,9 @@ public sealed class ExhaustLayerData {
     // Fraction of the layer's length where mixing turbulence ramps in.
     public double TurbulenceStart { get; set; } = 0.12;
 
+    // Fraction of the layer's length over which it comes up to its brightness, as behind a film-cooled nozzle.
+    public double Onset { get; set; }
+
     // Waterfall-style controller curves: [input, multiplier].
     public double[][]? ThrottleIntensity { get; set; }
 
@@ -264,6 +267,8 @@ public sealed class ExhaustLayerDefinition {
 
     public required float TurbulenceStart { get; init; }
 
+    public required float Onset { get; init; }
+
     public required FloatCurve ThrottleIntensity { get; init; }
 
     public required FloatCurve ThrottleLength { get; init; }
@@ -300,6 +305,9 @@ public sealed class ExhaustEffectData {
     // How much dark exhaust soot tints ground steam/smoke (0 clean methalox/hydrolox .. 1 heavy RP-1).
     public double SmokeSoot { get; set; }
 
+    // How much white smoke it leaves standing in the air behind it, 0 to 1.
+    public double SmokeTrail { get; set; }
+
     // Visible length of a lone engine's plume in its exit radii, at sea level and in vacuum; it grows with the number lit.
     public double LengthSeaLevel { get; set; } = 42.0;
 
@@ -326,6 +334,8 @@ public sealed class ExhaustEffectDefinition {
     public required float LightPower { get; init; }
 
     public required float SmokeSoot { get; init; }
+
+    public required float SmokeTrail { get; init; }
 
     public required float LengthSeaLevel { get; init; }
 
@@ -408,6 +418,7 @@ public sealed class ExhaustEffectCatalog {
                     NoiseFrequency = (float)Math.Max(layer.NoiseFrequency, 0.05),
                     ScrollSpeed = (float)layer.ScrollSpeed,
                     TurbulenceStart = (float)Math.Clamp(layer.TurbulenceStart, 0.0, 1.0),
+                    Onset = (float)Math.Clamp(layer.Onset, 0.0, 1.0),
                     ThrottleIntensity = FloatCurve.Parse(layer.ThrottleIntensity, 1.0f),
                     ThrottleLength = FloatCurve.Parse(layer.ThrottleLength, 1.0f),
                     AtmosphereIntensity = FloatCurve.Parse(layer.AtmosphereIntensity, 1.0f),
@@ -430,6 +441,7 @@ public sealed class ExhaustEffectCatalog {
                 LightColor = Color(item.LightColor, $"{item.Id}.lightColor"),
                 LightPower = (float)Math.Max(item.LightPower, 0.0),
                 SmokeSoot = (float)Math.Clamp(item.SmokeSoot, 0.0, 1.0),
+                SmokeTrail = (float)Math.Clamp(item.SmokeTrail, 0.0, 1.0),
                 LengthSeaLevel = (float)Math.Max(item.LengthSeaLevel, 2.0),
                 LengthVacuum = (float)Math.Max(item.LengthVacuum, 2.0),
                 IgnitionDuration = (float)Math.Max(item.IgnitionDuration, 0.1),

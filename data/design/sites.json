@@ -54,6 +54,37 @@
       ]
     },
     {
+      "id": "lc-39b", "name": "LC-39B", "site": "Launch Complex 39B", "fits": [ "sls-core" ],
+      "countdown": [
+        // The arm really leaves some minutes earlier (REP). Main engines light 6.36 s before the solids do, which let go of the pad with it (PUB).
+        { "name": "Retract crew arm", "actions": [ { "do": "pad", "group": "crew-arm" } ] },
+        { "name": "Start water deluge", "after": 10, "actions": [ { "do": "pad", "group": "water" } ] },
+        { "name": "Start main engines", "after": 7, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 6.36, "actions": [ { "do": "release" }, { "do": "pad", "group": "arms" }, { "do": "pad", "group": "water", "to": 0, "delay": 24 } ] }
+      ]
+    },
+    {
+      "id": "lc-39a-apollo", "name": "Apollo pad", "site": "Launch Complex 39A 1969", "yawDeg": 90, "fits": [ "saturn-s-ic" ],
+      "countdown": [
+        // The crew arm left five minutes before launch and the two arms on the first stage 25 and 16 seconds before (REP); the first is moved up.
+        { "name": "Retract crew arm", "actions": [ { "do": "pad", "group": "crew-arm" }, { "do": "pad", "group": "arm-1", "delay": 6 }, { "do": "pad", "group": "arm-2", "delay": 13 }, { "do": "pad", "group": "water", "delay": 19 } ] },
+        // 8.9 seconds before liftoff; the other arms swing away as it starts to rise (REP).
+        { "name": "Start ignition sequence", "after": 21, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 8.9, "actions": [ { "do": "pad", "group": "clamps" }, { "do": "release", "delay": 0.2 }, { "do": "pad", "group": "arms", "delay": 0.2 }, { "do": "pad", "group": "masts", "delay": 0.2 }, { "do": "pad", "group": "hoods", "delay": 1 }, { "do": "pad", "group": "water", "to": 0, "delay": 26 } ] }
+      ]
+    },
+    {
+      "id": "lc-39a-shuttle", "name": "Shuttle pad", "site": "Launch Complex 39A Shuttle", "yawDeg": 90, "fits": [ "shuttle-booster" ],
+      "countdown": [
+        // The crew arm really left at T-7:30 and the vent hood at T-2:50 (PUB); both are moved up. The arm is back before the engines start, as launch rules asked.
+        { "name": "Retract crew arm", "actions": [ { "do": "pad", "group": "crew-arm" }, { "do": "pad", "group": "vent-hood", "delay": 3 }, { "do": "pad", "group": "vent-arm", "delay": 11 } ] },
+        // Water at T-16 s, engines at T-6.6 s; the solids light and the last lines fall away at T0 (PUB).
+        { "name": "Start water deluge", "after": 14, "actions": [ { "do": "pad", "group": "water-trench" } ] },
+        { "name": "Start main engines", "after": 9.4, "actions": [ { "do": "ignite" }, { "do": "pad", "group": "water-deck" } ] },
+        { "name": "Liftoff", "after": 6.6, "actions": [ { "do": "release" }, { "do": "pad", "group": "masts" }, { "do": "pad", "group": "hydrogen-arm" }, { "do": "pad", "group": "water-deck", "to": 0, "delay": 20 }, { "do": "pad", "group": "water-trench", "to": 0, "delay": 24 } ] }
+      ]
+    },
+    {
       "id": "launch-site-one", "name": "Launch Site One", "site": "Launch Site One", "fits": [ "new-shepard-booster" ], "pads": [ "Landing Pad North" ],
       "countdown": [
         { "name": "Final checks" },

@@ -87,6 +87,8 @@ public sealed class TerrainLayerContext {
 
     public required Climate? Climate { get; init; }
 
+    public IReadOnlyList<TerrainPatch> Patches { get; init; } = [];
+
     // Height from the layers before this one, at a direction and resolution.
     public required Func<double3, double, double> Earlier { get; init; }
 

@@ -1,0 +1,26 @@
+{
+  "id": "artemis-2",
+  "name": "Artemis II",
+  "description": "A day in high Earth orbit, then round the far side of the Moon and home, as flown in April 2026.",
+  "sources": [
+    "https://www.nasa.gov/blogs/missions/2026/04/02/artemis-ii-flight-day-2-orion-completes-tli-burn-crew-begins-journey-to-the-moon/",
+    "https://www.scientificamerican.com/article/nasas-artemis-ii-moon-mission-splashes-down/"
+  ],
+  "site": "lc-39b",
+  "climb": { "maxLoad": 3.5 },
+  "inclination": 30.5,
+  "endings": [ { "stage": "side", "do": "expend" }, { "stage": "core", "do": "expend" }, { "stage": "icps", "do": "expend" } ],
+  "steps": [
+    { "do": "reach", "perigee": 30000, "apogee": 1805000 },
+    { "do": "change", "perigee": 185000, "apogee": 1805000, "at": "apogee" },
+    { "do": "high", "minutes": 20, "hours": 23.6 },
+    { "do": "moon", "hours": 82.9 },
+    { "do": "correct", "hours": 58 },
+    { "do": "correct", "hours": 30 },
+    { "do": "correct", "hours": 5 },
+    { "do": "flyby", "perigee": 6500000 },
+    { "do": "correct", "hours": 72 },
+    { "do": "correct", "hours": 5 },
+    { "do": "splashdown" }
+  ]
+}

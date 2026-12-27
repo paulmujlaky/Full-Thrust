@@ -43,8 +43,8 @@ public sealed class GpuTexture : IDisposable {
 
     }
 
-    // A block-compressed texture array with its mip chain already built: each level holds every layer in turn, levels follow one another.
-    public GpuTexture(GpuUploader uploader, string name, VkFormat format, int blockBytes, ReadOnlySpan<byte> levels, int width, int height, int mipLevels, int layers) {
+    // A texture array or cube with its mip chain already built, in blocks of so many texels a side: each level holds every layer in turn, levels follow one another.
+    public GpuTexture(GpuUploader uploader, string name, VkFormat format, int blockBytes, ReadOnlySpan<byte> levels, int width, int height, int mipLevels, int layers, bool cube = false, int block = 4) {
 
         MipLevels = mipLevels;
         Layers = Math.Max(1, layers);
@@ -52,6 +52,7 @@ public sealed class GpuTexture : IDisposable {
         var image = uploader.Device.CreateImage(new ImageEx.CreateInfo {
 
             Name = name,
+            ImageFlags = cube ? VkImageCreateFlags.CubeCompatibleBit : VkImageCreateFlags.None,
             ImageType = VkImageType._2D,
             ImageFormat = format,
             ImageExtent = new VkExtent3D { Width = width, Height = height, Depth = 1 },
@@ -65,7 +66,7 @@ public sealed class GpuTexture : IDisposable {
         });
 
         _image = image;
-        _view = image.CreateImageView(layers > 0 ? VkImageViewType._2DArray : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
+        _view = image.CreateImageView(cube ? VkImageViewType.Cube : layers > 0 ? VkImageViewType._2DArray : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
 
         var staging = uploader.Stage(levels).VkBuffer;
         var cmd = uploader.Commands;
@@ -85,7 +86,7 @@ public sealed class GpuTexture : IDisposable {
 
             };
 
-            offset += (long)((w + 3) / 4) * ((h + 3) / 4) * blockBytes * Layers;
+            offset += (long)((w + block - 1) / block) * ((h + block - 1) / block) * blockBytes * Layers;
 
         }
 

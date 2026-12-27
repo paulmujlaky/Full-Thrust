@@ -1,0 +1,8 @@
+{
+  // Under its three panels, with the radiators' lines between them.
+  "length": 2.96, "diameter": 5.02, "straight": [0.3, 2.4],
+  "front": [ "M-2.51 0L-2.51 -2.96L2.51 -2.96L2.51 0Z" ],
+  "details": [ "M-2.51 -2.3L2.51 -2.3", "M-0.9 0L-0.9 -2.3", "M0.9 0L0.9 -2.3" ],
+  "body": [ "M-2.05 0L-2.05 -2.3L-2.51 -2.96L2.51 -2.96L2.05 -2.3L2.05 0Z" ],
+  "nozzle": [ "M-0.16 0C-0.25 0.4 -0.5 0.8 -0.55 1.27L0.55 1.27C0.5 0.8 0.25 0.4 0.16 0Z" ]
+}

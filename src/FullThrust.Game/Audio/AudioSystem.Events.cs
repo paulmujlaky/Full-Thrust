@@ -13,6 +13,9 @@ public sealed partial class AudioSystem {
     // Fireball in metres that the bank's explosion is for.
     private const double Fireball = 20;
 
+    // Decibels that wheels set down more softly than legs.
+    private const double WheelsSoft = -10;
+
     // Metres past which thunder only rolls.
     private const double ThunderFar = 5000;
 
@@ -20,6 +23,9 @@ public sealed partial class AudioSystem {
     private const double WarningGap = 9;
     private const double WarningLoad = 0.85;
     private const double WarningHeat = 0.6;
+
+    // Metres a second at which tyres that touch down squeal.
+    private const double ScreechSpeed = 30;
 
     private struct Wave {
 
@@ -37,6 +43,7 @@ public sealed partial class AudioSystem {
 
         public VesselFate Fate;
         public int Failed;
+        public int Wheels;
         public required double[] Groups;
         public required CanopyPhase[] Canopies;
 
@@ -57,6 +64,7 @@ public sealed partial class AudioSystem {
     private Sound _separation = null!;
     private Sound _explosion = null!;
     private Sound _touchdown = null!;
+    private Sound _screech = null!;
     private Sound _catch = null!;
     private Sound _splash = null!;
     private Sound _latch = null!;
@@ -69,6 +77,7 @@ public sealed partial class AudioSystem {
         _separation = library.Sound("separation");
         _explosion = library.Sound("explosion");
         _touchdown = library.Sound("touchdown");
+        _screech = library.Sound("screech");
         _catch = library.Sound("catch");
         _splash = library.Sound("splash");
         _latch = library.Sound("latch");
@@ -186,7 +195,7 @@ public sealed partial class AudioSystem {
 
                 VesselFate.Caught => _catch,
                 VesselFate.Splashed => _splash,
-                VesselFate.Landed => _touchdown,
+                VesselFate.Landed when vessel.WheelsDown == 0 => _touchdown,
                 _ => null,
 
             };
@@ -198,6 +207,18 @@ public sealed partial class AudioSystem {
             }
 
         }
+
+        // The tyres of each leg as they are dragged up to speed.
+        if (vessel.WheelsDown > memory.Wheels && vessel.Environment.AirSpeed > ScreechSpeed) {
+
+            var place = vessel.Position + vessel.Rotation * new double3(0, vessel.Sole, 0);
+
+            Send(_screech, _screech.Level, place, 8, vessel);
+            Send(_touchdown, _touchdown.Level + WheelsSoft, place, 8, vessel);
+
+        }
+
+        memory.Wheels = vessel.WheelsDown;
 
         // What folds out locks with a clank.
         for (var g = 0; g < memory.Groups.Length; g++) {

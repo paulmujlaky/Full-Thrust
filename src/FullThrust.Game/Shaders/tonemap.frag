@@ -277,7 +277,7 @@ const vec3 VeilColor = vec3(0.024, 0.027, 0.039);
 float Veil(vec2 uv) {
 
     float side = pc.veilSide * (1.0 - smoothstep(0.0, 1.0, smoothstep(0.12, 0.72, uv.x)));
-    float foot = pc.veilFoot * smoothstep(0.7, 1.05, uv.y);
+    float foot = min(pc.veilFoot * smoothstep(0.7, 1.05, uv.y), 0.88);
 
     return 1.0 - (1.0 - pc.veil) * (1.0 - side) * (1.0 - foot);
 

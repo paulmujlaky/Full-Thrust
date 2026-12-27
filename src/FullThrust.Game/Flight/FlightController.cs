@@ -64,7 +64,7 @@ public sealed partial class FlightController : IDisposable {
         _system = system;
         _catalog = models;
 
-        Simulation = new FlightSimulation(system, _bodies) { Autopilot = true };
+        Simulation = new FlightSimulation(system, _bodies) { Autopilot = true, Background = true };
 
         FocusEntity = world.Create();
         world.Add(FocusEntity, new Name("Vessel"));
@@ -183,6 +183,9 @@ public sealed partial class FlightController : IDisposable {
 
     private static TerrainSite SiteOf(VehicleDefinition vehicle, ITerrain terrain) => terrain.Sites[Math.Max(terrain.Sites.ToList().FindIndex(s => s.Name == vehicle.Data.Site), 0)];
 
+    // Whether another vehicle's pad has to be put up where this one's stands.
+    public bool Rebuilds(VehicleDefinition vehicle) => _vehicle is { } now && Simulation.Pads.Any(p => p.InsteadOf.Length > 0 && p.Standing != (p.Name == vehicle.Data.Site)) && now.Data.Site != vehicle.Data.Site;
+
     // Metres from the pad of the vehicle that is there to another's.
     public double WayTo(VehicleDefinition vehicle, CelestialBody body) => _vehicle is { } now && body.Terrain is { Sites.Count: > 0 } terrain ? (SiteOf(now, terrain).Direction - SiteOf(vehicle, terrain).Direction).Length() * body.Radius : 0;
 
@@ -196,6 +199,7 @@ public sealed partial class FlightController : IDisposable {
         }
 
         Clear();
+        Simulation.Raise(vehicle.Data.Site);
 
         var site = SiteOf(vehicle, terrain);
         var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
@@ -415,11 +419,18 @@ public sealed partial class FlightController : IDisposable {
 
                 if (vessel.Parts[p]) {
 
-                    Place(transforms, _parts[p], vessel, vessel.PartPoses[p].Position, vessel.PartPoses[p].Rotation);
+                    // Pressed up into its well by what stands on it.
+                    var sunk = vessel.Wheels[p].Give > 0 ? doubleQuat.Conjugate(vessel.Rotation) * double3.NormalizeOrZero(vessel.Environment.Gravity) * -vessel.Wheels[p].Give : double3.Zero;
+
+                    Place(transforms, _parts[p], vessel, vessel.PartPoses[p].Position + sunk, vessel.PartPoses[p].Rotation);
 
                     if (!_parts[p].IsNull) {
 
-                        models.Get(_parts[p]).Skin = new int3(0, 0, Heat.AddPart(vessel, p));
+                        ref var model = ref models.Get(_parts[p]);
+                        var (axis, missing) = vessel.Flat(p);
+
+                        model.Skin = new int3(0, 0, Heat.AddPart(vessel, p));
+                        model.Squeeze = new float4(SpaceMath.ToFloat(vessel.Rotation * axis), (float)Math.Min(missing, Flattest));
 
                     }
 
@@ -454,6 +465,9 @@ public sealed partial class FlightController : IDisposable {
         entity = Entity.Null;
 
     }
+
+    // Share off its size that what has not unrolled yet is drawn at.
+    private const double Flattest = 0.995;
 
     private static void Place(ComponentStore<Transform> transforms, Entity entity, Vessel vessel, double3 position, doubleQuat rotation) {
 

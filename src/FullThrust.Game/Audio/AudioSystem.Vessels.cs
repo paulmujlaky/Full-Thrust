@@ -23,6 +23,9 @@ public sealed partial class AudioSystem {
     private const double BoomSkip = 0.25;
     private const double BoomMach = 0.97;
 
+    // Seconds from the wave off a winged craft's nose to the one off its tail (PUB), which the ear tells apart.
+    private const double BoomTwice = 0.5;
+
     // Metres past which a boom is a rumble.
     private const double BoomFar = 6000;
 
@@ -71,6 +74,10 @@ public sealed partial class AudioSystem {
         public double Heard = double.NaN;
         public double Mach;
         public double Boomed = double.NegativeInfinity;
+
+        // The second wave, when it is due.
+        public double Again = double.PositiveInfinity;
+        public Arrival Tail;
 
     }
 
@@ -313,6 +320,13 @@ public sealed partial class AudioSystem {
 
     private void Hear(Emitter emitter) {
 
+        if (_time >= emitter.Again) {
+
+            emitter.Again = double.PositiveInfinity;
+            _mixer.Shoot(_library!.Sound("boom"), emitter.Tail);
+
+        }
+
         if (_air.IsVacuum || emitter.Trail.Empty) {
 
             return;
@@ -497,15 +511,28 @@ public sealed partial class AudioSystem {
         var distance = way.Length();
         var level = Acoustics.Boom(from.Mach, emitter.Length, distance, from.Pressure, _air.Pressure) + less;
 
-        emitter.Boomed = _time;
-        _mixer.Shoot(_library!.Sound(distance > BoomFar ? "boom-far" : "boom"), new Arrival {
+        var winged = emitter.Vessel is { Winged: true };
+        var arrival = new Arrival {
 
             Level = level,
             Way = ToWorldWay(way),
             Treble = Math.Max(Dulled(distance / 3), 0.05) * (less < 0 ? 0.3 : 1),
             Width = 0.5,
 
-        });
+        };
+
+        emitter.Boomed = _time;
+
+        // One recording has both.
+        if (winged && _library!.Sound("boom-shuttle") is { Clips.Length: > 0 } both) {
+
+            _mixer.Shoot(both, arrival);
+            return;
+
+        }
+
+        _mixer.Shoot(_library!.Sound(winged || distance <= BoomFar ? "boom" : "boom-far"), arrival);
+        (emitter.Again, emitter.Tail) = winged ? (_time + BoomTwice, arrival) : (double.PositiveInfinity, arrival);
 
     }
 

@@ -33,7 +33,7 @@ public static class MissionOutline {
 
         }
 
-        foreach (var stage in vehicle.Stages.SkipLast(1)) {
+        foreach (var stage in vehicle.Stages.SkipLast(1).Where(s => !MissionChoices.IsCraft(s, library))) {
 
             lines.Add(new OutlineLine(MissionPart.Ending, stage.Name, MissionChoices.Name(mission.Ending(stage.Id).Do, false, library.Kit(stage.Kit)), stage.Id));
 
@@ -43,17 +43,22 @@ public static class MissionOutline {
 
             var step = mission.Steps[i];
 
-            if (step.Do is "return" or "dispose") {
+            if (step.Do is "return" or "dispose" or "splashdown" or "runway") {
 
                 continue;
 
             }
 
-            lines.Add(new OutlineLine(MissionPart.Step, step.Do switch { "reach" => step.Suborbital ? "Highest point" : "Reach orbit", "change" => "Change orbit", "coast" => "Coast", "release" => "Release payload", _ => step.Do }, step.Do switch {
+            lines.Add(new OutlineLine(MissionPart.Step, MissionChoices.Name(step), step.Do switch {
 
-                "reach" or "change" => Orbit(step),
+                "reach" or "change" or "capture" or "distant" => Orbit(step),
+                "moon" or "home" or "land" => $"{step.Hours:0.#} h",
+                "correct" => $"{step.Hours:0.#} h before arrival",
+                "flyby" => string.Create(CultureInfo.InvariantCulture, $"{step.Perigee / 1000:N0} km"),
                 "coast" => step.Minutes < 1 ? $"{step.Minutes * 60:F0} s" : string.Create(CultureInfo.InvariantCulture, $"{step.Minutes:0.#} min"),
-                "release" => vehicle.Cargo is { Payload.Length: > 0 } cargo ? library.Payload(cargo.Payload).Name : "",
+                "deploy" when mission.Cargo.Length > 0 => library.Payload(mission.Cargo).Name,
+                "dock" => $"{step.Hours:0.#} h",
+                "release" or "deploy" => vehicle.Cargo is { Payload.Length: > 0 } cargo ? library.Payload(cargo.Payload).Name : "",
                 _ => "",
 
             }, Index: i));
@@ -62,7 +67,7 @@ public static class MissionOutline {
 
         var last = vehicle.Stages[^1];
 
-        lines.Add(new OutlineLine(MissionPart.Ending, last.Name, MissionChoices.Name(MissionChoices.Finish(mission, last.Id), true), last.Id));
+        lines.Add(new OutlineLine(MissionPart.Ending, last.Name, MissionChoices.Name(MissionChoices.Finish(mission, last.Id), true, library.Kit(last.Kit)), last.Id));
 
         for (var i = 0; i < mission.Rules.Count; i++) {
 
@@ -80,7 +85,7 @@ public static class MissionOutline {
 
         var (low, high) = (Math.Min(step.Perigee, step.Apogee) / 1000, Math.Max(step.Perigee, step.Apogee) / 1000);
 
-        return high - low < 1 || step.Suborbital ? string.Create(CultureInfo.InvariantCulture, $"{high:N0} km") : string.Create(CultureInfo.InvariantCulture, $"{low:N0} × {high:N0} km");
+        return high - low < 1 || step.Upright ? string.Create(CultureInfo.InvariantCulture, $"{high:N0} km") : string.Create(CultureInfo.InvariantCulture, $"{low:N0} × {high:N0} km");
 
     }
 

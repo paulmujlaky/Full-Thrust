@@ -50,7 +50,7 @@ public struct GpuHeat {
 // What the air's heat has done to each stage, part and engine drawn this frame. A mesh's skin carries the place of its record in here.
 public sealed class HeatSkins {
 
-    public const int Capacity = 48;
+    public const int Capacity = 96;
     public const int MaxHinges = 4;
 
     // Below these nothing shows: no glow, no tint, no scorching.
@@ -126,6 +126,17 @@ public sealed class HeatSkins {
         }
 
         var record = Common(vessel, stage, vessel.PartPoses[part].Rotation);
+
+        // A winged craft's doors and flaps lie in its skin and are as hot as that is there.
+        if (vessel.Vehicle.Stages[stage] is { Data.Wing: not null } winged && vessel.Vehicle.Parts[part].Data.Surface is null) {
+
+            var foot = winged.Data.Length - (vessel.PartPoses[part].Position.Y - winged.Origin.Y);
+
+            record.Ends = new float4((float)vessel.StageHeat[stage].Nose, 0, (float)(foot - winged.Data.NoseLength), (float)foot);
+
+            return Add(record);
+
+        }
 
         record.Walls.W = 1;
         record.Ends = new float4((float)heat.Edge, 0, 0, 0);

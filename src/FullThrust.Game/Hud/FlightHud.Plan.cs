@@ -52,7 +52,7 @@ public sealed partial class FlightHud {
 
         }
 
-        foreach (var stage in vehicle.Stages.SkipLast(1)) {
+        foreach (var stage in MissionChoices.Launcher(vehicle, Shed.Library).SkipLast(1)) {
 
             events.Add(new FlightEvent(EventKind.Separation, $"{stage.Name} separates", stage.Id));
 
@@ -66,19 +66,20 @@ public sealed partial class FlightHud {
 
         for (var i = 0; i < mission.Steps.Count; i++) {
 
-            if (mission.Steps[i].Do is "return" or "dispose") {
+            // Trims on the way would only crowd the ones that matter.
+            if (mission.Steps[i].Do is "return" or "dispose" or "splashdown" or "correct") {
 
                 continue;
 
             }
 
-            events.Add(new FlightEvent(EventKind.Step, mission.Steps[i].Do == "reach" ? mission.Suborbital ? "Highest point" : "Reach orbit" : StepNames[Array.IndexOf(StepIds, mission.Steps[i].Do)], Index: i));
+            events.Add(new FlightEvent(EventKind.Step, MissionChoices.Name(mission.Steps[i]), Index: i));
 
         }
 
         var last = vehicle.Stages[^1].Id;
 
-        events.Add(new FlightEvent(EventKind.Ending, MissionChoices.Name(MissionChoices.Finish(mission, last), true), last));
+        events.Add(new FlightEvent(EventKind.Ending, MissionChoices.Name(MissionChoices.Finish(mission, last), true, KitOf(last)), last));
 
         return events;
 
@@ -103,11 +104,11 @@ public sealed partial class FlightHud {
         var y = Bottom - ButtonHeight / 2 + 6;
         var steps = Shed.Mission.Steps;
 
-        if (!Shed.Mission.Suborbital && steps.Count < MostSteps && Link(Edge, y, 18, "Add step")) {
+        if (!Shed.Mission.Suborbital && !Shed.Mission.Lunar && steps.Count < MostSteps && Link(Edge, y, 18, "Add step")) {
 
             AddStep(chosen);
 
-        } else if (chosen is { Kind: EventKind.Step, Index: > 0 } && Link(Edge + 130, y, 18, "Remove step")) {
+        } else if (chosen is { Kind: EventKind.Step, Index: > 0 } && !Shed.Mission.Lunar && Link(Edge + 130, y, 18, "Remove step")) {
 
             Shed.Change((_, m) => m.Steps.RemoveAt(chosen.Index));
             _event--;
@@ -180,6 +181,13 @@ public sealed partial class FlightHud {
 
                 level -= (float)(Math.Sign(steps[done].Apogee + steps[done].Perigee - before * 2) * PlanStep);
                 before = (steps[done].Apogee + steps[done].Perigee) / 2;
+
+            }
+
+            if (events[i - 1].Index is >= 0 and var gone && MissionChoices.IsFixed(steps[gone])) {
+
+                level -= steps[gone].Do is "moon" or "flyby" ? (float)PlanStep : 0;
+                before = steps[gone].Do is "capture" or "distant" ? (steps[gone].Apogee + steps[gone].Perigee) / 2 : before;
 
             }
 
@@ -418,7 +426,7 @@ public sealed partial class FlightHud {
     private void EditStep(int index, OrbitStepDesign step, double y) {
 
         // The first burn is always the one to orbit.
-        if (index > 0 && Pills("step", Column(2), y - 66, StepNames, Array.IndexOf(StepIds, step.Do)) is { } kind) {
+        if (index > 0 && !Shed.Mission.Lunar && Pills("step", Column(2), y - 66, StepNames, Array.IndexOf(StepIds, step.Do)) is { } kind) {
 
             Shed.Change((_, m) => m.Steps[index].Do = StepIds[kind]);
 
@@ -432,7 +440,29 @@ public sealed partial class FlightHud {
 
         }
 
-        if (step.Do is not ("reach" or "change")) {
+        if (step.Do is "moon" or "home" or "land" && Cell(0, y, step.Do == "land" ? "Time on the Moon" : "Travel time", step.Hours, step.Do == "land" ? new Limits(2, 75, 0.5) : new Limits(50, 120, 1), v => Said(v, "0.#", "h")) is { } hours) {
+
+            Shed.Change((_, m) => m.Steps[index].Hours = hours);
+
+        }
+
+        if (step.Do == "land") {
+
+            if (Cell(1, y, "Latitude", step.Latitude, new Limits(-30, 30, 0.1), v => Compass(v, "N", "S")) is { } latitude) {
+
+                Shed.Change((_, m) => m.Steps[index].Latitude = latitude);
+
+            }
+
+            if (Cell(2, y, "Longitude", step.Longitude, new Limits(-60, 60, 0.1), v => Compass(v, "E", "W")) is { } longitude) {
+
+                Shed.Change((_, m) => m.Steps[index].Longitude = longitude);
+
+            }
+
+        }
+
+        if (step.Do is not ("reach" or "change" or "capture")) {
 
             return;
 
@@ -451,9 +481,9 @@ public sealed partial class FlightHud {
         }
 
         var first = step.Do == "reach";
-        var limits = first ? new Limits(100, 1_000, 5) : new Limits(100, 100_000, 100, Ratio: true);
+        var limits = first ? new Limits(100, 1_000, 5) : step.Do == "capture" ? new Limits(20, 10_000, 1, Ratio: true) : new Limits(100, 100_000, 100, Ratio: true);
 
-        if (Cell(0, y, "Lowest point", step.Perigee / 1000, limits with { Least = first && step.Perigee <= 0 ? 0 : 100 }, v => Said(v, "N0", "km")) is { } low) {
+        if (Cell(0, y, "Lowest point", step.Perigee / 1000, limits with { Least = first && step.Perigee <= 0 ? 0 : limits.Least }, v => Said(v, "N0", "km")) is { } low) {
 
             Shed.Change((_, m) => (m.Steps[index].Perigee, m.Steps[index].Apogee) = (low * 1000, Math.Max(m.Steps[index].Apogee, low * 1000)));
 
@@ -465,7 +495,7 @@ public sealed partial class FlightHud {
 
         }
 
-        if (!first) {
+        if (step.Do == "change") {
 
             _ui.Text(Column(2), y - 6, 17, "Burn at", UiColor.White.Fade(0.62));
 
@@ -475,7 +505,7 @@ public sealed partial class FlightHud {
 
             }
 
-        } else if (!Shed.Mission.Steps.Exists(s => s.Do == "return") && Cell(2, y, "Tilt from the equator", Shed.Mission.Inclination, new Limits(0, 145, 0.5), v => v > 0 ? Said(v, "0.#", "°") : "Due east") is { } tilt) {
+        } else if (first && !Shed.Mission.Steps.Exists(s => s.Do == "return") && Cell(2, y, "Tilt from the equator", Shed.Mission.Inclination, new Limits(0, 145, 0.5), v => v > 0 ? Said(v, "0.#", "°") : "Due east") is { } tilt) {
 
             Shed.Change((_, m) => m.Inclination = tilt);
 
@@ -499,6 +529,8 @@ public sealed partial class FlightHud {
         return changed;
 
     }
+
+    private static string Compass(double degrees, string ahead, string behind) => $"{Said(Math.Abs(degrees), "0.0", "°")} {(degrees < 0 ? behind : ahead)}";
 
     private static string Said(double value, string format, string unit) => value.ToString(format, CultureInfo.InvariantCulture) + (unit == "°" ? "" : " ") + unit;
 

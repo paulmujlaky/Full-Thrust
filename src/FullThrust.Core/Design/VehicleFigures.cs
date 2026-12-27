@@ -27,11 +27,12 @@ public sealed record VehicleFigures(double Height, double Mass, double Lift, dou
 
             var flow = sides.Sum(s => Flow(vehicle, s));
             var burn = flow > 0 ? sides.Sum(s => Load(vehicle, s)) / flow : 0;
+            var share = sides.Exists(s => s.Engines.Any(e => vehicle.Engines[e].Engine.Solid)) ? 1 : CoreShare;
 
-            ahead = Math.Min(Flow(vehicle, core) * burn * CoreShare, Load(vehicle, core));
+            ahead = Math.Min(Flow(vehicle, core) * burn * share, Load(vehicle, core));
 
             var burned = sides.Sum(s => Load(vehicle, s)) + ahead;
-            var thrust = sides.Sum(s => Thrust(vehicle, s, 0)) + Thrust(vehicle, core, 0) * CoreShare;
+            var thrust = sides.Sum(s => Thrust(vehicle, s, 0)) + Thrust(vehicle, core, 0) * share;
             var gained = burned > 0 ? thrust / ((flow * burn + ahead) / Math.Max(burn, 1e-6)) * Math.Log(above / (above - burned)) : 0;
 
             foreach (var side in sides) {
@@ -58,7 +59,7 @@ public sealed record VehicleFigures(double Height, double Mass, double Lift, dou
 
         }
 
-        var lift = vehicle.Stages.Where(s => s.Base == 0).Sum(s => Thrust(vehicle, s, EngineDefinition.SeaLevelPressure));
+        var lift = vehicle.Stages.Where(s => s.Base == 0).SelectMany(s => s.Engines).Select(e => vehicle.Engines[e].Engine).Sum(e => e.ThrustAt(EngineDefinition.SeaLevelPressure) * (e.Solid ? e.GrainAt(0) : 1));
 
         return new VehicleFigures(Top(vehicle), start, lift / (start * EngineDefinition.StandardGravity), speed, stages);
 
@@ -68,8 +69,8 @@ public sealed record VehicleFigures(double Height, double Mass, double Lift, dou
 
     private static double Load(VehicleDefinition vehicle, StageDefinition stage) => stage.Tanks.Where(t => !vehicle.Tanks[t].Reserve).Sum(t => vehicle.Tanks[t].Capacity);
 
-    private static double Flow(VehicleDefinition vehicle, StageDefinition stage) => stage.Engines.Sum(e => vehicle.Engines[e].Engine.MassFlow);
+    private static double Flow(VehicleDefinition vehicle, StageDefinition stage) => stage.Engines.Sum(e => vehicle.Engines[e].Engine.MassFlow * vehicle.Engines[e].Engine.Share);
 
-    private static double Thrust(VehicleDefinition vehicle, StageDefinition stage, double pressure) => stage.Engines.Sum(e => vehicle.Engines[e].Engine.ThrustAt(pressure));
+    private static double Thrust(VehicleDefinition vehicle, StageDefinition stage, double pressure) => stage.Engines.Sum(e => vehicle.Engines[e].Engine.ThrustAt(pressure) * vehicle.Engines[e].Engine.Share);
 
 }

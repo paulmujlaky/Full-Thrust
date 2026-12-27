@@ -118,6 +118,60 @@ if (args.Length >= 1 && args[0] == "falcon") {
 
 }
 
+if (args.Length >= 1 && args[0] == "saturn") {
+
+    // Converts Saturn V, Apollo and their launcher from the mods unpacked in external/bdb and external/launch-pads; see Apollo.
+    Apollo.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "shuttle") {
+
+    // Converts the Space Shuttle from what is unpacked under external/; see Shuttle for which.
+    Shuttle.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "payloads") {
+
+    // Converts the space station, Hubble and satellites from what is unpacked under external/: payloads [iss | hubble | satellites]; see Payloads.
+    Payloads.Build(Path.Combine(repository, "external"), modelsRoot, args.Length >= 2 ? args[1] : "");
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "artemis") {
+
+    // Converts SLS, Orion and Launch Complex 39B from what is unpacked under external/; see Artemis for which.
+    Artemis.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "shuttle-pad") {
+
+    // Converts the Shuttle's launch pad from the mods unpacked under external/; see ShuttlePad for which.
+    ShuttlePad.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "runways") {
+
+    // Draws every runway that the celestial file lists, from Poly Haven textures; see Runways.
+    Runways.Build(repository, modelsRoot);
+
+    return;
+
+}
+
 if (args.Length >= 1 && args[0] == "blue-origin") {
 
     // Converts New Glenn, New Shepard, their pads and ship from the mods unpacked under external/; see BlueOrigin for which.

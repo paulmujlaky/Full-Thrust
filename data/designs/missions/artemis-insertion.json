@@ -1,0 +1,10 @@
+{
+  "id": "artemis-insertion",
+  "name": "Orion to high Earth orbit",
+  "description": "The core stage does nearly all of it. The upper stage raises the low point at the top of the orbit.",
+  "site": "lc-39b",
+  "climb": { "maxLoad": 3.5 },
+  "inclination": 30.5,
+  "endings": [ { "stage": "side", "do": "expend" }, { "stage": "core", "do": "expend" }, { "stage": "icps", "do": "stay" } ],
+  "steps": [ { "do": "reach", "perigee": 30000, "apogee": 1805000 }, { "do": "change", "perigee": 185000, "apogee": 1805000, "at": "apogee" } ]
+}

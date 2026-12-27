@@ -1,0 +1,53 @@
+{
+  // The upper half of Apollo's lunar module, as Eagle flew. REP: NASA SP-4029 (Apollo by the Numbers) and the LM handbook. EST: derived here.
+  "id": "apollo-lm-ascent", "name": "Lunar module ascent stage", "role": "craft",
+  "depth": 2, "neck": 3.91, "endings": [ "expend" ],
+  "flight": {
+    "rise": { "engines": [1], "turnRate": 6 }
+  },
+  "stage": {
+    // 4,804 lb dry with its crew's gear, 5,238 lb of propellant and 604 lb for the thrusters. The service module stands on the adapter, well over it. Tank stations EST.
+    "id": "lm-ascent", "name": "Lunar module", "length": 2.757, "gap": 3.322, "diameter": 3.2, "dryMass": 2437, "dryCenter": 1.25,
+    "dock": { "height": 2.757 },
+    "separationSpeed": 0.5, "separationThrottle": 0,
+    "hull": [ { "model": "kits/apollo/lm-ascent.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "Aerozine 50", "mass": 914, "bottom": 0.6, "top": 1.2 },
+      { "propellant": "NTO", "mass": 1462, "bottom": 1.2, "top": 1.8 },
+      { "propellant": "Thruster gas", "mass": 274, "bottom": 1.9, "top": 2.2, "diameter": 1, "bottle": true }
+    ],
+    "engines": [ { "engine": "aps", "group": "main", "count": 1, "ringRadius": 0, "y": 0.776 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": 0.0001, "peak": 200, "spread": 200, "relight": 0.0005 } },
+    // Four clusters of four, 100 lbf each; places from the model.
+    "rcs": {
+      "pressure": 700000, "turnRateDeg": 5,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.67, 1.78, 1.67], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.67, 1, 1.67], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.95, 1.39, 1.5], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.5, 1.39, 1.95], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.67, 1.78, 1.67], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.67, 1, 1.67], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.95, 1.39, 1.5], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.5, 1.39, 1.95], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.67, 1.78, -1.67], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.67, 1, -1.67], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.95, 1.39, -1.5], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [-1.5, 1.39, -1.95], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.67, 1.78, -1.67], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.67, 1, -1.67], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.95, 1.39, -1.5], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0245, "position": [1.5, 1.39, -1.95], "direction": [0, 0, -1], "mirror": false }
+      ]
+    },
+    // Out of the window on the right, as the film of the landing was taken.
+    "camera": { "position": [2.05, 1.75, 0.65], "target": [6, -5, 1], "up": [1, 0.6, 0], "fovDeg": 75 },
+    "limits": { "sideLoad": 3000, "stackSideLoad": 3000, "touchdown": 2, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.6, "capacity": 1500, "emissivity": 0.7, "limit": 700 },
+      "nose": { "radius": 1.6, "capacity": 1500, "emissivity": 0.7, "limit": 700 },
+      "engines": { "radius": 0.5, "capacity": 5000, "emissivity": 0.8, "limit": 1500 }
+    }
+  }
+}

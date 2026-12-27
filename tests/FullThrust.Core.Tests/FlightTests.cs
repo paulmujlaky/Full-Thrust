@@ -11,8 +11,7 @@ public class FlightTests {
 
     private const double Step = 0.02;
 
-    // Every engine leaves its nozzle at a believable pressure: near an atmosphere for
-    // sea-level bells, a few kilopascals for vacuum ones.
+    // Every engine leaves its nozzle at a believable pressure: near an atmosphere for sea-level bells, or less where the lip holds the flow, and little for vacuum ones.
     [Theory]
     [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
     public void EnginesHaveValidNozzleFlow(string id) {
@@ -28,11 +27,12 @@ public class FlightTests {
 
             if (engine.Data.ThrustSeaLevel > 0) {
 
-                Assert.InRange(engine.ExitPressure, 40e3, 130e3);
+                Assert.InRange(engine.ExitPressure, engine.Data.Lip > 1 ? 15e3 : 40e3, 130e3);
+                Assert.True(engine.SeparationPressure > EngineDefinition.SeaLevelPressure);
 
             } else {
 
-                Assert.InRange(engine.ExitPressure, 1e3, 30e3);
+                Assert.InRange(engine.ExitPressure, 500, 30e3);
 
             }
 
@@ -68,16 +68,20 @@ public class FlightTests {
 
         Assert.InRange(ratio, 1.1, 1.7);
 
+        var design = TestData.Catalog.Vehicle(id)!;
+
         foreach (var stage in vehicle.Stages) {
 
-            foreach (var tank in stage.Tanks) {
+            // Bottles spread over the bays of a craft count as one wide tank, with room between them.
+            var craft = design.Stages.Find(s => s.Id == stage.Data.Id) is { } made && TestData.Library.Kit(made.Kit).Role == "craft";
 
-                // The propellant has to fit the tank it is said to be in.
-                var definition = vehicle.Tanks[tank];
-                var density = vehicle.Data.Propellants.First(p => p.Name == definition.Propellant).Density;
-                var volume = Math.PI * definition.Radius * definition.Radius * (definition.Top - definition.Bottom);
+            // The propellant has to fit the tank it is said to be in, along with any that shares it.
+            foreach (var space in stage.Tanks.Select(t => vehicle.Tanks[t]).GroupBy(t => (t.Bottom, t.Top, t.Radius))) {
 
-                Assert.InRange(definition.Capacity / density / volume, 0.5, 1.02);
+                var volume = Math.PI * space.Key.Radius * space.Key.Radius * (space.Key.Top - space.Key.Bottom);
+                var filled = space.Sum(t => t.Capacity / vehicle.Data.Propellants.First(p => p.Name == t.Propellant).Density);
+
+                Assert.InRange(filled / volume, craft ? 0.2 : 0.5, 1.02);
 
             }
 
@@ -112,11 +116,13 @@ public class FlightTests {
 
         Assert.Equal(0, vessel.Thrust);
 
-        Assert.True(simulation.Stage(vessel));
-        Run(4);
+        Run(Light(simulation, vessel).Start);
+
+        // Solid motors only light as it is let go.
+        var solid = Array.Find(vessel.Vehicle.Engines, e => e.Engine.Solid);
 
         Assert.Equal(VesselSituation.Held, vessel.Situation);
-        Assert.True(vessel.Thrust > vessel.Mass.Mass * 9.81, "Engines should be at full thrust on the clamps.");
+        Assert.True(vessel.Thrust > (solid is not null ? 0 : vessel.Mass.Mass * 9.81), "Engines should be at full thrust on the clamps.");
 
         Assert.True(simulation.Stage(vessel));
         Run(60);
@@ -129,16 +135,16 @@ public class FlightTests {
         Assert.InRange(vessel.Environment.AirSpeed, 200, 600);
 
         // Burn the first stage out, then stage.
-        var first = vessel.LowestStage;
+        var first = solid?.Stage ?? vessel.LowestStage;
 
-        while (vessel.Thrust > 0 && time < 400) {
+        while (vessel.EnginesRunning(first) > 0 && time < 400) {
 
             Run(1);
 
         }
 
         Assert.InRange(time, 120, 260);
-        Assert.InRange(vessel.Environment.AirSpeed, 1_500, 4_500);
+        Assert.InRange(vessel.Environment.AirSpeed, solid is null ? 1_500 : 1_000, 4_500);
         Assert.True(vessel.Propellant(first) < 0.02 * vessel.Vehicle.Stages[first].Tanks.Sum(t => vessel.Vehicle.Tanks[t].Capacity));
 
         var count = simulation.Vessels.Count;
@@ -263,9 +269,9 @@ public class FlightTests {
         // Advancing the launch sequence with zero throttle arms the stage without spooling or firing engines.
         vessel.Controls.Throttle = 0;
 
-        // The pad's own step comes first.
-        Assert.True(simulation.Stage(vessel));
-        Assert.True(simulation.Stage(vessel));
+        // The pad's own steps come first.
+        var (start, stop) = Light(simulation, vessel);
+
         Run(2);
 
         Assert.Equal(0, vessel.Thrust);
@@ -273,17 +279,34 @@ public class FlightTests {
 
         // Raising throttle brings the armed engines up smoothly.
         vessel.Controls.Throttle = 1;
-        Run(4);
+        Run(start);
 
         Assert.True(vessel.Thrust > 0);
         Assert.Contains(vessel.Engines, engine => engine.Level > 0.9);
 
         // Cutting throttle back to zero spools engines cleanly down to zero.
         vessel.Controls.Throttle = 0;
-        Run(2);
+        Run(stop);
 
         Assert.Equal(0, vessel.Thrust);
         Assert.All(vessel.Engines, engine => Assert.Equal(0, engine.Level));
+
+    }
+
+    // Presses every step up to the one that lights the engines. Gives the seconds they take to full thrust, and to nothing.
+    private static (double Start, double Stop) Light(FlightSimulation simulation, Vessel vessel) {
+
+        for (var lit = false; !lit;) {
+
+            lit = vessel.Phase!.Steps[vessel.Guide.Step].Actions.Exists(a => a.Do == "ignite");
+
+            Assert.True(simulation.Stage(vessel));
+
+        }
+
+        var cycles = vessel.Vehicle.Engines.Where(e => vessel.StageLit[e.Stage]).Select(e => e.Engine.Data.Cycle).ToList();
+
+        return (Math.Max(4, cycles.Max(c => c.FullAt + c.Scatter)), Math.Max(2, cycles.Max(c => c.TailOff + c.Scatter)));
 
     }
 

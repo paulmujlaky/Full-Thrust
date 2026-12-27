@@ -45,4 +45,31 @@ public sealed class PayloadChoice {
 
     public double Mass { get; set; } = 1000;
 
+    // Its middle of mass over its foot; half its height for 0.
+    public double Middle { get; set; }
+
+    // Everything on it that moves by itself, placed in its own frame.
+    public List<Vehicles.PartData> Parts { get; set; } = [];
+
+    // Where an arm takes hold of it and the way that faces, for one that is not sprung out of a hold.
+    public double[] Grapple { get; set; } = [];
+
+    public double[] Facing { get; set; } = [];
+
+    // Metres its foot lies over the bottom of a hold, and degrees it is turned about its length there.
+    public double Seat { get; set; } = 0.5;
+
+    public double YawDeg { get; set; }
+
+    // Degrees its cradle tips it up out of a hold before springs push it off, and how high over its foot that turns.
+    public double Tilt { get; set; }
+
+    public double Hinge { get; set; }
+
+    // What unfolds once it is out of a hold, in order: the group and what that is called.
+    public List<Vehicles.SequenceStepData> Unfold { get; set; } = [];
+
+    // Whether it only fits a hold.
+    public bool Bay { get; set; }
+
 }

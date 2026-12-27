@@ -16,6 +16,11 @@ public static class Thrusters {
     private const double Trigger = 0.004;
     private const double LeastTrigger = 0.15;
     private const double MostTrigger = 0.5;
+
+    // Of what little it weighs, for a craft whose thrusters are strong for it, and the pressure of the flow from which it would only fight the air with that.
+    private const double LightTrigger = 0.02;
+    private const double Eager = 2;
+    private const double Windy = 5;
     private const double Rest = 0.7;
 
     // Duty too small to bother a valve with, and duty at which it no longer shuts in between.
@@ -24,6 +29,7 @@ public static class Thrusters {
 
     // How much a stray push weighs against a stray turn, and gas spent against either; gas from a tank running low weighs more.
     private const double PushWeight = 0.06;
+    private const double ShoveWeight = 1;
     private const double GasWeight = 0.004;
     private const double LowGas = 0.1;
 
@@ -32,12 +38,23 @@ public static class Thrusters {
     // Seconds the propellant is pushed to the bottom of its tanks before engines light in free fall.
     public const double SettleSeconds = 4;
 
+    // Radians within which a slow turn has to be able to stop.
+    private const double Stopping = 0.1;
+
     // Thrust over weight from which engines settle it themselves, and felt acceleration, in m/s^2, that already has.
     private const double Settled = 0.02;
     public const double FreeFall = 0.1;
 
     // Radians per second the thrusters turn a vessel at when nothing else helps, to save gas.
-    public static double TurnRate(Vessel vessel) => (vessel.LowestStage is >= 0 and var stage ? vessel.Vehicle.Stages[stage].Data.Rcs?.TurnRateDeg ?? 3 : 3) * Math.PI / 180;
+    public static double TurnRate(Vessel vessel, double3 authority) {
+
+        var rate = (Steering(vessel) is >= 0 and var stage ? vessel.Vehicle.Stages[stage].Data.Rcs?.TurnRateDeg ?? 3 : 3) * Math.PI / 180;
+        var inertia = vessel.Mass.Inertia.Diagonal;
+        var pull = Math.Min(authority.X / Math.Max(inertia.X, 1), authority.Z / Math.Max(inertia.Z, 1));
+
+        return pull > 0 ? Math.Min(rate, Math.Sqrt(2 * pull * Stopping)) : rate;
+
+    }
 
     // Most torque its thrusters can make about each axis, in the vehicle frame.
     public static double3 Authority(Vessel vessel) {
@@ -97,8 +114,8 @@ public static class Thrusters {
         var ready = Ready(vessel);
         var settling = Settling(vessel, deltaTime) && ready;
 
-        // Beside an engine that pushes there is only the roll to see to.
-        var target = ready ? Wake(vessel, vessel.UnderPower ? new double3(0, wanted.Y, 0) : wanted, authority) : double3.Zero;
+        // Beside an engine that pushes there is only the roll to see to, unless it is one that cannot swing.
+        var target = ready ? Wake(vessel, vessel.UnderPower && (vessel.Thrust <= 0 || Swinging(vessel) > 0) ? new double3(0, wanted.Y, 0) : wanted, authority) : double3.Zero;
 
         Span<double> duty = stackalloc double[ports.Length];
 
@@ -106,7 +123,7 @@ public static class Thrusters {
         vessel.RcsForce = double3.Zero;
         vessel.RcsTorque = double3.Zero;
 
-        if (settling || target != double3.Zero) {
+        if (settling || target != double3.Zero || ready && vessel.Shove != double3.Zero) {
 
             Share(vessel, target, authority, settling, duty);
 
@@ -177,8 +194,26 @@ public static class Thrusters {
 
     }
 
-    // In a stack only the lowest stage steers.
-    private static bool Steers(Vessel vessel, int port) => vessel.Vehicle.Ports[port].Kind == PortKind.Steer && vessel.Vehicle.Ports[port].Stage == vessel.LowestStage;
+    // In a stack only the lowest stage steers, or the lowest that has thrusters at all.
+    private static bool Steers(Vessel vessel, int port) => vessel.Vehicle.Ports[port].Kind == PortKind.Steer && vessel.Vehicle.Ports[port].Stage == Steering(vessel);
+
+    public static int Steering(Vessel vessel) {
+
+        var lowest = vessel.LowestStage;
+
+        for (var s = Math.Max(lowest, 0); s < vessel.Stages.Length; s++) {
+
+            if (vessel.Stages[s] && vessel.Vehicle.Stages[s].Data.Rcs?.Ports.Exists(p => p.Kind == "steer") == true) {
+
+                return s;
+
+            }
+
+        }
+
+        return lowest;
+
+    }
 
     private static double3 Torque(Vessel vessel, PortSlot port, out double3 force) {
 
@@ -205,13 +240,17 @@ public static class Thrusters {
 
         double Axis(int axis, double torque, double most, double weight) {
 
-            var trigger = Math.Clamp(weight * Trigger, most * LeastTrigger, most * MostTrigger);
+            var light = vessel.Environment.DynamicPressure < Windy && most * LeastTrigger > weight * LightTrigger;
+            var trigger = Math.Clamp(weight * Trigger, light ? weight * LightTrigger : most * LeastTrigger, most * MostTrigger);
             var awake = (vessel.RcsAxes & 1 << axis) != 0;
 
             awake = most > 0 && Math.Abs(torque) > trigger * (awake ? Rest : 1);
             vessel.RcsAxes = awake ? vessel.RcsAxes | 1 << axis : vessel.RcsAxes & ~(1 << axis);
 
-            return awake ? Math.CopySign(most, torque) : 0;
+            // Strong for its weight, it would only jump from one side to the other.
+            var strength = light ? Math.Min(Math.Abs(torque) * Eager, most) : most;
+
+            return awake ? Math.CopySign(strength, torque) : 0;
 
         }
 
@@ -246,14 +285,16 @@ public static class Thrusters {
         }
 
         var turn = target * -scale;
-        var push = settling ? new double3(0, -lift / strongest, 0) : double3.Zero;
+        var shoving = !settling && vessel.Shove != double3.Zero;
+        var push = settling ? new double3(0, -lift / strongest, 0) : vessel.Shove * (-vessel.Mass.Mass / strongest);
+        var pushWeight = shoving ? ShoveWeight : PushWeight;
 
         for (var sweep = 0; sweep < Sweeps; sweep++) {
 
             for (var p = 0; p < ports.Length; p++) {
 
                 var force = forces[p] / strongest;
-                var weight = torques[p].LengthSquared() + PushWeight * force.LengthSquared();
+                var weight = torques[p].LengthSquared() + pushWeight * force.LengthSquared();
 
                 if (weight <= 1e-12) {
 
@@ -262,7 +303,7 @@ public static class Thrusters {
                 }
 
                 var left = Math.Clamp(vessel.Gas[ports[p].Tank].Pressure / GasSystem.SetPressure(vessel, ports[p].Stage), LowGas, 1);
-                var slope = double3.Dot(torques[p], turn) + PushWeight * double3.Dot(force, push) + GasWeight / (left * left) * force.Length();
+                var slope = double3.Dot(torques[p], turn) + pushWeight * double3.Dot(force, push) + GasWeight / (left * left) * force.Length();
                 var next = Math.Clamp(duty[p] - slope / weight, 0, 1);
 
                 turn += torques[p] * (next - duty[p]);

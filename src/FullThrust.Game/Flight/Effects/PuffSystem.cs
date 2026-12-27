@@ -186,6 +186,7 @@ public sealed partial class PuffSystem {
             VentLines(deltaTime, time, camera);
             ShedSparks(deltaTime);
             ReleaseGas(deltaTime);
+            BurnTyres(deltaTime);
 
             foreach (var vessel in _simulation.Vessels) {
 
@@ -635,7 +636,7 @@ public sealed partial class PuffSystem {
     }
 
     // Whether the exhaust passes between the eye and the puff, going by the nearest column's own distance beside it.
-    private static bool IsBehind(ReadOnlySpan<float4> columns, float3 eye, float3 point, float distance) {
+    public static bool IsBehind(ReadOnlySpan<float4> columns, float3 eye, float3 point, float distance) {
 
         for (var c = 0; c + 3 < columns.Length; c += 4) {
 

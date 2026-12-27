@@ -85,6 +85,9 @@ public sealed partial class FlightHud {
 
     private double Bottom => _ui.Height - FootGap;
 
+    // Close over ground that nothing dims, sunlit dust is as white as the letters on it.
+    private bool Glares => _session.Simulation.Focus is { } vessel && _system[vessel.Environment.Body] is { AtmosphereModel: null } body && vessel.Environment.Altitude < body.Radius;
+
     private void BeginPage() {
 
         var now = Stopwatch.GetTimestamp();
@@ -119,7 +122,7 @@ public sealed partial class FlightHud {
         // It darkens for the page that comes while this one goes.
         var wanted = screen switch {
 
-            GameScreen.Flight => new float3(0, 0, _session.HudVisible ? 0.8f : 0),
+            GameScreen.Flight => new float3(0, 0, !_session.HudVisible ? 0 : Glares ? 1.35f : 0.8f),
             GameScreen.Hangar => next switch {
 
                 HangarPage.Home => new float3(0, 0.7f, 0),

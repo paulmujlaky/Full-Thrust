@@ -239,6 +239,14 @@ void main() {
     }
 
     TerrainBody body = terrain.bodies[TerrainSlot()];
+
+    // Drawn by terrain_regolith.frag.
+    if (body.deepWater.w < -1.5) {
+
+        discard;
+
+    }
+
     bool ocean = body.deepWater.w > 0.5;
 
     // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.

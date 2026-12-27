@@ -6,7 +6,7 @@ namespace FullThrust.Core.Vehicles;
 // The vehicle frame has +Y along the stack towards the nose and y = 0 at the base of the lowest stage. Azimuth runs from +X towards -Z,
 // so a ring entry at azimuth a sits at (r cos a, y, -r sin a) with its own +X pointing outwards.
 
-public sealed class PropellantData {
+public sealed record PropellantData {
 
     public string Name { get; set; } = "";
 
@@ -50,7 +50,14 @@ public sealed class VehicleData {
     // The flight plan; the first phase starts on the pad.
     public List<PhaseData> Phases { get; set; } = [];
 
+    // Whether its plan takes it to the Moon and its crew home again.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Lunar => Phases.Exists(p => p.Program == "reentry");
+
     public List<RuleData> Rules { get; set; } = [];
+
+    // Universal time its flight has to start at; null for any.
+    public double? Start { get; set; }
 
     // Name of the site it stands on; empty takes the first.
     public string Site { get; set; } = "";
@@ -147,6 +154,12 @@ public sealed class EngineData {
 
     public double Long { get; set; } = 1;
 
+    // Pressure at the lip of its bell over the jet's own; more than 1 for a contour that keeps the flow on the wall in thick air.
+    public double Lip { get; set; } = 1;
+
+    // Of a solid motor: its thrust as shares of the full one, evenly spaced from the first of its propellant to the last. Empty for engines that hold steady.
+    public double[] Grain { get; set; } = [];
+
     // Pascals in the main chamber at full throttle; with the thrust and exit area it fixes the pressure the exhaust leaves the nozzle at.
     public double ChamberPressure { get; set; }
 
@@ -236,6 +249,9 @@ public sealed class TankData {
     // Held back for landing: feeds only engines relit after the main tanks ran dry.
     public bool Reserve { get; set; }
 
+    // Under foam, which keeps the ice off its wall.
+    public bool Foamed { get; set; }
+
     // Compressed gas for the thrusters and nothing else; its mass counts with the stage's dry mass.
     public bool Bottle { get; set; }
 
@@ -258,6 +274,9 @@ public sealed class EngineMountData {
 
     // Height of the gimbal pivot above the stage's base.
     public double Y { get; set; }
+
+    // Which way it pushes with its gimbal at rest, for one that does not push along the stage.
+    public double[] Push { get; set; } = [0, 1, 0];
 
     public bool Gimbal { get; set; } = true;
 
@@ -312,6 +331,7 @@ public sealed class MotionData {
 
     // deploy: moves between stowed and deployed with its group. steer: follows the pilot's pitch, yaw and roll.
     // aim: turns the part's +Y from its pivot towards a point on another part, as a strut does.
+    // grow: drawn flat along the axis until its group moves, as a blanket that rolls off a drum.
     public string Kind { get; set; } = "deploy";
 
     // deploy: the action group that drives it, e.g. legs, fins.
@@ -332,6 +352,9 @@ public sealed class MotionData {
     // deploy: the shares of its group's way between which it moves, so that a door can open before what is behind it comes out.
     public double From { get; set; }
     public double Until { get; set; } = 1;
+
+    // deploy: instead of one angle, those it goes through: pairs of a share of its group's way and degrees, in order.
+    public List<double[]> Keys { get; set; } = [];
 
     // steer: degrees at full deflection either way. Which way helps is worked out from the airflow, so one definition serves ascent and descent.
     public double RangeDeg { get; set; }
@@ -375,6 +398,68 @@ public sealed class SurfaceData {
 
     // Only acts once this group has deployed.
     public string? Requires { get; set; }
+
+    // Part of a wing whose own lift and drag count all of it at rest, so only its deflection adds to them.
+    public bool Flap { get; set; }
+
+}
+
+// How the air bears a stage up that flies like an aeroplane, belly towards +X. Coefficients are on its area, in the wind's axes.
+public sealed class WingData {
+
+    public double Area { get; set; }
+
+    // Metres: mean chord and span.
+    public double Chord { get; set; }
+
+    public double Span { get; set; }
+
+    // The tables' columns and rows; every row of Lift and Drag is one Mach number.
+    public double[] AlphaDeg { get; set; } = [];
+
+    public double[] Mach { get; set; } = [];
+
+    public List<double[]> Lift { get; set; } = [];
+
+    public List<double[]> Drag { get; set; } = [];
+
+    // Height above the stage's base at which the air takes hold, by Mach number.
+    public double[] Center { get; set; } = [];
+
+    // Per radian of sideslip: side force, and how hard it turns into the wind.
+    public double Side { get; set; } = 0.8;
+
+    public double Vane { get; set; } = 0.06;
+
+    // Of turning about the span, the nose and the back, per radian a second and chord or span over twice the speed.
+    public double[] Damping { get; set; } = [2, 0.35, 0.3];
+
+    // Drag that a group adds once out, by its name: speedbrake, gear.
+    public Dictionary<string, double> Drags { get; set; } = [];
+
+    // Most angle to the flow it holds together at, by gravities it pulls.
+    public double MostLoad { get; set; } = 2.5;
+
+}
+
+// A wheel at the end of a strut.
+public sealed class WheelData {
+
+    // Of the tyre's lowest point with the strut at full length, in the part's own frame.
+    public double[] Point { get; set; } = [0, 0, 0];
+
+    public string Requires { get; set; } = "gear";
+
+    // Metres the strut gives, and newtons it carries when half in.
+    public double Stroke { get; set; } = 0.6;
+
+    public double Load { get; set; } = 400_000;
+
+    // Of what stands on it, the most its brakes hold back with; 0 for none.
+    public double Brake { get; set; }
+
+    // Degrees it steers either way.
+    public double SteerDeg { get; set; }
 
 }
 
@@ -460,6 +545,9 @@ public sealed class PartData {
     // Height above the stage's base.
     public double Y { get; set; }
 
+    // Its place in the stage's frame, x, y and z, for one that sits on no ring.
+    public double[]? At { get; set; }
+
     // Extra turn about the part's own axes after it is placed on its ring, applied Z, then X, then Y.
     public double[] RotationDeg { get; set; } = [0, 0, 0];
 
@@ -477,10 +565,19 @@ public sealed class PartData {
 
     public double[] SpinDeg { get; set; } = [0, 0, 0];
 
+    // What gives it that push over a burn; without one it gets it at once, from springs or gas.
+    public MotorData? Motor { get; set; }
+
     // What the flight is for: where it is let go is worth keeping.
     public bool Payload { get; set; }
 
     public List<MotionData> Motions { get; set; } = [];
+
+    // Id of a part of the same stage that carries it along; its own place is still given in the stage's frame, as everything sits at rest.
+    public string? On { get; set; }
+
+    // Taken up only once a group has come this far, as by an arm; at rest until then.
+    public TakeData? Take { get; set; }
 
     // The option of its kit it belongs to; a stage without that option goes without the part.
     public string? Option { get; set; }
@@ -495,7 +592,65 @@ public sealed class PartData {
 
     public FootData? Foot { get; set; }
 
+    public WheelData? Wheel { get; set; }
+
     public ParachuteData? Parachute { get; set; }
+
+}
+
+// What a robot arm lifts out of which hold: the group that moves it, the shares of its way at which it takes hold and holds the load out, and the sizes of hold and load in metres.
+public sealed class ReachData {
+
+    public string Group { get; set; } = "";
+
+    public string Load { get; set; } = "";
+
+    public List<string> Joints { get; set; } = [];
+
+    public double[] Grip { get; set; } = [];
+
+    public double Take { get; set; }
+
+    public double Held { get; set; }
+
+    public double Bottom { get; set; }
+
+    public double Top { get; set; }
+
+    public double Depth { get; set; }
+
+    public double Length { get; set; }
+
+    public double Width { get; set; }
+
+}
+
+public sealed class TakeData {
+
+    public string Group { get; set; } = "";
+
+    public double At { get; set; }
+
+}
+
+// The solid motor of a part that flies off by itself; its engine's thrust is for each of its nozzles.
+public sealed class MotorData {
+
+    public EngineData Engine { get; set; } = new();
+
+    public double Seconds { get; set; } = 1;
+
+    // Nozzles on a ring about the part's axis, by the middle of their exits.
+    public int Count { get; set; } = 1;
+
+    public double RingRadius { get; set; }
+
+    public double PhaseDeg { get; set; }
+
+    public double Y { get; set; }
+
+    // How far each points out from straight down.
+    public double CantDeg { get; set; }
 
 }
 
@@ -534,11 +689,44 @@ public sealed class StageData {
 
     public double Diameter { get; set; }
 
+    // Where its origin sits from that of the stage below, if not on top of it: x, y and z.
+    public double[]? Perch { get; set; }
+
+    // Rides on the side of the stage below rather than on top of it.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Rides => Perch is not null && (Axis[0] != 0 || Axis[1] != 0);
+
+    // Is out there already when the flight begins, and never stands on the pad.
+    public StationData? Abroad { get; set; }
+
+    // Id of a stage whose tanks its engines draw on besides its own.
+    public string? Feed { get; set; }
+
+    public WingData? Wing { get; set; }
+
+    // Newton metres its flywheels turn it with, which costs no propellant.
+    public double Gyro { get; set; }
+
+    // Metres left open between its top and the base of the stage above, as round a spacecraft inside an adapter.
+    public double Gap { get; set; }
+
+    // Metres of its foot that stand inside the stage below.
+    public double Sink { get; set; }
+
+    // Where another craft takes hold of it, if one can.
+    public DockData? Dock { get; set; }
+
+    // Its robot arm at work, if it has one and something to lift.
+    public ReachData? Reach { get; set; }
+
     // Everything but propellant and jettisoned parts.
     public double DryMass { get; set; }
 
     // Height of the dry centre of mass above the base; omitted places it by the engines and the shell.
     public double? DryCenter { get; set; }
+
+    // Metres it lies off the axis, x and z.
+    public double[] DryOff { get; set; } = [0, 0];
 
     // Whether the stage can fly itself once separated.
     public bool Guidance { get; set; } = true;
@@ -571,6 +759,9 @@ public sealed class StageData {
     // Length over which the top of the stage tapers to its tip.
     public double NoseLength { get; set; }
 
+    // Metres across a skirt that flares out at its foot, if it has one.
+    public double Skirt { get; set; }
+
     // Deploy group switched on by itself while the stage falls through air alone, and off again once it stops.
     public string? GlideGroup { get; set; }
 
@@ -589,6 +780,36 @@ public sealed class StageData {
     public ThermalData Thermal { get; set; } = new();
 
     public OnboardCameraData? Camera { get; set; }
+
+}
+
+// Something in orbit that a flight goes to: how its orbit lies when the flight lifts off.
+public sealed class StationData {
+
+    public double Altitude { get; set; } = 400_000;
+
+    public double InclinationDeg { get; set; }
+
+    // Seconds after liftoff at which its plane passes over the launch site, and degrees it is ahead of the site at liftoff.
+    public double PlaneAfter { get; set; }
+
+    public double AheadDeg { get; set; }
+
+}
+
+// A docking collar, on the axis and facing the nose unless told otherwise.
+public sealed class DockData {
+
+    // Height of its face above the stage's base.
+    public double Height { get; set; }
+
+    // Metres it stands off the axis, x and z, and the way it faces.
+    public double[] Off { get; set; } = [0, 0];
+
+    public double[] Faces { get; set; } = [0, 1, 0];
+
+    // Turn about the axis from its own +X to the other craft's as they meet.
+    public double YawDeg { get; set; }
 
 }
 

@@ -23,6 +23,36 @@ What stands round them comes from two more mods: the lightning towers, tanks and
 The buildings are converted from [New Glenn Standalone](https://github.com/tylerraiz/New-Glenn-Standalone) by tylerraiz, published under
 CC BY 3.0 US; its trees and ground are left out. The umbilical tower comes from Tundra's Space Center, as above.
 
+## Launch Complex 39B (`lc-39b/`, not in the repository)
+
+The mobile launcher and its crew arm are [NASA's own model](https://github.com/nasa/NASA-3D-Resources), free to use under
+[NASA's media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/), which imply no endorsement. The mound, roads, tanks and
+water tower come from [VaNnadin's realistic LC39 launchpad mod](https://spacedock.info/mod/2922) 0.1.0 and the umbilical arms from
+[Modular Launch Pads](https://spacedock.info/mod/1767) 2.9.0 by AlphaMensae, both published under CC BY-NC-SA 4.0, and the lightning towers
+from Tundra's Space Center, as above. Fetch and convert them with `sh tools/fetch-mods.sh`.
+
+## Launch Complex 39A in 1969 (`lc-39a-apollo/`, not in the repository)
+
+The mobile launcher, its red tower, arms, hold-downs and tail masts are converted from [Modular Launch Pads](https://spacedock.info/mod/1767)
+2.9.0 by AlphaMensae, published under CC BY-NC-SA 4.0. The pad under it is Launch Complex 39B's. Fetch and convert them with
+`sh tools/fetch-mods.sh`.
+
+## Launch Complex 39A in the Shuttle's years (`lc-39a-shuttle/`, not in the repository)
+
+The fixed and rotating service towers, their arms and the tail umbilicals are converted from [Modular Launch Pads](https://spacedock.info/mod/1767)
+2.9.0 by AlphaMensae, published under CC BY-NC-SA 4.0. The mobile launcher platform with its tail masts, the water main
+and the Mate-Demate Device come from [Real Launch Sites](https://spacedock.info/mod/459) 2.0 by tristonwilson12 (ChrisPBacon), published under
+CC BY-SA 2.0, and the flame deflector from [Katniss's Cape Canaveral](https://github.com/Katniss218/KatnisssCapeCanaveral), published under the
+GPL 3.0. All were recoloured. The trench's floor is Poly Haven's concrete_layers_02 (CC0). The pad under it is Launch Complex 39B's. Fetch and convert
+them with `sh tools/fetch-mods.sh`.
+
+## Runways (`runways/`)
+
+Drawn by `tools/FullThrust.ModelGen runways` from the runways in `data/celestial/earth-moon.json`, with
+[asphalt_02](https://polyhaven.com/a/asphalt_02) and [asphalt_04](https://polyhaven.com/a/asphalt_04) from Poly Haven, published under CC0 1.0.
+Kennedy's apron and taxiways and the dry lake's other strips follow [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap
+contributors, ODbL 1.0.
+
 ## Launch Site One (`launch-site-one/`, not in the repository)
 
 No model of it was found, so it is put together from others: the gantry from Tundra's Space Center and the launch table from SpaceX Launch

@@ -161,10 +161,13 @@ public sealed partial class ExhaustSystem {
 
     }
 
+    // How much smoke an engine's exhaust leaves behind.
+    public float SmokeTrail(EngineData engine) => _engineEffects.TryGetValue(engine, out var effect) ? effect.SmokeTrail : 0;
+
     // Middle of an engine's exit and the way it points.
     public static (double3 Exit, double3 Axis) BellOf(Vessel vessel, int engine) {
 
-        var down = -double3.Normalize(double3.Cross(vessel.Engines[engine].Gimbal, double3.UnitY) + double3.UnitY);
+        var down = -vessel.Vehicle.Engines[engine].Push(vessel.Engines[engine].Gimbal);
         var exit = vessel.EnginePoses[engine].Position + down * vessel.Vehicle.Engines[engine].Engine.Data.Length;
 
         return (vessel.Position + vessel.Rotation * exit, vessel.Rotation * down);

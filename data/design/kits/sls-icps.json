@@ -1,0 +1,47 @@
+{
+  // The interim cryogenic propulsion stage of SLS Block 1, a Delta IV second stage with a longer hydrogen tank, with the adapters that Orion stands on. PUB: NASA and ULA figures. REP: press and planet4589. EST: derived here.
+  "id": "sls-icps", "name": "Interim cryogenic propulsion stage", "role": "upper", "neck": 5.02,
+  "endings": [ "stay", "expend" ],
+  "flight": {
+    "burn": { "engines": [1], "turnRate": 1.5, "maxG": 4, "lead": 240 },
+    "departure": { "engines": [1], "turnRate": 1.5, "maxG": 4, "lead": 240 },
+    "release": { "seconds": 600 }
+  },
+  "stage": {
+    // 3.8 t dry and 32.7 t full REP, with 0.8 t of stage adapter, 0.45 t of small satellites' rack and 0.4 t of spacecraft adapter (EST) that stay on it. Heights are the model's, from the foot of the hydrogen tank's wall, which the adapter hides up to the white ring.
+    "id": "sls-icps", "name": "Interim cryogenic propulsion stage", "length": 6.537, "sink": 3.124, "diameter": 5.1, "dryMass": 5450, "dryCenter": -0.5,
+    "separationSpeed": 0.6,
+    "hull": [ { "model": "kits/sls/icps.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "LOX", "mass": 24600, "bottom": -4.4, "top": -1.3, "diameter": 3.3 },
+      { "propellant": "LH2", "mass": 4200, "bottom": -0.4, "top": 3.1, "foamed": true },
+      { "propellant": "Thruster gas", "mass": 150, "bottom": -4.7, "top": -4.3, "diameter": 0.75, "bottle": true }
+    ],
+    "engines": [ { "engine": "rl10b-2", "group": "main", "count": 1, "ringRadius": 0, "y": -5.112 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": 0.0008, "peak": 400, "spread": 400, "relight": 0.003 } },
+    // Hydrazine thrusters round the oxygen tank (REP); sizes and places EST.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 1.5,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [1.6, -4.6, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [1.6, -4.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [1.6, -4.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [1.6, -4.6, 0], "direction": [0.1, -0.995, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [-1.6, -4.6, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [-1.6, -4.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [-1.6, -4.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [-1.6, -4.6, 0], "direction": [-0.1, -0.995, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [0, -4.6, -1.6], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [0, -4.6, 1.6], "direction": [0, 0, 1], "mirror": false }
+      ]
+    },
+    "camera": { "position": [2.75, 3.2, -0.9], "target": [3.4, -12, -1.2], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 2.55, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 2.55, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 1.0, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  // Five-segment solid rocket booster of SLS Block 1. PUB: NASA figures. REP: press, planet4589 and Wikipedia. EST: derived here.
+  "id": "sls-srb", "name": "SLS solid booster", "role": "side",
+  "depth": 0, "capped": true, "facing": true, "endings": [ "expend" ],
+  "flight": { "ascent": { "engines": [1] } },
+  "staging": [ { "do": "separate", "stage": "lower" } ],
+  // Let go as the last of it burns (REP): the kilograms left when its push has all but gone, EST.
+  "reserve": { "expend": 1500 },
+  "stage": {
+    // 726 t at launch and 99 t burnt out, 53.9 m by 3.71 m REP. Heights are the model's.
+    "id": "sls-srb", "name": "SLS solid booster", "length": 51.89, "diameter": 3.71, "dryMass": 99000, "dryCenter": 21, "noseFineness": 0.7, "noseLength": 5.2,
+    "separationSpeed": 5, "separationThrottle": 0,
+    "hull": [ { "model": "kits/sls/booster.glb", "y": 0 } ],
+    // The parts of the grain, which burns from its bore outwards along all of its length.
+    "tanks": [
+      { "propellant": "Perchlorate", "mass": 437000, "bottom": 4.2, "top": 43.8 },
+      { "propellant": "Binder", "mass": 190000, "bottom": 4.2, "top": 43.8 }
+    ],
+    "engines": [ { "engine": "sls-srb", "group": "main", "count": 1, "ringRadius": 0, "y": 0.614 } ],
+    "engineModes": [ { "name": "Motor", "groups": [ "main" ] } ],
+    "camera": { "position": [0.2, 45, -2.1], "target": [0.8, 0, -3.4], "up": [0, 0, -1], "fovDeg": 80 },
+    "limits": { "sideLoad": 60000, "stackSideLoad": 20000, "touchdown": 1, "stands": false },
+    // Steel cases under paint, the skirt and nozzle under cork. Figures EST.
+    "thermal": {
+      "skin": { "radius": 1.86, "capacity": 50000, "emissivity": 0.85, "limit": 900 },
+      "nose": { "radius": 0.5, "capacity": 25000, "emissivity": 0.85, "limit": 900 },
+      "engines": { "radius": 1.86, "capacity": 60000, "emissivity": 0.85, "limit": 1800, "burning": 400 }
+    }
+  }
+}

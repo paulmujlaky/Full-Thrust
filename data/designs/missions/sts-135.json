@@ -1,0 +1,23 @@
+{
+  "id": "sts-135",
+  "name": "STS-135 to the space station",
+  "description": "Atlantis to the space station and home, the last flight, July 2011.",
+  "site": "lc-39a-shuttle",
+  "craft": "atlantis",
+  "runway": "Kennedy 15",
+  "climb": { "maxLoad": 3, "headsUp": 328 },
+  "inclination": 51.6,
+  "station": "iss",
+  // Its height from the elements of the time (PUB); when its plane passes over the pad and where on it the station is, set for the game's own climb.
+  "orbit": { "altitude": 388000, "inclinationDeg": 51.6, "planeAfter": 220, "aheadDeg": 60 },
+  "endings": [ { "stage": "side", "do": "parachute" } ],
+  "steps": [
+    { "do": "reach", "perigee": 57000, "apogee": 229000 },
+    { "do": "change", "perigee": 158000, "apogee": 229000, "at": "apogee" },
+    { "do": "open", "minutes": 30 },
+    { "do": "change", "perigee": 224000, "apogee": 312000 },
+    { "do": "dock", "hours": 3 },
+    { "do": "undock", "minutes": 40 },
+    { "do": "runway" }
+  ]
+}

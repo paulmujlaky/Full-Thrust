@@ -1,0 +1,47 @@
+{
+  // The Shuttle's reusable solid rocket motor and booster. PUB: NASA figures. REP: press and Wikipedia. EST: derived here.
+  "id": "shuttle-booster", "name": "Shuttle solid booster", "role": "side",
+  // Its axis stands 250.5 in off the tank's, on the wings' side (PUB).
+  "ring": 6.363, "phaseDeg": 90, "facing": true, "capped": true, "endings": [ "parachute", "expend" ],
+  // The first ones were lighter (PUB).
+  "variants": [ { "id": "columbia", "models": { "kits/shuttle/booster.glb": "kits/shuttle/booster-white.glb", "kits/shuttle/booster-frustum.glb": "kits/shuttle/booster-white-frustum.glb", "kits/shuttle/booster-nose-cap.glb": "kits/shuttle/booster-white-nose-cap.glb" }, "dryMass": 82700 } ],
+  // Heights over the sea its nose cap and its frustum go at: 15,700 ft and 6,000 ft (PUB).
+  "flight": { "drogues": { "height": 4780 }, "mains": { "height": 1830 } },
+  "staging": [ { "do": "separate", "stage": "lower" } ],
+  // Parted as chamber pressure falls under 50 psi (PUB): the kilograms left by then, EST.
+  "reserve": { "parachute": 520, "expend": 520 },
+  "stage": {
+    // 590 t at launch with 501.7 t of propellant, 45.46 m by 3.71 m (PUB). Heights run from its nozzle's end at station Xb 1990.
+    "id": "shuttle-booster", "name": "Solid booster", "model": "kits/shuttle/booster.glb", "length": 45.46, "diameter": 3.71, "dryMass": 88000, "dryCenter": 18.6, "noseFineness": 0.6, "noseLength": 5.7, "skirt": 5.28,
+    // Eight motors of some 98 kN each push it off for 0.7 s (PUB).
+    "separationSpeed": 5, "separationThrottle": 0,
+    "tanks": [
+      { "propellant": "Perchlorate", "mass": 349650, "bottom": 4.6, "top": 37.9 },
+      { "propellant": "Binder", "mass": 152023, "bottom": 4.6, "top": 37.9 }
+    ],
+    "engines": [ { "engine": "shuttle-srm", "group": "main", "count": 1, "ringRadius": 0, "y": 2.9 } ],
+    "engineModes": [ { "name": "Motor", "groups": [ "main" ] } ],
+    "parts": [
+      // Nose cap off first, then the drogue takes the frustum along and the mains come out from under it (PUB); weights EST.
+      { "id": "cap", "name": "Nose cap", "model": "kits/shuttle/booster-nose-cap.glb", "at": [0, 43.25, 0], "mass": 170, "centerOfMass": [0, 0.9, 0], "jettison": "cap", "push": [0, 6, 0] },
+      { "id": "frustum", "name": "Frustum", "model": "kits/shuttle/booster-frustum.glb", "at": [0, 39.76, 0], "mass": 1900, "centerOfMass": [0, 1.6, 0], "jettison": "frustum", "push": [0, 6, 0] },
+      // 16.5 m and three of 41.5 m, conical ribbon; 23.25 to 24.7 m/s at the water (PUB); reefing EST.
+      {
+        "id": "drogue", "name": "Drogue parachute", "at": [0, 43, 0], "mass": 0,
+        "parachute": { "group": "drogues", "area": 214, "drag": 0.55, "reefed": 0.6, "reefSeconds": 7, "fill": 2, "mostPressure": 30000, "lines": 32, "riserLength": 12, "mass": 544, "canopy": "kits/shuttle/booster-drogue.glb", "riser": "kits/parachutes/drogue-riser.glb" }
+      },
+      {
+        "id": "main", "name": "Main parachute", "count": 3, "ringRadius": 0.9, "phaseDeg": 30, "y": 39.9, "mass": 0,
+        "parachute": { "group": "mains", "area": 1353, "drag": 0.57, "reefed": 0.2, "reefSeconds": 10, "fill": 4, "mostPressure": 9000, "lines": 62, "riserLength": 20, "mass": 989, "canopy": "kits/shuttle/booster-main.glb", "riser": "kits/parachutes/main-riser.glb" }
+      }
+    ],
+    "camera": { "position": [0.2, 39, -2.1], "target": [0.8, 0, -3.4], "up": [0, 0, -1], "fovDeg": 80 },
+    // Hits the sea nozzle first at 23 m/s (REP) and is towed home.
+    "limits": { "sideLoad": 60000, "stackSideLoad": 20000, "touchdown": 6, "splashdown": 28, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.86, "capacity": 50000, "emissivity": 0.85, "limit": 900 },
+      "nose": { "radius": 0.33, "capacity": 25000, "emissivity": 0.85, "limit": 900 },
+      "engines": { "radius": 1.86, "capacity": 60000, "emissivity": 0.85, "limit": 1800, "burning": 400 }
+    }
+  }
+}

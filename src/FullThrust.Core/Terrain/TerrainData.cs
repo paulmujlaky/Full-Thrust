@@ -18,6 +18,12 @@ public sealed class TerrainData {
     // The planet source's generator stages, in order; empty for the type's defaults.
     public List<TerrainLayerData> Layers { get; set; } = [];
 
+    // Folder under data/textures holding the measured colour of the whole body, one image to a cube face; empty for none. Its ground is then drawn from measured heights and colour rather than materials.
+    public string Albedo { get; set; } = "";
+
+    // Finer measured heights over single places, coarse to fine.
+    public List<TerrainPatchData> Patches { get; set; } = [];
+
     // Detail material channel for each land cover class, by name; classes left out use TerrainPalette's defaults.
     public Dictionary<string, string> CoverMaterials { get; set; } = [];
 
@@ -65,6 +71,19 @@ public sealed class TerrainData {
 
     // Ground scatter definition relative to data/scatter; empty leaves the ground bare.
     public string Scatter { get; set; } = "";
+
+}
+
+public sealed class TerrainPatchData {
+
+    // Relative to a data/landmass folder.
+    public string File { get; set; } = "";
+
+    // Metres over which it fades into the ground round it.
+    public double Blend { get; set; } = 1_000;
+
+    // Radius in metres of the largest made craters added on top of it: larger ones it holds itself.
+    public double Detail { get; set; } = 100;
 
 }
 
@@ -122,10 +141,19 @@ public sealed class SiteData {
     // Another of the body's sites that this one is built like: its clearings, structures, mount and landing pad are used where it lists none of its own.
     public string Like { get; set; } = "";
 
+    // Another of the body's sites on the same ground, from another time: this one takes its place while a vehicle flies from here.
+    public string InsteadOf { get; set; } = "";
+
     // Fully flat within Radius, blending back to natural terrain over Blend metres.
     public double Radius { get; set; } = 150;
 
     public double Blend { get; set; } = 800;
+
+    // Latitude and longitude its flat ground stretches to from its middle; without them a site with a runway is flat all along that, and any other is round.
+    public double[] Toward { get; set; } = [];
+
+    // Metres over the body's radius it is graded to, for sites that share their ground; the natural height at its middle if left out.
+    public double? Level { get; set; }
 
     // The pad never sits lower than this, keeping coastal sites dry.
     public double MinimumHeight { get; set; } = 5;
@@ -153,6 +181,70 @@ public sealed class SiteData {
 
     // A pad at the site's centre for stages to land on.
     public LandingZoneData? Landing { get; set; }
+
+    // A strip for craft with wheels, on ground that has to be graded all along it.
+    public RunwayData? Runway { get; set; }
+
+}
+
+// One strip, which can be landed on from either end.
+public sealed class RunwayData {
+
+    // What each end goes by, e.g. Kennedy 15 and Kennedy 33: first the one landed on along the heading.
+    public string Name { get; set; } = "";
+
+    public string Other { get; set; } = "";
+
+    // The first end's threshold, and the true heading it is landed on.
+    public double LatitudeDeg { get; set; }
+
+    public double LongitudeDeg { get; set; }
+
+    public double HeadingDeg { get; set; }
+
+    // Metres between the thresholds and across, and of hard ground past either end and beside it.
+    public double Length { get; set; } = 4572;
+
+    public double Width { get; set; } = 91.4;
+
+    public double Overrun { get; set; } = 305;
+
+    public double Shoulder { get; set; } = 15;
+
+    // Metres of its face over the graded ground.
+    public double Height { get; set; }
+
+    // concrete, asphalt or lakebed.
+    public string Surface { get; set; } = "concrete";
+
+    // Metres its edge lamps stand past its edge, and that lamps lead up to either threshold for.
+    public double EdgeLamps { get; set; } = 10;
+
+    public double ApproachLamps { get; set; }
+
+    // Metres in its middle that have lamps set into the centreline; 0 for none.
+    public double CenterLamps { get; set; }
+
+    // Floodlights for night landings, lit at whichever end is being landed on, and placed as whoever lands there sees them: x past the threshold, y up, z to the right.
+    public List<FloodlightData> Floodlights { get; set; } = [];
+
+}
+
+// A group of floodlights as one.
+public sealed class FloodlightData {
+
+    public double[] Position { get; set; } = [0, 0, 0];
+
+    // What it is aimed at.
+    public double[] Target { get; set; } = [0, 0, 0];
+
+    // At the middle of its beam, and the cosine of half its beam.
+    public double Candela { get; set; }
+
+    public double Beam { get; set; } = 0.97;
+
+    // Metres its light is softened by: nearer than this it grows little brighter, as a group is far from one point.
+    public double Soften { get; set; } = 1;
 
 }
 
@@ -365,6 +457,12 @@ public sealed class StructureData {
 
     // Turn about the site's up axis.
     public double YawDeg { get; set; }
+
+    // Placed from the first threshold of the site's runway instead: x down the strip, y up from its face, z to the right.
+    public bool OnRunway { get; set; }
+
+    // The set of lamps on it that shine at night; see StripLamps.
+    public string Lamps { get; set; } = "";
 
     // Copies placed evenly round the site's centre.
     public int Count { get; set; } = 1;

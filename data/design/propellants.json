@@ -6,7 +6,16 @@
     { "name": "RP-1", "density": 833, "gasConstant": 2077, "heatRatio": 1.66, "boilingHeat": 246000, "cold": false },
     { "name": "LH2", "density": 70.8, "gasConstant": 4124, "heatRatio": 1.41, "boilingHeat": 446000 },
     // Kept as compressed gas for thrusters.
-    { "name": "N2", "density": 300, "gasConstant": 296.8, "heatRatio": 1.4, "boilingHeat": 199000, "cold": false }
+    { "name": "N2", "density": 300, "gasConstant": 296.8, "heatRatio": 1.4, "boilingHeat": 199000, "cold": false },
+    // Light by themselves as they meet, and keep for weeks.
+    { "name": "NTO", "density": 1443, "gasConstant": 180, "heatRatio": 1.26, "boilingHeat": 414000, "cold": false },
+    { "name": "Aerozine 50", "density": 903, "gasConstant": 200, "heatRatio": 1.24, "boilingHeat": 980000, "cold": false },
+    { "name": "MMH", "density": 875, "gasConstant": 180, "heatRatio": 1.2, "boilingHeat": 875000, "cold": false },
+    // The two parts of a cast solid grain.
+    { "name": "Perchlorate", "density": 1770, "gasConstant": 290, "heatRatio": 1.2, "boilingHeat": 2000000, "cold": false },
+    { "name": "Binder", "density": 1770, "gasConstant": 290, "heatRatio": 1.2, "boilingHeat": 2000000, "cold": false },
+    // What the small storable-propellant thrusters of a spacecraft burn, as one gas that leaves them at 290 s (EST).
+    { "name": "Thruster gas", "density": 1200, "gasConstant": 7063, "heatRatio": 1.05, "boilingHeat": 414000, "cold": false }
   ],
   // What burning them together gives, against oxidizer to fuel by mass (rows) and chamber pressure (columns).
   // `velocity` is the characteristic velocity in m/s, `heatRatio` the ratio of specific heats with which a simple expansion gives the same thrust as one in shifting equilibrium.
@@ -37,6 +46,15 @@
       "velocity": [[2424, 2428, 2428], [2380, 2401, 2407], [2306, 2346, 2362], [2222, 2275, 2300], [2139, 2195, 2224], [2062, 2116, 2144], [1994, 2043, 2068]],
       "heatRatio": [[1.266, 1.269, 1.27], [1.217, 1.229, 1.232], [1.172, 1.192, 1.2], [1.137, 1.158, 1.169], [1.117, 1.132, 1.142], [1.115, 1.129, 1.139], [1.12, 1.137, 1.145]],
       "exhaust": "hydrolox", "exhaustClosed": "hydrolox", "exhaustVacuum": "hydrolox"
+    },
+    {
+      // Tables EST from published curves for NTO with Aerozine 50.
+      "id": "hypergolic", "name": "Hypergolic", "oxidizer": "NTO", "fuel": "Aerozine 50", "ratio": 1.6, "turbineWork": 450000, "turbineIsp": 140,
+      "ratios": [0.8, 1.2, 1.6, 2.0, 2.4, 2.8],
+      "pressures": [5.0e5, 1.0e6, 1.0e7],
+      "velocity": [[1660, 1662, 1666], [1722, 1727, 1740], [1706, 1716, 1748], [1658, 1670, 1712], [1604, 1616, 1656], [1552, 1563, 1600]],
+      "heatRatio": [[1.27, 1.27, 1.268], [1.24, 1.243, 1.25], [1.185, 1.19, 1.21], [1.14, 1.146, 1.168], [1.12, 1.125, 1.142], [1.115, 1.12, 1.133]],
+      "exhaust": "hypergolic", "exhaustClosed": "hypergolic", "exhaustVacuum": "hypergolic"
     }
   ]
 }

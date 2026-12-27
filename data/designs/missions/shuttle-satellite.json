@@ -1,0 +1,20 @@
+{
+  "id": "shuttle-satellite",
+  "name": "Satellite to low Earth orbit",
+  "description": "A satellite to low orbit, and home to Kennedy.",
+  "site": "lc-39a-shuttle",
+  "craft": "discovery",
+  "without": [ "dock" ],
+  "runway": "Kennedy 15",
+  "climb": { "maxLoad": 3, "headsUp": 328 },
+  "inclination": 28.6,
+  "endings": [ { "stage": "side", "do": "parachute" } ],
+  "steps": [
+    { "do": "reach", "perigee": 60000, "apogee": 450000 },
+    { "do": "change", "perigee": 450000, "apogee": 450000, "at": "apogee" },
+    { "do": "open", "minutes": 20 },
+    { "do": "deploy" },
+    { "do": "coast", "minutes": 60 },
+    { "do": "runway" }
+  ]
+}

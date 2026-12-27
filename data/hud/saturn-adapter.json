@@ -1,0 +1,7 @@
+{
+  // The four panels round the lunar module.
+  "length": 8.529, "diameter": 6.604, "straight": [1, 7],
+  "front": [ "M-3.3 0L-1.955 -8.529L1.955 -8.529L3.3 0Z" ],
+  "details": [ "M-2.98 -2.05L2.98 -2.05", "M0 -2.05L0 -8.529" ],
+  "body": [ "M-3.3 0L-1.955 -8.529L1.955 -8.529L3.3 0Z" ]
+}

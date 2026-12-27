@@ -76,6 +76,9 @@ public sealed class GameOptions {
 
     public string? FlyWith;
 
+    // A phase of the plan by its id, and seconds into it after a plus.
+    public string? FlyAt;
+
     public bool FlyCatch;
 
     // Scripted runs: keys tapped at these seconds, or where the mouse goes then and whether it clicks there.
@@ -271,7 +274,10 @@ public sealed class GameApp : IDisposable {
     private AeroSystem? _aero;
     private PuffSystem? _puffs;
     private PadCloud? _padCloud;
+    private SmokeTrails? _smoke;
     private PlasmaSystem? _plasma;
+    private CraftLights? _craftLights;
+    private SiteLamps? _siteLamps;
     private PlumeRenderer? _plumeRenderer;
     private ExposureController? _exposure;
     private BloomPass? _bloom;
@@ -413,6 +419,15 @@ public sealed class GameApp : IDisposable {
 
             var vehicle = options.SmokeFrames > 0 && _hangar.Made.Problems.Count == 0 ? _hangar.Ripen() : VehicleDefinition.Build(_hangar.Made.Data);
 
+            // A flight that has to start at a time of its own counts everything else from there.
+            if (vehicle.Data.Start is { } start && options.StartTime == 0) {
+
+                options.StartTime = start;
+                options.FlyTo += options.FlyTo > 0 ? start : 0;
+                _clock.Set(start);
+
+            }
+
             _flight.Spawn(vehicle, _flight.Register(vehicle), _scene.Home, _clock.UniversalTime);
 
             foreach (var group in options.Deploy) {
@@ -456,7 +471,7 @@ public sealed class GameApp : IDisposable {
         _orbitDraw = new OrbitDebugDraw(_bodies, _lines);
 
         // A player begins in the hangar.
-        var hangar = options.SmokeFrames == 0 && options.Vehicle != "none" && options.FlyTo <= 0 && _site is null;
+        var hangar = options.SmokeFrames == 0 && options.Vehicle != "none" && options.FlyTo <= 0 && options.FlyAt is null && _site is null;
 
         _session.Grounded = Grounded;
         _showsLoading = hangar || string.Equals(options.Screen, nameof(GameScreen.Loading), StringComparison.OrdinalIgnoreCase);
@@ -659,6 +674,9 @@ public sealed class GameApp : IDisposable {
         _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
         _session.Started += _puffs.Clear;
 
+        _smoke = new SmokeTrails(_flight.Simulation, _bodies, _origin, _exhaust, _aero) { Weather = _weather };
+        _session.Started += _smoke.Clear;
+
         _padCloud = new PadCloud(_flight.Simulation, _bodies, _origin);
         _session.Started += _padCloud.Clear;
 
@@ -666,15 +684,22 @@ public sealed class GameApp : IDisposable {
 
         var padCloud = new PadCloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _padCloud, PlumePresets.Parse(_options.PlumeQuality));
 
+        var smokeTrails = new SmokeTrailRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _smoke);
+
         Add(padCloud);
         Add(puffRenderer);
         Add(padCloud.BeyondPass);
+        Add(smokeTrails);
         Add(_plumeRenderer.BroadPass);
         Add(_plumeRenderer);
+        Add(smokeTrails.FrontPass);
         Add(padCloud.BeforePass);
         Add(padCloud.WaterPass);
         Add(puffRenderer.FrontPass);
 
+        _craftLights = new CraftLights(_flight.Simulation, _bodies, _origin, _lighting.SiteLights);
+        _siteLamps = new SiteLamps(_bodies, _origin, _lighting, _sites.Lamps);
+        Add(new SiteLampPass(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames.SetLayout, _siteLamps));
         _plasma = new PlasmaSystem(_flight.Simulation, _origin, _flight, _modelLibrary, _lighting.SiteLights, _gasMotions);
 
         var windMaps = new WindMaps(_vulkan.Device, shaders, _renderer.Frames, _renderer.ShadowRenderPass, _plasma);
@@ -890,9 +915,15 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        if (_options.Assist || _options.FlyTo > 0) {
+        if (_options.Assist || _options.FlyTo > 0 || _options.FlyAt is not null) {
 
             simulation.Engage(vessel, true);
+
+        }
+
+        if (_options.FlyAt is { } place) {
+
+            FlyInto(simulation, vessel.Vehicle, place);
 
         }
 
@@ -942,6 +973,77 @@ public sealed class GameApp : IDisposable {
                 _session.Views.Cycle();
 
             }
+
+        }
+
+    }
+
+    // Lets the plan fly itself, in long leaps where nothing happens, until a phase begins and so many seconds more.
+    private void FlyInto(FlightSimulation simulation, VehicleDefinition vehicle, string place) {
+
+        const double Step = 0.04;
+        const double Margin = 15;
+        const double Longest = 30 * 86_400;
+        const double Patience = 180;
+
+        // Seconds a leap takes at most, as the trail on the map is drawn from one to the next.
+        const double Leap = 1_800;
+
+        var parts = place.Split('+');
+        var phase = vehicle.PhaseIndex(parts[0]);
+        var more = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 0;
+
+        if (phase < 0) {
+
+            throw new ArgumentException($"{vehicle.Id} has no phase '{parts[0]}'. It has {string.Join(", ", vehicle.Data.Phases.Select(p => p.Id))}.");
+
+        }
+
+        var watch = Stopwatch.StartNew();
+        var until = double.PositiveInfinity;
+        var last = simulation.Time + Longest;
+        var told = new Dictionary<int, int>();
+
+        while (simulation.Time < Math.Min(until, last) && watch.Elapsed.TotalSeconds < Patience && simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && v.Phase is not null)) {
+
+            var limit = Math.Min(simulation.WarpLimit - Margin, until);
+
+            if (limit - simulation.Time > Margin && double.IsFinite(simulation.WarpLimit) && simulation.Allows(TimeWarpMode.Rails, 100, out _)) {
+
+                simulation.Coast(Math.Min(simulation.Time + Math.Clamp((limit - simulation.Time) * 0.5, 10, Leap), limit));
+
+            } else {
+
+                simulation.Step(Step, simulation.Time + Step);
+
+            }
+
+            foreach (var flying in simulation.Vessels) {
+
+                if (flying.Phase is { } entered && told.GetValueOrDefault(flying.Id, -1) != flying.Guide.Phase) {
+
+                    told[flying.Id] = flying.Guide.Phase;
+                    Log.Info($"T{simulation.Time - (vehicle.Data.Start ?? 0):+0;-0} s ({watch.Elapsed.TotalSeconds:F1} s): {entered.Id}");
+
+                }
+
+            }
+
+            if (double.IsPositiveInfinity(until) && simulation.Vessels.FirstOrDefault(v => v.Guide.Phase == phase && v.Fate == VesselFate.Flying) is { } there) {
+
+                simulation.Focus = there;
+                until = simulation.Time + more;
+
+            }
+
+        }
+
+        _clock.Set(simulation.Time);
+        Log.Info($"{(double.IsPositiveInfinity(until) ? "Never got to" : "At")} {parts[0]} after {watch.Elapsed.TotalSeconds:F1} s: T{simulation.Time - (vehicle.Data.Start ?? 0):+0;-0} s.");
+
+        foreach (var line in simulation.Log) {
+
+            Log.Info($"Flight: {line}");
 
         }
 
@@ -1176,6 +1278,7 @@ public sealed class GameApp : IDisposable {
         _lighting.SunOverride = _session.FilmShare > 0 ? _session.Film.SunAt(_clock.UniversalTime, _session.FilmShare) : null;
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
+        _renderer.Shadows.GroundStamp = _lighting.OccluderGlow[0].X > 0 ? 0 : _terrain.GroundStamp;
         _renderer.Shadows.Movers.Clear();
 
         foreach (var vessel in _flight.Simulation.Vessels) {
@@ -1187,7 +1290,7 @@ public sealed class GameApp : IDisposable {
 
             if (_weather?.Body is not null) {
 
-                _weather.Wake.Follow(vessel.Id, _weather.ToBody(vessel.CenterOfMass), vessel.Environment.GroundAltitude, vessel.Environment.AirSpeed, WakeWidth, _aero!.TrailLife(vessel), _weather.Time);
+                _weather.Wake.Follow(vessel.Id, _weather.ToBody(vessel.CenterOfMass), vessel.Environment.GroundAltitude, vessel.Environment.AirSpeed, WakeWidth, _weather.Time);
 
             }
 
@@ -1204,6 +1307,8 @@ public sealed class GameApp : IDisposable {
         _gasMotions.Begin();
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
         _plasma?.Update(_clock.FrameTime.DeltaTime);
+        _craftLights?.Update(_clock.UniversalTime);
+        _siteLamps?.Update(_camera.Camera.Position, _clock.UniversalTime);
 
         if (_weather is not null) {
 
@@ -1227,6 +1332,8 @@ public sealed class GameApp : IDisposable {
             _puffs.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
 
         }
+
+        _smoke?.Update(_clock.UniversalTime, _camera.Camera.Position);
 
         if (_padCloud is not null) {
 

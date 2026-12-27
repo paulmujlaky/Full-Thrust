@@ -51,6 +51,19 @@ const float HighestStorm = 1.18;
 // How much the noise of single clouds counts for in the layered deck. More of it, and from orbit the edges of a deck break up into beads.
 const float DeckGrain = 0.3;
 
+// Metres the level top of a deck nears as it thickens, however much more air rises: the rest goes into turrets. Were the whole top to follow the maps, decks would look like hills.
+const float DeckLevel = 3100.0;
+
+// Standard deviations of the heaps from where turrets begin to where they stand tallest, and the most a turret grows with each, as a share of that.
+const vec2 TurretHeaps = vec2(-1.2, 3.0);
+const float TurretSlope = 1.5 / 4.2;
+
+// Share of the steepest climb turrets could add that rays allow for: found as NoiseRise was, for hardly any climb so fast for long.
+const float TurretRise = 0.3;
+
+// How much further billows stand out of turrets than out of other clouds, for the potential of a deck falls away steeply at its top.
+const float TurretRelief = 1.5;
+
 // Share of the depth of low clouds up to which their bases run together.
 const float MergedUpTo = 0.6;
 
@@ -99,6 +112,19 @@ struct CloudNoise {
 
 };
 
+// The deck where the heaps of the noise stand so high, in metres.
+struct DeckForm {
+
+    // Height of its middle, and how far it can reach from there down to its base and up to its top.
+    float middle;
+    float below;
+    float above;
+
+    // By how much the tallest turrets overtop the level between them.
+    float turrets;
+
+};
+
 // How far within the outline of each layer a point lies, in standard deviations: x the low clouds, y the deck, z the storms.
 struct CloudShape {
 
@@ -117,6 +143,10 @@ struct CloudShape {
 
     // Share of the water of dense cloud that each layer holds: sheets thin out towards their edges.
     vec3 body;
+
+    // The deck here, and the share of what it loses towards its top that the tallest turret would still lose.
+    DeckForm deck;
+    float tallest;
 
     float ice;
 
@@ -407,6 +437,17 @@ float DeckHold(CloudColumn c) {
 
 }
 
+// Real decks end level where warmer air caps them, and only their strongest updraughts break through, in turrets.
+DeckForm DeckAt(CloudColumn c, float heaps) {
+
+    float grown = max(c.deckTop - c.deckBase - 500.0, 0.0);
+    float level = 500.0 + grown / (1.0 + grown / DeckLevel);
+    float turrets = max(c.deckTop - c.deckBase - level, 0.0);
+
+    return DeckForm(c.deckBase + 0.5 * level, 0.5 * level, 0.5 * level + turrets * smoothstep(TurretHeaps.x, TurretHeaps.y, heaps), turrets);
+
+}
+
 // The height at which the stratosphere stops a storm, in shares of the way from its base to the tropopause: the strongest updraughts burst through that.
 float StormCap(CloudColumn c) {
 
@@ -445,18 +486,28 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
     s.smear.x = mix(56.0 * (over * over - lower * lower), tapering * clamp(y, 0.0, blur / c.depth), c.cumuliform);
 
     // The layered deck thins towards its top and its base.
-    float thick = max(c.deckTop - c.deckBase, 1.0);
-    float middle = 2.0 * (height - c.deckBase) / thick - 1.0;
+    s.deck = DeckAt(c, n.heaps);
+
+    float upper = height > s.deck.middle ? 1.0 : 0.0;
+    float extent = mix(s.deck.below, s.deck.above, upper);
+    float middle = (height - s.deck.middle) / extent;
     float hold = DeckHold(c);
 
-    float inner = max(abs(middle) - 2.0 * blur / thick, 0.0);
+    float inner = max(abs(middle) - blur / extent, 0.0);
     float edge = hold * middle * middle * middle * middle;
 
     s.crest.y = c.deck + DeckGrain * n.waves;
     s.potential.y = s.crest.y - edge;
     s.smear.y = edge - hold * inner * inner * inner * inner;
-    s.steep.y = -8.0 * hold * middle * middle * middle / thick;
+    s.steep.y = -4.0 * hold * middle * middle * middle / extent;
     s.body.y = SheetBody(0.05, 3.2, s.crest.y);
+
+    // Turrets lift the top along with the heaps, the more so the further up.
+    float swing = upper * 4.0 * TurretSlope * s.deck.turrets / extent;
+    float taller = extent / mix(extent, s.deck.below + s.deck.turrets, upper);
+
+    s.rise.y *= 1.0 + TurretRise * swing * edge;
+    s.tallest = taller * taller * taller * taller;
 
     // Thunderstorms: towers off a level base that flare into an anvil where the stratosphere stops them, and burst through it above the strongest updraughts.
     float full = max(c.stormTop - c.base, 1.0);
@@ -499,7 +550,7 @@ CloudShape ShapeAt(CloudColumn c, CloudNoise n, float height, float blur) {
     s.bed = !towers && s.potential.y > s.potential.x ? c.deckBase : c.base;
 
     // Each layer loses as much to the mips as the noise counts for in it.
-    s.width = mix(0.13, 0.6, s.ice) + n.lost * vec3(mix(0.65, mix(1.7, 1.0, large), c.cumuliform), DeckGrain, mix(0.6, 0.35, spreading));
+    s.width = mix(0.13, 0.6, s.ice) + n.lost * vec3(mix(0.65, mix(1.7, 1.0, large), c.cumuliform), DeckGrain + min(swing * min(edge, max(s.crest.y, 0.0)), 1.2), mix(0.6, 0.35, spreading));
     s.blur = blur;
 
     return s;
@@ -523,15 +574,15 @@ Filling FillingOf(CloudColumn c, CloudShape s, float grown, float height) {
         float heap = 1.0 / max(-s.steep.x, 0.5 / c.depth);
 
         float held = max(s.crest.y + s.width.y, 0.05);
-        float extent = 0.5 * (c.deckTop - c.deckBase) * sqrt(sqrt(held / DeckHold(c)));
-        float middle = height - 0.5 * (c.deckBase + c.deckTop);
+        float kept = sqrt(sqrt(held / DeckHold(c)));
+        float middle = height - s.deck.middle;
 
         float full = max(c.stormTop - c.base, 1.0);
         float cap = max(StormCap(c) * full + c.base - height, 0.0);
 
-        vec3 lift = vec3(mix(c.depth / (112.0 * brim), heap, c.cumuliform), 0.25 * extent / held, full / 26.0);
-        vec3 above = vec3(mix(sheet, (s.potential.x + s.width.x) * heap, c.cumuliform), extent - middle, cap + (min(s.potential.z, CapStrength) + s.width.z) * lift.z) + grown * lift;
-        vec3 beneath = vec3(height - c.base, extent + middle, height - c.base);
+        vec3 lift = vec3(mix(c.depth / (112.0 * brim), heap, c.cumuliform), 0.25 * s.deck.above * kept / held, full / 26.0);
+        vec3 above = vec3(mix(sheet, (s.potential.x + s.width.x) * heap, c.cumuliform), s.deck.above * kept - middle, cap + (min(s.potential.z, CapStrength) + s.width.z) * lift.z) + grown * lift;
+        vec3 beneath = vec3(height - c.base, s.deck.below * kept + middle, height - c.base);
 
         above /= s.blur;
         beneath /= s.blur;
@@ -563,11 +614,18 @@ float BillowsShown(float footprint) {
 float RoomFor(CloudShape s, float shown, float climb, float width) {
 
     // How far beyond the outline finer shapes may reach.
-    vec3 fringe = s.width + 0.17 + 0.5 * shown;
+    vec3 fringe = s.width + 0.17 + 0.5 * shown * vec3(1.0, TurretRelief, 1.0);
     vec3 gap = -s.potential - s.smear - fringe - width * (s.rise + abs(s.steep));
 
     // Where a layer is nowhere thick enough, it has to thicken first.
-    vec3 lack = max(-s.crest - fringe - width * s.rise, 0.0) / s.rise;
+    vec3 lack = max(-s.crest - fringe - width * s.rise, 0.0) / vec3(s.rise.x, NoiseRise, s.rise.z);
+
+    // However fast turrets rise, none outgrows the tallest.
+    float steep = s.tallest * s.steep.y;
+    float over = s.tallest * (s.crest.y - s.potential.y) - s.crest.y - s.smear.y - fringe.y - width * (NoiseRise + abs(steep));
+
+    lack.y = max(lack.y, RoomTo(over, NoiseRise, steep, climb));
+
     float room = min(max(RoomTo(gap.x, s.rise.x, s.steep.x, climb), lack.x), max(RoomTo(gap.y, s.rise.y, s.steep.y, climb), lack.y));
 
     return s.potential.z > NoCloud ? min(room, max(RoomTo(gap.z, s.rise.z, s.steep.z, climb), lack.z)) : room;
@@ -611,10 +669,12 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
         float grown = height - c.base;
         float heaped = smoothstep(60.0, 300.0, grown) * smoothstep(0.25, 0.95, c.low + mix(s.noise.lumps, s.noise.heaps, GrownLarge(c))) * c.cumuliform;
         float towering = smoothstep(300.0, 1200.0, grown) * smoothstep(0.25, 0.95, c.storm + 0.6 * s.noise.waves) * (1.0 - ice);
-        float puffed = storm > max(low, deck) ? towering : low >= deck ? heaped : 0.0;
+        float turreted = smoothstep(0.1, 0.6, (height - s.shape.deck.middle) / s.shape.deck.above) * smoothstep(200.0, 1200.0, s.shape.deck.turrets) * (1.0 - ice);
+        bool decked = deck > low && deck >= storm;
+        float puffed = decked ? turreted : low >= storm ? heaped : towering;
 
         // Ice falls out in smooth sheets, not billows.
-        float amount = shown * near * (1.0 - 0.7 * ice);
+        float amount = shown * near * (1.0 - 0.7 * ice) * (decked ? mix(1.0, TurretRelief, turreted) : 1.0);
 
         s.relief = amount * mix(0.34 * fine.r, 0.25 * (fine.g + fine.b), puffed);
 
@@ -670,7 +730,7 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
     float extinction = mix(WaterExtinction * mix(0.45, 1.15, clamp((height - c.base) / c.depth * 1.3, 0.0, 1.0)), IceExtinction, ice);
 
     // Cloud in patches too small to tell apart lets more light by than the same water spread evenly.
-    float across = storm >= max(low, deck) ? 3500.0 : max(deck > low ? 0.5 * (c.deckTop - c.deckBase) : 0.6 * c.depth, 200.0);
+    float across = storm >= max(low, deck) ? 3500.0 : max(deck > low ? 0.5 * (s.shape.deck.below + s.shape.deck.above) : 0.6 * c.depth, 200.0);
     float patchy = -log(1.0 - s.filled * (1.0 - exp(-min(extinction * across, 30.0)))) / across;
 
     s.extinction = mix(extinction * s.filled, min(patchy, extinction), smoothstep(0.0, 0.8, s.noise.lost));
@@ -693,10 +753,12 @@ vec2 CloudAround(CloudColumn c, CloudNoise n, float height) {
 
     vec2 around = 0.8 * WaterExtinction * mix(SheetBody(0.2, 2.6, c.low + 0.65 * n.waves), 1.0, c.cumuliform) * max(vec2(roof.x - max(height, c.base), min(height, roof.y) - c.base), 0.0);
 
-    float middle = 0.5 * (c.deckBase + c.deckTop);
-    vec2 reach = 0.5 * (c.deckTop - c.deckBase) * pow(clamp((c.deck + DeckGrain * (n.waves + finer)) / DeckHold(c), 0.0, 1.0), vec2(0.25));
+    DeckForm deck = DeckAt(c, n.heaps);
+    vec2 kept = pow(clamp((c.deck + DeckGrain * (n.waves + finer)) / DeckHold(c), 0.0, 1.0), vec2(0.25));
+    vec2 top = deck.middle + kept * vec2(deck.above, DeckAt(c, n.heaps + n.lost).above);
+    vec2 bottom = deck.middle - kept * deck.below;
 
-    around += DenseExtinction(middle, c.stormTop) * SheetBody(0.05, 3.2, c.deck + DeckGrain * n.waves) * max(vec2(middle + reach.x - max(height, middle - reach.x), min(height, middle + reach.y) - middle + reach.y), 0.0);
+    around += DenseExtinction(deck.middle, c.stormTop) * SheetBody(0.05, 3.2, c.deck + DeckGrain * n.waves) * max(vec2(top.x - max(height, bottom.x), min(height, top.y) - bottom.y), 0.0);
 
     if (max(c.storm, c.anvil) > LeastStorm) {
 

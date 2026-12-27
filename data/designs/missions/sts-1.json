@@ -1,0 +1,22 @@
+{
+  "id": "sts-1",
+  "name": "STS-1, the first flight",
+  "description": "Columbia's first flight, April 1981, two days in orbit.",
+  "site": "lc-39a-shuttle",
+  "craft": "columbia",
+  "without": [ "arm", "dock", "chute" ],
+  "runway": "Rogers 23",
+  "climb": { "maxLoad": 3 },
+  "inclination": 40.3,
+  "endings": [ { "stage": "side", "do": "parachute" } ],
+  "steps": [
+    { "do": "reach", "perigee": 24600, "apogee": 149300 },
+    { "do": "change", "perigee": 106000, "apogee": 245000 },
+    { "do": "change", "perigee": 245000, "apogee": 246000, "at": "apogee" },
+    { "do": "open", "minutes": 60 },
+    { "do": "change", "perigee": 246000, "apogee": 274000 },
+    { "do": "change", "perigee": 270000, "apogee": 274000, "at": "apogee" },
+    { "do": "coast", "minutes": 2700 },
+    { "do": "runway" }
+  ]
+}

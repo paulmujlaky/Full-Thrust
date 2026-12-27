@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
+using FullThrust.Core.Flight.Guidance;
 using FullThrust.Core.Orbits;
 using FullThrust.Core.Physics;
 using FullThrust.Core.Simulation;
@@ -88,7 +89,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 if (data.Sites[s].Mount is { } mount) {
 
-                    _pads.Add(new LaunchPad(body, terrain.Sites[s], mount));
+                    _pads.Add(new LaunchPad(body, terrain.Sites[s], mount) { InsteadOf = data.Sites[s].InsteadOf, Standing = data.Sites[s].InsteadOf.Length == 0 });
 
                 }
 
@@ -108,6 +109,13 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 }
 
+                if (data.Sites[s].Runway is { } strip) {
+
+                    _spots.Add(new Runway(body, terrain.Sites[s], strip, false));
+                    _spots.Add(new Runway(body, terrain.Sites[s], strip, true));
+
+                }
+
             }
 
         }
@@ -123,6 +131,24 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     public IReadOnlyList<LaunchPad> Pads => _pads;
 
     public IReadOnlyList<LandingSpot> Spots => _spots;
+
+    // Puts up what vehicles from a site need, and back what stood there before where they no longer do.
+    public void Raise(string site) {
+
+        foreach (var pad in _pads) {
+
+            var standing = pad.InsteadOf.Length > 0 ? pad.Name == site : !_pads.Exists(p => p.InsteadOf == pad.Name && p.Name == site);
+
+            if (standing != pad.Standing) {
+
+                pad.Standing = standing;
+                pad.Reset();
+
+            }
+
+        }
+
+    }
 
     // Sends a ship, or a patch of sea to aim for, somewhere else.
     public void Moor(int body, ShipData ship) {
@@ -150,12 +176,13 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
     public double Time { get; private set; }
 
-    // Of the air near the ground, in metres per second along the world's axes. Only what hangs from parachutes gives way to it.
+    // Of the air near the ground, in metres per second along the world's axes. Only what hangs from parachutes or flies on wings gives way to it.
     public double3 Wind { get; set; }
 
     // Stands a fuelled vehicle on its launch mount, clamped to a point fixed to the body.
     public Vessel Spawn(VehicleDefinition vehicle, int body, double3 anchorPosition, doubleQuat anchorRotation, double time) {
 
+        Raise(vehicle.Data.Site);
         PadAt(body, anchorPosition)?.Reset();
         _spots.RemoveRange(_ashore, _spots.Count - _ashore);
         _spots.AddRange(vehicle.Data.Ships.Select(s => LandingDeck.Ship(_system[body], s)));
@@ -169,8 +196,17 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         };
 
-        Array.Fill(vessel.Stages, true);
-        Array.Fill(vessel.Parts, true);
+        for (var s = 0; s < vessel.Stages.Length; s++) {
+
+            vessel.Stages[s] = vehicle.Stages[s].Data.Abroad is null;
+
+        }
+
+        for (var p = 0; p < vessel.Parts.Length; p++) {
+
+            vessel.Parts[p] = vessel.Stages[vehicle.Parts[p].Stage];
+
+        }
 
         for (var t = 0; t < vessel.Tanks.Length; t++) {
 
@@ -192,8 +228,50 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         Focus ??= vessel;
         Time = time;
         EnterPhase(vessel, vehicle.Data.Phases.FirstOrDefault()?.Id, time);
+        Station(vessel, time);
 
         return vessel;
+
+    }
+
+    // Puts what a flight goes to into its orbit, as it has to be there for a liftoff after the countdown.
+    private void Station(Vessel vessel, double time) {
+
+        var vehicle = vessel.Vehicle;
+
+        foreach (var stage in vehicle.Stages) {
+
+            if (stage.Data.Abroad is not { } abroad) {
+
+                continue;
+
+            }
+
+            var liftoff = time + vehicle.Data.Phases[0].Steps.Sum(s => s.After);
+            var orbit = StationOrbit.At(_system[vessel.AnchorBody], vessel.AnchorPosition, abroad, liftoff, time);
+            var frame = _system.StateAt(vessel.AnchorBody, time);
+            var there = new Vessel(vehicle, vessel.Spawn, _nextId++, stage.Data.Name) { Situation = VesselSituation.Flying, Flown = true };
+
+            there.Stages[stage.Index] = true;
+
+            foreach (var p in stage.Parts) {
+
+                there.Parts[p] = true;
+
+            }
+
+            Array.Fill(there.GroupTarget, 0);
+            there.UpdatePoses(0);
+            there.UpdateMass();
+            there.Rotation = StationProgram.Facing(orbit.Position, orbit.Velocity);
+            there.Position = frame.Position + orbit.Position - there.Rotation * there.Mass.CenterOfMass;
+            there.Velocity = frame.Velocity + orbit.Velocity;
+            FlightDynamics.UpdateEnvironment(there, _system, time);
+            _vessels.Add(there);
+            EnterPhase(there, vehicle.Data.Phases.Find(p => p.Program == "station")?.Id, time);
+            there.Guide.Engaged = true;
+
+        }
 
     }
 
@@ -293,10 +371,19 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             }
 
+            if (vessel.Situation == VesselSituation.Docked) {
+
+                Carry(vessel, deltaTime, start);
+
+                continue;
+
+            }
+
+            Load(vessel);
             Vent(vessel, deltaTime);
             vessel.UpdatePoses(deltaTime);
             vessel.UpdateMass();
-            FlightDynamics.UpdateEnvironment(vessel, _system, start);
+            FlightDynamics.UpdateEnvironment(vessel, _system, start, vessel.Winged ? Wings.Drift(vessel, _system, Wind, start) : double3.Zero);
             FlightDynamics.UpdateGlide(vessel);
             Follow(vessel, start, deltaTime);
             Parachutes.Update(vessel, _system, Wind, start, deltaTime);
@@ -328,6 +415,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             }
 
             FlightDynamics.Accumulate(vessel, out vessel.Force, out vessel.Torque);
+            Roll(vessel, start, deltaTime);
 
         }
 
@@ -364,6 +452,12 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             }
 
+            if (vessel.Situation == VesselSituation.Docked) {
+
+                continue;
+
+            }
+
             if (vessel.Body < 0) {
 
                 Integrate(vessel, deltaTime);
@@ -389,6 +483,8 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
+        Touch();
+        FollowHosts();
         Recover(time, deltaTime);
         Time = time;
         KeepDue();
@@ -618,7 +714,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         foreach (var pad in _pads) {
 
-            if (pad.Body == body && (pad.Center - bodyFixed).Length() < PadRange) {
+            if (pad.Standing && pad.Body == body && (pad.Center - bodyFixed).Length() < PadRange) {
 
                 return pad;
 
@@ -659,6 +755,14 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             var pad = _pads[i];
             var near = false;
+
+            if (!pad.Standing) {
+
+                DropPad(i);
+
+                continue;
+
+            }
 
             pad.Update(deltaTime);
 
@@ -867,21 +971,27 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             }
 
+            Load(vessel);
             EngineCycle.Rest(vessel, time - Time);
             Vent(vessel, time - Time);
             Thrusters.Shut(vessel, time - Time);
             Parachutes.Update(vessel, _system, Wind, Time, time - Time);
+            vessel.UpdatePoses(time - Time);
             vessel.UpdateMass();
             FlightDynamics.UpdateSkin(vessel, time - Time);
             Heating.Update(vessel, time - Time);
 
-            if (vessel.Situation == VesselSituation.Held || !vessel.RailsOrbit) {
+            if (vessel.Situation == VesselSituation.Docked) {
+
+                FollowHost(vessel);
+
+            } else if (vessel.Situation == VesselSituation.Held || !vessel.RailsOrbit) {
 
                 FollowAnchor(vessel, time);
 
             } else {
 
-                var state = _system.Propagator.Propagate(vessel.RailsState, _system[vessel.RailsBody].GravitationalParameter, time - vessel.RailsTime);
+                var state = Fall(vessel, time);
                 var frame = _system.StateAt(vessel.RailsBody, time);
                 var center = frame.Position + state.Position;
                 var dominant = _system.DominantBodyAt(center, time);
@@ -891,6 +1001,13 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 vessel.Velocity = frame.Velocity + state.Velocity;
                 vessel.Position = center - vessel.Rotation * vessel.Mass.CenterOfMass;
                 vessel.AngularVelocity = double3.Zero;
+
+                if (vessel.Guide.Fixed) {
+
+                    vessel.Rotation = StationProgram.Facing(vessel, Guest(vessel), state.Position, state.Velocity);
+                    vessel.Position = center - vessel.Rotation * vessel.Mass.CenterOfMass;
+
+                }
 
                 if (dominant.Index != vessel.RailsBody) {
 
@@ -906,8 +1023,27 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         }
 
+        FollowHosts();
         Recover(time, time - Time);
         Time = time;
+
+    }
+
+    // Seen from the body it is on rails about, at a time: along its conic, or under every body at once where that would not do.
+    private StateVector Fall(Vessel vessel, double time) {
+
+        var body = _system[vessel.RailsBody];
+
+        if (SpacePath.Plain(body, OrbitalElements.FromState(vessel.RailsState, body.GravitationalParameter))) {
+
+            return _system.Propagator.Propagate(vessel.RailsState, body.GravitationalParameter, time - vessel.RailsTime);
+
+        }
+
+        var frame = _system.StateAt(body.Index, vessel.RailsTime);
+        var state = SpacePath.Advance(_system, new StateVector(vessel.RailsState.Position + frame.Position, vessel.RailsState.Velocity + frame.Velocity), vessel.RailsTime, time);
+
+        return SpacePath.From(_system, body, state, time);
 
     }
 
@@ -936,7 +1072,24 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         }
 
         var body = _system[vessel.RailsBody];
-        var period = OrbitalElements.FromState(vessel.RailsState, body.GravitationalParameter).Period(body.GravitationalParameter);
+        var orbit = OrbitalElements.FromState(vessel.RailsState, body.GravitationalParameter);
+        var period = orbit.Period(body.GravitationalParameter);
+
+        if (!SpacePath.Plain(body, orbit)) {
+
+            // Out there the way is long and all but straight, and one mark a step is plenty.
+            var away = vessel.RailsState.Position.Length() / Math.Max(vessel.RailsState.Velocity.Length(), 1);
+
+            if (vessel.Trail is not { } mark || time - mark.Time > away / 60) {
+
+                vessel.Trail = FlownPoint.Extend(vessel.Trail, body.Index, doubleQuat.Conjugate(body.RotationAt(Time)) * (vessel.CenterOfMass - _system.StateAt(body.Index, Time).Position), Time);
+
+            }
+
+            return;
+
+        }
+
         var step = Math.Clamp(period / 720, TraceRailsStep, TraceRailsStep * 6);
 
         for (var t = Math.Max(Time + Math.Min(step, time - Time), time - period); ; t = Math.Min(t + step, time)) {
@@ -964,7 +1117,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             foreach (var vessel in _vessels) {
 
-                if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Phase is { } phase && vessel.Guide.EventTime > Time) {
+                if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Docked && vessel.Phase is { } phase && vessel.Guide.EventTime > Time) {
 
                     limit = Math.Min(limit, vessel.Guide.EventTime - phase.Get("lead", 0));
 
@@ -977,6 +1130,9 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         }
 
     }
+
+    // Pushed by its thrusters, or told to light its engines, which are only waiting for their propellant.
+    private static bool About(Vessel vessel) => vessel.Shove != double3.Zero || vessel.Controls.Throttle > 0.005 && Array.Exists(vessel.Vehicle.Engines, e => vessel.Stages[e.Stage] && vessel.StageLit[e.Stage] && vessel.EngineOn[e.Index] && !vessel.Engines[e.Index].Failed && !vessel.Engines[e.Index].Starved);
 
     private static bool Resting(Vessel vessel) => vessel.Environment.GroundAltitude < RestingAltitude && vessel.Environment.AirSpeed < RestingSpeed;
 
@@ -992,7 +1148,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         foreach (var vessel in _vessels) {
 
-            if (vessel.UnderPower || vessel.Settle > 0) {
+            if (vessel.UnderPower || vessel.Settle > 0 || About(vessel)) {
 
                 reason = "A vessel is under thrust.";
 
@@ -1000,7 +1156,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
             }
 
-            if (vessel.Situation != VesselSituation.Held && !vessel.IsDebris && !Resting(vessel) && _system[vessel.Environment.Body].InAtmosphere(vessel.Environment.Altitude)) {
+            if (vessel.Situation is not (VesselSituation.Held or VesselSituation.Docked) && !vessel.IsDebris && !Resting(vessel) && _system[vessel.Environment.Body].InAtmosphere(vessel.Environment.Altitude)) {
 
                 reason = "A vessel is flying in the atmosphere.";
 
@@ -1085,10 +1241,36 @@ public sealed partial class FlightSimulation : IWarpConstraint {
                 Jettison(vessel, action.Group ?? "");
                 break;
 
+            case "undock":
+                if (Guest(vessel) is { } guest) {
+
+                    var watched = Focus == vessel;
+
+                    Undock(guest, action.Phase);
+
+                    if (watched && action.FocusLower) {
+
+                        Focus = guest;
+
+                    }
+
+                }
+
+                break;
+
+            case "part":
+                if (Guest(vessel) is { } carried) {
+
+                    Separate(carried, stage, action.Phase);
+
+                }
+
+                break;
+
             case "deploy" or "stow":
                 if (vessel.Vehicle.GroupIndex(action.Group) is >= 0 and var group) {
 
-                    vessel.GroupTarget[group] = action.Do == "deploy" ? 1 : 0;
+                    vessel.GroupTarget[group] = action.Do == "deploy" ? action.To : 0;
 
                 }
 
@@ -1218,7 +1400,10 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     // Parts the stack above `stage`: that stage and everything under it fly on as a new vessel. One strapped to the side leaves alone.
     public Vessel? Separate(Vessel vessel, int stage, string? phase = null) {
 
-        if (stage < 0 || !vessel.Stages[stage] || vessel.HighestStage <= stage || vessel.Situation == VesselSituation.Held) {
+        // Off the ground of another world it leaves the lower half standing there.
+        var standing = vessel.Situation == VesselSituation.Held && vessel.Flown;
+
+        if (stage < 0 || !vessel.Stages[stage] || vessel.HighestStage <= stage || vessel.Situation == VesselSituation.Held && !standing) {
 
             return null;
 
@@ -1248,6 +1433,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             lower.Stages[s] = vessel.Stages[s];
             lower.StageLit[s] = vessel.StageLit[s];
             lower.EngineCount[s] = vessel.EngineCount[s];
+            lower.StageMode[s] = vessel.StageMode[s];
             lower.StageThrottle[s] = 1;
             lower.ReserveOpen[s] = vessel.ReserveOpen[s];
             lower.Wash[s] = vessel.Wash[s];
@@ -1312,15 +1498,27 @@ public sealed partial class FlightSimulation : IWarpConstraint {
         vessel.GroupTarget.CopyTo(lower.GroupTarget, 0);
         vessel.GroupFraction.CopyTo(lower.GroupFraction, 0);
 
-        var way = aside ? -double3.Normalize(vehicle.Stages[stage].Axis) : double3.UnitY;
+        // What rides on the side of a stage leaves it that way.
+        var way = aside ? -double3.Normalize(vehicle.Stages[stage].Axis) : vehicle.Stages[vessel.HighestStage] is { Data.Rides: true } rider ? double3.Normalize(rider.Axis - vehicle.Stages[stage].Axis) : double3.UnitY;
 
-        Split(vessel, vessel, lower, vessel.Rotation * way * vehicle.Stages[stage].Data.SeparationSpeed);
+        Split(vessel, vessel, lower, vessel.Rotation * way * (standing ? 0 : vehicle.Stages[stage].Data.SeparationSpeed));
+
+        if (standing) {
+
+            lower.Situation = VesselSituation.Held;
+            lower.Fate = VesselFate.Landed;
+            (lower.AnchorBody, lower.AnchorPosition, lower.AnchorRotation) = (vessel.AnchorBody, vessel.AnchorPosition, vessel.AnchorRotation);
+            vessel.Situation = VesselSituation.Flying;
+            vessel.Flown = false;
+            lower.Flown = true;
+
+        }
 
         vessel.Name = vessel.HighestStage == vessel.LowestStage ? vehicle.Stages[vessel.LowestStage].Data.Name : vessel.Name;
         _vessels.Add(lower);
         lower.HomePad = vessel.HomePad;
         lower.Spot = vessel.Spot;
-        lower.Flown = vessel.Flown;
+        lower.Flown |= vessel.Flown;
         lower.LiftoffTime = vessel.LiftoffTime;
         lower.Guide.PlaneNormal = vessel.Guide.PlaneNormal;
         lower.Guide.Engaged = vessel.Guide.Engaged;
@@ -1343,7 +1541,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         for (var p = 0; p < vessel.Parts.Length; p++) {
 
-            if (!vessel.Parts[p] || vehicle.Parts[p].Data.Jettison != group || vessel.Situation == VesselSituation.Held) {
+            if (!vessel.Parts[p] || vehicle.Parts[p].Data.Jettison != group || vehicle.Parts[p].On is >= 0 and var carrier && vehicle.Parts[carrier].Data.Jettison == group && vessel.Parts[carrier] || vessel.Situation == VesselSituation.Held && !vessel.Flown) {
 
                 continue;
 
@@ -1357,10 +1555,39 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             debris.PartHeat[p] = vessel.PartHeat[p];
             vessel.Parts[p] = false;
 
+            // What sits on it goes along, as far out as it was.
+            for (var on = p + 1; on < vessel.Parts.Length; on++) {
+
+                if (vessel.Parts[on] && vehicle.Parts[on].On is >= 0 and var under && debris.Parts[under]) {
+
+                    debris.Parts[on] = true;
+                    vessel.Parts[on] = false;
+
+                }
+
+            }
+
+            if (data.Payload) {
+
+                vessel.GroupTarget.CopyTo(debris.GroupTarget, 0);
+                vessel.GroupFraction.CopyTo(debris.GroupFraction, 0);
+
+            }
+
             var turn = vessel.Rotation * VehicleDefinition.AboutAxis(vehicle.Parts[p].Azimuth);
 
-            Split(vessel, debris, vessel, turn * VehicleDefinition.Vector(data.Push, "push"));
-            debris.AngularVelocity += turn * VehicleDefinition.Vector(data.SpinDeg, "spinDeg") * (Math.PI / 180);
+            if (vehicle.Parts[p].Motor is not null) {
+
+                debris.MotorPart = p;
+                Split(vessel, debris, vessel, double3.Zero);
+
+            } else {
+
+                Split(vessel, debris, vessel, turn * VehicleDefinition.Vector(data.Push, "push"));
+                debris.AngularVelocity += turn * VehicleDefinition.Vector(data.SpinDeg, "spinDeg") * (Math.PI / 180);
+
+            }
+
             _vessels.Add(debris);
 
             if (data.Payload) {

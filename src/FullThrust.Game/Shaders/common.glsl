@@ -498,6 +498,15 @@ struct Surface {
 
 };
 
+// Of the ground's albedo, for rocks on an airless body whose rough faces shade themselves.
+const float AirlessRock = 0.7;
+
+bool Airless() {
+
+    return frame.occluderGlow[0].x <= 0.0;
+
+}
+
 float BeamWeight(int index, vec3 towardLight) {
 
     vec4 beam = frame.lightDirections[index];
@@ -666,14 +675,15 @@ vec3 SurfaceLight(Surface s, SurfaceLayers layers, vec3 n, vec3 v, vec3 l, float
 
     if (s.regolith > 0.0) {
 
-        // Lommel-Seeliger with a little Lambert (the lunar-Lambert law): no limb darkening at full phase, a hard terminator at the quarters.
-        float lunar = mix(nl, 2.0 * nl / max(nl + nv, 1e-4), 0.7);
+        // The lunar-Lambert law (McEwen 1996): all Lommel-Seeliger at full phase, where the disc is flat to its limb, and more Lambert as the light swings round.
+        float phase = degrees(acos(clamp(dot(l, v), -1.0, 1.0)));
+        float share = clamp(1.0 + phase * (-0.019 + phase * (0.242e-3 - 1.46e-6 * phase)), 0.0, 1.0);
+        float lunar = mix(nl, 2.0 * nl / max(nl + nv, 1e-4), share);
 
-        // Opposition surge: looking down the light, every grain hides its own shadow.
-        float phase = acos(clamp(dot(l, v), -1.0, 1.0));
-        float surge = 1.0 + 0.55 / (1.0 + tan(phase * 0.5) / 0.07);
+        // Dust sends light back the way it came, the more so looking straight down the light, where every grain hides its own shadow. One at thirty degrees, which albedo maps are made for.
+        float back = exp(-0.0115 * (phase - 30.0)) * (1.0 + 0.4 * exp(-phase / 4.0));
 
-        return s.albedo / PI * lunar * surge;
+        return s.albedo / PI * lunar * back;
 
     }
 
@@ -737,6 +747,50 @@ void CloudOvercast(vec3 p, vec3 n, vec3 sun, inout vec3 irradiance, inout vec3 s
 
     irradiance = mix(irradiance, vec3(dot(irradiance, luma)), cover) + diffuseSky;
     sky = mix(sky, vec3(dot(sky, luma)) * 0.55 + irradiance * (0.45 / PI), cover);
+
+}
+
+// Light the scene's lamps and flames send off a surface towards v.
+vec3 LampLight(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v) {
+
+    float roughness = clamp(s.roughness, 0.045, 1.0);
+    vec3 f0 = mix(vec3(s.reflectance), s.albedo, s.metallic);
+    vec3 light = vec3(0.0);
+
+    for (int i = 0; i < int(frame.lightCount.x); i++) {
+
+        vec3 toLight = frame.lightPositions[i].xyz - p;
+        float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
+        vec3 pl = toLight * inversesqrt(max(dot(toLight, toLight), 1e-6));
+
+        // By day the floodlights round the pad add nothing past their own feet.
+        if (PointLightFaint(i, distanceSquared)) {
+
+            continue;
+
+        }
+
+        // Unshadowed lights still cannot reach below the surface they skim, nor past the relief of rough ground.
+        float skim = dot(s.geometricNormal, pl);
+        float exposed = s.relief > 0.0 ? smoothstep(0.0, s.relief, skim) : step(0.0, skim);
+        float reach = exposed * BeamWeight(i, pl);
+
+        if (reach <= 0.0 || dot(n, pl) <= 0.0) {
+
+            continue;
+
+        }
+
+        reach *= LightShadow(i, p, s.geometricNormal);
+
+        // A light the size of a plume blurs its highlight: widen roughness by its angular size (Karis 2013).
+        float pointRoughness = sqrt(clamp(roughness * roughness + frame.lightPositions[i].w * inversesqrt(distanceSquared) * 0.5, 0.0, 1.0));
+
+        light += SurfaceLight(s, layers, n, v, pl, pointRoughness, f0) * frame.lightIntensities[i].rgb / distanceSquared * reach;
+
+    }
+
+    return light;
 
 }
 
@@ -816,40 +870,7 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
 
     }
 
-    for (int i = 0; i < int(frame.lightCount.x); i++) {
-
-        vec3 toLight = frame.lightPositions[i].xyz - p;
-        float distanceSquared = dot(toLight, toLight) + frame.lightPositions[i].w * frame.lightPositions[i].w;
-        vec3 pl = toLight * inversesqrt(max(dot(toLight, toLight), 1e-6));
-
-        // By day the floodlights round the pad add nothing past their own feet.
-        if (PointLightFaint(i, distanceSquared)) {
-
-            continue;
-
-        }
-
-        // Unshadowed lights still cannot reach below the surface they skim, nor past the relief of rough ground.
-        float skim = dot(s.geometricNormal, pl);
-        float exposed = s.relief > 0.0 ? smoothstep(0.0, s.relief, skim) : step(0.0, skim);
-        float reach = exposed * BeamWeight(i, pl);
-
-        if (reach <= 0.0 || dot(n, pl) <= 0.0) {
-
-            continue;
-
-        }
-
-        reach *= LightShadow(i, p, s.geometricNormal);
-
-        // A light the size of a plume blurs its highlight: widen roughness by its angular size (Karis 2013).
-        float pointRoughness = sqrt(clamp(roughness * roughness + frame.lightPositions[i].w * inversesqrt(distanceSquared) * 0.5, 0.0, 1.0));
-
-        direct += SurfaceLight(s, layers, n, v, pl, pointRoughness, f0) * frame.lightIntensities[i].rgb / distanceSquared * reach;
-
-    }
-
-    return direct + ambient + s.emissive;
+    return direct + LampLight(s, layers, p, n, v) + ambient + s.emissive;
 
 }
 
@@ -1012,12 +1033,26 @@ float HorizonShadow(vec3 worldPosition, vec3 normal) {
 
     float texel = frame.horizonShadow.z;
     float sum = 0.0;
+    vec2 lean = vec2(0.0);
+
+    // Without air to soften it, low sun on bare slopes shows the filter shading the ground with itself: each sample follows the ground's own plane instead.
+    if (frame.occluderGlow[0].x <= 0.0) {
+
+        mat3 light = transpose(mat3(frame.shadowViewProjection[4]));
+        float facing = dot(normal, light[2]);
+        float least = 0.04 * length(light[2]);
+
+        lean = -2.0 * vec2(dot(normal, light[0]), dot(normal, light[1])) / (abs(facing) < least ? (facing < 0.0 ? -least : least) : facing) * dot(light[2], light[2]) / vec2(dot(light[0], light[0]), dot(light[1], light[1]));
+
+    }
 
     for (int y = 0; y < 3; y++) {
 
         for (int x = 0; x < 3; x++) {
 
-            sum += texture(horizonShadowMap, vec3(uv + (vec2(x, y) - 1.0) * texel * 1.33, clip.z));
+            vec2 aside = (vec2(x, y) - 1.0) * texel * 1.33;
+
+            sum += texture(horizonShadowMap, vec3(uv + aside, clip.z + dot(aside, lean)));
 
         }
 

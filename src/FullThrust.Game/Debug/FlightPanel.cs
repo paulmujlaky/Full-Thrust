@@ -211,7 +211,7 @@ public sealed class FlightPanel : IDebugPanel {
 
         foreach (var pad in _flight.Simulation.Pads) {
 
-            if (pad.Body != _home.Index || !ImGui.CollapsingHeader("Launch pad"u8, ImGuiTreeNodeFlags.DefaultOpen)) {
+            if (pad.Body != _home.Index || !pad.Standing || !ImGui.CollapsingHeader("Launch pad"u8, ImGuiTreeNodeFlags.DefaultOpen)) {
 
                 continue;
 

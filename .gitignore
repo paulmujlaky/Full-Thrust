@@ -33,6 +33,17 @@ data/models/kits/parachutes/
 data/models/site/lc-36/
 data/models/site/launch-site-one/
 data/models/site/jacklyn/
+data/models/kits/saturn/
+data/models/kits/apollo/
+data/models/site/lc-39a-apollo/
+data/models/kits/sls/
+data/models/kits/orion/
+data/models/site/lc-39b/
+data/models/site/lc-39a-shuttle/
+data/models/kits/shuttle/
+data/models/kits/iss/
+data/models/kits/hubble/
+data/models/kits/satellites/
 
 # Sounds and music that are not ours to pass on (see tools/fetch-audio.sh)
 data/audio/effects/

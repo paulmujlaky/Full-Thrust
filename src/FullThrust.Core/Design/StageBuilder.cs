@@ -77,7 +77,8 @@ public sealed class StageBuilder {
         var same = Math.Abs(_wide - 1) < 1e-9 && Math.Abs(_design.Propellant - standard.Propellant) < 1 && standard.Options.TrueForAll(_design.Options.Contains) && hang <= room
             && _design.Engines.Select(e => (e.Engine, e.Count)).SequenceEqual(standard.Engines.Select(e => (e.Engine, e.Count)));
 
-        if (same) {
+        // What hangs at the side of its neighbours fits them at one size only.
+        if (same || _kit.Stage.Perch is not null) {
 
             return;
 
@@ -98,6 +99,7 @@ public sealed class StageBuilder {
         Weigh(standard);
 
         _stage.Length = Height(_kit.Stage.Length);
+        _stage.Sink = Height(_kit.Stage.Sink);
         _stage.Diameter = _design.Diameter;
         _stage.NoseLength *= _wide;
         _stage.BlastOffset *= _wide;
@@ -210,6 +212,15 @@ public sealed class StageBuilder {
 
         foreach (var (before, after) in tanks) {
 
+            // Beside one that is placed already.
+            if (before.Top < from + 1e-6) {
+
+                (after.Bottom, after.Top) = (Height(before.Bottom), Height(before.Top));
+
+                continue;
+
+            }
+
             if (before.Bottom > from + 1e-6) {
 
                 Step(before.Bottom, _wide);
@@ -272,7 +283,7 @@ public sealed class StageBuilder {
 
                 foreach (var mount in old) {
 
-                    mounts.Add(new EngineMountData { Engine = after.Id, Group = mount.Group, Count = mount.Count, RingRadius = mount.RingRadius * spread, PhaseDeg = mount.PhaseDeg, Y = mount.Y + rise, Gimbal = mount.Gimbal });
+                    mounts.Add(new EngineMountData { Engine = after.Id, Group = mount.Group, Count = mount.Count, RingRadius = mount.RingRadius * spread, PhaseDeg = mount.PhaseDeg, Y = mount.Y + rise, Push = mount.Push, Gimbal = mount.Gimbal });
                     reach = Math.Max(reach, mount.RingRadius * spread + after.ExitDiameter / 2);
 
                 }

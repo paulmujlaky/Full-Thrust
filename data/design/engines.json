@@ -28,6 +28,11 @@
       // Gas led off the chamber itself turns the pumps. Limits after the J-2S and BE-3.
       "id": "tap-off", "name": "Combustion tap-off", "pressureRise": 1.4, "closed": false, "maxPressure": 9.0e6,
       "start": { "chill": 0.5, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.9, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.15, "tailOff": 0.7, "scatter": 0.05 }
+    },
+    {
+      // Gas in the tanks pushes the propellant in, so nothing is lost to a turbine and the chamber can hold little. Limits after the AJ10 family.
+      "id": "pressure-fed", "name": "Pressure-fed", "pressureRise": 1.7, "closed": true, "maxPressure": 1.5e6, "maxThrust": 250000, "mixtures": [ "hypergolic" ],
+      "start": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0.03 }
     }
   ],
   // PUB: the maker's figures. REP: press and Wikipedia. EST: derived here. Throats are EST from thrust and chamber pressure, expansions from throat and exit.
@@ -112,6 +117,132 @@
         "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
         "cycle": { "chill": 0.5, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.9, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.15, "tailOff": 0.7, "scatter": 0.05 },
         "model": "kits/new-shepard/be-3pm.glb"
+      }
+    },
+    {
+      // 1,522,000 lbf and 263 s at sea level, about 304 s in vacuum, mixture 2.27, expansion 16 and 18,500 lb REP (NASA SP-4029 and the F-1 fact sheet).
+      // Its flow, 2.63 t/s in vacuum, is what emptied Apollo 11's first stage in 161 s. Throat, chamber pressure and the steps of its slow start EST; length is the model's.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.889, "expansion": 16,
+      "data": {
+        "id": "f-1", "name": "F-1", "thrustVacuum": 7850000, "thrustSeaLevel": 6770000, "ispVacuum": 304, "ispSeaLevel": 263,
+        "minThrottle": 1, "gimbalDeg": 5.15, "gimbalRateDeg": 5, "mass": 8391, "exitDiameter": 3.6, "length": 5.552,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.27, "chamberPressure": 6.77e6, "exhaust": "kerolox-film-cooled",
+        "cycle": { "chill": 1, "spin": 2.2, "preburn": 1.6, "preburnLevel": 0.05, "rise": 1.4, "overshoot": 0.02, "settle": 0.6, "throttleLag": 0.3, "tailOff": 0.9, "scatter": 0.8 },
+        "model": "kits/saturn/f-1.glb"
+      }
+    },
+    {
+      // 230,000 lbf and 421 s in vacuum, mixture 5.5, expansion 27.5 and 3,480 lb REP; chamber pressure EST.
+      // It did not throttle: the lower setting stands for its mixture valve, which took the thrust down to about 175,000 lbf.
+      "mixture": "hydrolox", "cycle": "gas-generator", "throat": 0.375, "expansion": 27.5,
+      "data": {
+        "id": "j-2", "name": "J-2", "thrustVacuum": 1028000, "ispVacuum": 424, "ispSeaLevel": 0,
+        "minThrottle": 0.72, "gimbalDeg": 7, "gimbalRateDeg": 10, "mass": 1579, "exitDiameter": 1.98, "length": 2.85,
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 5.26e6, "exhaust": "hydrolox",
+        "cycle": { "chill": 0.6, "spin": 0.4, "preburn": 0.5, "preburnLevel": 0.03, "rise": 1.6, "overshoot": 0.02, "settle": 0.5, "throttleLag": 0.4, "tailOff": 0.6, "scatter": 0.04 },
+        "model": "kits/saturn/j-2.glb"
+      }
+    },
+    {
+      // Aerojet AJ10-137: 20,500 lbf, 314.5 s, expansion 62.5 and mixture 1.6 REP; 100 psi and 293 kg EST. Length and exit are the model's.
+      "mixture": "hypergolic", "cycle": "pressure-fed", "throat": 0.302, "expansion": 62.5,
+      "data": {
+        "id": "sps", "name": "Service propulsion engine", "thrustVacuum": 91200, "ispVacuum": 314.5, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 6, "gimbalRateDeg": 10, "mass": 293, "exitDiameter": 2.39, "length": 2.756,
+        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 6.9e5, "exhaust": "hypergolic",
+        "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.4, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.7, "scatter": 0.02 },
+        "model": "kits/apollo/sps.glb"
+      }
+    },
+    {
+      // TRW LMDE: 10,500 lbf down to 1,050 lbf, 305 s, expansion 47.5 and 179 kg REP; 103 psi EST. The settings it had to jump over, 65 to 92 %, are left in.
+      "mixture": "hypergolic", "cycle": "pressure-fed", "throat": 0.216, "expansion": 47.5,
+      "data": {
+        "id": "dps", "name": "Descent engine", "thrustVacuum": 46700, "ispVacuum": 305, "ispSeaLevel": 0,
+        "minThrottle": 0.1, "gimbalDeg": 6, "gimbalRateDeg": 6, "mass": 179, "exitDiameter": 1.49, "length": 1.572,
+        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 7.1e5, "exhaust": "hypergolic",
+        "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.5, "overshoot": 0.02, "settle": 0.2, "throttleLag": 0.15, "tailOff": 0.4, "scatter": 0.02 },
+        "model": "kits/apollo/dps.glb"
+      }
+    },
+    {
+      // Bell and Rocketdyne LMAE: 3,500 lbf, 311 s, expansion 45.6 and 82 kg REP; 120 psi EST. Fixed.
+      "mixture": "hypergolic", "cycle": "pressure-fed", "throat": 0.118, "expansion": 45.6,
+      "data": {
+        "id": "aps", "name": "Ascent engine", "thrustVacuum": 15570, "ispVacuum": 311, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 0, "mass": 82, "exitDiameter": 0.8, "length": 0.812,
+        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 8.3e5, "exhaust": "hypergolic",
+        "cycle": { "chill": 0, "spin": 0.03, "preburn": 0.03, "preburnLevel": 0.02, "rise": 0.3, "overshoot": 0.05, "settle": 0.15, "throttleLag": 0.1, "tailOff": 0.3, "scatter": 0.02 },
+        "model": "kits/apollo/aps.glb"
+      }
+    },
+    {
+      // At 109 % of its first rating: 512,300 lbf in vacuum and 416,300 lbf at sea level, 452.3 s, 2,994 psi, mixture 6.03, expansion 69, down to 67 % and 3,527 kg REP (Aerojet Rocketdyne and NASA RS-25 fact sheets).
+      // The four start 120 ms apart, and the bell's contour presses the flow on its lip so that it runs full at sea level (REP; how much, EST). Length and exit are the model's.
+      "mixture": "hydrolox", "cycle": "staged", "throat": 0.277, "expansion": 69,
+      "data": {
+        "id": "rs-25d", "name": "RS-25D", "lip": 1.7, "thrustVacuum": 2278800, "thrustSeaLevel": 1851800, "ispVacuum": 452.3, "ispSeaLevel": 367.5,
+        "minThrottle": 0.61, "gimbalDeg": 10.5, "gimbalRateDeg": 10, "mass": 3527, "exitDiameter": 2.3, "length": 3.93,
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 6.03, "chamberPressure": 2.064e7, "exhaust": "hydrolox",
+        "cycle": { "chill": 0.4, "spin": 0.8, "preburn": 0.6, "preburnLevel": 0.05, "rise": 1.6, "overshoot": 0.01, "settle": 0.5, "throttleLag": 0.3, "tailOff": 2.0, "scatter": 0.36 },
+        "model": "kits/sls/rs-25.glb"
+      }
+    },
+    {
+      // Five-segment booster: 3,600,000 lbf at its strongest PUB (NASA SLS booster fact sheet); 267 s in vacuum, expansion 7.7 and a nozzle that turns 8 deg REP. Sea level from the exit, chamber pressure EST.
+      // The grain's curve EST: the star's peak at 15 s, eased round the highest air load, then the long fall to its end, fitted to 627 t in about 126 s.
+      "mixture": "", "cycle": "", "throat": 1.37, "expansion": 7.7,
+      "data": {
+        "id": "sls-srb", "name": "Five-segment solid motor", "thrustVacuum": 16010000, "thrustSeaLevel": 14860000, "ispVacuum": 267.4, "ispSeaLevel": 248.2,
+        "minThrottle": 1, "gimbalDeg": 8, "gimbalRateDeg": 5, "mass": 6000, "exitDiameter": 3.76, "length": 2.285,
+        "oxidizer": "Perchlorate", "fuel": "Binder", "mixtureRatio": 2.3, "chamberPressure": 6.2e6, "exhaust": "solid", "ignitions": 1,
+        "cycle": { "chill": 0, "spin": 0.02, "preburn": 0.03, "preburnLevel": 0.05, "rise": 0.25, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.05, "tailOff": 1.5, "scatter": 0 },
+        "grain": [0.94, 0.96, 0.98, 0.99, 1, 1, 1, 0.99, 0.98, 0.96, 0.95, 0.93, 0.91, 0.89, 0.87, 0.86, 0.85, 0.85, 0.85, 0.86, 0.86, 0.87, 0.87, 0.87, 0.87, 0.87, 0.86, 0.85, 0.83, 0.82, 0.8, 0.78, 0.76, 0.74, 0.72, 0.69, 0.67, 0.64, 0.57, 0.4, 0.02],
+        "model": "kits/sls/booster-nozzle.glb"
+      }
+    },
+    {
+      // One of the Shuttle's two orbital manoeuvring engines: 6,000 lbf, 313 s, mixture 1.65, 125 psi, expansion 55 (PUB). Length and exit EST.
+      "mixture": "", "cycle": "", "throat": 0.148, "expansion": 55,
+      "data": {
+        "id": "shuttle-oms", "name": "Orbital manoeuvring engine", "model": "kits/shuttle/oms.glb", "thrustVacuum": 26689, "ispVacuum": 313, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 6, "gimbalRateDeg": 8, "mass": 118, "exitDiameter": 1.09, "length": 1.45,
+        "oxidizer": "NTO", "fuel": "MMH", "mixtureRatio": 1.65, "chamberPressure": 8.6e5, "exhaust": "hypergolic",
+        "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0 }
+      }
+    },
+    {
+      // Shuttle's reusable solid rocket motor: its strongest push, 268.4 s in vacuum, 6.3 MPa and a nozzle that turns 8 deg (PUB).
+      // The curve is NASA's nominal one at 60 F, turned from time into what is burnt (PUB).
+      "mixture": "", "cycle": "", "throat": 1.37, "expansion": 7.72,
+      "data": {
+        "id": "shuttle-srm", "name": "Reusable solid rocket motor", "model": "kits/shuttle/booster-nozzle.glb", "thrustVacuum": 14660000, "thrustSeaLevel": 13511000, "ispVacuum": 268.4, "ispSeaLevel": 247.4,
+        "minThrottle": 1, "gimbalDeg": 8, "gimbalRateDeg": 5, "mass": 5500, "exitDiameter": 3.8, "length": 2.9,
+        "oxidizer": "Perchlorate", "fuel": "Binder", "mixtureRatio": 2.3, "chamberPressure": 6.3e6, "exhaust": "solid", "ignitions": 1,
+        "cycle": { "chill": 0, "spin": 0.02, "preburn": 0.03, "preburnLevel": 0.05, "rise": 0.25, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.05, "tailOff": 1.5, "scatter": 0 },
+        "grain": [0.924, 0.933, 0.945, 0.95, 0.96, 0.966, 0.97, 0.975, 0.979, 0.982, 0.986, 0.989, 0.994, 0.998, 0.993, 0.978, 0.955, 0.932, 0.908, 0.89, 0.869, 0.849, 0.831, 0.814, 0.797, 0.78, 0.766, 0.753, 0.74, 0.727, 0.711, 0.702, 0.704, 0.709, 0.717, 0.724, 0.73, 0.736, 0.747, 0.758, 0.766, 0.765, 0.769, 0.775, 0.776, 0.765, 0.749, 0.733, 0.713, 0.693, 0.678, 0.663, 0.644, 0.622, 0.609, 0.584, 0.561, 0.537, 0.521, 0.403, 0.02]
+      }
+    },
+    {
+      // 24,750 lbf, 465.5 s, mixture 5.88, 640 psi, expansion 280 and 301 kg REP (Aerojet Rocketdyne); its nozzle's skirt is let down before the first start. Length and exit are the model's.
+      "mixture": "hydrolox", "cycle": "expander", "throat": 0.128, "expansion": 280,
+      "data": {
+        "id": "rl10b-2", "name": "RL10B-2", "thrustVacuum": 110100, "ispVacuum": 465.5, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 3, "gimbalRateDeg": 10, "mass": 301, "exitDiameter": 2.04, "length": 4.1,
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.88, "chamberPressure": 4.41e6, "exhaust": "hydrolox",
+        "cycle": { "chill": 1.2, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.4, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0 },
+        "model": "kits/sls/rl10b-2.glb"
+      }
+    },
+    {
+      // The Shuttle's orbital manoeuvring engine, flown again on Orion: 6,000 lbf, 316 s, mixture 1.65, 125 psi, expansion 55 and 118 kg REP (NTRS 20240003648). Length and exit are the model's.
+      "mixture": "hypergolic", "cycle": "pressure-fed", "throat": 0.15, "expansion": 55,
+      "data": {
+        "id": "aj10-190", "name": "AJ10-190", "thrustVacuum": 26700, "ispVacuum": 316, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 7, "gimbalRateDeg": 8, "mass": 118, "exitDiameter": 1.11, "length": 1.238,
+        "oxidizer": "NTO", "fuel": "MMH", "mixtureRatio": 1.65, "chamberPressure": 8.62e5, "exhaust": "hypergolic",
+        "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0 },
+        "model": "kits/orion/aj10-190.glb"
       }
     }
   ]

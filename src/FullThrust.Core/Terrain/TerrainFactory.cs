@@ -34,16 +34,20 @@ public sealed class TerrainFactory : ITerrainFactory {
 
     }
 
-    // data/landmass beside the executable or in a folder above it (the repository root in development).
+    // data/landmass beside the executable or the working folder, or in a folder above either (the repository root in development).
     public static string? FindLandmass(string path) {
 
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() }) {
 
-            var candidate = Path.Combine(directory.FullName, "data", "landmass", path);
+            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent) {
 
-            if (File.Exists(candidate)) {
+                var candidate = Path.Combine(directory.FullName, "data", "landmass", path);
 
-                return candidate;
+                if (File.Exists(candidate)) {
+
+                    return candidate;
+
+                }
 
             }
 
@@ -71,8 +75,10 @@ public sealed class TerrainFactory : ITerrainFactory {
 
         }
 
-        return new PlanetTerrain(data, radius, landmass);
+        return new PlanetTerrain(data, radius, landmass, Patches(data));
 
     }
+
+    public static TerrainPatch[] Patches(TerrainData data) => data.Patches.Select(p => TerrainPatch.Load(FindLandmass(p.File) ?? throw new FileNotFoundException($"Terrain patch '{p.File}' was not found in a data/landmass folder. Regenerate it with: dotnet run -c Release --project tools/FullThrust.Landmass moon", p.File), p.Blend, p.Detail)).ToArray();
 
 }

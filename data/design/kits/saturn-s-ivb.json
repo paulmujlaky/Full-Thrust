@@ -1,0 +1,61 @@
+{
+  // Saturn V's third stage with the instrument unit and the adapter round the lunar module. REP: NASA SP-4029 (Apollo by the Numbers) for Apollo 11 unless said otherwise. EST: derived here.
+  "id": "saturn-s-ivb", "name": "Saturn S-IVB", "role": "upper",
+  "depth": 8, "neck": 4.2, "endings": [ "stay", "expend" ],
+  "flight": {
+    "insertion": { "engines": [1], "turnRate": 1.5, "maxG": 4 },
+    "burn": { "engines": [1], "turnRate": 0.5, "maxG": 4, "lead": 300 },
+    "departure": { "engines": [1], "turnRate": 0.5, "maxG": 4, "lead": 420 }
+  },
+  // Its mixture valve kept the engine at 202,600 lbf in the first burn and 201,100 lbf in the second (REP).
+  "cues": [ { "name": "Set mixture", "phase": "insertion", "when": { "of": "time", "value": 0, "above": true }, "then": [ { "do": "throttle", "to": 0.876 } ] } ],
+  "stage": {
+    // 58.6 ft with its engine, 21.7 ft across, the 3 ft instrument unit included. Dry weight with that, the thrusters' 290 kg and the adapter's fixed foot. Tank stations EST from volumes.
+    // The lunar module stands on a ring in the adapter, 0.32 m over the instrument unit.
+    "id": "s-ivb", "name": "Third stage", "length": 13.533, "gap": 0.319, "diameter": 6.604, "dryMass": 14595, "dryCenter": 5.6,
+    "separationSpeed": 1,
+    "hull": [
+      { "model": "kits/saturn/s-ivb.glb", "y": 0 },
+      { "model": "kits/saturn/adapter.glb", "y": 13.533 }
+    ],
+    "tanks": [
+      { "propellant": "LOX", "mass": 87315, "bottom": 0.6, "top": 3.5 },
+      { "propellant": "LH2", "mass": 19780, "bottom": 3.5, "top": 12.2 },
+      { "propellant": "Thruster gas", "mass": 290, "bottom": 0.2, "top": 0.5, "diameter": 1.1, "bottle": true }
+    ],
+    // Its nozzle hangs down into the second stage's cone.
+    "engines": [ { "engine": "j-2", "group": "main", "count": 1, "ringRadius": 0, "y": -2.445 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    // Would not relight on Apollo 6 (REP); odds EST.
+    "trouble": { "main": { "burn": 0.0005, "peak": 200, "spread": 180, "relight": 0.003 } },
+    // Two modules low on its sides, each with three thrusters of 150 lbf and one of 70 lbf that settles the propellant; places from the model.
+    "rcs": {
+      "pressure": 700000, "turnRateDeg": 0.5,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.03, "position": [0, 0.95, 3.75], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.03, "position": [0.35, 0.95, 3.6], "direction": [1, 0, 0.2], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.03, "position": [-0.35, 0.95, 3.6], "direction": [-1, 0, 0.2], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0205, "position": [0, 0.2, 3.6], "direction": [0, -1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.03, "position": [0, 0.95, -3.75], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.03, "position": [0.35, 0.95, -3.6], "direction": [1, 0, -0.2], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.03, "position": [-0.35, 0.95, -3.6], "direction": [-1, 0, -0.2], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0205, "position": [0, 0.2, -3.6], "direction": [0, -1, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [3.6, 11.5, -1.4], "target": [4.7, -12, -1.8], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 3.3, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 3.3, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 1, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    },
+    "parts": [
+      // The adapter weighed 1,792 kg; how much of it the panels were EST.
+      {
+        "id": "panel", "name": "Adapter panel", "model": "kits/saturn/adapter-panel.glb", "count": 4, "ringRadius": 0, "phaseDeg": 0, "y": 13.533, "mass": 290, "centerOfMass": [2.4, 5, 0],
+        "jettison": "panels", "push": [3, 0.5, 0], "spinDeg": [0, 0, -12],
+        "body": { "length": 8.529, "diameter": 6.604, "noseLength": 6.4, "noseFineness": 0.3, "outline": "saturn-adapter.json" }
+      }
+    ]
+  }
+}

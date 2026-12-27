@@ -187,6 +187,10 @@ queue tape oWR5tFgJKIQ
 queue tape vwP_T8YPTUQ
 queue tape lympVENm3Sc
 queue tape xJSywgvUh6E
+queue tape Wg711EB3FgA
+queue tape yY__6lpNnFE
+queue tape Uv_CCVvQPO0
+queue tape av6Ot6eTWsc
 
 # Pads, gas, weather and wildlife.
 queue tape reE62UvBd8I
@@ -217,6 +221,11 @@ queue engine raptor-vacuum oTQymcS8ApE 28 16 3
 queue engine new-glenn-near oWR5tFgJKIQ 304 16 3 "volume=pow(10\,0.012*t):eval=frame"
 queue engine new-glenn-far vwP_T8YPTUQ 50 45 4
 queue engine be-3-near lympVENm3Sc 4 14 2
+# The far one was made with measuring microphones: it goes down to the 14 Hz the solids are loudest at.
+queue engine shuttle-near Wg711EB3FgA 20 22 4
+queue engine shuttle-far yY__6lpNnFE 27.5 13 2.5 "volume=pow(10\,0.0245*t):eval=frame"
+# Without what a dummy head's ears add.
+queue engine rs-25-near Uv_CCVvQPO0 228.3 11.7 1.5 "equalizer=f=1900:t=o:w=1:g=-6"
 queue loop hull-rumble "$RSE/Engines/Liquid_Heavy-Low.wav" 0 10 1
 
 # The liquid ones have a tone in them that slides down.
@@ -239,6 +248,7 @@ queue loop rattle-high "$RSE/Physics/Hull_RattleLayer-Medium.wav" 0 20 1
 queue shot boom-1 xJSywgvUh6E 65.05 3.9 1.5
 queue shot boom-2 "$RSE/Atmosphere/SonicBoom_Far-1.wav" 0 4 1
 queue shot boom-3 "$RSE/Atmosphere/SonicBoom_Far-2.wav" 0 4 1
+queue shot boom-shuttle av6Ot6eTWsc 2.9 2.7 1.2
 
 queue loop thruster "$RSE/RCS/RCS_Heavy.wav" 0 8 1 "lowpass=f=2500"
 queue shot thruster-puff-1 "$RSE/RCS/RCS_Heavy.wav" 1 0.4 0.36 "lowpass=f=2500"
@@ -253,6 +263,9 @@ queue shot explosion-2 "$KSP/Squad/Sounds/sound_explosion_debris1.wav" 0 5.2 1.5
 queue shot explosion-3 "$KSP/Squad/Sounds/sound_explosion_debris2.wav" 0 5.3 1.5
 queue shot touchdown-1 "$RSE/Physics/Impacts/Ground_Impact-High-1.wav" 0 2 0.5
 queue shot touchdown-2 "$RSE/Physics/Impacts/Ground_Impact-High-2.wav" 0 2 0.5
+queue shot screech-1 "$RSE/Wheels/Tire_Screech-High.wav" 0 1.6 0.7
+queue shot screech-2 "$RSE/Wheels/Tire_Screech-Low.wav" 0 1.6 0.7
+queue loop tyres "$RSE/Wheels/Tire_Concrete.wav" 0 8 1
 queue shot catch-1 "$RSE/Physics/Impacts/Hull_Impact-High-1.wav" 0 3 0.8
 queue shot catch-2 "$RSE/Physics/Impacts/Hull_Impact-High-2.wav" 0 3 0.8
 queue shot latch-1 "$RSE/Physics/Impacts/Hull_Impact-Low-1.wav" 0 2 0.5

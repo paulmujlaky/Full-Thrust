@@ -19,6 +19,9 @@ public sealed class PhaseData {
 
     public string? Lower { get; set; }
 
+    // The engine mode it is flown on, for a stage whose engines never all burn together.
+    public string? Mode { get; set; }
+
     // Engine counts in the order the program works through them.
     public List<int> Engines { get; set; } = [];
 
@@ -27,6 +30,9 @@ public sealed class PhaseData {
 
     // Name of the landing site it makes for, if not the tower it left from.
     public string? Spot { get; set; }
+
+    // Id of a stage whose craft it makes for or waits for.
+    public string? Mate { get; set; }
 
     // Who decides that it goes for the landing: ask leaves it to the pilot, checks goes if everything is in order, always goes whatever happens.
     public string Decide { get; set; } = "ask";

@@ -18,7 +18,7 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
     private const double Arch = 0.2;
 
     // What the camera is placed by; another of any of these moves it all at once.
-    private readonly record struct Aim(int Target, bool Middle, FlightView View, Vessel? Vessel, double Reach, bool Lost, bool Filming);
+    private readonly record struct Aim(int Target, bool Middle, bool Upright, FlightView View, Vessel? Vessel, double Reach, bool Lost, bool Filming);
 
     private readonly record struct Pose(double3 Position, doubleQuat Rotation, double Fov);
 
@@ -41,7 +41,7 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
         var camera = controller.Camera;
         var vessel = flight.Simulation.Focus;
         var point = flight.FocusPoint;
-        var aim = filming ? new Aim { Filming = true } : new Aim(controller.TargetIndex, controller.Middle is not null, view, vessel, vessel?.Reach ?? 0, flight.Lost is not null, false);
+        var aim = filming ? new Aim { Filming = true } : new Aim(controller.TargetIndex, controller.Middle is not null, controller.Upright, view, vessel, vessel?.Reach ?? 0, flight.Lost is not null, false);
 
         if (_aim is { } last && last != aim && !hidden) {
 

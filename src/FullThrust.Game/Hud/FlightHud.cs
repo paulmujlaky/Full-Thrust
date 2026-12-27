@@ -2,6 +2,7 @@ using System.Globalization;
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Flight;
+using FullThrust.Core.Flight.Guidance;
 using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
 using FullThrust.Game.Controls;
@@ -30,6 +31,16 @@ public sealed partial class FlightHud {
     // The least a whole vehicle is drawn high, so that a short one and what comes off it can still be read.
     private const double GaugeLeast = 150;
     private const double OtherLeast = 84;
+    private const double CraftLeast = 110;
+
+    // Pixels a craft may take to either side with its legs out, here and as the other one, and metres up to which it counts as one.
+    private const double GaugeHalf = 58;
+    private const double GaugeEnd = 132;
+    private const double OtherHalf = 44;
+
+    // Pixels from the right edge that it and its key end at, clear of the ring round the engines.
+    private const double OtherEnd = 195;
+    private const double CraftTallest = 40;
 
     // Share of a tank's width that its bar fills, and metres it stands off the tank's ends.
     private const double TankWidth = 0.78;
@@ -44,8 +55,16 @@ public sealed partial class FlightHud {
     private const double ArcGap = 11;
     private const double Abreast = 1.3;
 
+    // Times as long as wide from which engines count as a row, and how far apart boosters are drawn from the rest, 1 where they touch.
+    private const double RowShape = 1.7;
+    private const double BoosterGap = 1.15;
+
+    // Share of their height over the others that boosters keep, so that they stand out to the sides.
+    private const double BoosterRise = 0.6;
+
     // How far the light parts of a drawing are filled where it stands on its own.
     private const double BodyFill = 0.16;
+    private const double PanelFill = 0.4;
 
     // Height over the ground under which a returning stage is flown in metres.
     private const double CloseHeight = 1500;
@@ -68,6 +87,7 @@ public sealed partial class FlightHud {
     // The engines shown at the right and how wide each is drawn in metres, with whose and which stages' they are.
     private int[] _burning = [];
     private double[] _nozzles = [];
+    private double2[] _bells = [];
     private long _burningOf;
     private VehicleDefinition? _burningVehicle;
 
@@ -161,6 +181,8 @@ public sealed partial class FlightHud {
         }
 
         _ui.Down = _ui.Height - UiCanvas.DesignHeight;
+        _sight = vessel.Fate == VesselFate.Flying ? DockSight.Of(vessel, _session.Simulation.Vessels) : null;
+        _arm = vessel.Fate == VesselFate.Flying ? ArmView.Of(vessel) : null;
 
         DrawGauge(vessel);
         DrawNumbers(vessel);
@@ -176,9 +198,99 @@ public sealed partial class FlightHud {
     private void DrawGauge(Vessel vessel) {
 
         var vehicle = vessel.Vehicle;
-        var scale = Math.Min(GaugeHeight / vessel.Reach, Math.Max(GaugeWidest, GaugeLeast / vehicle.Stages[^1].Top));
+        var (extent, half, under) = Frame(vessel);
+        var scale = Math.Min(GaugeHalf / half, under >= 0 ? CraftLeast / extent : Math.Min(GaugeHeight / extent, Math.Max(GaugeWidest, GaugeLeast / vehicle.Stages[^1].Top)));
 
-        DrawStages(vessel, GaugeX, GaugeBase + vehicle.Stages[vessel.LowestStage].Base * scale, scale, 1.3);
+        // A wide craft moves over, so that six digits still fit beside it.
+        var x = Math.Min(GaugeX, GaugeEnd - half * scale);
+
+        DrawStages(vessel, x, GaugeBase + (vehicle.Stages[vessel.LowestStage].Base - Math.Max(under, 0)) * scale, scale, 1.3);
+
+    }
+
+    // Metres from its foot to its top, or to the end of what is docked there.
+    private double Extent(Vessel vessel) => _session.Simulation.Guest(vessel) is { } guest ? Math.Max(vessel.Reach, guest.HostPosition.Y - guest.Vehicle.Stages[guest.LowestStage].Base - vessel.Vehicle.Stages[vessel.LowestStage].Base) : vessel.Reach;
+
+    // How high a vessel is drawn, how far to either side, and how much of it hangs under its foot, which is -1 for one that is no spacecraft on its own.
+    private (double Extent, double Half, double Under) Frame(Vessel vessel) {
+
+        var extent = Extent(vessel);
+        var guest = _session.Simulation.Guest(vessel);
+        var half = guest is null ? Half(vessel) : Math.Max(Half(vessel), Half(guest));
+
+        if (guest is not null && _art.For(vessel.Vehicle)[vessel.LowestStage].End is not null) {
+
+            return (guest.Reach, half, 0);
+
+        }
+
+        if (FlightSimulation.Collar(vessel) < 0 || extent > CraftTallest) {
+
+            return (extent, half, -1);
+
+        }
+
+        var under = _art.For(vessel.Vehicle)[vessel.LowestStage].Under;
+
+        if (guest is not null) {
+
+            extent += _art.For(guest.Vehicle)[guest.LowestStage].Under;
+
+        }
+
+        return (extent + under, half, under);
+
+    }
+
+    private double Half(Vessel vessel) {
+
+        var art = _art.For(vessel.Vehicle);
+        var half = 0.0;
+
+        for (var s = 0; s < vessel.Stages.Length; s++) {
+
+            half = vessel.Stages[s] ? Math.Max(half, art[s].Half) : half;
+
+        }
+
+        return half;
+
+    }
+
+    // Nose to nose with what carries it, so upside down.
+    private void DrawGuest(Vessel guest, double x, double y, double scale, double line) {
+
+        var art = _art.For(guest.Vehicle);
+        var zero = y - guest.HostPosition.Y * scale;
+
+        for (var s = 0; s < guest.Stages.Length; s++) {
+
+            if (guest.Stages[s]) {
+
+                DrawStage(art[s], x, zero + guest.Vehicle.Stages[s].Base * scale, scale, line, UiColor.White, hangs: s == guest.LowestStage, turn: 180);
+
+            }
+
+        }
+
+        for (var t = 0; t < guest.Tanks.Length; t++) {
+
+            var tank = guest.Vehicle.Tanks[t];
+
+            if (!guest.Stages[tank.Stage] || tank.Bottle) {
+
+                continue;
+
+            }
+
+            var half = tank.Radius * TankWidth * scale;
+            var height = (tank.Top - tank.Bottom - Seam * 2) * scale;
+            var top = zero + (tank.Bottom + Seam) * scale;
+
+            _ui.Rect(x - half, top, half * 2, height, UiColor.White.Fade(0.16));
+            _ui.Rect(x - half, top, half * 2, height * Math.Clamp(guest.Tanks[t] / tank.Capacity, 0, 1), UiColor.White);
+
+        }
 
     }
 
@@ -186,20 +298,39 @@ public sealed partial class FlightHud {
     private void DrawStages(Vessel vessel, double x, double y, double scale, double line) {
 
         var art = _art.For(vessel.Vehicle);
+        var alone = vessel.LowestStage == vessel.HighestStage;
+
+        if (art[vessel.LowestStage].End is { } end && _session.Simulation.Guest(vessel) is { } station) {
+
+            DrawMoored(end, station, x, y - vessel.Vehicle.Stages[vessel.LowestStage].Base * scale, scale, line);
+
+            return;
+
+        }
 
         for (var s = 0; s < vessel.Stages.Length; s++) {
 
-            if (vessel.Stages[s]) {
+            if (!vessel.Stages[s]) {
+
+                continue;
+
+            }
+
+            if (!alone && Hung(vessel.Vehicle, s)) {
+
+                DrawBehind(vessel.Vehicle, s, vessel.Stages, x, y, scale, line, UiColor.White);
+
+            } else if (!Shut(vessel.Vehicle, s, vessel.Parts)) {
 
                 DrawStage(art[s], x + Beside(vessel, s) * scale, y - vessel.Vehicle.Stages[s].Base * scale, scale, line, UiColor.White, hangs: s == vessel.LowestStage);
 
             }
 
-        }
+            if (vessel.Vehicle.CrownOn(s, vessel.Parts) is { } crown) {
 
-        if (vessel.Crown is { } crown) {
+                DrawCrown(crown, x, y, scale, line, UiColor.White);
 
-            DrawCrown(crown, x, y, scale, line, UiColor.White);
+            }
 
         }
 
@@ -207,24 +338,40 @@ public sealed partial class FlightHud {
 
             var tank = vessel.Vehicle.Tanks[t];
 
-            if (!vessel.Stages[tank.Stage] || tank.Bottle) {
+            if (!vessel.Stages[tank.Stage] || tank.Bottle || !alone && Hung(vessel.Vehicle, tank.Stage) || Shut(vessel.Vehicle, tank.Stage, vessel.Parts)) {
 
                 continue;
 
             }
 
-            var half = tank.Radius * TankWidth * scale;
-            var middle = x + Beside(vessel, tank.Stage) * scale;
-            var top = y - (tank.Top - Seam) * scale;
-            var height = (tank.Top - tank.Bottom - Seam * 2) * scale;
-            var full = height * Math.Clamp(vessel.Tanks[t] / tank.Capacity, 0, 1);
-
-            _ui.Rect(middle - half, top, half * 2, height, UiColor.White.Fade(0.16));
-            _ui.Rect(middle - half, top + height - full, half * 2, full, UiColor.White);
+            DrawTank(art[tank.Stage], tank, vessel.Vehicle.Stages[tank.Stage].Base, x + Beside(vessel, tank.Stage) * scale, y, scale, vessel.Tanks[t] / tank.Capacity);
 
         }
 
         DrawGas(vessel, x, y, scale, line);
+
+        if (_session.Simulation.Guest(vessel) is { } guest) {
+
+            DrawGuest(guest, x, y, scale, line);
+
+        }
+
+    }
+
+    // Whether what stands on a stage under it closes round this one.
+    private static bool Shut(VehicleDefinition vehicle, int stage, bool[]? there = null) {
+
+        for (var s = 0; s < stage; s++) {
+
+            if (vehicle.CrownOn(s, there) is { } crown && crown.Foot < vehicle.Stages[stage].Base + 0.5 && crown.Top > vehicle.Stages[stage].Top) {
+
+                return true;
+
+            }
+
+        }
+
+        return false;
 
     }
 
@@ -271,9 +418,18 @@ public sealed partial class FlightHud {
     }
 
     // `hangs` shows the nozzle that the stage below would hide, and `body` is how far its light parts are filled.
-    private void DrawStage(StageArt art, double x, double y, double scale, double line, UiColor color, bool hangs = false, double body = 0) {
+    private void DrawStage(StageArt art, double x, double y, double scale, double line, UiColor color, bool hangs = false, double body = 0, double turn = 0) {
 
-        var place = UiPlace.At(x, y, scale);
+        var place = UiPlace.At(x, y, scale, turn);
+
+        if (art.Panels is { } panels) {
+
+            _ui.Fill(panels, place, color.Fade(PanelFill));
+            _ui.Fill(art.Front, place, color);
+
+            return;
+
+        }
 
         if (body > 0 && art.Body is { } light) {
 
@@ -310,13 +466,21 @@ public sealed partial class FlightHud {
 
         foreach (var stage in vehicle.Stages) {
 
-            DrawStage(art[stage.Index], x + Beside(vehicle, stage.Index) * scale, foot - stage.Base * scale, scale, line, color, hangs: stage.Index == 0, BodyFill);
+            if (Hung(vehicle, stage.Index)) {
 
-        }
+                DrawBehind(vehicle, stage.Index, null, x, foot, scale, line, color);
 
-        if (vehicle.CrownOn(vehicle.Stages.Length - 1) is { } crown) {
+            } else if (!Shut(vehicle, stage.Index)) {
 
-            DrawCrown(crown, x, foot, scale, line, color, BodyFill);
+                DrawStage(art[stage.Index], x + Beside(vehicle, stage.Index) * scale, foot - stage.Base * scale, scale, line, color, hangs: stage.Index == 0, BodyFill);
+
+            }
+
+            if (vehicle.CrownOn(stage.Index) is { } crown) {
+
+                DrawCrown(crown, x, foot, scale, line, color, BodyFill);
+
+            }
 
         }
 
@@ -330,11 +494,11 @@ public sealed partial class FlightHud {
 
         var environment = vessel.Environment;
         var down = vessel.Fate != VesselFate.Flying;
-        var close = vessel.Flown && !down && Homing(vessel) && environment.GroundAltitude < CloseHeight;
-        var speed = down ? 0 : environment.AirSpeed;
+        var close = vessel.Flown && !down && (Homing(vessel) || Alights(vessel)) && environment.GroundAltitude < CloseHeight;
+        var speed = down ? 0 : Speed(vessel);
 
         // Once the arms are what counts, height is over their rails.
-        var height = vessel.Guide.HasOffset && vessel.Guide.Choice == CatchChoice.Catch && vessel.Guide.Offset.Y > 0 ? vessel.Guide.Offset.Y : environment.GroundAltitude - vessel.Mass.CenterOfMass.Y + vessel.Vehicle.Stages[vessel.LowestStage].Base;
+        var height = vessel.Guide.HasOffset && vessel.Guide.Choice == CatchChoice.Catch && vessel.Guide.Offset.Y > 0 ? vessel.Guide.Offset.Y : environment.GroundAltitude - vessel.Mass.CenterOfMass.Y + (_system[environment.Body].IsRoot ? vessel.Vehicle.Stages[vessel.LowestStage].Base : vessel.Sole);
 
         height = down || vessel.Situation == VesselSituation.Held ? 0 : Math.Max(height, 0);
 
@@ -427,20 +591,19 @@ public sealed partial class FlightHud {
         var vehicle = vessel.Vehicle;
         var engines = Burning(vessel, stage);
 
-        // Seen from below: boosters at the sides stay there, and one stage alone is turned a quarter so that its belly is on top.
-        var flat = vehicle.Stages[0].Side;
-        var rosette = Array.Exists(engines, e => vehicle.Engines[e].Stage != stage) ? RosetteRadius * Abreast : RosetteRadius;
+        // Three in a row need more room than a cluster.
+        var spread = Spread(_bells);
+        var rosette = Math.Max(spread.X, spread.Y) > Math.Min(spread.X, spread.Y) * RowShape ? RosetteRadius * Abreast : RosetteRadius;
         var arc = rosette + ArcGap;
         var x = _ui.Width - 47 - arc;
         var y = 801.0;
         var lit = 0.0;
-        var (center, scale) = Rosette(vehicle, engines, rosette, RosetteNozzle);
+        var (center, scale) = Rosette(vehicle, engines, _bells, rosette, RosetteNozzle);
 
         for (var i = 0; i < engines.Length; i++) {
 
             var e = engines[i];
-            var position = vehicle.Engines[e].Position - center;
-            var (across, down) = flat ? (position.X, position.Z) : (position.Z, -position.X);
+            var (across, down) = _bells[i] - center;
             var state = vessel.Engines[e];
             var radius = _nozzles[i] * scale;
             var level = state.Failed ? 0 : Math.Clamp(state.Level, 0, 1);
@@ -456,7 +619,7 @@ public sealed partial class FlightHud {
 
         }
 
-        if (lit <= 0 && vessel.Controls.Throttle <= 0) {
+        if (lit <= 0 && (vessel.Controls.Throttle <= 0 || vessel.Situation == VesselSituation.Held && vessel.Flown)) {
 
             return;
 
@@ -494,6 +657,7 @@ public sealed partial class FlightHud {
 
             // All of a kind alike, and none into its neighbour.
             _nozzles = [.. _burning.Select(e => Math.Min(vessel.Vehicle.Engines[e].Engine.Data.ExitDiameter * 0.5, _burning.Where(o => vessel.Vehicle.Engines[o].Engine == vessel.Vehicle.Engines[e].Engine).Min(o => Spacing(vessel.Vehicle, _burning, o)) * 0.38))];
+            _bells = Bells(vessel.Vehicle, _burning);
 
         }
 
@@ -501,31 +665,86 @@ public sealed partial class FlightHud {
 
     }
 
-    // The middle of a few engines, and the pixels to a metre at which all of them fit a radius.
-    private static (double3 Center, double Scale) Rosette(VehicleDefinition vehicle, int[] engines, double radius, double nozzle) {
+    // Where to draw them, in metres, seen from below with the boosters at the sides and a lone stage's belly on top. Boosters move in until they all but touch the others.
+    private static double2[] Bells(VehicleDefinition vehicle, int[] engines) {
 
-        var least = new double3(double.MaxValue, 0, double.MaxValue);
-        var most = -least;
-        var widest = 0.1;
+        var lying = Array.Exists(vehicle.Stages, s => s.Side && Math.Abs(s.Axis.X) > Math.Abs(s.Axis.Z));
+        var places = engines.Select(e => vehicle.Engines[e].Position).Select(p => lying ? new double2(p.X, p.Z) : new double2(p.Z, -p.X)).ToArray();
+        var core = Enumerable.Range(0, engines.Length).Where(i => !vehicle.Stages[vehicle.Engines[engines[i]].Stage].Side).ToArray();
 
-        foreach (var e in engines) {
+        if (core.Length is 0 || core.Length == engines.Length) {
 
-            var position = vehicle.Engines[e].Position;
-
-            least = new double3(Math.Min(least.X, position.X), 0, Math.Min(least.Z, position.Z));
-            most = new double3(Math.Max(most.X, position.X), 0, Math.Max(most.Z, position.Z));
-            widest = Math.Max(widest, vehicle.Engines[e].Engine.Data.ExitDiameter / 2);
+            return places;
 
         }
 
+        double Bell(int i) => vehicle.Engines[engines[i]].Engine.Data.ExitDiameter / 2;
+
+        (double2 Middle, double Radius) Round(int[] some) {
+
+            var (least, most) = Bounds(some.Select(i => places[i]));
+            var middle = (least + most) * 0.5;
+
+            return (middle, some.Max(i => (places[i] - middle).Length() + Bell(i)));
+
+        }
+
+        var inner = Round(core);
+
+        foreach (var side in Enumerable.Range(0, engines.Length).Except(core).GroupBy(i => vehicle.Engines[engines[i]].Stage).ToArray()) {
+
+            var outer = Round([.. side]);
+            var away = outer.Middle - inner.Middle;
+            var aside = new double2(away.X, away.Y * BoosterRise);
+            var moved = aside * Math.Min((inner.Radius + outer.Radius) * BoosterGap / aside.Length(), 1) - away;
+
+            foreach (var i in side) {
+
+                places[i] += moved;
+
+            }
+
+        }
+
+        return places;
+
+    }
+
+    private static (double2 Least, double2 Most) Bounds(IEnumerable<double2> places) {
+
+        var least = new double2(double.MaxValue, double.MaxValue);
+        var most = -least;
+
+        foreach (var place in places) {
+
+            least = new double2(Math.Min(least.X, place.X), Math.Min(least.Y, place.Y));
+            most = new double2(Math.Max(most.X, place.X), Math.Max(most.Y, place.Y));
+
+        }
+
+        return (least, most);
+
+    }
+
+    private static double2 Spread(double2[] places) {
+
+        var (least, most) = Bounds(places);
+
+        return most - least;
+
+    }
+
+    // The middle of a few engines, and the pixels to a metre at which all of them fit a radius.
+    private static (double2 Center, double Scale) Rosette(VehicleDefinition vehicle, int[] engines, double2[] places, double radius, double nozzle) {
+
+        var (least, most) = Bounds(places);
         var center = (least + most) * 0.5;
+        var widest = engines.Select(e => vehicle.Engines[e].Engine.Data.ExitDiameter / 2).Append(0.1).Max();
         var reach = widest;
 
-        foreach (var e in engines) {
+        for (var i = 0; i < engines.Length; i++) {
 
-            var off = vehicle.Engines[e].Position - center;
-
-            reach = Math.Max(reach, Math.Sqrt(off.X * off.X + off.Z * off.Z) + vehicle.Engines[e].Engine.Data.ExitDiameter / 2);
+            reach = Math.Max(reach, (places[i] - center).Length() + vehicle.Engines[engines[i]].Engine.Data.ExitDiameter / 2);
 
         }
 
@@ -577,7 +796,7 @@ public sealed partial class FlightHud {
         Span<char> text = stackalloc char[24];
 
         var clock = Clock(text, SinceLiftoff(vessel));
-        var auto = vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && vessel.Situation != VesselSituation.Held;
+        var auto = vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && (vessel.Situation != VesselSituation.Held || vessel.Flown);
         var end = Middle - (_ui.Measure(16, clock) + (auto ? 18 + _ui.Measure(16, "Auto") : 0)) * 0.5;
 
         end += _ui.Text(end, 867, 16, clock, UiColor.White.Fade(0.85));
@@ -674,12 +893,15 @@ public sealed partial class FlightHud {
 
         const double Height = 84;
 
-        var x = _ui.Width - 236;
         var bottom = other.Vehicle.Stages[other.LowestStage].Base;
-        var scale = Math.Min(Height / other.Reach, Math.Max(1.55, OtherLeast / other.Vehicle.Stages[^1].Top));
+        var (extent, half, under) = Frame(other);
+        var scale = Math.Min(OtherHalf / half, under >= 0 ? Height / extent : Math.Min(Height / extent, Math.Max(1.55, OtherLeast / other.Vehicle.Stages[^1].Top)));
+        var key = _session.Actions.KeyName(GameAction.SwitchVehicle);
+        var beside = Math.Max(26, half * scale + 9);
+        var x = _ui.Width - OtherEnd - KeyWidth(key) - beside;
 
-        DrawStages(other, x, 854 + bottom * scale, scale, 1.1);
-        Key(x + 26, 853, _session.Actions.KeyName(GameAction.SwitchVehicle));
+        DrawStages(other, x, 854 + (bottom - Math.Max(under, 0)) * scale, scale, 1.1);
+        Key(x + beside, 853, key);
 
     }
 
@@ -690,7 +912,7 @@ public sealed partial class FlightHud {
         var program = vessel.Phase?.Program;
 
         // Clear of the taller drawings.
-        var y = program == "entry" ? 712.0 : program is "descent" or "brake" or "landing" or "parachute" ? 700.0 : 742.0;
+        var y = _arm is not null ? 676.0 : Entering(vessel) ? 712.0 : Aiming || Glides(vessel) || Alights(vessel) || program is "descent" or "brake" or "landing" or "parachute" ? 700.0 : vessel.Guide.Abort != AbortMode.None ? 726.0 : 742.0;
         var above = y - 34;
 
         _prompts = 0;
@@ -710,11 +932,24 @@ public sealed partial class FlightHud {
 
             if (simulation.NextStepName(vessel) is { } step && !guide.Engaged && (vessel.Situation == VesselSituation.Held || guide.Ready)) {
 
-                Prompt(actions.KeyName(GameAction.NextStep), vessel.Situation == VesselSituation.Held ? "Launch" : step);
+                Prompt(actions.KeyName(GameAction.NextStep), vessel.Situation == VesselSituation.Held && !vessel.Flown ? "Launch" : step);
 
             } else if (!guide.Engaged && vessel.Phase is { } phase) {
 
                 Prompt(actions.KeyName(GameAction.Assist), phase.Name);
+
+            }
+
+            if (_session.Flight.Next(vessel) is { } part) {
+
+                Prompt(actions.KeyName(GameAction.Deploy), part == FlightController.Gear ? "Gear" : "Chute");
+
+            }
+
+            if (_session.Flight.Offered is var offered and not AbortMode.None) {
+
+                Prompt(actions.KeyName(GameAction.Catch), AbortName(offered));
+                Prompt(actions.KeyName(GameAction.Divert), _session.Flight.OfferedLast ? "Cancel" : "Next");
 
             }
 
@@ -776,7 +1011,7 @@ public sealed partial class FlightHud {
     // While flown by hand: a dot off the nose, and a ring where the assist would point it.
     private void DrawSteering(Vessel vessel) {
 
-        if (vessel.Guide.Engaged || !vessel.Guide.HasAttitude || vessel.Situation != VesselSituation.Flying || _session.Views.View == FlightView.Onboard) {
+        if (vessel.Guide.Engaged || Glides(vessel) || !vessel.Guide.HasAttitude || vessel.Situation != VesselSituation.Flying || _session.Views.View == FlightView.Onboard) {
 
             return;
 

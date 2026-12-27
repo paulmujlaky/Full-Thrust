@@ -21,6 +21,9 @@ public static class Endings {
     // Back to the ground under its parachutes.
     public const string Parachute = "parachute";
 
+    // Glides to a runway.
+    public const string Runway = "runway";
+
     // For the last stage: left in its orbit.
     public const string Stay = "stay";
 
@@ -51,6 +54,9 @@ public sealed class ClimbDesign {
     // Pascals of air pressure past which the engines ease off; 0 lets it build.
     public double MaxPressure { get; set; }
 
+    // Seconds after liftoff at which a craft under its tank rolls over to see the sky; 0 for never.
+    public double HeadsUp { get; set; }
+
     // Metres at which the fairing opens.
     public double FairingAltitude { get; set; } = 110_000;
 
@@ -66,7 +72,12 @@ public sealed class OrbitStepDesign {
     [JsonIgnore]
     public bool Suborbital => Math.Min(Perigee, Apogee) < Atmosphere;
 
+    // Straight up and down again, which has no low point worth a word.
+    public bool Upright => Math.Min(Perigee, Apogee) <= 0;
+
+    // open: open the hold. deploy: lift the load out of it. dock, undock: at the mission's station. runway: glide down to the mission's runway.
     // reach: burn to the orbit below. coast: wait. change: burn to the orbit below. release: let the payload go. dispose: brake to burn up. return: brake to land.
+    // moon: off to the Moon. extract: turn round and pull the lander out. correct: trim the way. capture: into orbit there. land: down to a place there and back up. home: back to the planet. flyby: past the Moon at the lowest point below. high: an orbit of so many hours to leave from. distant: a stay in a wide orbit about the Moon. depart: out of it. splashdown: into the air and down on the sea.
     public string Do { get; set; } = "reach";
 
     // Lowest and highest point over the ground, in metres.
@@ -78,6 +89,14 @@ public sealed class OrbitStepDesign {
     public double Minutes { get; set; } = 1;
 
     public string At { get; set; } = "now";
+
+    // moon, land and home: how long the way or the stay takes. correct: how long before arriving.
+    public double Hours { get; set; }
+
+    // land: the place, in degrees. home: the longitude of the sea to come down on.
+    public double Latitude { get; set; }
+
+    public double Longitude { get; set; }
 
 }
 
@@ -120,11 +139,36 @@ public sealed class MissionDesign {
     // Kilograms it is usually flown with; 0 for what the vehicle comes with.
     public double Payload { get; set; }
 
+    // What it carries, if not what the vehicle comes with, and which of a kit's craft flies it.
+    public string Cargo { get; set; } = "";
+
+    public string Craft { get; set; } = "";
+
+    // Parts that were left at home, by their id or how it begins.
+    public List<string> Without { get; set; } = [];
+
+    // The kit of the station it goes to, and its orbit as it lifts off.
+    public string Station { get; set; } = "";
+
+    public Vehicles.StationData? Orbit { get; set; }
+
+    // Name of the strip it comes home to, and of the one across the ocean it could reach.
+    public string Runway { get; set; } = "";
+
+    public string Refuge { get; set; } = "";
+
+    // Universal time it lifted off at, for one that flew; 0 for any.
+    public double Date { get; set; }
+
     public List<EndingDesign> Endings { get; set; } = [];
 
     public List<OrbitStepDesign> Steps { get; set; } = [];
 
     public List<RuleDesign> Rules { get; set; } = [];
+
+    // Leaves for the Moon.
+    [JsonIgnore]
+    public bool Lunar => Steps.Exists(s => s.Do == "moon");
 
     // Up and straight back down, with no orbit in between.
     [JsonIgnore]

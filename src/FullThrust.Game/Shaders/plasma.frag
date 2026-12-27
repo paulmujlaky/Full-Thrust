@@ -88,9 +88,17 @@ Gas GasAt(vec3 q, Plasma plasma, vec2 half2) {
     float soft = plasma.hot.w * 0.35;
     float shell = (into + soft) / (1.0 + soft);
 
+    // How squarely the shock meets the gas here; where it lies along the gas it is nearer than its depth.
+    vec2 aside = 1.5 * metres / half2;
+    float right = textureLod(windShape, vec3((place + vec2(aside.x, 0.0)) * 0.5 + 0.5, float(pc.params.x)), 0.0).x;
+    float above = textureLod(windShape, vec3((place + vec2(0.0, aside.y)) * 0.5 + 0.5, float(pc.params.x)), 0.0).x;
+    vec2 slope = (vec2(right, above) - shape.x) / (1.5 * metres);
+    float lean = 1.0 / sqrt(1.0 + dot(slope, slope));
+    float ahead = max(-depth, 0.0) * 0.4 * lean;
+
     if (shell <= -1.0) {
 
-        return Gas(vec3(0.0), shell, 0.0, max(-depth, 0.0) * 0.4 + size * 0.08);
+        return Gas(vec3(0.0), shell, 0.0, ahead + max(size * 0.08 * lean, 0.4 * metres));
 
     }
 
@@ -106,12 +114,7 @@ Gas GasAt(vec3 q, Plasma plasma, vec2 half2) {
     float sheet = smoothstep(0.08, 0.40, outline) * (1.0 - 0.7 * smoothstep(0.35, 0.60, outline)) * smoothstep(-0.8, 0.8, past) * exp(-run / SheetLife);
     float spent = max(depth, 0.0) / (size * SideLife) + run / EdgeLife;
 
-    // How squarely the shock meets the gas here.
-    vec2 aside = 1.5 * metres / half2;
-    float right = textureLod(windShape, vec3((place + vec2(aside.x, 0.0)) * 0.5 + 0.5, float(pc.params.x)), 0.0).x;
-    float above = textureLod(windShape, vec3((place + vec2(0.0, aside.y)) * 0.5 + 0.5, float(pc.params.x)), 0.0).x;
-    vec2 slope = (vec2(right, above) - shape.x) / (1.5 * metres);
-    vec3 squarely = pow(vec3(1.0 / (1.0 + dot(slope, slope))), Leaning);
+    vec3 squarely = pow(vec3(lean * lean), Leaning);
 
     // Long streaks run by in the outer gas, plainer as the air thickens.
     float streak = textureLod(cloudNoise, vec3(q.xy / (1.5 * half2.y), q.z / (6.0 * half2.y) - plasma.cool.w), 2.0).g - 0.47;
@@ -125,7 +128,7 @@ Gas GasAt(vec3 q, Plasma plasma, vec2 half2) {
 
     float body = smoothstep(0.5, 0.95, outline);
 
-    return Gas(shown * stirred * (thick * mix(1.0, OverBody, body) + thin), shell, body, max(-depth, 0.0) * 0.4 + max(size * (0.08 + 0.06 * run), 0.6 * metres));
+    return Gas(shown * stirred * (thick * mix(1.0, OverBody, body) + thin), shell, body, ahead + max(size * (0.08 * mix(lean, 1.0, clamp(into - 1.0, 0.0, 1.0)) + 0.06 * run), 0.4 * metres));
 
 }
 

@@ -1,0 +1,11 @@
+{
+  // Hydrogen tank and Orion's adapter; the narrower oxygen tank and the engine hide in the stage under it until that has gone.
+  "length": 6.54, "diameter": 5.1, "straight": [0.6, 5],
+  "front": [ "M-2.55 -3.12L-2.55 -5.1L-2.51 -6.54L2.51 -6.54L2.55 -5.1L2.55 -3.12Z" ],
+  "details": [ "M-2.55 -4.6L2.55 -4.6" ],
+  "body": [ "M-2.55 0L-2.55 -5.1L-2.51 -6.54L2.51 -6.54L2.55 -5.1L2.55 0Z" ],
+  "nozzle": [
+    "M-2.3 0L-1.65 1.4L-1.65 3.6C-1.5 4.3 -0.9 4.8 0 4.9C0.9 4.8 1.5 4.3 1.65 3.6L1.65 1.4L2.3 0Z",
+    "M-0.25 5.1C-0.5 6.3 -0.9 7.6 -1.02 8.86L1.02 8.86C0.9 7.6 0.5 6.3 0.25 5.1Z"
+  ]
+}

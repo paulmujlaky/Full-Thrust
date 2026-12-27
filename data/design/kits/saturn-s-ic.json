@@ -1,0 +1,58 @@
+{
+  // Saturn V's first stage. REP: NASA SP-4029 (Apollo by the Numbers) for Apollo 11 unless said otherwise. EST: derived here.
+  "id": "saturn-s-ic", "name": "Saturn S-IC", "role": "booster",
+  "depth": 4, "endings": [ "expend" ],
+  // Upright past the tower, then a tilt with time that left it 19 degrees over the horizon at 66 km (REP); the numbers here EST, set by flying them.
+  "flight": {
+    "ascent": { "engines": [5], "turnStart": 200, "turnEnd": 66000, "endPitch": 20, "shape": 0.465, "maxG": 4, "windAngle": 3, "windLimit": 3000, "rollStart": 130, "rollRate": 1.5 }
+  },
+  // Apart 0.7 s after cutoff, and the next stage started 1.7 s after that (REP).
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 0.7 },
+    { "do": "ignite", "stage": "upper", "delay": 2.4 }
+  ],
+  // Its middle engine stopped at 135.2 s to hold the load down (REP).
+  "cues": [ { "name": "Shut down centre engine", "phase": "ascent", "when": { "of": "time", "value": 134.6, "above": true }, "then": [ { "do": "mode", "group": "4 engines" } ] } ],
+  // Left in it at cutoff.
+  "reserve": { "expend": 32000 },
+  "stage": {
+    // 138 ft long and 33 ft across. Dry weight with the frost and gases it lifted off with; propellant at ignition. Tank stations EST from volumes.
+    "id": "s-ic", "name": "First stage", "length": 42.073, "diameter": 10.06, "dryMass": 132890, "dryCenter": 14,
+    "separationSpeed": 1.5, "separationThrottle": 0,
+    "hull": [ { "model": "kits/saturn/s-ic.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "RP-1", "mass": 646319, "bottom": 7.4, "top": 18.8 },
+      { "propellant": "LOX", "mass": 1499479, "bottom": 20.8, "top": 39.4 }
+    ],
+    // One fixed engine in the middle and four that swivel; places from the model.
+    "engines": [
+      { "engine": "f-1", "group": "center", "count": 1, "ringRadius": 0, "y": 5.552, "gimbal": false },
+      { "engine": "f-1", "group": "outer", "count": 4, "ringRadius": 4.602, "phaseDeg": 45, "y": 5.552 }
+    ],
+    "engineModes": [
+      { "name": "5 engines", "groups": [ "center", "outer" ] },
+      { "name": "4 engines", "groups": [ "outer" ] }
+    ],
+    // None of 65 failed in flight; odds EST.
+    "trouble": {
+      "center": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 1 },
+      "outer": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 1 }
+    },
+    "camera": { "position": [5.7, 37, -2.2], "target": [7.4, 0, -3.1], "up": [0.92, 0, -0.38], "fovDeg": 80 },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    // Bare and painted aluminium; figures EST.
+    "thermal": {
+      "skin": { "radius": 5.03, "capacity": 14000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 5.03, "capacity": 14000, "emissivity": 0.85, "limit": 700 },
+      "engines": { "radius": 1.8, "capacity": 20000, "emissivity": 0.8, "limit": 1400, "burning": 250 }
+    },
+    "parts": [
+      // On the engine fairings, one beside each outer engine. Area of 75 square feet REP.
+      {
+        "id": "fin", "model": "kits/saturn/fin.glb", "count": 4, "ringRadius": 0, "phaseDeg": 45, "y": 0,
+        "surface": { "area": 7, "center": [7.7, 6.6, 0], "normal": [0, 0, 1], "tips": [[9.5, 5.1, 0], [9.5, 7.2, 0]], "slope": 2 }
+      }
+    ]
+  }
+}

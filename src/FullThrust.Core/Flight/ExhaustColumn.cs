@@ -67,7 +67,7 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
             }
 
-            var down = -double3.Normalize(double3.UnitY + double3.Cross(vessel.Engines[e].Gimbal, double3.UnitY));
+            var down = -vehicle.Engines[e].Push(vessel.Engines[e].Gimbal);
 
             exit += (vehicle.Engines[e].Position + down * vehicle.Engines[e].Engine.Data.Length) * push;
             axis += down * push;

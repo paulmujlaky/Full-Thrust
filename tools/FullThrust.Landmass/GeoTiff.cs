@@ -13,6 +13,7 @@ public sealed class GeoTiff : IDisposable {
     private readonly int _predictor;
     private readonly int _bytesPerSample;
     private readonly int _format;
+    private readonly int _bands;
     private readonly bool _tiled;
     private readonly Dictionary<int, (float[] Data, long Used)> _blocks = [];
     private readonly int _blockCapacity;
@@ -107,9 +108,11 @@ public sealed class GeoTiff : IDisposable {
         _predictor = (int)(tags.GetValueOrDefault(317)?[0] ?? 1);
         _format = (int)(tags.GetValueOrDefault(339)?[0] ?? 1);
 
-        if ((tags.GetValueOrDefault(277)?[0] ?? 1) != 1) {
+        _bands = (int)(tags.GetValueOrDefault(277)?[0] ?? 1);
 
-            throw new InvalidDataException($"{path}: only single-band rasters are supported.");
+        if (_bands > 1 && (tags.GetValueOrDefault(284)?[0] ?? 1) != 1) {
+
+            throw new InvalidDataException($"{path}: only interleaved bands are supported.");
 
         }
 
@@ -131,8 +134,9 @@ public sealed class GeoTiff : IDisposable {
 
         }
 
-        var scale = doubles.GetValueOrDefault(33550) ?? throw new InvalidDataException($"{path} has no ModelPixelScale.");
-        var tie = doubles.GetValueOrDefault(33922) ?? throw new InvalidDataException($"{path} has no ModelTiepoint.");
+        var scale = doubles.GetValueOrDefault(33550) ?? [360.0 / Width, 180.0 / Height];
+        // Rasters that do not say where they lie cover the globe from 180 degrees west.
+        var tie = doubles.GetValueOrDefault(33922) ?? [0, 0, 0, -180, 90];
         var point = false;
 
         if (tags.TryGetValue(34735, out var keys)) {
@@ -208,14 +212,14 @@ public sealed class GeoTiff : IDisposable {
 
     }
 
-    public float Pixel(int x, int y) {
+    public float Pixel(int x, int y, int band = 0) {
 
         var bx = x / BlockWidth;
         var by = y / BlockHeight;
         var blocksAcross = (Width + BlockWidth - 1) / BlockWidth;
         var block = Block(by * blocksAcross + bx);
 
-        return block[(y - by * BlockHeight) * BlockWidth + x - bx * BlockWidth];
+        return block[((y - by * BlockHeight) * BlockWidth + x - bx * BlockWidth) * _bands + band];
 
     }
 
@@ -247,7 +251,7 @@ public sealed class GeoTiff : IDisposable {
 
     private float[] Decode(int index) {
 
-        var samples = BlockWidth * BlockHeight;
+        var samples = BlockWidth * BlockHeight * _bands;
         var raw = new byte[samples * _bytesPerSample];
         var values = new float[samples];
 
@@ -285,7 +289,7 @@ public sealed class GeoTiff : IDisposable {
 
         }
 
-        var rowBytes = BlockWidth * _bytesPerSample;
+        var rowBytes = BlockWidth * _bands * _bytesPerSample;
 
         if (_predictor == 2) {
 
@@ -293,20 +297,20 @@ public sealed class GeoTiff : IDisposable {
 
                 var row = raw.AsSpan(y * rowBytes, rowBytes);
 
-                for (var x = 1; x < BlockWidth; x++) {
+                for (var x = _bands; x < BlockWidth * _bands; x++) {
 
                     switch (_bytesPerSample) {
 
                         case 1:
-                            row[x] += row[x - 1];
+                            row[x] += row[x - _bands];
                             break;
 
                         case 2:
-                            BinaryPrimitives.WriteUInt16LittleEndian(row[(x * 2)..], (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(row[(x * 2)..]) + BinaryPrimitives.ReadUInt16LittleEndian(row[((x - 1) * 2)..])));
+                            BinaryPrimitives.WriteUInt16LittleEndian(row[(x * 2)..], (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(row[(x * 2)..]) + BinaryPrimitives.ReadUInt16LittleEndian(row[((x - _bands) * 2)..])));
                             break;
 
                         default:
-                            BinaryPrimitives.WriteUInt32LittleEndian(row[(x * 4)..], BinaryPrimitives.ReadUInt32LittleEndian(row[(x * 4)..]) + BinaryPrimitives.ReadUInt32LittleEndian(row[((x - 1) * 4)..]));
+                            BinaryPrimitives.WriteUInt32LittleEndian(row[(x * 4)..], BinaryPrimitives.ReadUInt32LittleEndian(row[(x * 4)..]) + BinaryPrimitives.ReadUInt32LittleEndian(row[((x - _bands) * 4)..]));
                             break;
 
                     }

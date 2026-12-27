@@ -33,6 +33,13 @@ vec3 ImpostorAlbedo(vec3 albedo) {
     albedo = InstanceVariation(albedo, vTint.a, vShading.z);
 
     float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    // Without air a rock is as dark as the dust it lies in.
+    if (Airless()) {
+
+        return mix(albedo, vTint.rgb * AirlessRock * (0.6 + luminance), vShading.x);
+
+    }
+
     vec3 groundHue = vTint.rgb / max(dot(vTint.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
 
     return mix(albedo, luminance * groundHue, vShading.x);
@@ -66,7 +73,7 @@ void main() {
     s.reflectance = 0.04;
     s.geometricNormal = n;
     s.relief = 0.0;
-    s.regolith = 0.0;
+    s.regolith = Airless() ? 1.0 : 0.0;
     s.probe = 0.0;
 
     vec3 v = normalize(frame.cameraPosition.xyz - p);

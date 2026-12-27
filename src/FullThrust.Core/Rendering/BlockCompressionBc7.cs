@@ -21,8 +21,8 @@ public static partial class BlockCompression {
 
                 var block = output.AsSpan(outputOffset + (by * blocksX + bx) * Bc5BlockBytes, Bc5BlockBytes);
 
-                EncodeChannel(rgba, 0, width, height, bx, by, block[..8]);
-                EncodeChannel(rgba, 1, width, height, bx, by, block[8..]);
+                EncodeChannel(rgba, 4, 0, width, height, bx, by, block[..8]);
+                EncodeChannel(rgba, 4, 1, width, height, bx, by, block[8..]);
 
             }
 

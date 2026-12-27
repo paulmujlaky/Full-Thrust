@@ -1,0 +1,44 @@
+{
+  // The core stage of SLS Block 1 with the adapter over it. PUB: NASA figures. REP: press, planet4589 and Wikipedia. EST: derived here.
+  "id": "sls-core", "name": "SLS core stage", "role": "booster",
+  // The upper stage's engine hangs down into the adapter, which stays with this stage.
+  "depth": 13.5, "neck": 5.1, "endings": [ "expend" ],
+  "flight": {
+    // Eases round the highest air load, as the four did over Artemis I (REP); the rest EST, set by flying it.
+    "ascent": { "engines": [4], "turnStart": 150, "turnEnd": 62000, "endPitch": 24, "shape": 0.55, "maxG": 4, "maxQ": 36000, "windAngle": 3, "windLimit": 3000 },
+    // It goes nearly all the way itself, and is cut off some 160 km up on an orbit that comes back down into the Pacific (REP); parted 12 s later (PUB).
+    "insertion": { "engines": [4], "turnRate": 2, "maxG": 4, "cutoff": 160000, "partAfter": 9 }
+  },
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 3 }
+  ],
+  "reserve": { "expend": 0 },
+  "stage": {
+    // 64.6 m by 8.4 m with 840 t of oxygen and 144 t of hydrogen REP, and 99.3 t dry with its engines REP, the adapter's 4.5 t (REP) on top; some 6 t of what it carries is never burnt (EST). Heights are the model's, tank stations EST from propellant volumes.
+    "id": "sls-core", "name": "SLS core stage", "length": 69.991, "diameter": 8.4, "dryMass": 109800, "dryCenter": 24,
+    "separationSpeed": 1.2, "separationThrottle": 0,
+    "hull": [
+      { "model": "kits/sls/core.glb", "y": 0 },
+      { "model": "kits/sls/stage-adapter.glb", "y": 62.146 }
+    ],
+    "tanks": [
+      { "propellant": "LH2", "mass": 141200, "bottom": 7, "top": 44, "foamed": true },
+      { "propellant": "LOX", "mass": 836800, "bottom": 48.6, "top": 61.4, "foamed": true }
+    ],
+    // Places from the model.
+    "engines": [ { "engine": "rs-25d", "group": "main", "count": 4, "ringRadius": 2.927, "phaseDeg": 45, "y": 2.211 } ],
+    "engineModes": [ { "name": "4 engines", "groups": [ "main" ] } ],
+    // Three shut down early in 405 engine flights on the Shuttle (REP); odds EST from those.
+    "trouble": { "main": { "burn": 0.0005, "peak": 240, "spread": 160, "relight": 0 } },
+    // Looking down the hull past a booster.
+    "camera": { "position": [3.4, 60.5, -3.4], "target": [5.4, 0, -5.2], "up": [0.7, 0, -0.7], "fovDeg": 80 },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    // Aluminium under foam, whose shield round the engines takes the heat of four of them. Figures EST.
+    "thermal": {
+      "skin": { "radius": 4.2, "capacity": 16000, "emissivity": 0.9, "limit": 650 },
+      "nose": { "radius": 2.5, "capacity": 16000, "emissivity": 0.9, "limit": 650 },
+      "engines": { "radius": 1.2, "capacity": 25000, "emissivity": 0.8, "limit": 1300, "burning": 250 }
+    }
+  }
+}

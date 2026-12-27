@@ -1,0 +1,85 @@
+{
+  // The lower half of Apollo's lunar module, as Eagle flew. REP: NASA SP-4029 (Apollo by the Numbers) and the LM handbook. EST: derived here.
+  "id": "apollo-lm-descent", "name": "Lunar module descent stage", "role": "craft",
+  "depth": 2, "neck": 3.2, "endings": [ "expend" ],
+  "flight": {
+    "lower": { "engines": [1], "turnRate": 3 },
+    "landing": { "engines": [1], "turnRate": 6 }
+  },
+  "stage": {
+    // 10 ft tall on its legs, 14 ft across the octagon; 4,483 lb dry with them and 18,184 lb of propellant. Tank stations EST.
+    "id": "lm-descent", "name": "Descent stage", "length": 2.132, "diameter": 4.2, "dryMass": 2034, "dryCenter": 0.9,
+    "separationSpeed": 0.5, "separationThrottle": 0,
+    "hull": [ { "model": "kits/apollo/lm-descent.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "Aerozine 50", "mass": 3172, "bottom": 0.3, "top": 1 },
+      { "propellant": "NTO", "mass": 5076, "bottom": 1, "top": 1.7 }
+    ],
+    "engines": [ { "engine": "dps", "group": "main", "count": 1, "ringRadius": 0, "y": 0.866 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": 0.0002, "peak": 300, "spread": 300, "relight": 0.0005 } },
+    "camera": { "position": [2.4, 1.9, -0.9], "target": [5.4, -4, -1.9], "up": [0.9, 0, -0.4], "fovDeg": 85 },
+    // Built for 10 ft/s down with 4 ft/s sideways (REP).
+    "limits": { "sideLoad": 3000, "stackSideLoad": 3000, "touchdown": 3.05, "slide": 1.22, "stands": false },
+    "thermal": {
+      "skin": { "radius": 2.1, "capacity": 1500, "emissivity": 0.7, "limit": 700 },
+      "nose": { "radius": 2.1, "capacity": 1500, "emissivity": 0.7, "limit": 700 },
+      "engines": { "radius": 0.8, "capacity": 5000, "emissivity": 0.8, "limit": 1500 }
+    },
+    // Folded against its sides for launch; how each piece moves is the model's. The ladder and the porch are on the leg under the hatch, which has no probe (REP).
+    "parts": [
+      { "id": "leg-frame", "model": "kits/apollo/leg-frame.glb", "count": 4, "ringRadius": 0, "y": 0 },
+      {
+        "id": "leg-lower", "model": "kits/apollo/leg-bottompin.glb", "count": 4, "ringRadius": 0, "y": 0,
+        "motions": [ { "group": "legs", "pivot": [2.097, 0.236, 0], "axis": [0, 0, 1], "angleDeg": 141.54, "seconds": 4, "from": 0.07, "until": 0.26 } ]
+      },
+      {
+        "id": "leg-upper", "model": "kits/apollo/leg-toppin.glb", "count": 4, "ringRadius": 0, "y": 0,
+        "motions": [ { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 } ]
+      },
+      {
+        "id": "leg-strut", "model": "kits/apollo/leg-leg-shock.glb", "count": 4, "ringRadius": 0, "y": 0,
+        "motions": [
+          { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 },
+          { "group": "legs", "slide": [-0.191, -0.565, 0], "seconds": 4, "from": 0.01, "until": 0.26 }
+        ],
+        "foot": { "point": [2.25, -1.048, 0], "radius": 0.47, "requires": "legs" }
+      },
+      {
+        "id": "leg-side-a", "model": "kits/apollo/leg-pcylinder16.glb", "count": 4, "ringRadius": 0, "y": 0,
+        "motions": [
+          { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 },
+          { "group": "legs", "pivot": [2.215, -0.162, 0.077], "axis": [-0.175, 0.095, -0.98], "angleDeg": 55.53, "seconds": 4, "from": 0.07, "until": 0.26 }
+        ]
+      },
+      {
+        "id": "leg-side-b", "model": "kits/apollo/leg-pcylinder181.glb", "count": 4, "ringRadius": 0, "y": 0,
+        "motions": [
+          { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 },
+          { "group": "legs", "pivot": [2.215, -0.162, -0.077], "axis": [0.175, -0.095, -0.98], "angleDeg": 55.53, "seconds": 4, "from": 0.07, "until": 0.26 }
+        ]
+      },
+      { "id": "porch", "model": "kits/apollo/leg-porch.glb", "count": 1, "ringRadius": 0, "y": 0 },
+      {
+        "id": "ladder", "model": "kits/apollo/leg-ladder.glb", "count": 1, "ringRadius": 0, "y": 0,
+        "motions": [ { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 } ]
+      },
+      {
+        "id": "probe-side", "model": "kits/apollo/leg-probe-groundprobe-deploy.glb", "count": 2, "ringRadius": 0, "phaseDeg": 90, "y": 0,
+        "motions": [
+          { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 },
+          { "group": "legs", "slide": [-0.191, -0.565, 0], "seconds": 4, "from": 0.01, "until": 0.26 },
+          { "group": "legs", "pivot": [1.719, -0.74, 0.014], "axis": [0, 0, 1], "angleDeg": 172.76, "seconds": 4, "from": 0.21, "until": 0.3 }
+        ]
+      },
+      {
+        "id": "probe-back", "model": "kits/apollo/leg-probe-groundprobe-deploy.glb", "count": 1, "ringRadius": 0, "phaseDeg": 180, "y": 0,
+        "motions": [
+          { "group": "legs", "pivot": [2.924, 1.723, 0], "axis": [0, 0, 1], "angleDeg": 45, "seconds": 4, "from": 0.09, "until": 0.25 },
+          { "group": "legs", "slide": [-0.191, -0.565, 0], "seconds": 4, "from": 0.01, "until": 0.26 },
+          { "group": "legs", "pivot": [1.719, -0.74, 0.014], "axis": [0, 0, 1], "angleDeg": 172.76, "seconds": 4, "from": 0.21, "until": 0.3 }
+        ]
+      }
+    ]
+  }
+}

@@ -16,7 +16,7 @@
       "name": "boulders", "spacing": 6, "range": 1500, "seed": 709,
       "rules": [
         { "species": "moon_boulder", "latitude": [0, 90], "altitude": [-20000, 20000], "slopeDeg": [0, 50], "scale": [0.6, 10], "scalePower": 2.1, "clustering": 0.7, "clusterSize": 90,
-          "density": { "Mare": 14, "Highland": 22, "None": 18, "Bare": 18 }, "channels": { "Ejecta": 110 } }
+          "density": { "Mare": 6, "Highland": 22, "None": 18, "Bare": 18 }, "channels": { "Ejecta": 110 } }
       ]
     },
     {

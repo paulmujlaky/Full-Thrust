@@ -37,7 +37,7 @@ public enum HangarPage {
 }
 
 // One flight from the pad to its end, and the screens round it: what is shown, what stops the clock and where a retry starts.
-public sealed class FlightSession {
+public sealed partial class FlightSession {
 
     // Real seconds an ending is left to be watched before its screen comes up.
     private const double LostDelay = 3.5;
@@ -59,14 +59,6 @@ public sealed class FlightSession {
 
     // Metres to another site that the camera goes in plain sight.
     private const double SeenWay = 40_000;
-
-    // Radii of the body the map is seen from.
-    private const double MapDistance = 3.1;
-
-    // The close map: reaches of the path it is seen from, nearest and at first, and radians above level.
-    private const double PathNearest = 0.2;
-    private const double PathDistance = 2;
-    private const double PathPitch = 0.35;
 
     // Real seconds the loading screen takes to close over what was shown and to lift again, the least it then stays, and the most it waits for the ground.
     private const double CoverTime = 0.2;
@@ -181,11 +173,6 @@ public sealed class FlightSession {
     // Nothing is to be seen of the picture.
     public bool Hidden => Cover >= 1 || _dip >= 1;
 
-    public MapPath Path { get; } = new();
-
-    // The map shows the path ahead from its side rather than the whole body.
-    public bool MapClose { get; private set; } = true;
-
     // How the other vehicle's flight has just ended, or null.
     public string? Notice { get; private set; }
 
@@ -224,6 +211,7 @@ public sealed class FlightSession {
             } else if (mapped) {
 
                 _camera.Middle = null;
+                _camera.Upright = false;
                 _camera.Focus(_vesselTarget);
                 (_camera.Rig.Distance, _camera.Rig.Yaw, _camera.Rig.Pitch) = _chase;
 
@@ -330,8 +318,7 @@ public sealed class FlightSession {
 
         if (_screen == GameScreen.Map) {
 
-            MapClose = !MapClose;
-            ShowMap();
+            ShowMap(_views[(_views.IndexOf(MapView) + 1) % _views.Count]);
 
             return;
 
@@ -433,9 +420,9 @@ public sealed class FlightSession {
 
         }
 
-        if (_screen == GameScreen.Map && MapClose) {
+        if (_screen == GameScreen.Map) {
 
-            FollowPath();
+            UpdateMap(realSeconds);
 
         }
 
@@ -506,7 +493,7 @@ public sealed class FlightSession {
     private void Swap(double realSeconds) {
 
         var next = InHangar ? Hangar.Waiting : null;
-        var leaves = !Filming && next is not null && Flight.WayTo(next, _home) > SeenWay;
+        var leaves = !Filming && next is not null && (Flight.WayTo(next, _home) > SeenWay || Flight.Rebuilds(next));
 
         if (leaves && !Hidden) {
 
@@ -710,6 +697,7 @@ public sealed class FlightSession {
 
         if (Flight.Vehicle is { } vehicle) {
 
+            SetTime(vehicle);
             Flight.Spawn(vehicle, Flight.Register(vehicle), _home, _clock.UniversalTime);
             Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
             Begin();
@@ -717,6 +705,9 @@ public sealed class FlightSession {
         }
 
     });
+
+    // One for the Moon can only leave when that stands right.
+    private void SetTime(VehicleDefinition vehicle) => _clock.Set(vehicle.Data.Start ?? _clock.UniversalTime);
 
     // Flies the hangar's mission once it has been rehearsed.
     public void Launch() {
@@ -735,6 +726,7 @@ public sealed class FlightSession {
 
             var vehicle = VehicleDefinition.Build(plan.Data);
 
+            SetTime(vehicle);
             Flight.Spawn(vehicle, Flight.Register(vehicle), _home, _clock.UniversalTime);
             Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
             Settings.Save(Actions);
@@ -817,64 +809,6 @@ public sealed class FlightSession {
         Simulation.Failures.Rate = Settings.Failures;
         _camera.MouseSensitivity = (float)(0.0035 * Settings.MouseSpeed);
         _camera.Fly.LookSensitivity = 0.0035 * Settings.MouseSpeed;
-
-    }
-
-    // Beside the path ahead, or over the body the vessel goes round, turned so the vessel is on this side of it.
-    private void ShowMap() {
-
-        _camera.Middle = null;
-
-        if (Simulation.Focus is not { } vessel) {
-
-            return;
-
-        }
-
-        var rig = _camera.Rig;
-        var body = _system[vessel.Environment.Body];
-
-        _camera.Focus(body.Index);
-
-        if (MapClose) {
-
-            Path.Update(_system, vessel, _clock.UniversalTime);
-
-            rig.Distance = Path.Reach * PathDistance;
-            rig.Yaw = Path.Heading - Math.PI / 2;
-            rig.Pitch = PathPitch;
-
-            return;
-
-        }
-
-        var way = double3.Normalize(vessel.CenterOfMass - _system.StateAt(body.Index, _clock.UniversalTime).Position);
-
-        rig.Distance = body.Radius * MapDistance;
-        rig.Yaw = Math.Atan2(way.X, way.Z) - 0.5;
-        rig.Pitch = Math.Clamp(Math.Asin(Math.Clamp(way.Y, -1, 1)) + 0.35, -1.2, 1.2);
-
-    }
-
-    // Keeps the path framed as it grows and turns, with whatever turn and zoom the player has given the view.
-    private void FollowPath() {
-
-        if (Simulation.Focus is not { } vessel) {
-
-            return;
-
-        }
-
-        var rig = _camera.Rig;
-        var (reach, heading) = (Path.Reach, Path.Heading);
-
-        Path.Update(_system, vessel, _clock.UniversalTime);
-
-        rig.Distance *= Path.Reach / reach;
-        rig.MinDistance = Path.Reach * PathNearest;
-        rig.Yaw += Path.Heading - heading;
-
-        _camera.Middle = Path.Middle;
 
     }
 

@@ -5,6 +5,9 @@ namespace FullThrust.Core.Design;
 // What a rehearsal found out: the numbers of a flight plan that follow from flying it.
 public sealed class MissionTuning {
 
+    // Universal time it has to lift off at to meet the Moon; null for a mission that may go whenever it likes.
+    public double? Start { get; set; }
+
     // Kilograms each stage keeps in its tanks as it stages, by its id.
     public Dictionary<string, double> Reserve { get; set; } = [];
 

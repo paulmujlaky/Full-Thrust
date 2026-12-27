@@ -273,6 +273,210 @@
             "vents": [ { "position": [-14, 60, -2], "rate": 0.8 } ]
           }
         }, {
+          // Pad 39B (28.6272, -80.6208 PUB) with Mobile Launcher 1 on it, whose tower stands north of the vehicle. Mound, launcher and lightning towers come from three models (models/site/lc-39b); their places over the trench are the models'.
+          "name": "Launch Complex 39B", "latitudeDeg": 28.6272, "longitudeDeg": -80.6208, "cover": "Grass", "pad": 0, "radius": 640, "blend": 700, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "clearings": [
+            { "points": [[0, 0]], "radius": 215, "blend": 30 },
+            { "points": [[0, 150], [0, 400]], "radius": 60, "blend": 30 }
+          ],
+          "structures": [
+            { "name": "Launch Pad 39B", "model": "site/lc-39b/pad.glb", "position": [0, 0.12, 0] },
+            { "name": "Pad Equipment", "model": "site/lc-39b/pad-equipment.glb", "position": [0, 0.12, 0] },
+            { "name": "Lightning Towers", "model": "site/lc-39b/lightning-towers.glb" },
+            { "name": "Mobile Launcher", "model": "site/lc-39b/launcher.glb", "position": [0, 13, 0] },
+            // Its umbilicals at the levels NASA gives for them (PUB), the top three lowered to where the model has what they serve; how far they turn EST.
+            { "name": "Crew Access Arm", "model": "site/lc-39b/crew-arm.glb", "position": [8.2, 107.9, -17.1], "motions": [ { "channel": "crew-arm", "axis": [0, 1, 0], "degrees": 95 } ] },
+            { "name": "Core Intertank Umbilical", "model": "site/lc-39b/swing-arm.glb", "position": [0, 74, -15.3], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 80 } ] },
+            { "name": "Core Forward Skirt Umbilical", "model": "site/lc-39b/swing-arm.glb", "position": [0, 88.6, -15.3], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 80 } ] },
+            { "name": "Upper Stage Umbilical", "model": "site/lc-39b/swing-arm-long.glb", "position": [0, 99.7, -15.3], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 80 } ] },
+            { "name": "Service Module Umbilical", "model": "site/lc-39b/swing-arm-long.glb", "position": [0, 104.3, -15.3], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 80 } ] }
+          ],
+          "mount": {
+            // The posts under the boosters stand 16.46 m over the pad's surface.
+            "height": 29.46,
+            "camera": [170, 60, 470],
+            "channels": [
+              { "name": "crew-arm", "label": "Crew arm retracted", "seconds": 14 },
+              { "name": "water", "label": "Deluge", "seconds": 5 },
+              { "name": "arms", "label": "Umbilicals retracted", "seconds": 5 }
+            ],
+            // Open to the north, closed by a ramp to the south; the deflector under the vehicle is EST.
+            "trench": {
+              "halfWidth": 9, "halfLength": 44, "cover": 16, "rim": 13, "deck": 27.7, "deckHalf": [10, 5],
+              "profile": [[0, 6], [3, 4], [6, 1.8], [10, 0], [14, -0.8], [20, 0.4], [26, 3], [32, 6.8], [38, 11], [44, 13]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 6 } ],
+            "solids": [
+              { "min": [-33, 0, -92], "max": [-9, 13, 91] },
+              { "min": [9, 0, -92], "max": [36, 13, 91] },
+              { "min": [-9, 0, 44], "max": [9, 13, 91] },
+              // The launcher's base round the opening, and its tower.
+              { "min": [-21.7, 20.1, -25], "max": [-10, 27.7, 16] },
+              { "min": [10, 20.1, -25], "max": [21.7, 27.7, 16] },
+              { "min": [-10, 20.1, -25], "max": [10, 27.7, -5] },
+              { "min": [-10, 20.1, 5], "max": [10, 27.7, 16] },
+              { "min": [-6.8, 27.7, -35], "max": [6.8, 136, -15.3] }
+            ],
+            "vents": [ { "position": [-4.6, 84, -4], "rate": 0.8 }, { "position": [4.6, 40, -4], "rate": 0.5 } ]
+          }
+        }, {
+          // Pad 39A as Apollo 11 left it, on the Starship tower's ground and only there while a Saturn V is. The mound is pad 39B's model, its twin (models/site/lc-39b); the launcher with its red tower north of the vehicle, arms, hold-downs and tail masts are another's (models/site/lc-39a-apollo).
+          "name": "Launch Complex 39A 1969", "insteadOf": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 640, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "clearings": [
+            { "points": [[0, 0]], "radius": 215, "blend": 30 },
+            { "points": [[0, 150], [0, 400]], "radius": 60, "blend": 30 }
+          ],
+          "structures": [
+            { "name": "Launch Pad 39A", "model": "site/lc-39b/pad.glb", "position": [0, 0.12, 0] },
+            { "name": "Pad Equipment", "model": "site/lc-39b/pad-equipment.glb", "position": [0, 0.12, 0] },
+            { "name": "Launcher Pedestals", "model": "site/lc-39a-apollo/pedestals.glb", "position": [0, 26.5, 0] },
+            { "name": "Mobile Launcher", "model": "site/lc-39a-apollo/launcher.glb", "position": [0, 26.5, 0] },
+            { "name": "Umbilical Tower", "model": "site/lc-39a-apollo/tower.glb", "position": [0, 26.5, 0] },
+            { "name": "Hammerhead Crane", "model": "site/lc-39a-apollo/crane.glb", "position": [0, 26.5, 0] },
+            // Nine arms at the heights of what they serve; how far each swings is the model's.
+            { "name": "Intertank Arm Mount", "model": "site/lc-39a-apollo/arm-1-mount.glb", "position": [4.729, 43.696, -15.036] },
+            { "name": "Intertank Arm", "model": "site/lc-39a-apollo/arm-1.glb", "position": [4.729, 43.696, -15.036], "motions": [ { "channel": "arm-1", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Forward Arm Mount", "model": "site/lc-39a-apollo/arm-2-mount.glb", "position": [4.737, 61.904, -15.036] },
+            { "name": "Forward Arm", "model": "site/lc-39a-apollo/arm-2.glb", "position": [4.737, 61.904, -15.036], "motions": [ { "channel": "arm-2", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Second Stage Aft Arm Mount", "model": "site/lc-39a-apollo/arm-3-mount.glb", "position": [4.737, 69.594, -15.597] },
+            { "name": "Second Stage Aft Arm", "model": "site/lc-39a-apollo/arm-3.glb", "position": [4.737, 69.594, -15.597], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Second Stage Middle Arm Mount", "model": "site/lc-39a-apollo/arm-4-mount.glb", "position": [4.737, 75.153, -15.585] },
+            { "name": "Second Stage Middle Arm", "model": "site/lc-39a-apollo/arm-4.glb", "position": [4.737, 75.153, -15.585], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Second Stage Forward Arm Mount", "model": "site/lc-39a-apollo/arm-5-mount.glb", "position": [4.737, 90.423, -15.036] },
+            { "name": "Second Stage Forward Arm", "model": "site/lc-39a-apollo/arm-5.glb", "position": [4.737, 90.423, -15.036], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Third Stage Aft Arm Mount", "model": "site/lc-39a-apollo/arm-6-mount.glb", "position": [4.737, 97.844, -15.036] },
+            { "name": "Third Stage Aft Arm", "model": "site/lc-39a-apollo/arm-6.glb", "position": [4.737, 97.844, -15.036], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Third Stage Forward Arm Mount", "model": "site/lc-39a-apollo/arm-7-mount.glb", "position": [4.737, 109.719, -15.036] },
+            { "name": "Third Stage Forward Arm", "model": "site/lc-39a-apollo/arm-7.glb", "position": [4.737, 109.719, -15.036], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Service Module Arm Mount", "model": "site/lc-39a-apollo/arm-8-mount.glb", "position": [4.737, 120.486, -15.036] },
+            { "name": "Service Module Arm", "model": "site/lc-39a-apollo/arm-8.glb", "position": [4.737, 120.486, -15.036], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 72.5 } ] },
+            { "name": "Crew Access Arm Mount", "model": "site/lc-39a-apollo/arm-9-mount.glb", "position": [8.039, 124.75, -16.043] },
+            { "name": "Crew Access Arm", "model": "site/lc-39a-apollo/arm-9.glb", "position": [8.039, 124.75, -16.043], "motions": [ { "channel": "crew-arm", "axis": [0, -1, 0], "degrees": 174 } ] },
+            // Four arms hold it down, and three masts feed its tail; hoods fall shut over them once they are clear.
+            { "name": "Hold-down", "model": "site/lc-39a-apollo/hold-down.glb", "position": [0, 26.5, 0], "count": 4 },
+            { "name": "Hold-down Arm", "model": "site/lc-39a-apollo/hold-down-hold-arm.glb", "position": [0, 26.5, 0], "count": 4, "motions": [ { "channel": "clamps", "axis": [0, 0, 1], "degrees": 90, "pivot": [6.019, 29.145, 0], "travel": [0.468, 0, 0] } ] },
+            { "name": "Hold-down Hood", "model": "site/lc-39a-apollo/hold-down-blast-hood.glb", "position": [0, 26.5, 0], "count": 4, "motions": [ { "channel": "hoods", "axis": [0, 0, 1], "degrees": 119, "pivot": [6.568, 29.409, 0] } ] },
+            { "name": "Hold-down Block", "model": "site/lc-39a-apollo/hold-down-block.glb", "position": [0, 26.5, 0], "count": 4, "motions": [ { "channel": "clamps", "axis": [0, 0, -1], "degrees": 16, "pivot": [6.836, 29.368, 0] } ] },
+            { "name": "Tail Mast 1", "model": "site/lc-39a-apollo/tail-mast-1.glb", "position": [0, 26.5, 0] },
+            { "name": "Tail Mast 1 Arm", "model": "site/lc-39a-apollo/tail-mast-1-arm.glb", "position": [0, 26.5, 0], "motions": [ { "channel": "masts", "axis": [0.242, 0, 0.97], "degrees": 80, "pivot": [-8.541, 29.162, 2.25] } ] },
+            { "name": "Tail Mast 1 Hood", "model": "site/lc-39a-apollo/tail-mast-1-blast-hood.glb", "position": [0, 26.5, 0], "motions": [ { "channel": "hoods", "axis": [-0.242, 0, -0.97], "degrees": 103, "pivot": [-8.162, 32.449, 2.155] } ] },
+            { "name": "Tail Mast 2", "model": "site/lc-39a-apollo/tail-mast-2.glb", "position": [0, 26.5, 0] },
+            { "name": "Tail Mast 2 Arm", "model": "site/lc-39a-apollo/tail-mast-2-arm.glb", "position": [0, 26.5, 0], "motions": [ { "channel": "masts", "axis": [-0.242, 0, -0.97], "degrees": 80, "pivot": [8.541, 29.162, -2.25] } ] },
+            { "name": "Tail Mast 2 Hood", "model": "site/lc-39a-apollo/tail-mast-2-blast-hood.glb", "position": [0, 26.5, 0], "motions": [ { "channel": "hoods", "axis": [0.242, 0, 0.97], "degrees": 103, "pivot": [8.162, 32.449, -2.155] } ] },
+            { "name": "Tail Mast 3", "model": "site/lc-39a-apollo/tail-mast-3.glb", "position": [0, 26.5, 0] },
+            { "name": "Tail Mast 3 Arm", "model": "site/lc-39a-apollo/tail-mast-3-arm.glb", "position": [0, 26.5, 0], "motions": [ { "channel": "masts", "axis": [-0.197, 0, 0.98], "degrees": 80, "pivot": [-8.603, 29.143, -2.022] } ] },
+            { "name": "Tail Mast 3 Hood", "model": "site/lc-39a-apollo/tail-mast-3-blast-hood.glb", "position": [0, 26.5, 0], "motions": [ { "channel": "hoods", "axis": [0.197, 0, -0.98], "degrees": 103, "pivot": [-8.22, 32.431, -1.945] } ] }
+          ],
+          "mount": {
+            // Its thrust ring, 4.23 m over the nozzles' ends, rests on the hold-down arms.
+            "height": 25.07,
+            "camera": [170, 60, 470],
+            "channels": [
+              { "name": "crew-arm", "label": "Crew arm retracted", "seconds": 18 },
+              { "name": "arm-1", "seconds": 6 },
+              { "name": "arm-2", "seconds": 6 },
+              { "name": "arms", "label": "Swing arms retracted", "seconds": 5 },
+              { "name": "clamps", "seconds": 0.8 },
+              { "name": "masts", "seconds": 1.6 },
+              { "name": "hoods", "seconds": 1 },
+              { "name": "water", "label": "Deluge", "seconds": 4 }
+            ],
+            // Open to the north, closed by a ramp to the south; the deflector under the vehicle is EST.
+            "trench": {
+              "halfWidth": 9, "halfLength": 44, "cover": 13, "rim": 13, "deck": 26.5, "deckHalf": [6.7, 6.7],
+              "profile": [[0, 11], [3, 7.5], [6, 4], [10, 1], [14, -0.8], [20, 0.4], [26, 3], [32, 6.8], [38, 11], [44, 13]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 6 } ],
+            "solids": [
+              { "min": [-33, 0, -92], "max": [-9, 13, 91] },
+              { "min": [9, 0, -92], "max": [36, 13, 91] },
+              { "min": [-9, 0, 44], "max": [9, 13, 91] },
+              // The launcher's base round the opening, and its tower.
+              { "min": [-18.8, 20.1, -31], "max": [-6.7, 26.5, 13.5] },
+              { "min": [6.7, 20.1, -31], "max": [18.8, 26.5, 13.5] },
+              { "min": [-6.7, 20.1, -31], "max": [6.7, 26.5, -6.7] },
+              { "min": [-6.7, 20.1, 6.7], "max": [6.7, 26.5, 13.5] },
+              { "min": [-6.3, 26.5, -30.4], "max": [6.3, 139, -16.5] }
+            ],
+            "vents": [ { "position": [1.6, 90, -5], "rate": 0.8 }, { "position": [1.6, 111, -3.4], "rate": 0.6 }, { "position": [1.6, 45, -5.4], "rate": 0.7 } ]
+          }
+        }, {
+          // The same pad in the Shuttle's years, converted by ModelGen shuttle-pad. The tower stands west of the vehicle, whose tail faces south, and the rotating tower is swung open. The pad's ground lies 31 m south, where the rotating tower's legs find it level (EST).
+          "name": "Launch Complex 39A Shuttle", "insteadOf": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 640, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "clearings": [
+            { "points": [[0, 0]], "radius": 215, "blend": 30 },
+            { "points": [[0, 150], [0, 400]], "radius": 60, "blend": 30 }
+          ],
+          "structures": [
+            { "name": "Launch Pad 39A", "model": "site/lc-39b/pad.glb", "position": [0, 0.12, 31] },
+            { "name": "Pad Equipment", "model": "site/lc-39b/pad-equipment.glb", "position": [0, 0.12, 31] },
+            { "name": "Trench Floor", "model": "site/lc-39a-shuttle/trench-floor.glb" },
+            { "name": "Flame Deflector", "model": "site/lc-39a-shuttle/flame-deflector.glb", "position": [0, 11.9, 4.3] },
+            { "name": "Water Main", "model": "site/lc-39a-shuttle/water-main.glb", "position": [0, 13.12, 0] },
+            { "name": "Mobile Launcher Platform", "model": "site/lc-39a-shuttle/platform.glb", "position": [0, 13.12, 0] },
+            { "name": "Fixed Service Structure", "model": "site/lc-39a-shuttle/fixed-tower.glb", "position": [0, 13.12, 0] },
+            { "name": "Rotating Structure Hinge", "model": "site/lc-39a-shuttle/rotating-tower-hinge.glb", "position": [0, 13.12, 0] },
+            { "name": "Rotating Service Structure", "model": "site/lc-39a-shuttle/rotating-tower.glb", "position": [-22.4, 13.12, 11.215] },
+            // The crew's arm swings 70 degrees, and the vent arm, once its hood is up, 74.
+            { "name": "Crew Access Arm Mount", "model": "site/lc-39a-shuttle/crew-arm-mount.glb", "position": [0, 13.12, 0] },
+            { "name": "Crew Access Arm", "model": "site/lc-39a-shuttle/crew-arm-arm.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "crew-arm", "axis": [0, -1, 0], "degrees": 68.7, "pivot": [-21.152, 58.706, 2.672] } ] },
+            { "name": "Oxygen Vent Arm Mount", "model": "site/lc-39a-shuttle/oxygen-arm-mount.glb", "position": [0, 13.12, 0] },
+            { "name": "Oxygen Vent Arm", "model": "site/lc-39a-shuttle/oxygen-arm-arm.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "vent-arm", "axis": [0, -1, 0], "degrees": 73.9, "pivot": [-19.968, 81.29, -5.104] } ] },
+            { "name": "Oxygen Vent Hood", "model": "site/lc-39a-shuttle/oxygen-arm-hinge.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "vent-hood", "axis": [-0.244, 0, 0.97], "degrees": 50, "pivot": [-2.359, 82.459, -0.681] }, { "channel": "vent-arm", "axis": [0, -1, 0], "degrees": 73.9, "pivot": [-19.968, 81.29, -5.104] } ] },
+            { "name": "Oxygen Vent Hood Cable", "model": "site/lc-39a-shuttle/oxygen-arm-cable-2.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "vent-hood", "axis": [-0.244, 0, 0.97], "degrees": 62, "pivot": [-2.069, 83.073, -0.608] }, { "channel": "vent-arm", "axis": [0, -1, 0], "degrees": 73.9, "pivot": [-19.968, 81.29, -5.104] } ] },
+            // The hydrogen vent line falls back against the tower at liftoff; the arm that serves the tank's middle was folded back days before.
+            { "name": "Intertank Walkway", "model": "site/lc-39a-shuttle/intertank-walkway.glb", "position": [0, 13.12, 0] },
+            { "name": "Intertank Access Arm", "model": "site/lc-39a-shuttle/intertank-arm.glb", "position": [0, 13.12, 0] },
+            { "name": "Hydrogen Vent Arm Mount", "model": "site/lc-39a-shuttle/hydrogen-arm-mount.glb", "position": [0, 13.12, 0] },
+            { "name": "Hydrogen Vent Inlet", "model": "site/lc-39a-shuttle/hydrogen-arm-inlet-pipe.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "hydrogen-arm", "travel": [-0.576, -0.155, -0.231] } ] },
+            { "name": "Hydrogen Vent Hinge", "model": "site/lc-39a-shuttle/hydrogen-arm-arm-hinge-block.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "hydrogen-arm", "travel": [-0.223, 0, -0.089] } ] },
+            { "name": "Hydrogen Vent Arm", "model": "site/lc-39a-shuttle/hydrogen-arm-hinge.glb", "position": [0, 13.12, 0], "motions": [ { "channel": "hydrogen-arm", "axis": [0.371, 0, -0.928], "degrees": 90, "pivot": [-12.068, 64.488, -5.888] }, { "channel": "hydrogen-arm", "travel": [-0.223, 0, -0.089], "pivot": [0, 0, 0] } ] },
+            // The plates that feed the orbiter's tail draw back into the tail service masts.
+            { "name": "Oxygen Tail Umbilical", "model": "site/lc-39a-shuttle/tail-umbilical.glb", "position": [3.08, 34, 8.3], "yawDeg": 180, "motions": [ { "channel": "masts", "travel": [2, 0, 0] } ] },
+            { "name": "Hydrogen Tail Umbilical", "model": "site/lc-39a-shuttle/tail-umbilical.glb", "position": [-3.08, 34, 8.3], "motions": [ { "channel": "masts", "travel": [-2, 0, 0] } ] }
+          ],
+          "mount": {
+            // The vehicle's y = 0 is its boosters' nozzle exits, 1.56 m below the skirts that stand on the platform's posts at 27.65 m.
+            "height": 26.09,
+            "camera": [190, 60, 430],
+            "channels": [
+              { "name": "crew-arm", "label": "Crew arm retracted", "seconds": 15 },
+              { "name": "vent-hood", "label": "Vent hood raised", "seconds": 8 },
+              { "name": "vent-arm", "label": "Vent arm retracted", "seconds": 12 },
+              { "name": "water-trench", "label": "Trench water", "seconds": 5 },
+              { "name": "water-deck", "label": "Deck water", "seconds": 8 },
+              { "name": "hydrogen-arm", "seconds": 2 },
+              { "name": "masts", "seconds": 0.5 }
+            ],
+            // The orbiter's flame goes south and the boosters' north. The bed is open to the north and climbs to the hardstand in the south; it is taken as the mean of the two here (EST).
+            "trench": {
+              "halfWidth": 9, "halfLength": 61, "cover": 20, "rim": 13.12, "deck": 27.45, "deckHalf": [9.7, 13],
+              "profile": [[0, 11.8], [3, 8.4], [6, 4.8], [10, 1.4], [14.4, -0.6], [20, -1.2], [44, -1.2], [61, 5]]
+            },
+            "water": [ { "channel": "water-trench", "share": 0.6, "drain": 7 }, { "channel": "water-deck", "share": 0.4, "drain": 3.5 } ],
+            "solids": [
+              { "min": [-60, 0, -61], "max": [-9, 13.12, 122] },
+              { "min": [9, 0, -61], "max": [36, 13.12, 122] },
+              { "min": [-9, 0, 75], "max": [9, 13.12, 122] },
+              // The platform round its three openings, and its two tail service masts.
+              { "min": [-20.5, 19.8, -30.4], "max": [-9.7, 27.45, 17.5] },
+              { "min": [9.7, 19.8, -30.4], "max": [20.5, 27.45, 17.5] },
+              { "min": [-9.7, 19.8, -30.4], "max": [9.7, 27.45, -10.2] },
+              { "min": [-3.6, 19.8, -10.2], "max": [3.6, 27.45, 4.6] },
+              { "min": [-9.7, 19.8, 3], "max": [-4.6, 27.45, 17.5] },
+              { "min": [4.6, 19.8, 3], "max": [9.7, 27.45, 17.5] },
+              { "min": [-4.6, 19.8, 15.5], "max": [4.6, 27.45, 17.5] },
+              { "min": [-9.7, 27.45, 6.7], "max": [-4.4, 36.6, 10.4] },
+              { "min": [4.4, 27.45, 6.7], "max": [9.7, 36.6, 10.4] },
+              // The fixed tower, its mast, and the rotating tower swung open.
+              { "min": [-33.3, 13.12, -5.7], "max": [-21.1, 88.7, 6.5] },
+              { "min": [-27.9, 88.7, -0.3], "max": [-26.5, 118.9, 1.1] },
+              { "min": [-40.4, 31, 7.6], "max": [-28.4, 70.8, 54.8], "yawDeg": -30 }
+            ],
+            // The tank's own vent runs off along the arm; the hydrogen's leaves at the walkway.
+            "vents": [ { "position": [-1.6, 80.6, -0.4], "rate": 0.7, "channel": "vent-hood" }, { "position": [-3.8, 64.4, -2.4], "rate": 0.4 }, { "position": [-4.4, 34, 8.3], "rate": 0.5 } ]
+          }
+        }, {
           // New Shepard's launch pad (31.422927, -104.757152 PUB), in the desert north of Van Horn: a table on a slab of concrete with a gantry beside it. No model of the real one is to be had, so it is put together from others.
           "name": "Launch Site One", "latitudeDeg": 31.422927, "longitudeDeg": -104.757152, "cover": "Shrub", "pad": 0, "radius": 260, "blend": 700,
           "clearings": [ { "points": [[0, 0], [70, 40]], "radius": 80, "blend": 30 } ],
@@ -298,6 +502,68 @@
           "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
           "structures": [ { "name": "Landing Pad North", "model": "site/launch-site-one/pad.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 36, "height": 0.6, "divert": [-900, 0, 0] }
+        }, {
+          // Kennedy's Shuttle Landing Facility: thresholds, heading, 15,000 by 300 ft and 1,000 ft overruns (PUB). A site's ground is flat all along its runway.
+          "name": "Shuttle Landing Facility", "latitudeDeg": 28.614889, "longitudeDeg": -80.694371, "cover": "Grass", "pad": 0, "radius": 620, "blend": 800, "level": 5, "minimumHeight": 5, "land": 4500, "landToward": [28.57, -80.67],
+          "runway": {
+            "name": "Kennedy 15", "other": "Kennedy 33", "latitudeDeg": 28.632753, "longitudeDeg": -80.706062, "headingDeg": 150.12, "length": 4572, "width": 91.4, "overrun": 305, "shoulder": 15, "height": 0.06, "surface": "concrete",
+            // Edge lamps 85 ft out, 2,400 ft of approach lamps and lamps down the middle 3,063 m (PUB).
+            "edgeLamps": 26, "approachLamps": 732, "centerLamps": 3063,
+            // Eight xenon lamps of a billion candela, whose beams a lens spreads into a fan (REP), as two groups; their places and what is left of their light are EST.
+            "floodlights": [
+              { "position": [60, 14, -75], "target": [900, 0, 0], "candela": 2.5e8, "soften": 400 },
+              { "position": [60, 14, 75], "target": [900, 0, 0], "candela": 2.5e8, "soften": 400 }
+            ]
+          },
+          // The Mate-Demate Device's place on the apron is EST.
+          "structures": [
+            { "name": "Shuttle Landing Facility", "model": "site/runways/kennedy.glb", "onRunway": true, "lamps": "runway" },
+            { "name": "Mate-Demate Device", "model": "site/lc-39a-shuttle/mate-demate-device.glb", "position": [4425, 0, -430], "yawDeg": 90, "onRunway": true }
+          ]
+        }, {
+          // Edwards' main runway, 04/22 in the Shuttle's days and 05R/23L since (PUB). It and the lakebed share one level (EST: that of the game's own ground there).
+          "name": "Edwards Air Force Base", "latitudeDeg": 34.905425, "longitudeDeg": -117.883715, "cover": "Bare", "pad": 0, "radius": 420, "blend": 1200, "level": 710,
+          "runway": { "name": "Edwards 22", "other": "Edwards 04", "latitudeDeg": 34.916291, "longitudeDeg": -117.862419, "headingDeg": 238.11, "length": 4572, "width": 91.4, "overrun": 305, "shoulder": 15, "height": 0.06, "surface": "concrete" },
+          "structures": [ { "name": "Edwards Runway 04/22", "model": "site/runways/edwards.glb", "onRunway": true, "lamps": "runway" } ]
+        }, {
+          // Rogers Dry Lake, from south to north, its outline EST.
+          "name": "Rogers Dry Lake", "latitudeDeg": 34.852, "longitudeDeg": -117.838, "toward": [34.98, -117.842], "cover": "Bare", "pad": 0, "radius": 2800, "blend": 1200, "level": 710
+        }, {
+          // Its runway 05/23, where STS-1 came down, on the lines mapped there now (REP).
+          "name": "Rogers Dry Lake Runway", "latitudeDeg": 34.957681, "longitudeDeg": -117.839443, "cover": "Bare", "pad": 0, "radius": 420, "blend": 1200, "level": 710,
+          "runway": { "name": "Rogers 23", "other": "Rogers 05", "latitudeDeg": 34.966577, "longitudeDeg": -117.816909, "headingDeg": 244.28, "length": 4572, "width": 91.4, "overrun": 305, "shoulder": 100, "height": 0, "surface": "lakebed" },
+          "structures": [
+            { "name": "Lakebed Runway 05/23", "model": "site/runways/rogers.glb", "onRunway": true },
+            { "name": "Other Lakebed Runways", "model": "site/runways/rogers-others.glb", "onRunway": true }
+          ]
+        }, {
+          // Two of the fields across the Atlantic for a launch cut short (PUB).
+          "name": "Zaragoza Air Base", "latitudeDeg": 41.67184, "longitudeDeg": -1.063053, "cover": "Sparse", "pad": 0, "radius": 360, "blend": 1200,
+          "runway": { "name": "Zaragoza 30L", "other": "Zaragoza 12R", "latitudeDeg": 41.663475, "longitudeDeg": -1.043734, "headingDeg": 300.1, "length": 3718, "width": 45, "overrun": 302, "shoulder": 7.5, "height": 0.06, "surface": "asphalt" },
+          "structures": [ { "name": "Zaragoza Runway 12R/30L", "model": "site/runways/zaragoza.glb", "onRunway": true, "lamps": "runway" } ]
+        }, {
+          "name": "Moron Air Base", "latitudeDeg": 37.174878, "longitudeDeg": -5.616021, "cover": "Grass", "pad": 0, "radius": 360, "blend": 1200,
+          "runway": { "name": "Moron 20", "other": "Moron 02", "latitudeDeg": 37.190102, "longitudeDeg": -5.60915, "headingDeg": 199.78, "length": 3597, "width": 61, "overrun": 305, "shoulder": 7.5, "height": 0.06, "surface": "asphalt" },
+          "structures": [ { "name": "Moron Runway 02/20", "model": "site/runways/moron.glb", "onRunway": true, "lamps": "runway" } ]
+        }, {
+          // What the outer glide is flown at, 2,286 and 1,981 m short of each threshold (PUB).
+          "name": "Kennedy 15 Aim Point", "latitudeDeg": 28.649389, "longitudeDeg": -80.716954, "cover": "Grass", "pad": 0, "radius": 230, "blend": 400,
+          "structures": [ { "name": "Kennedy 15 Aim Point", "model": "site/runways/aim-point.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": -50.83 } ]
+        }, {
+          "name": "Kennedy 33 Aim Point", "latitudeDeg": 28.580461, "longitudeDeg": -80.671851, "cover": "Grass", "pad": 0, "radius": 230, "blend": 400,
+          "structures": [ { "name": "Kennedy 33 Aim Point", "model": "site/runways/aim-point.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": 129.19 } ]
+        }, {
+          "name": "Edwards 22 Aim Point", "latitudeDeg": 34.926425, "longitudeDeg": -117.842551, "cover": "Bare", "pad": 0, "radius": 230, "blend": 400, "level": 710,
+          "structures": [ { "name": "Edwards 22 Aim Point", "model": "site/runways/aim-point.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": -175.96 } ]
+        }, {
+          "name": "Rogers 23 Aim Point", "latitudeDeg": 34.974901, "longitudeDeg": -117.795815, "cover": "Bare", "pad": 0, "radius": 230, "blend": 400, "level": 710,
+          "structures": [ { "name": "Rogers 23 Aim Point", "model": "site/runways/aim-point-lakebed.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": 177.91 } ]
+        }, {
+          "name": "Zaragoza 30L Aim Point", "latitudeDeg": 41.653851, "longitudeDeg": -1.021518, "cover": "Sparse", "pad": 0, "radius": 230, "blend": 400,
+          "structures": [ { "name": "Zaragoza 30L Aim Point", "model": "site/runways/aim-point.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": -121.14 } ]
+        }, {
+          "name": "Moron 20 Aim Point", "latitudeDeg": 37.208156, "longitudeDeg": -5.600998, "cover": "Grass", "pad": 0, "radius": 230, "blend": 400,
+          "structures": [ { "name": "Moron 20 Aim Point", "model": "site/runways/aim-point.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": -25.39 } ]
         } ],
         "canopyAlbedo": [0.042, 0.068, 0.026],
         "scatter": "earth.json",
@@ -333,18 +599,17 @@
       "gravitationalParameter": 4.9048695e12,
       "radius": 1737400,
       "rotationPeriod": 2360591.5,
-      "axialTiltDeg": 6.68,
-      "initialRotationDeg": 0,
+      // Leans 1.54 degrees from the plane the Earth goes round the sun in, and keeps one side to the Earth.
+      "axialTiltDeg": 1.54,
+      "initialRotationDeg": 38.5,
       "debugColor": [0.55, 0.55, 0.52],
       "terrain": {
         "source": "planet", "landmass": "moon.landmass",
-        "type": "cratered", "seed": 11, "orbitalDetailScale": 4.1,
-        "colors": { "highland": [0.3, 0.29, 0.27], "mare": [0.1, 0.1, 0.1], "ejecta": [0.48, 0.47, 0.45], "rock": [0.22, 0.21, 0.2] },
+        "patches": [{ "file": "moon-tranquility.patch", "blend": 9000, "detail": 128 }, { "file": "moon-apollo-11.patch", "blend": 500, "detail": 8 }],
+        "type": "cratered", "albedo": "moon", "seed": 11, "orbitalDetailScale": 4.1,
+        "colors": { "highland": [0.152, 0.149, 0.145], "mare": [0.048, 0.047, 0.046], "ejecta": [0.2, 0.197, 0.192], "rock": [0.14, 0.137, 0.133] },
         "materials": [
-          { "channel": "highland", "texture": "moon_02", "tileSize": 3.1, "relief": 0.05, "macro": "moon_meteor_01", "macroTileSize": 25 },
-          { "channel": "mare", "texture": "moon_01", "tileSize": 3.1, "relief": 0.04, "macro": "moon_meteor_02", "macroTileSize": 25 },
-          { "channel": "ejecta", "texture": "moon_04", "tileSize": 3.2, "relief": 0.06, "macro": "moon_meteor_01", "macroTileSize": 30 },
-          { "channel": "rock", "texture": "rock_boulder_dry", "tileSize": 1.8, "relief": 0.08, "macro": "moon_meteor_02", "macroTileSize": 20 }
+          { "channel": "highland", "texture": "moon_02", "tileSize": 3.1, "relief": 0.05 }
         ],
         "scatter": "moon.json"
       },

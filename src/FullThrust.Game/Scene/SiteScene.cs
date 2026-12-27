@@ -18,6 +18,9 @@ public sealed class SiteScene : ISystem {
     // Movement in a frame that is worth redrawing shadows for, metres.
     private const double Still = 1e-5;
 
+    // Metres nothing is ever seen from, for a pad that is not there.
+    private const double Unseen = 1e-3;
+
     private sealed class Piece {
 
         public required Entity Entity;
@@ -26,6 +29,8 @@ public sealed class SiteScene : ISystem {
         public required doubleQuat Rotation;
         public required doubleQuat Ring;
         public required StructureMotionData[] Motions;
+
+        public bool Shown = true;
 
     }
 
@@ -40,6 +45,9 @@ public sealed class SiteScene : ISystem {
         _system = system;
 
     }
+
+    // The lamps of all of them, for what they shine at night.
+    public List<LampSet> Lamps { get; } = [];
 
     // Where structures moved this frame, in world space, and how far.
     public IReadOnlyList<(double3 Position, double Moved)> Moving => _moving;
@@ -61,21 +69,30 @@ public sealed class SiteScene : ISystem {
                 // The same frame the clearings and the paved slab use.
                 var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
                 var center = site.Direction * (body.Radius + site.Height);
-                var pad = pads.FirstOrDefault(p => p.Body == body.Index && p.Center == center);
+                var pad = pads.FirstOrDefault(p => p.Body == body.Index && p.Name == site.Name);
+                var strip = data.Sites[s].Runway is { } runway ? new Runway(body, site, runway, false) : null;
 
                 foreach (var structure in data.Sites[s].Structures) {
+
+                    var (origin, axes) = structure.OnRunway && strip is not null ? (strip.Center, strip.Frame) : (center, frame);
 
                     for (var copy = 0; copy < structure.Count; copy++) {
 
                         var entity = world.Create();
-                        var ring = doubleQuat.Normalize(frame * doubleQuat.CreateFromAxisAngle(double3.UnitY, copy * Math.Tau / structure.Count));
+                        var ring = doubleQuat.Normalize(axes * doubleQuat.CreateFromAxisAngle(double3.UnitY, copy * Math.Tau / structure.Count));
                         var yaw = doubleQuat.CreateFromAxisAngle(double3.UnitY, structure.YawDeg * Math.PI / 180);
                         var piece = new Piece { Entity = entity, Pad = pad, Position = LaunchPad.Vector(structure.Position), Rotation = yaw, Ring = ring, Motions = [.. structure.Motions] };
 
                         world.Add(entity, new Name(string.IsNullOrEmpty(structure.Name) ? Path.GetFileNameWithoutExtension(structure.Model) : structure.Name));
-                        world.Add(entity, new SurfaceAnchor { Body = body.Index, Position = center + ring * piece.Position, Rotation = ring * yaw });
+                        world.Add(entity, new SurfaceAnchor { Body = body.Index, Position = origin + ring * piece.Position, Rotation = ring * yaw });
                         world.Add(entity, new Transform(_system.Position(body.Index), doubleQuat.Identity));
                         world.Add(entity, new ModelInstance { Model = models.Register(structure.Model).Index });
+
+                        if (structure.Lamps.Length > 0) {
+
+                            Lamps.Add(new LampSet(body.Index, origin + ring * piece.Position, doubleQuat.Normalize(ring * yaw), StripLamps.Of(structure.Lamps, data.Sites[s].Runway)));
+
+                        }
 
                         if (pad is not null) {
 
@@ -110,6 +127,20 @@ public sealed class SiteScene : ISystem {
             var pad = piece.Pad!;
 
             models.Get(piece.Entity).Skin = PadSkin.Pack(pad, piece.Position);
+
+            if (piece.Shown != pad.Standing) {
+
+                piece.Shown = pad.Standing;
+                models.Get(piece.Entity).DetailRange = pad.Standing ? 0 : Unseen;
+                _moving.Add((_system.BodyFixedToWorld(pad.Body, anchors.Get(piece.Entity).Position, time.UniversalTime).Position, 1));
+
+            }
+
+            if (!pad.Standing) {
+
+                continue;
+
+            }
 
             // A blend of all its channels, which changes whenever one of them does.
             var pose = 0.0;

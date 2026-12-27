@@ -67,6 +67,7 @@ options.Vehicle = Value("--vehicle") ?? options.Vehicle;
 options.Mission = Value("--mission") ?? options.Mission;
 options.FlyTo = Number("--fly-to", 0);
 options.FlyWith = Value("--fly-with");
+options.FlyAt = Value("--at");
 options.Presses = Value("--press")?.Split(',').Select(Press).ToArray() ?? [];
 options.View = Value("--view");
 options.Screen = Value("--screen");
