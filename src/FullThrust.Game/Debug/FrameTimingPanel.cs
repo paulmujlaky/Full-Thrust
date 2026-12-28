@@ -47,6 +47,14 @@ public sealed class FrameTimingPanel : IDebugPanel {
 
             }
 
+            var kept = _renderer.Shadows.KeepStill;
+
+            if (ImGui.Checkbox("Keep still shadows"u8, ref kept)) {
+
+                _renderer.Shadows.KeepStill = kept;
+
+            }
+
         }
 
         ImGui.End();

@@ -22,7 +22,7 @@ layout(set = 0, binding = 36) uniform sampler3D cloudExtinction;
 // r light of the sun or moon at a point over what falls square on to a cloud, g light of the sky over the whole of what sky and ground send, b what of the light of the sky flows on down to the ground, a 1 / (1 + optical depth towards the sun), which blends between voxels as light does.
 layout(set = 0, binding = 37) uniform sampler3D cloudLight;
 
-// Which way the light of the sun or moon flows on through the cloud, in render-local axes, over how much there is: PackFlow.
+// rgb which way the light of the sun or moon flows on through the cloud, in render-local axes, over how much there is, a Glow.side: PackFlow.
 layout(set = 0, binding = 38) uniform sampler3D cloudFlow;
 
 // The even depth of cloud that light would spread through as well as it does through real cloud this deep. No cloud is even: light finds its way through the thin parts, and the taller one grows the more dry air it has taken in and the larger its drops are, so great heaps let through far more than their depth would have it. Cahalan et al. (1994) found stratocumulus to act as if 0.7 times as deep; here thin cloud keeps nearly all of its depth, and that share is left at a depth of 85.
@@ -40,6 +40,9 @@ struct Glow {
     float sky;
     float fall;
 
+    // How far the light of the sky comes in from the side of the sun or moon rather than the other: the mean cosine to it.
+    float side;
+
     // Optical depth towards the sun or moon.
     float depth;
 
@@ -49,15 +52,15 @@ struct Glow {
 };
 
 // Eight bits hold none exactly.
-vec4 PackFlow(vec3 flow) {
+vec4 PackFlow(vec4 flow) {
 
-    return vec4((flow * 127.0 + 128.0) / 255.0, 0.0);
+    return (flow * 127.0 + 128.0) / 255.0;
 
 }
 
-vec3 UnpackFlow(vec4 stored) {
+vec4 UnpackFlow(vec4 stored) {
 
-    return (stored.xyz * 255.0 - 128.0) / 127.0;
+    return (stored * 255.0 - 128.0) / 127.0;
 
 }
 
@@ -94,13 +97,13 @@ Glow LevelGlow(float above, float below, vec3 up, float sunUp) {
     float through = 1.0 / (1.0 + over + under);
     float sky = (0.5 + under) * through;
 
-    return Glow(max(sunUp, 0.0) * sky, up * (-0.5 * through / sky), sky, 0.5 * through, above / max(sunUp, 0.05), LightSpacing);
+    return Glow(max(sunUp, 0.0) * sky, up * (-0.5 * through / sky), sky, 0.5 * through, 0.0, above / max(sunUp, 0.05), LightSpacing);
 
 }
 
 Glow MixGlow(Glow a, Glow b, float t) {
 
-    return Glow(mix(a.sun, b.sun, t), mix(a.flow, b.flow, t), mix(a.sky, b.sky, t), mix(a.fall, b.fall, t), mix(a.depth, b.depth, t), mix(a.spacing, b.spacing, t));
+    return Glow(mix(a.sun, b.sun, t), mix(a.flow, b.flow, t), mix(a.sky, b.sky, t), mix(a.fall, b.fall, t), mix(a.side, b.side, t), mix(a.depth, b.depth, t), mix(a.spacing, b.spacing, t));
 
 }
 
@@ -156,7 +159,7 @@ Glow GlowAt(ColumnSpot spot, float height, float footprint) {
     float coarser = smoothstep(0.7, 1.0, level - float(box));
     vec3 uvw = LightUvw(spot.place, height, box);
     vec4 here = textureLod(cloudLight, uvw, 0.0);
-    vec3 flow = UnpackFlow(textureLod(cloudFlow, uvw, 0.0));
+    vec4 flow = UnpackFlow(textureLod(cloudFlow, uvw, 0.0));
 
     if (coarser > 0.0) {
 
@@ -166,7 +169,7 @@ Glow GlowAt(ColumnSpot spot, float height, float footprint) {
 
     }
 
-    return Glow(here.r, flow, here.g, here.b, OpticalDepth(here.a), LightSpacing * pow(3.0, level));
+    return Glow(here.r, flow.xyz, here.g, here.b, flow.w, OpticalDepth(here.a), LightSpacing * pow(3.0, level));
 
 }
 

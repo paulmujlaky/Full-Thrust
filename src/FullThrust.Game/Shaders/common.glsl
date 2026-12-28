@@ -99,7 +99,7 @@ layout(set = 0, binding = 0) uniform Frame {
     // xyz: a point fixed to the ground below, in render-local space; maps snap their texels to it.
     vec4 groundAnchor;
 
-    // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] each cascade's two lookups at the floating origin; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
+    // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] the floating origin's place in each cascade's tile and in its lattice of patches; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
     vec4 waves[12];
 
     // x: the terrain slot of the body the clouds hang over, or -1; y: render pixels per texel of the resolved clouds across.

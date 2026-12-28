@@ -186,10 +186,9 @@ void ApplySwash(inout Surface s, inout vec3 n, float height, float tilt, float f
     }
 
     vec3 up = normalize(vUp);
-    vec4 east = ShoreBed(plane + vec2(9.0, 0.0));
-    vec4 north = ShoreBed(plane + vec2(0.0, 9.0));
-    float slope = clamp(length(vec2(east.x - bed.x, north.x - bed.x)) / 9.0, 0.02, 0.14);
-    float swell = ShoreSwell(OceanWind(OceanBodyDirection(up))) * smoothstep(0.02, 0.5, bed.w);
+    ShoreLie lie = ShoreLieAt(plane);
+    float slope = clamp(lie.slope, 0.02, 0.14);
+    float swell = ShoreSwell(OceanWind(OceanBodyDirection(up))) * smoothstep(0.02, 0.5, bed.w) * lie.gains.x;
     float runUp = max(ShoreRunUp(swell, slope), 0.05);
     float open = (1.0 - smoothstep(0.2, 0.4, tilt)) * (1.0 - forest);
 
@@ -203,15 +202,15 @@ void ApplySwash(inout Surface s, inout vec3 n, float height, float tilt, float f
     }
 
     vec2 absolute = AnchoredPlane(plane);
-    vec2 inland = normalize(vec2(bed.z - east.z, bed.z - north.z) + vec2(1e-5, 0.0));
+    vec2 inland = lie.run / max(length(lie.run), 1e-4);
     float time = frame.exposure.w;
     float froth;
     float lace;
     float chunks;
 
-    SampleFoamTexture(absolute, inland, time, metresPerPixel, froth, lace, chunks);
+    SampleFoamTexture(AnchoredPlane(vec2(0.0)), plane, inland, time, metresPerPixel, froth, lace, chunks);
 
-    Swash wash = SwashAt(absolute, height, slope * metresPerPixel, metresPerPixel, runUp, time, froth, lace);
+    Swash wash = SwashAt(absolute, lie.lead.x, height, slope * metresPerPixel, metresPerPixel, runUp, time, froth, lace);
     float sheet = smoothstep(0.0, 0.012 + slope * metresPerPixel, wash.over) * open;
     float damp = max(wash.wet, 0.6 * (1.0 - smoothstep(0.7 * runUp, 1.3 * runUp, height))) * open;
     float foam = wash.foam * open;
@@ -332,7 +331,7 @@ void main() {
         vec3 bed = SeaFloor(body, floorDepth, detailDx, detailDy, metresPerPixel, floorNormal);
         float shadow = SunShadow(shadePos, normalize(vNormal));
 
-        outColor = SceneOutput(BedLight(bed, shadePos, floorNormal, shadow, ScreenOcclusion(shadedAt, bed)), shadePos, shadedAt);
+        outColor = SceneOutput(BedLight(bed, shadePos, floorNormal, shadow, vOpenSky * ScreenOcclusion(shadedAt, bed)), shadePos, shadedAt);
 
         if (sagged) {
 
@@ -430,9 +429,11 @@ void main() {
         // Rock shed from the crags lies as scree on the slopes below them, never punching through deep snowfields.
         if (layers[2] >= 0) {
 
-            float alpine = clamp((weights[2] + weights[4]) * 1.35, 0.0, 1.0) * (1.0 - smoothstep(0.25, 0.75, weights[5]));
+            float buried = 0.5 * smoothstep(0.6, 1.0, vRockfall) * (1.0 - forestShare);
+            float alpine = clamp((weights[2] + weights[4]) * 1.35 + buried, 0.0, 1.0) * (1.0 - smoothstep(0.25, 0.75, weights[5]));
 
-            scree = alpine * smoothstep(0.06, 0.15, tilt) * (1.0 - smoothstep(0.24, 0.36, tilt)) * smoothstep(0.0, 0.22, fine + d);
+            // Nothing is added where GroundHorizon.Unknown leaves the rockfall open.
+            scree = alpine * smoothstep(0.06, 0.15, tilt) * (1.0 - smoothstep(0.24, 0.36, tilt)) * smoothstep(0.0, 0.22, fine + d + 0.4 * vRockfall - 0.15);
 
             for (int c = 0; c < 8; c++) {
 
@@ -873,7 +874,7 @@ void main() {
 
     s.roughness = sqrt(clamp(s.roughness * s.roughness + min(dot(normalChange, normalChange) * 2.0, 0.4), 0.0, 1.0));
 
-    s.occlusion *= ScreenOcclusion(shadedAt, s.albedo);
+    s.occlusion *= vOpenSky * ScreenOcclusion(shadedAt, s.albedo);
     s.albedo *= CascadeTint(vWorldPosition);
 
     vec3 shadeView = normalize(frame.cameraPosition.xyz - shadePos);

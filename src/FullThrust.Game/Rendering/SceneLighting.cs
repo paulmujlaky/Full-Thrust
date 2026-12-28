@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
+using FullThrust.Core.Rendering;
 using FullThrust.Core.Space;
 using FullThrust.Game.Rendering.Lighting;
 
@@ -79,6 +80,9 @@ public sealed class SceneLighting {
     // A point fixed to the ground below, relative to the camera; shadow maps snap their texels to it so shadows do not crawl as the body turns.
     public float3 ShadowAnchor { get; private set; }
 
+    // The body below, which kept shadow maps stand on.
+    public GroundFrame Ground { get; private set; }
+
     // The brightest moon or planet in the sky: direction from the camera, light above the atmosphere for its phase, and angular radius.
     public float3 MoonDirection { get; private set; } = float3.UnitY;
 
@@ -111,6 +115,8 @@ public sealed class SceneLighting {
 
         var body = system.DominantBodyAt(camera, universalTime);
         var offset = camera - system.StateAt(body.Index, universalTime).Position;
+
+        Ground = new GroundFrame(body.Index, body.RotationAt(universalTime), camera - offset, camera);
 
         UpdateOccluders(system, universalTime, camera);
         UpdateShadowAnchor(body, universalTime, offset);

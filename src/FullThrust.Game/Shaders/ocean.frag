@@ -123,7 +123,7 @@ void main() {
     surface.roughness = clamp(surface.roughness + shore.roughnessBoost, 0.03, 1.0);
     surface.crest = clamp(max(surface.crest * smoothstep(0.6, 5.0, depth), shore.crest), 0.0, 1.0);
     surface.foam = clamp(max(surface.foam * smoothstep(1.2, 8.5, depth), shore.foam), 0.0, 1.0);
-    surface.foamShade = mix(1.0, shore.foamShade, step(surface.foam * 0.5, shore.foam));
+    surface.foamShade = mix(surface.foamShade, shore.foamShade, step(surface.foam * 0.5, shore.foam));
 
     // The floor seen through the surface, bent by refraction where the floor there still lies behind it and holds light.
     vec3 refracted = refract(view, surface.normal, 1.0 / WaterIor);

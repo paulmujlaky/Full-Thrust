@@ -1,10 +1,18 @@
 // The shore's clock and the sheet of water its waves throw up the beach, shared by the sea and by the ground it washes over.
+#include "foam_web.glsl"
+
 layout(set = 0, binding = 31) uniform sampler2DArray oceanBed;
 
 const float ShoreGravity = 9.81;
 
-// Slope of the nominal beach each train's phase is integrated over. Crests then follow the contours of distance offshore, as refraction turns real ones, and bumps in the bed never fold the phase into knots.
+// Slope of the nominal beach a train's phase is counted over, and metres its waterline lies out: the bed maps hold how far the swell, bent by the real bed, runs ahead of that. Must match ShoreSwell.
 const float ShoreNominalSlope = 0.04;
+const float ShoreNominalReach = 1.5;
+
+// First of the layers that say how the swell reaches a point and how it lies there, and what the maps' whole turns wrap at; must match OceanBathymetry.
+const int ShoreSwellLayer = 2;
+const int ShoreLieLayer = 4;
+const float ShoreTurnWrap = 1024.0;
 
 // The swell trains reaching a shore: periods in seconds, whole in the hour the clock wraps at, their share of the swell's height, and phase seeds.
 const vec2 ShorePeriods = vec2(3600.0 / 333.0, 3600.0 / 474.0);
@@ -42,22 +50,15 @@ float ShoreNoise2(vec2 p) {
 
 }
 
-// Phase across the shore at offshore metres x, and the local wavenumber: shallow-water waves run at sqrt(g h), so over a slope h = s x the phase is the integral of omega / sqrt(g s x).
+// Phase across the nominal beach at offshore metres x, and the wavenumber there: shallow-water waves run at sqrt(g h), so over a slope h = s x the phase is the integral of omega / sqrt(g s x).
 float ShorePhase(float x, float omega, out float k) {
 
-    float reach = max(x, 0.0) + 1.5;
+    float reach = max(x, 0.0) + ShoreNominalReach;
     float speed = sqrt(ShoreGravity * ShoreNominalSlope);
 
     k = omega / (speed * sqrt(reach));
 
     return 2.0 * omega * sqrt(reach) / speed;
-
-}
-
-// A fixed along-shore offset of the phase, in radians: some sections of a crest run ahead of others. It never moves with time, or the crests would wobble in place.
-float ShoreAlongPhase(vec2 absolute) {
-
-    return (ShoreNoise2(absolute * (1.0 / 210.0)) - 0.5) * 3.6 + (ShoreNoise2(absolute * (1.0 / 60.0) + 7.1) - 0.5) * 0.7;
 
 }
 
@@ -88,73 +89,32 @@ float ShoreSwell(float wind) {
 
 }
 
-// How far p lies inside its cell from the nearest edge, in cells whose centres drift: the edges draw the net foam gathers into.
-float ShoreCells(vec2 p, float time) {
+// Metres a tile of the foam's web covers on a shore, and of the finer copy its threads are made of.
+const float ShoreWebTile = 12.0;
+const float ShoreFineTile = 2.8;
 
-    ivec2 cell = ivec2(floor(p));
-    vec2 f = p - vec2(cell);
-    float first = 8.0;
-    float second = 8.0;
+// Share of the water a shore's net of old foam whitens on average.
+const float ShoreLace = 0.24;
 
-    for (int k = 0; k < 9; k++) {
-
-        ivec2 offset = ivec2(k % 3, k / 3) - 1;
-        float h = ShoreHash2(cell + offset);
-        float turn = 6.2831853 * h + time * (0.7 + 0.6 * fract(h * 57.0));
-        vec2 away = vec2(offset) + 0.5 + 0.38 * vec2(cos(turn), sin(turn * 0.9 + 40.0 * h)) - f;
-        float d = dot(away, away);
-
-        second = d < first ? first : min(second, d);
-        first = min(first, d);
-
-    }
-
-    return sqrt(second) - sqrt(first);
-
-}
-
-// Webs of foam over water: froth is dense bubbles, lace the thin net they leave, chunks the patches they come in.
-void SampleFoamTexture(vec2 absolute, vec2 shoreDir, float time, float pixel, out float froth, out float lace, out float chunks) {
-
-    float fineFade = 1.0 - smoothstep(0.25, 2.4, pixel);
-    float midFade = 1.0 - smoothstep(1.2, 9.0, pixel);
-    float broadFade = 1.0 - smoothstep(4.0, 26.0, pixel);
+// Webs of foam over water: froth is dense bubbles, lace the thin net they leave, chunks the patches they come in. As much of each from however far.
+void SampleFoamTexture(vec2 anchor, vec2 plane, vec2 shoreDir, float time, float pixel, out float froth, out float lace, out float chunks) {
 
     // Foam sways with each wave. Laying it out along the shore, or carrying it on with time, would shear it apart wherever the coast turns.
-    vec2 p = absolute - shoreDir * sin(time * 6.2831853 / ShorePeriods.x);
+    vec2 p = plane - shoreDir * sin(time * 6.2831853 / ShorePeriods.x);
 
-    float broad = mix(0.5, ShoreNoise2(p * 0.17 + vec2(time * 0.03, 1.3)), broadFade);
-    float mid = mix(0.5, ShoreNoise2(p * 0.75 + vec2(3.7, -time * 0.05)), midFade);
-    vec2 warped = p + (vec2(broad, mid) - 0.5) * vec2(2.4, 1.2);
-    float fine = mix(0.5, ShoreNoise2(warped * 4.1 + vec2(time * 0.1, 11.1)), fineFade);
+    vec4 web = WebAt(anchor / ShoreWebTile, p / ShoreWebTile, vec2(pixel / ShoreWebTile, 0.0), vec2(0.0, pixel / ShoreWebTile));
+    vec4 fine = vec4(0.0, 0.0, 0.0, 1.0);
 
-    lace = 0.18;
+    if (pixel < 0.6) {
 
-    if (midFade > 0.0) {
-
-        float vein = pow(clamp(1.0 - abs(mid * 2.0 - 1.0), 0.0, 1.0), 6.0);
-        float thin = pow(clamp(1.0 - abs(fine * 2.0 - 1.0), 0.0, 1.0), 4.0);
-
-        lace = mix(0.18, 0.5 * vein + 0.6 * thin, midFade);
+        // The threads slide slowly over the patches, so the net never stands still.
+        fine = WebPlain(anchor / ShoreFineTile + vec2(time * 0.02, time * -0.013), p / ShoreFineTile, vec2(pixel / ShoreFineTile, 0.0), vec2(0.0, pixel / ShoreFineTile));
 
     }
 
-    // Up close foam is a net of bubbles round holes of clear water.
-    float close = 1.0 - smoothstep(0.06, 0.25, pixel);
-
-    if (close > 0.0) {
-
-        float grit = 0.55 * fine + 0.45 * ShoreNoise2(warped * 17.0 + 5.7) - 0.5;
-        float thread = mix(0.05, 0.34, smoothstep(0.3, 0.8, broad));
-        float net = 1.0 - smoothstep(0.1 * thread, 1.3 * thread, ShoreCells(warped * 1.9, time * 0.25) + 0.4 * grit);
-
-        lace = mix(lace, net * clamp(0.75 + 0.9 * grit, 0.0, 1.0), close);
-        fine = mix(fine, grit + 0.5, close);
-
-    }
-
-    chunks = clamp(broad * 0.45 + mid * 0.35 + fine * 0.2, 0.0, 1.0);
-    froth = smoothstep(0.24, 0.8, chunks * 0.75 + fine * 0.3);
+    chunks = clamp(0.5 + 0.125 * web.z, 0.0, 1.0);
+    lace = WebCover(2.0 * ShoreLace * chunks, 0.6 * web.x + 0.8 * fine.x, 0.36 * web.w + 0.64 * fine.w, 0.25).x;
+    froth = smoothstep(0.24, 0.8, chunks * 0.75 + 0.15 - 0.06 * (0.6 * web.x + 0.8 * fine.x));
 
 }
 
@@ -175,6 +135,54 @@ vec4 ShoreBed(vec2 plane) {
     }
 
     return vec4(1e4, 1.0, 1e4, 1.0);
+
+}
+
+// How the swell reaches a point, bent by the bed on its way (ShoreSwell).
+struct ShoreLie {
+
+    // Turns each train runs ahead of its phase over the nominal beach, and its height against a straight coast's.
+    vec2 lead;
+    vec2 gains;
+
+    // The way the long train runs, as long as its wavenumber is against the nominal beach's, and the sine by which the short one veers from it.
+    vec2 run;
+    float veer;
+
+    // Fall of the bed away from the shore.
+    float slope;
+
+};
+
+// The near map gives way to the far one, whose crests keep to the contours, over a strip where both lie still.
+ShoreLie ShoreLieAt(vec2 plane) {
+
+    float beyond = 1.0;
+
+    for (int i = 0; i < 2; i++) {
+
+        vec4 map = frame.waves[10 + i];
+        vec2 uv = (plane - map.xy) / max(map.z, 1.0) + 0.5;
+        float edge = 2.0 * max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+
+        if (map.w < 0.5 || edge >= (i == 0 ? 0.96 : 1.0)) {
+
+            beyond = i == 0 && map.w > 0.5 ? smoothstep(0.96, 1.0, edge) : 1.0;
+            continue;
+
+        }
+
+        vec4 swell = textureLod(oceanBed, vec3(uv, float(ShoreSwellLayer + i)), 0.0);
+        vec4 lie = textureLod(oceanBed, vec3(uv, float(ShoreLieLayer + i)), 0.0);
+        float turns = map.w - 1.0;
+        float upper = floor(turns / ShoreTurnWrap);
+        float shown = i == 0 ? 1.0 - smoothstep(0.92, 0.96, edge) : beyond;
+
+        return ShoreLie(swell.xy + vec2(turns - upper * ShoreTurnWrap, upper), swell.zw * shown, lie.xy, lie.w, lie.z);
+
+    }
+
+    return ShoreLie(vec2(0.0), vec2(1.0), vec2(1.0, 0.0), 0.0, 0.008);
 
 }
 
@@ -214,14 +222,14 @@ float SwashReach(float arrived, float back, vec2 absolute, float runUp) {
 
 }
 
-// The wash at a point `height` metres above the sea: each bore that reaches the waterline runs up the sand, slowing, and drains back, leaving a line of foam where it turned.
-Swash SwashAt(vec2 absolute, float height, float heightStep, float pixel, float runUp, float time, float froth, float lace) {
+// The wash at a point `height` metres above the sea, where the long train runs `lead` turns ahead: each bore that reaches the waterline runs up the sand, slowing, and drains back, leaving a line of foam where it turned.
+Swash SwashAt(vec2 absolute, float lead, float height, float heightStep, float pixel, float runUp, float time, float froth, float lace) {
 
     Swash s;
 
     float omega = 6.2831853 / ShorePeriods.x;
     float k;
-    float turns = (omega * time + ShorePhase(0.0, omega, k) + ShoreAlongPhase(absolute)) / 6.2831853 + ShoreSeeds.x;
+    float turns = (omega * time + ShorePhase(0.0, omega, k)) / 6.2831853 + lead + ShoreSeeds.x;
     float arrived = floor(turns);
     float since = turns - arrived;
 

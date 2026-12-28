@@ -50,6 +50,29 @@ uint Bucket(uint view, ScatterPrototype p, uint slot) {
 
 }
 
+// After Overclock.js (MIT), render/wind.js: one band of travelling noise. The lattice repeats after GroundWind.Period cells.
+float GustNoise(vec2 cells, uint seed) {
+
+    vec2 corner = floor(cells);
+    vec2 f = cells - corner;
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    uvec2 a = uvec2(ivec2(corner)) & 255u;
+    uvec2 b = (a + 1u) & 255u;
+
+    float near = mix(Unit(Pcg3d(uvec3(a, seed)).x), Unit(Pcg3d(uvec3(b.x, a.y, seed)).x), u.x);
+    float far = mix(Unit(Pcg3d(uvec3(a.x, b.y, seed)).x), Unit(Pcg3d(uvec3(b, seed)).x), u.x);
+
+    return mix(near, far, u.y);
+
+}
+
+// How hard it gusts at a place seen from the camera, from 0 in a lull to 1.
+float Gust(vec2 cells, vec4 camera) {
+
+    return smoothstep(0.2, 0.8, GustNoise(camera.xy + cells, 11u) * 0.7 + GustNoise(camera.zw + cells * 2.7, 12u) * 0.3);
+
+}
+
 // The layer of the block being culled, which draws need for its range.
 uint emitLayer = 0u;
 
@@ -191,12 +214,16 @@ void main() {
     vec3 center = frame.root + frame.basis * (p.bounds.xyz * frame.scale);
     float radius = p.bounds.w * frame.scale * MaxCrownStretch;
 
+    // Bent plants reach out of their bounds.
+    float softness = p.shading.z * WindResponse(kind).x;
+    float reach = radius + WindLean(views.time.zw, 1.0, softness).x * p.lods.w * frame.scale;
+
     uint meshLods = uint(p.info.x);
     uint slots = meshLods + (p.info.y >= 0 ? 1u : 0u);
     uint lod = slots;
     bool second = false;
     float scale = views.camera.w;
-    bool inCamera = InView(0u, center, radius);
+    bool inCamera = InView(0u, center, reach);
 
     if (inCamera) {
 
@@ -237,7 +264,7 @@ void main() {
     bool casts = ((uint(p.info.w) >> 8u) & 1u) != 0u;
 
     // Grass and small plants shade the ground only up close, where the first cascade resolves them.
-    if (!casts && layer.params.w < 0.5 && distanceToCamera < views.shadows.x && views.counts.x > 1u && InView(1u, center, radius)) {
+    if (!casts && layer.params.w < 0.5 && distanceToCamera < views.shadows.x && views.counts.x > 1u && InView(1u, center, reach)) {
 
         uint smallLod = inCamera ? min(lod + 1u, slots - 1u) : slots - 1u;
 
@@ -275,7 +302,7 @@ void main() {
             // Past the first two cascades a texel spans a branch or more, so trees cast as their impostors.
             uint level = v > 2u && p.info.y >= 0 ? slots - 1u : shadowLod;
 
-            if (InView(v, center, radius)) {
+            if (InView(v, center, reach)) {
 
                 mask |= (1u | (level << 1u)) << (4u + (v - 1u) * ViewBits);
 
@@ -285,7 +312,19 @@ void main() {
 
     }
 
-    visibility[index] = mask;
+    uint gusts = 0u;
+
+    // Once here rather than at each vertex; last frame's again, so that motion vectors hold.
+    if (mask != 0u && softness > 0.0 && views.time.w > 0.0) {
+
+        vec3 away = frame.root - camera;
+        vec2 cells = vec2(dot(away, views.gustX.xyz), dot(away, views.gustZ.xyz));
+
+        gusts = packUnorm4x8(vec4(0.0, 0.0, Gust(cells, views.gusts), Gust(cells, views.gustsBefore)));
+
+    }
+
+    visibility[index] = mask | gusts;
 
     if ((mask & 1u) != 0u) {
 

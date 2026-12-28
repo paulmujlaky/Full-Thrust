@@ -72,6 +72,7 @@ public sealed class OceanSurface : IRenderPass, IFrameUniformsWriter, IFrameUplo
 
     private OceanPush _push;
     private bool _placed;
+    private double _heading;
 
     public OceanSurface(DeviceEx device, ShaderLibrary shaders, HdrTarget target, FrameResources frames, TerrainRenderer terrain, WaterQuality quality) {
 
@@ -339,6 +340,9 @@ public sealed class OceanSurface : IRenderPass, IFrameUniformsWriter, IFrameUplo
 
         }
 
+        // Downwind as OceanWaves has just written it, which turns only when the wind has turned far.
+        _heading = Math.Atan2(uniforms.Waves[2].Y, uniforms.Waves[2].X);
+
         for (var i = 0; i < OceanBathymetry.Maps; i++) {
 
             uniforms.Waves[OceanWaves.BedVector + i] = _bathymetry.Window(i, placement);
@@ -361,7 +365,7 @@ public sealed class OceanSurface : IRenderPass, IFrameUniformsWriter, IFrameUplo
 
         _placed = true;
 
-        _bathymetry.Update(placement);
+        _bathymetry.Update(placement, _heading);
 
         var palette = placement.Body.Palette;
 

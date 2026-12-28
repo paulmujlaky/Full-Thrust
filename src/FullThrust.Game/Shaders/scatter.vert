@@ -67,14 +67,18 @@ void main() {
 
     }
 
-    vec3 windWorld = views.wind.xyz;
-    vec3 windLocal = transpose(place.basis) * windWorld;
+    mat3 inward = transpose(place.basis);
+    vec3 windLocal = inward * views.wind.xyz;
     float seed = float(instance.tint >> 24u) * (6.28318531 / 255.0);
-    float flexibility = p.shading.z;
+    vec2 response = WindResponse(kind);
+    float softness = p.shading.z * response.x;
+    vec2 gust = unpackUnorm4x8(visibility[entry.x]).zw;
+    vec2 lean = WindLean(views.time.zw, gust.x, softness);
+    vec2 leanBefore = WindLean(vec2(views.gustX.w, views.gustZ.w), gust.y, softness);
     vec3 local = inPosition * scale;
 
-    vec3 bent = local + WindOffset(local, height * scale, inWind, flexibility, views.time.x, windLocal, seed);
-    vec3 bentBefore = local + WindOffset(local, height * scale, inWind, flexibility, views.time.y, windLocal, seed);
+    vec3 bent = local + WindOffset(local, height * scale, inWind, lean, response.y, views.time.x, windLocal, seed);
+    vec3 bentBefore = local + WindOffset(local, height * scale, inWind, leanBefore, response.y, views.time.y, inward * views.windBefore.xyz, seed);
 
     vec3 world = place.root + place.basis * bent;
     vec3 before = PreviousTerrainPosition(int(chunks[place.chunk].morph.z), place.root) + place.basis * bentBefore;
@@ -91,12 +95,17 @@ void main() {
 
     }
 
+    // Normals turn with the bend, so a gust shows as a sheen that runs over the grass.
+    float turn = 2.0 * lean.x * clamp(inPosition.y / height, 0.0, 1.0);
+
+    normal += turn * (windLocal * normal.y - vec3(0.0, dot(normal, windLocal), 0.0));
+
     vNormal = place.basis * normal;
     vTangent = vec4(place.basis * tangent.xyz, tangent.w);
     vWorldPosition = world;
     vUv = inUv;
     vMaterial = inMaterial & 0xFFFFu;
-    vOcclusion = float((inMaterial >> 16u) & 0xFFu) / 255.0;
+    vOcclusion = float((inMaterial >> 16u) & 0xFFu) / 255.0 * place.openSky;
     vTint = unpackUnorm4x8(instance.tint);
     vTint.rgb *= vTint.rgb;
     vShading = vec4(p.shading.xyw, float(kind));

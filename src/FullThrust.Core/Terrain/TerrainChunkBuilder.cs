@@ -23,8 +23,10 @@ public struct TerrainVertex {
     public float3 MorphNormal;
     public float2 MorphShore;
 
-    // 0..1 forest canopy over the ground here, and the TerrainCover class for ground scatter.
-    public float Canopy;
+    // Unorm bytes from GroundHorizon: open sky and rock supply here, then both on the parent's surface.
+    public uint Ground;
+
+    // The TerrainCover class here, for ground scatter.
     public uint Cover;
 
     // Metres of the nearest water surface: zero for the sea.
@@ -59,6 +61,8 @@ public sealed class TerrainChunkBuilder {
     private readonly double3[] _parentNormals = new double3[ParentSide * ParentSide];
     private readonly double[] _parentHeights = new double[ParentBorder * ParentBorder];
     private readonly TerrainSample[] _parentSamples = new TerrainSample[ParentBorder * ParentBorder];
+
+    private readonly GroundHorizon _horizon = new();
 
     // Vertices farther apart than this leave the sea's edge to the ground's textures: beside it they duck under the sea, which is drawn wherever those say water.
     private const double CoarseShore = 30;
@@ -129,7 +133,6 @@ public sealed class TerrainChunkBuilder {
                     Shore = new float2((float)Shoreline(sample, ocean), Math.Max(sample.ShoreDistance, 0)),
                     WaterLevel = (float)sample.WaterLevel,
 
-                    Canopy = sample.Canopy,
                     Cover = (uint)sample.Cover,
 
                 };
@@ -146,6 +149,16 @@ public sealed class TerrainChunkBuilder {
 
         }
 
+        if (ocean && OpenSea(_samples) && OpenSea(_parentSamples)) {
+
+            GroundHorizon.Fill(output[..GridVertices], new float2(1, 0));
+
+        } else {
+
+            _horizon.Measure(terrain, radius, node, _samples, _parentSamples, output[..GridVertices]);
+
+        }
+
         for (var k = 0; k < Side; k++) {
 
             Skirt(output, 0, k, EdgeIndex(0, k), center, skirt);
@@ -156,6 +169,22 @@ public sealed class TerrainChunkBuilder {
         }
 
         return new TerrainBounds(center, extent + skirt);
+
+    }
+
+    private static bool OpenSea(ReadOnlySpan<TerrainSample> samples) {
+
+        foreach (ref readonly var sample in samples) {
+
+            if (sample.Ocean < 1 || sample.ShoreDistance > -GroundHorizon.Offshore) {
+
+                return false;
+
+            }
+
+        }
+
+        return true;
 
     }
 
@@ -212,20 +241,7 @@ public sealed class TerrainChunkBuilder {
 
             for (var x = 0; x < Side; x++) {
 
-                // Between the parent's vertices its surface is the edge or diagonal of its triangles, which is where these two lie.
-                var ax = x & ~1;
-                var ay = y & ~1;
-                var bx = x + (x & 1);
-                var by = y + (y & 1);
-
-                if ((x & 1) != 0 && (y & 1) != 0) {
-
-                    ax = x + 1;
-                    ay = y - 1;
-                    bx = x - 1;
-                    by = y + 1;
-
-                }
+                ParentEdge(x, y, out var ax, out var ay, out var bx, out var by);
 
                 var a = (ay / 2 + 1) * ParentBorder + ax / 2 + 1;
                 var b = (by / 2 + 1) * ParentBorder + bx / 2 + 1;
@@ -241,6 +257,25 @@ public sealed class TerrainChunkBuilder {
                 vertex.MorphShore = new float2((float)height - vertex.Shore.X, (Math.Max(_parentSamples[a].ShoreDistance, 0) + Math.Max(_parentSamples[b].ShoreDistance, 0)) * 0.5f - vertex.Shore.Y);
 
             }
+
+        }
+
+    }
+
+    // Between the parent's vertices its surface is the edge or diagonal of its triangles, which is where these two lie.
+    public static void ParentEdge(int x, int y, out int ax, out int ay, out int bx, out int by) {
+
+        ax = x & ~1;
+        ay = y & ~1;
+        bx = x + (x & 1);
+        by = y + (y & 1);
+
+        if ((x & y & 1) != 0) {
+
+            ax = x + 1;
+            ay = y - 1;
+            bx = x - 1;
+            by = y + 1;
 
         }
 

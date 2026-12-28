@@ -106,11 +106,11 @@ public sealed class ScatterRuleData {
 
 public sealed class ScatterWindData {
 
-    // Metres per second and the compass direction it blows towards, in degrees from east towards north.
+    // Metres per second and the compass direction it blows towards, in degrees from north towards east. Only where the weather's own wind is not known.
     public double Speed { get; set; } = 4;
     public double DirectionDeg { get; set; } = 30;
 
-    // Seconds between gusts.
+    // Seconds between gusts at that speed, which sets how large they are in any wind.
     public double GustPeriod { get; set; } = 7;
 
 }

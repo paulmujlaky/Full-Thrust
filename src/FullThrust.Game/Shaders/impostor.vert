@@ -99,7 +99,7 @@ void main() {
     vWorldPosition = world;
     vTint = unpackUnorm4x8(instance.tint);
     vTint.rgb *= vTint.rgb;
-    vShading = vec4(p.shading.xyw, float(uint(p.info.w) & 0xFFu));
+    vShading = vec4(p.shading.xyw, place.openSky);
 
     // Fades in over the mesh level's crossfade and out at the range's end.
     uint crossing = (entry.y >> 18u) & 3u;

@@ -644,6 +644,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
                 record = new TerrainChunkRecord {
 
                     Slot = slot,
+                    Version = chunk.Upload,
                     Body = body.Body.Index,
                     BodySlot = body.Slot,
                     Node = node,
@@ -748,9 +749,29 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
+    public DepthState State(in Frustum frustum) {
+
+        var stamp = 0ul;
+
+        for (var i = 0; i < _recordCount; i++) {
+
+            ref readonly var record = ref _records[i];
+
+            if (frustum.Intersects(record.LocalCenter, record.Radius)) {
+
+                stamp += DepthState.Mix(record.Node.Key ^ (ulong)_slots[record.Slot].Upload << 32);
+
+            }
+
+        }
+
+        return new DepthState(stamp, 0);
+
+    }
+
     public void RecordDepth(in DepthContext context) {
 
-        if (context.View == DepthView.Light) {
+        if (context.View == DepthView.Light || context.Casters == DepthCasters.Moving) {
 
             return;
 

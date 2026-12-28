@@ -47,7 +47,8 @@ void main() {
 
     }
 
-    ShoreGeometry g = ShoreGeometryFrom(bed, ShoreBed(plane + vec2(ShoreGradStep, 0.0)), ShoreBed(plane + vec2(0.0, ShoreGradStep)));
+    ShoreLie lie = ShoreLieAt(plane);
+    ShoreGeometry g = ShoreGeometryFrom(lie);
 
     vec3 east = frame.waves[0].xyz;
     vec3 north = frame.waves[1].xyz;
@@ -55,7 +56,7 @@ void main() {
     float wind = OceanWind(OceanBodyDirection(up));
     float swell = ShoreSwell(wind) * mix(0.3, 1.0, bed.w);
 
-    ShoreWaves waves = ShoreWavesAt(plane + anchor, bed, max(bed.x, 0.0), g, wind, born, 0.4);
+    ShoreWaves waves = ShoreWavesAt(plane + anchor, bed, max(bed.x, 0.0), lie, g, wind, born, 0.4);
 
     float strike = 0.0;
 
@@ -63,9 +64,9 @@ void main() {
 
         float omega = 6.2831853 / ShorePeriods.x;
         float k;
-        float turns = (omega * born + ShorePhase(0.0, omega, k) + ShoreAlongPhase(plane + anchor)) / 6.2831853 + ShoreSeeds.x;
+        float turns = (omega * born + ShorePhase(0.0, omega, k)) / 6.2831853 + lie.lead.x + ShoreSeeds.x;
 
-        strike = g.cliff * smoothstep(0.2, 0.0, fract(turns));
+        strike = g.cliff * min(lie.gains.x, 1.0) * smoothstep(0.2, 0.0, fract(turns));
 
     }
 
@@ -76,6 +77,8 @@ void main() {
         return;
 
     }
+
+    swell *= clamp(lie.gains.x, 0.3, 1.3);
 
     // Thrown up about as high as the wave could fall, then carried off by the wind while the drops drain out of it.
     float launch = sqrt(2.0 * ShoreGravity * swell) * mix(0.35, 0.95, strike) * (0.6 + 0.6 * other.y);

@@ -17,7 +17,7 @@ public struct WavePush {
     public int4 Mode;
     public float4 Patches;
 
-    // x choppiness, y seconds since the last update, z the Jacobian below which crests break, w seconds foam takes to fade to a third.
+    // x choppiness, y share of the foam kept since the last update, z the Jacobian below which crests break, w one over how far below it they are white all over.
     public float4 Shape;
 
 }
@@ -44,15 +44,13 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
     // Where OceanSurface puts the windows of the near and far bed maps.
     public const int BedVector = 10;
 
-    // The second lookup of each cascade turns this far off the first, so the two never share a period; must match WaveCopyTurn in ocean.glsl.
-    public const double CopyTurn = 0.55;
-
     // Levels down to one texel; must match WaveLevels in ocean.glsl.
     public const int Levels = 9;
 
-    // Per cascade: the surface, its displacement, then last frame's displacement for motion vectors; must match ocean.glsl.
-    private const int Layers = 3 * Cascades;
+    // Per cascade: the surface, its displacement, then last frame's displacement for motion vectors; must match ocean.glsl. The web of foam lies behind them, in this image only to spare a binding; must match foam_web.glsl.
     private const int Computed = 2 * Cascades;
+    private const int WebLayer = 3 * Cascades;
+    private const int Layers = WebLayer + 1;
 
     // Wind changes smaller than this keep the spectrum; larger ones rebuild it off the render thread.
     private const double WindTolerance = 0.12;
@@ -92,10 +90,11 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
 
     private double _wind = 7;
     private double _heading;
+    private float2 _breaking;
     private double _lastSeconds = double.NaN;
     private float _step;
 
-    private Task<float4[]>? _building;
+    private Task<(float4[] Amplitudes, float2 Breaking)>? _building;
     private double _buildingWind;
 
     public OceanWaves(DeviceEx device, GpuUploader uploader, ShaderLibrary shaders, FrameResources frames, float anisotropy, TerrainRenderer terrain, WeatherSystem weather) {
@@ -104,7 +103,9 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
         _terrain = terrain;
         _weather = weather;
 
-        var amplitudes = Generate(_wind);
+        var web = Task.Run(() => FoamWeb.Bake(Size));
+
+        (var amplitudes, _breaking) = Generate(_wind);
 
         _spectrum = uploader.CreateDeviceBuffer<float4>("OceanSpectrum", amplitudes, VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit);
         uploader.Flush();
@@ -147,6 +148,8 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
 
         _sampled = _image.CreateImageView(VkImageViewType._2DArray, _image.GetFullRange(VkImageAspectFlags.ColorBit), null);
         _written = _image.CreateImageView(VkImageViewType._2DArray, Range(0, 1, 0, Layers), null);
+
+        FillWeb(uploader, web.Result);
 
         _sampler = device.CreateSampler(new VkSamplerCreateInfo {
 
@@ -203,13 +206,10 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
     // Crests sharpen as the sea grows (Scatterer's 0.9 to 2.3).
     public static double Choppiness(double wind) => Math.Clamp(0.65 + 0.075 * wind, 0.9, 2.15);
 
-    // Whitecaps stay concentrated on genuinely folding crests so rough seas never bloat into flat smudges.
-    public static double BreakingJacobian(double wind) => double.Lerp(-0.15, 0.34, Math.Clamp((wind - 4.5) / 16.0, 0, 1));
-
     // Open coasts nearly always carry some swell from weather far off, building significantly in rough seas.
     public static OceanSwell Swell(double wind) => new(Math.Clamp(0.6 + 0.075 * wind, 0.7, 2.8), 110, 0.45);
 
-    private static float4[] Generate(double wind) {
+    private static (float4[] Amplitudes, float2 Breaking) Generate(double wind) {
 
         var cascades = OceanSpectrum.Cascades(Patches);
         var amplitudes = new float4[Size * Size * Cascades];
@@ -217,23 +217,60 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
 
         OceanSpectrum.Generate(Size, cascades, wind, ResolvedShare, Seed, amplitudes, variances, Swell(wind));
 
-        return amplitudes;
+        var breaking = Whitecaps.Breaking(Size, Patches[Whitecaps.Cascade], amplitudes.AsSpan(Whitecaps.Cascade * Size * Size, Size * Size), Choppiness(wind), wind);
+
+        return (amplitudes, new float2((float)breaking.X, (float)breaking.Y));
 
     }
 
-    // Patch coordinates of a plane point with the spectrum's +x turned downwind, wrapped to [0, 1).
-    private static double2 Lookup(double2 plane, double heading, double patch, double shift) {
+    // Clears the waves and lays the foam's web into its layer.
+    private void FillWeb(GpuUploader uploader, float4[][] levels) {
 
-        var cos = Math.Cos(heading);
-        var sin = Math.Sin(heading);
-        var u = (cos * plane.X + sin * plane.Y) / patch + shift;
-        var v = (-sin * plane.X + cos * plane.Y) / patch + shift * 0.6;
+        var texels = new Half[4 * levels.Sum(level => level.Length)];
+        var copies = new VkBufferImageCopy[levels.Length];
+        var start = 0;
 
-        return new double2(u - Math.Floor(u), v - Math.Floor(v));
+        for (var level = 0; level < levels.Length; level++) {
+
+            copies[level] = new VkBufferImageCopy {
+
+                BufferOffset = new ByteSize64((ulong)(start * sizeof(ushort))),
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, MipLevel = level, BaseArrayLayer = WebLayer, LayerCount = 1 },
+                ImageExtent = new VkExtent3D { Width = Size >> level, Height = Size >> level, Depth = 1 },
+
+            };
+
+            foreach (var texel in levels[level]) {
+
+                texels[start++] = (Half)texel.X;
+                texels[start++] = (Half)texel.Y;
+                texels[start++] = (Half)texel.Z;
+                texels[start++] = (Half)texel.W;
+
+            }
+
+        }
+
+        var staging = uploader.Stage<Half>(texels);
+        var cmd = uploader.Commands;
+
+        Barrier(cmd, Range(0, Levels, 0, Layers), VkImageLayout.Undefined, VkAccessFlags.None, VkAccessFlags.TransferWriteBit, VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.TransferBit);
+
+        unsafe {
+
+            var clear = new VkClearColorValue();
+
+            cmd.ClearColorImage(_image.VkImage, VkImageLayout.General, &clear, [Range(0, Levels, 0, WebLayer)]);
+
+        }
+
+        cmd.CopyBufferToImage(staging.VkBuffer, _image.VkImage, VkImageLayout.General, copies);
+        MemoryBarrier(cmd, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.AllCommandsBit, VkAccessFlags.TransferWriteBit, VkAccessFlags.MemoryReadBit | VkAccessFlags.MemoryWriteBit);
+        uploader.Flush();
 
     }
 
-    // The wave frame about the sea's anchor in render-local axes, the floating origin's place in it, downwind, each cascade's lookups at the origin wrapped in doubles so pixels need only small offsets in floats, and the camera above the sea.
+    // The wave frame about the sea's anchor in render-local axes, the floating origin's place in it, downwind, the origin's place in each cascade's patches wrapped in doubles so pixels need only small offsets in floats, and the camera above the sea.
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
         var seconds = (double)uniforms.Exposure.W;
@@ -272,10 +309,9 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
 
         for (var c = 0; c < Cascades; c++) {
 
-            var a = Lookup(placement.OriginPlane, _heading, Patches[c], 0);
-            var b = Lookup(placement.OriginPlane, _heading + CopyTurn, Patches[c], 0.5);
+            var place = SeaPatches.Place(placement.OriginPlane, _heading, Patches[c]);
 
-            waves[3 + c] = new float4((float)a.X, (float)a.Y, (float)b.X, (float)b.Y);
+            waves[3 + c] = new float4((float)place.X, (float)place.Y, (float)place.Z, (float)place.W);
 
         }
 
@@ -329,7 +365,8 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
 
         }
 
-        var amplitudes = building.Result;
+        (var amplitudes, _breaking) = building.Result;
+
         var cmd = frame.CommandBuffer;
         var size = ByteSize.Of<float4>(amplitudes.Length);
 
@@ -360,24 +397,11 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
         var push = new WavePush {
 
             Patches = new float4((float)Patches[0], (float)Patches[1], (float)Patches[2], (float)Patches[3]),
-            Shape = new float4((float)Choppiness(_wind), _ready ? _step : 0, (float)BreakingJacobian(_wind), 1.8f),
+            Shape = new float4((float)Choppiness(_wind), (float)Whitecaps.Kept(_ready ? _step : 0), _breaking.X, _breaking.Y),
 
         };
 
-        if (!_ready) {
-
-            Barrier(cmd, Range(0, Levels, 0, Layers), VkImageLayout.Undefined, VkAccessFlags.None, VkAccessFlags.TransferWriteBit | VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.TopOfPipeBit, VkPipelineStageFlags.TransferBit);
-            unsafe {
-
-                var clear = new VkClearColorValue();
-
-                cmd.ClearColorImage(image, VkImageLayout.General, &clear, [Range(0, Levels, 0, Layers)]);
-
-            }
-
-            _ready = true;
-
-        }
+        _ready = true;
 
         // Last frame's displacement moves aside for motion vectors, once every read of it has finished.
         MemoryBarrier(cmd, VkPipelineStageFlags.VertexShaderBit | VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.TransferBit, VkAccessFlags.TransferWriteBit, VkAccessFlags.TransferReadBit | VkAccessFlags.TransferWriteBit);

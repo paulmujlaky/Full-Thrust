@@ -6,6 +6,7 @@ using FullThrust.Assets;
 using FullThrust.Core.Ecs;
 using FullThrust.Core.Rendering;
 using FullThrust.Core.Space;
+using FullThrust.Game.Flight;
 using FullThrust.Game.Flight.Entry;
 using FullThrust.Game.Rendering.Entry;
 
@@ -37,6 +38,8 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
     // Entity placements of this frame and the last, each in its own frame's render-local space.
     private Dictionary<Entity, float4x4> _previous = new(512);
     private Dictionary<Entity, float4x4> _current = new(512);
+
+    private ShadowCasters? _casters;
 
     public unsafe MeshPass(DeviceEx device, VkRenderPass renderPass, VkRenderPass depthPass, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, World world, FloatingOrigin origin, ModelLibrary models, HeatSkins heat, Camera camera, bool adaptive) {
 
@@ -157,9 +160,54 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
         cmd.BindPipeline(VkPipelineBindPoint.Graphics, single);
         cmd.BindDescriptorSet(VkPipelineBindPoint.Graphics, _layout, 0, context.FrameSet, []);
 
-        DrawAll(cmd, single, both, cutout, context.Frustum, context.Detail, true, context.Cascade);
+        DrawAll(cmd, single, both, cutout, context.Frustum, context.Detail, true, context.Cascade, context.Casters);
 
     }
+
+    // Ripples outrun the clock that drives them.
+    private const double ClothPose = 10;
+    private const float ClothSwell = 1.2f;
+
+    public void Follow(ShadowCasters casters, in GroundFrame ground) {
+
+        _casters = casters;
+
+        foreach (var row in _world.Query<Transform, ModelInstance>()) {
+
+            ref readonly var transform = ref row.C1;
+            ref readonly var instance = ref row.C2;
+
+            if (Hidden(transform, instance) || !_models.TryGetBounds(instance.Model, out var min, out var max)) {
+
+                continue;
+
+            }
+
+            if (instance.Shroud is { } shroud && _models.TryGetBounds(shroud, out var low, out var high)) {
+
+                min = float3.Min(min, low);
+                max = float3.Max(max, high);
+
+            }
+
+            var width = instance.Width == 0 ? 1 : instance.Width;
+            var size = new float3(width, 1 + instance.Stretch, width);
+            var cloth = ClothSkin.IsCloth(instance.Skin);
+            var center = SpaceMath.ToDouble((min + max) * 0.5f * size);
+            var radius = ((max - min) * size).Length() * 0.5f * (cloth ? ClothSwell : 1);
+
+            // Squeezed towards its origin, it may leave the ball around its full shape.
+            radius += (float)center.Length() * instance.Squeeze.W;
+
+            var pose = instance.Stretch + instance.Width + instance.Squeeze.W + (cloth ? ClothPose * ClothSkin.Ripple(instance.Skin) : 0);
+
+            casters.Meet(row.Entity, ground.Point(transform.Position + transform.Rotation * center), ground.Turn(transform.Rotation), radius, pose, HashCode.Combine(instance.Model, instance.Shroud));
+
+        }
+
+    }
+
+    private bool Hidden(in Transform transform, in ModelInstance instance) => instance.DetailRange > 0 && (transform.Position - _camera.Position).LengthSquared() > instance.DetailRange * instance.DetailRange;
 
     private static float4x4 Squeezed(float4 squeeze) {
 
@@ -198,22 +246,21 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
 
     }
 
-    private void DrawAll(CommandBuffer cmd, VkPipeline single, VkPipeline both, VkPipeline cutout, in Frustum frustum, in ViewDetail view, bool depthOnly, int cascade) {
+    private void DrawAll(CommandBuffer cmd, VkPipeline single, VkPipeline both, VkPipeline cutout, in Frustum frustum, in ViewDetail view, bool depthOnly, int cascade, DepthCasters casters = DepthCasters.All) {
 
         foreach (var row in _world.Query<Transform, ModelInstance>()) {
 
             ref readonly var transform = ref row.C1;
-            var range = row.C2.DetailRange;
 
-            // Drawn out, a coarse level's error would be drawn out with it.
-            var detail = row.C2.Stretch == 0 && row.C2.Width == 0 ? view : default;
-            var width = row.C2.Width == 0 ? 1 : row.C2.Width;
-            if (range > 0 && (transform.Position - _camera.Position).LengthSquared() > range * range) {
+            if (Hidden(transform, row.C2) || casters != DepthCasters.All && !_casters!.Draws(row.Entity, cascade, casters == DepthCasters.Moving)) {
 
                 continue;
 
             }
 
+            // Drawn out, a coarse level's error would be drawn out with it.
+            var detail = row.C2.Stretch == 0 && row.C2.Width == 0 ? view : default;
+            var width = row.C2.Width == 0 ? 1 : row.C2.Width;
             var rotation = float4x4.CreateScale(new float3(width, 1 + row.C2.Stretch, width)) * float4x4.CreateFromQuaternion(SpaceMath.ToFloat(transform.Rotation));
             var entity = rotation * Squeezed(row.C2.Squeeze) * float4x4.CreateTranslation(_origin.ToLocal(transform.Position));
 

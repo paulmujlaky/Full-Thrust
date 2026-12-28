@@ -24,7 +24,7 @@ struct ScatterInstance {
     // Root on the chunk's own surface, chunk-local.
     vec3 position;
 
-    // Low 16 bits the prototype, high 16 the yaw as unorm.
+    // Low 16 bits the prototype, then a byte of yaw and one of the sky the land leaves open here.
     uint prototype;
 
     // Half floats: step onto the parent chunk's surface (xyz) and the instance's scale.
@@ -165,7 +165,7 @@ layout(std430, set = 1, binding = 9) readonly buffer Views {
     // x views in use, y blocks, z buckets per view, w visible capacity.
     uvec4 counts;
 
-    // x seconds, y last frame's seconds, z wind speed, w gust period.
+    // x seconds, y last frame's seconds, zw how far the softest plants lean in a lull and in a gust, as a share of their height.
     vec4 time;
 
     // Wind direction in render-local space, w density scale.
@@ -173,6 +173,17 @@ layout(std430, set = 1, binding = 9) readonly buffer Views {
 
     // x: metres within which plants that cast no shadows of their own still cast into the first cascade, 0 for none; y: the shadow map's side in texels.
     vec4 shadows;
+
+    // Last frame's wind direction.
+    vec4 windBefore;
+
+    // Ground axes of the gusts' noise in render-local space, in cells a metre; w last frame's leaning in a lull and in a gust.
+    vec4 gustX;
+    vec4 gustZ;
+
+    // Where the camera stands in both bands of the noise, now and last frame.
+    vec4 gusts;
+    vec4 gustsBefore;
 
 } views;
 
@@ -193,6 +204,7 @@ layout(std430, set = 1, binding = 11) SCATTER_RW buffer Commands { DrawCommand c
 // x bucket within a view, y index count, z first index, w vertex offset.
 layout(std430, set = 1, binding = 12) readonly buffer Templates { ivec4 templates[]; };
 
+// Low 16 bits what each view sees, for scatter_cull.comp alone; then the gust at the plant, now and last frame, as unorm bytes.
 layout(std430, set = 1, binding = 13) SCATTER_RW buffer Visibility { uint visibility[]; };
 
 layout(std430, set = 1, binding = 14) readonly buffer TerrainVertices { float terrainVertices[]; };
@@ -283,6 +295,7 @@ struct InstanceFrame {
     vec3 root;
     mat3 basis;
     float scale;
+    float openSky;
     uint prototype;
     uint chunk;
 
@@ -324,33 +337,49 @@ InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 came
     mat3 shape = mat3(inversesqrt(stretch), 0.0, 0.0, 0.0, stretch, 0.0, 0.0, 0.0, inversesqrt(stretch));
 
     frame.root = (chunk.model * vec4(local, 1.0)).xyz;
-    frame.basis = mat3(chunk.model) * InstanceBasis(UnpackUp(instance.up), float(instance.prototype >> 16u) * (6.28318531 / 65536.0)) * shape;
+    frame.basis = mat3(chunk.model) * InstanceBasis(UnpackUp(instance.up), float((instance.prototype >> 16u) & 0xFFu) * (6.28318531 / 256.0)) * shape;
     frame.scale = morphZScale.y;
+    frame.openSky = float(instance.prototype >> 24u) / 255.0;
     frame.chunk = chunkIndex;
 
     return frame;
 
 }
 
+// How far a kind of plant gives way against grass, and how quickly it swings; stones and fallen wood stay still.
+vec2 WindResponse(uint kind) {
+
+    return kind == KindGrass ? vec2(1.0) : kind == KindShrub ? vec2(0.35, 0.6) : kind == KindTree || kind == KindPalm ? vec2(0.1, 0.3) : vec2(0.0);
+
+}
+
+// x how far a plant of some softness leans as a share of its height, y how far its leaves flutter in metres. Plants give way ever less as the wind grows.
+vec2 WindLean(vec2 lullAndGust, float gust, float softness) {
+
+    float blow = mix(lullAndGust.x, lullAndGust.y, gust);
+    float lean = blow * softness;
+
+    return vec2(lean / (1.0 + lean), softness > 0.0 ? 0.07 * blow / (1.0 + blow) : 0.0);
+
+}
+
 // Bending under wind in the instance's own frame: the stem leans downwind with height, leaves flutter on top.
-vec3 WindOffset(vec3 local, float height, uint wind, float flexibility, float seconds, vec3 windLocal, float phaseSeed) {
+vec3 WindOffset(vec3 local, float height, uint wind, vec2 lean, float pace, float seconds, vec3 windLocal, float phaseSeed) {
 
     vec4 w = unpackUnorm4x8(wind);
     float branch = w.x;
     float leaf = w.y;
     float phase = w.z * 6.28318531 + phaseSeed;
-    float along = clamp(local.y / max(height, 0.1), 0.0, 1.5);
+    float along = clamp(local.y / max(height, 0.1), 0.0, 1.25);
 
-    float speed = views.time.z;
-    float gust = 0.6 + 0.4 * sin(seconds * 6.28318531 / views.time.w + phaseSeed * 0.37) * sin(seconds * 1.7 + phaseSeed);
-    float strength = speed * speed * 0.004 * gust * flexibility;
+    // Neighbours feel the same gust, but each swings across it at a rate of its own.
+    float swing = 0.19 * sin(seconds * pace * mix(4.7, 8.1, fract(phaseSeed * 7.31)) + phaseSeed);
 
     // Stems bend quadratically, so their base stays put.
-    float sway = strength * along * along * (1.0 + 0.25 * sin(seconds * 1.3 + phaseSeed));
-    vec3 offset = windLocal * sway * height * 0.12;
+    vec3 offset = (windLocal + vec3(-windLocal.z, 0.0, windLocal.x) * swing) * (lean.x * along * along * height);
 
-    offset += windLocal * branch * strength * 0.25 * sin(seconds * 2.9 + phase);
-    offset += vec3(sin(seconds * 9.0 + phase * 3.0), cos(seconds * 11.0 + phase * 2.0), sin(seconds * 7.0 + phase)) * leaf * (0.012 + strength * 0.05);
+    offset += windLocal * branch * lean.x * height * 0.2 * sin(seconds * 2.9 + phase);
+    offset += vec3(sin(seconds * 9.0 + phase * 3.0), cos(seconds * 11.0 + phase * 2.0), sin(seconds * 7.0 + phase)) * leaf * lean.y;
 
     // Keep the bent length close to the rest length so tops dip rather than stretch.
     offset.y -= dot(offset.xz, offset.xz) / max(2.0 * max(local.y, 0.05), 0.1);

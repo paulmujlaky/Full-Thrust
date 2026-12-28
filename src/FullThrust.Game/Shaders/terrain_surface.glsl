@@ -37,6 +37,10 @@ float vMorph;
 // Metres of the nearest water surface: zero for the sea.
 float vWaterLevel;
 
+// From GroundHorizon.cs: how far the land round about lets the sky light this place, and 0..1 of the rock that cliffs above shed on it.
+float vOpenSky;
+float vRockfall;
+
 // Where in the chunk's textures this pixel lies, and the level of them it takes.
 vec3 vPlace;
 float vPlaceLevel;
@@ -268,6 +272,8 @@ bool FetchTerrain() {
     vShore = vec2(0.0);
     vWaterLevel = 0.0;
 
+    vec2 horizon = vec2(0.0);
+
     for (int i = 0; i < 3; i++) {
 
         uint at = words[i];
@@ -277,7 +283,15 @@ bool FetchTerrain() {
         vShore += share[i] * (vec2(VertexFloat(at + 9u), VertexFloat(at + 10u)) + vec2(VertexFloat(at + 17u), VertexFloat(at + 18u)) * morph);
         vWaterLevel += share[i] * VertexFloat(at + 21u);
 
+        vec4 seen = unpackUnorm4x8(terrainVertices[at + 19u]);
+
+        horizon += share[i] * mix(seen.xy, seen.zw, morph);
+
     }
+
+    horizon = clamp(horizon, 0.0, 1.0);
+    vOpenSky = horizon.x;
+    vRockfall = horizon.y;
 
     vCover = terrainVertices[words[0] + 20u];
     vMorph = dot(morphs, share);

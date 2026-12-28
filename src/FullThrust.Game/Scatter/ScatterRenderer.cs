@@ -7,6 +7,7 @@ using FullThrust.Core.Scatter;
 using FullThrust.Core.Space;
 using FullThrust.Core.Terrain;
 using FullThrust.Game.Rendering;
+using FullThrust.Game.Rendering.Weather;
 using FullThrust.Game.Terrain;
 
 namespace FullThrust.Game.Scatter;
@@ -71,6 +72,14 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
     private bool _ready;
     private bool _enabled = true;
     private double _previousSeconds;
+
+    // Metres across the smallest gusts.
+    private const double LeastGust = 12;
+
+    private readonly GroundWind _wind = new();
+    private readonly ScatterWindData _still = new() { Speed = 0 };
+
+    private double _windSeconds;
 
     public unsafe ScatterRenderer(VulkanContext context, GpuUploader uploader, ShaderLibrary shaders, Renderer renderer, TerrainRenderer terrain, ScatterCatalog catalog, FloatingOrigin origin, Camera camera, string modelsRoot) {
 
@@ -304,6 +313,8 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     // Wall-clock seconds for wind, so animation stays calm under time warp.
     public double Seconds { get; set; }
+
+    public WeatherSystem? Weather { get; set; }
 
     public ScatterLibrary Library => _library;
 
@@ -704,6 +715,13 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
             frusta[v].CopyTo(views.Planes[(v * 6)..(v * 6 + 6)]);
 
+            // A shadow map kept as it is needs no plants: nothing passes this plane.
+            if (v > 0 && !_shadows.Renders(v - 1)) {
+
+                views.Planes[v * 6] = new float4(0, 0, 0, -1e30f);
+
+            }
+
         }
 
         var seconds = Seconds % 3600.0;
@@ -714,24 +732,59 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         }
 
-        var wind = _library.Catalog.BodyFor(nearest.Body)?.Wind ?? new ScatterWindData();
+        Blow(nearest, camera);
 
-        // Wind blows across the local horizon at the camera, its bearing measured from north.
-        var pole = float3.NormalizeOrZero(float3.TransformNormal(float3.UnitY, nearest.Model));
-        var bodyCenter = nearest.LocalCenter - float3.TransformNormal(SpaceMath.ToFloat(nearest.Center), nearest.Model);
-        var up = float3.NormalizeOrZero(camera - bodyCenter);
-        var east = float3.NormalizeOrZero(float3.Cross(pole, up));
-        var north = float3.Cross(up, east);
-        var bearing = (float)(wind.DirectionDeg * Math.PI / 180);
-        var direction = east * MathF.Sin(bearing) + north * MathF.Cos(bearing);
+        var cells = (float)(1 / _wind.Size);
+        var (strength, before) = (_wind.Strength, _wind.StrengthBefore);
+        var (gusts, gustsBefore) = (_wind.Gusts, _wind.GustsBefore);
 
         views.Camera = new float4(camera, LodScale);
         views.Counts = new int4(_viewCount, _blockCount, _library.BucketsPerView, VisibleCapacity);
-        views.Time = new float4((float)seconds, (float)_previousSeconds, (float)wind.Speed, (float)Math.Max(wind.GustPeriod, 0.5));
-        views.Wind = new float4(direction, Math.Clamp(DensityScale, 0, 1));
+        views.Time = new float4((float)seconds, (float)_previousSeconds, (float)strength.X, (float)strength.Y);
+        views.Wind = new float4(ToLocal(_wind.Direction, nearest.Model), Math.Clamp(DensityScale, 0, 1));
         views.Shadows = new float4(SmallPlantShadows ? SmallShadowDistance : 0, _shadows.Resolution, 0, 0);
+        views.WindBefore = new float4(ToLocal(_wind.DirectionBefore, nearest.Model), 0);
+        views.GustX = new float4(ToLocal(_wind.AxisX, nearest.Model) * cells, (float)before.X);
+        views.GustZ = new float4(ToLocal(_wind.AxisZ, nearest.Model) * cells, (float)before.Y);
+        views.Gusts = new float4((float)gusts.X, (float)gusts.Y, (float)gusts.Z, (float)gusts.W);
+        views.GustsBefore = new float4((float)gustsBefore.X, (float)gustsBefore.Y, (float)gustsBefore.Z, (float)gustsBefore.W);
 
         _previousSeconds = seconds;
+
+    }
+
+    // The weather's wind where it is known, else the catalogue's steady one.
+    private void Blow(in TerrainChunkRecord nearest, float3 camera) {
+
+        var data = _library.Catalog.BodyFor(nearest.Body)?.Wind ?? _still;
+        var place = nearest.Center + ToBody(camera - nearest.LocalCenter, nearest.Model);
+        var size = Math.Max(data.Speed * data.GustPeriod, LeastGust);
+        var elapsed = Seconds - _windSeconds;
+
+        _windSeconds = Seconds;
+
+        if (Weather is { StormsKnown: true } weather && weather.Body?.Index == nearest.Body) {
+
+            _wind.Advance(nearest.Body, place, ToBody(weather.Wind, nearest.Model), weather.Gustiness, size, elapsed);
+
+            return;
+
+        }
+
+        // Its bearing is measured from north.
+        var up = double3.Normalize(place);
+        var east = double3.NormalizeOrZero(double3.Cross(double3.UnitY, up));
+        var (sin, cos) = Math.SinCos(data.DirectionDeg * Math.PI / 180);
+
+        _wind.Advance(nearest.Body, place, (east * sin + double3.Cross(up, east) * cos) * data.Speed, 0.3, size, elapsed);
+
+    }
+
+    private static float3 ToLocal(double3 direction, in float4x4 model) => float3.TransformNormal(SpaceMath.ToFloat(direction), model);
+
+    private static double3 ToBody(float3 v, in float4x4 model) {
+
+        return new double3(float3.Dot(v, float3.TransformNormal(float3.UnitX, model)), float3.Dot(v, float3.TransformNormal(float3.UnitY, model)), float3.Dot(v, float3.TransformNormal(float3.UnitZ, model)));
 
     }
 
@@ -817,9 +870,42 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     }
 
+    public DepthState State(in Frustum frustum) {
+
+        var records = _terrain.Chunks;
+        var stamp = DepthState.Mix((ulong)HashCode.Combine(DensityScale, LodScale, SmallPlantShadows, SmallShadowDistance));
+        var swayed = 0.0;
+        var chunk = -1;
+        var inside = false;
+
+        foreach (ref readonly var block in _planner.Active) {
+
+            if (block.Chunk != chunk) {
+
+                chunk = block.Chunk;
+                inside = chunk < records.Length && frustum.Intersects(records[chunk].LocalCenter, records[chunk].Radius);
+
+            }
+
+            if (!inside || !_library.Catalog.Layers[block.Layer].CastShadows) {
+
+                continue;
+
+            }
+
+            stamp += DepthState.Mix((ulong)block.Offset << 32 | (uint)block.Block);
+
+            swayed = _wind.Swayed;
+
+        }
+
+        return new DepthState(stamp, swayed);
+
+    }
+
     public void RecordDepth(in DepthContext context) {
 
-        if (!_ready) {
+        if (!_ready || context.Casters == DepthCasters.Moving) {
 
             return;
 

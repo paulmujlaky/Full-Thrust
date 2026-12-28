@@ -9,7 +9,17 @@ public static class SourceModel {
 
     public static ModelData Import(Recipe recipe, string modelsRoot) {
 
-        var source = GltfModelLoader.Load(Path.Combine(modelsRoot, recipe.Source!));
+        var path = Path.Combine(modelsRoot, recipe.Source!);
+        var standIn = recipe.StandIn is not null && !File.Exists(path);
+
+        if (standIn) {
+
+            path = Path.Combine(modelsRoot, recipe.StandIn!);
+            Console.WriteLine($"{recipe.Output}: {recipe.Source} is missing, made from {recipe.StandIn}.");
+
+        }
+
+        var source = GltfModelLoader.Load(path);
         var rotation = Rotation(recipe.SourceUp, recipe.SourceRotationDeg);
         var low = Bound(recipe.CropMin, recipe.CropMinY, float.NegativeInfinity);
         var high = Bound(recipe.CropMax, recipe.CropMaxY, float.PositiveInfinity);
@@ -23,7 +33,7 @@ public static class SourceModel {
 
             var range = source.Meshes[instance.Mesh];
 
-            var kept = recipe.KeepMeshes.Count == 0 || recipe.KeepMeshes.Exists(name => range.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+            var kept = standIn || recipe.KeepMeshes.Count == 0 || recipe.KeepMeshes.Exists(name => range.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
 
             if (!kept || recipe.DropMeshes.Exists(name => range.Name.Contains(name, StringComparison.OrdinalIgnoreCase))) {
 
@@ -106,11 +116,13 @@ public static class SourceModel {
             Meshes = meshes.ToArray(),
             Instances = Enumerable.Range(0, meshes.Count).Select(m => new MeshInstance(m, float4x4.Identity)).ToArray(),
             Materials = source.Materials,
-            Textures = Shrink(WithAlpha(source, recipe, modelsRoot), recipe.MaxTextureSize),
+            Textures = Shrink(standIn ? source.Textures : WithAlpha(source, recipe, modelsRoot), recipe.MaxTextureSize),
 
         };
 
-        if (recipe.Decimate > 0 && model.TriangleCount > recipe.Decimate) {
+        var over = recipe.Decimate > 0 && model.TriangleCount > recipe.Decimate;
+
+        if (over && recipe.Blades is null) {
 
             Decimator.Reduce(model, recipe.Decimate);
 
@@ -119,7 +131,77 @@ public static class SourceModel {
         model.ComputeBounds();
         Fit(model, recipe);
 
+        // Fitted first, so every level of a tuft keeps the size of the whole one.
+        if (over && recipe.Blades is not null) {
+
+            switch (recipe.Blades) {
+
+                case "thin":
+
+                    Blades.Thin(model, recipe.Decimate);
+
+                    break;
+
+                case "redraw":
+
+                    Console.WriteLine($"{recipe.Output}: blades {Blades.Redraw(model, recipe.Decimate):F2} times as wide.");
+
+                    break;
+
+                default:
+
+                    throw new InvalidDataException($"{recipe.Output}: unknown blades '{recipe.Blades}'.");
+
+            }
+
+            model.ComputeBounds();
+
+        }
+
+        if (recipe.Stray > 0) {
+
+            Slim(model, recipe.Decimate, (float)recipe.Stray);
+
+        }
+
         return model;
+
+    }
+
+    // For what Decimator leaves far over budget because its open borders and texture seams hold it in place. No surface moves further than about `stray` metres, and cut-out cards stay whole.
+    public static void Slim(ModelData model, int target, float stray) {
+
+        const float Cell = 0.0005f;
+
+        var cards = model.Primitives.Where(p => model.Materials[p.Material].AlphaMode != AlphaMode.Opaque).ToArray();
+        var solid = new ModelData { Vertices = model.Vertices, Indices = model.Indices, Primitives = [.. model.Primitives.Except(cards)], Meshes = model.Meshes, Materials = model.Materials, Textures = model.Textures };
+
+        if (target <= 0 || solid.Primitives.Sum(p => p.IndexCount / 3) <= target) {
+
+            return;
+
+        }
+
+        MeshCleaner.Weld(solid, 0, 0, Cell);
+        Slimmer.Reduce(solid, target, Cell, stray, prune: false);
+
+        var indices = solid.Indices.ToList();
+        var primitives = solid.Primitives.ToList();
+
+        foreach (var card in cards) {
+
+            primitives.Add(new PrimitiveData(indices.Count, card.IndexCount, card.Material));
+            indices.AddRange(model.Indices.AsSpan(card.FirstIndex, card.IndexCount));
+
+        }
+
+        model.Indices = [.. indices];
+        model.Primitives = [.. primitives];
+        model.Meshes = [new MeshRange(0, primitives.Count, model.Meshes[0].Name)];
+        model.Instances = [new MeshInstance(0, float4x4.Identity)];
+
+        MeshCooker.Compact(model);
+        model.ComputeBounds();
 
     }
 

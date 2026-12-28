@@ -174,7 +174,7 @@ void main() {
     s.albedo = albedo;
     s.metallic = 0.0;
     s.roughness = 1.0;
-    s.occlusion = occlusion * ScreenOcclusion(shadedAt, albedo);
+    s.occlusion = occlusion * vOpenSky * ScreenOcclusion(shadedAt, albedo);
     s.emissive = vec3(0.0);
     s.reflectance = 0.0;
     s.geometricNormal = normalize(vNormal);

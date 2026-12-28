@@ -133,6 +133,12 @@ public struct ScatterViews {
     // x: metres within which plants that cast no shadows of their own still cast into the first cascade, 0 for none; y: the shadow map's side in texels.
     public float4 Shadows;
 
+    public float4 WindBefore;
+    public float4 GustX;
+    public float4 GustZ;
+    public float4 Gusts;
+    public float4 GustsBefore;
+
 }
 
 [StructLayout(LayoutKind.Sequential)]

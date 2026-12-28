@@ -59,8 +59,8 @@ public static class Slimmer {
     }
 
     // Expects a model of one mesh whose vertices MeshCleaner.Weld has joined.
-    // No surface moves further than about `stray`; what is then still too much goes by whole loose pieces, those with the most triangles for their size first.
-    public static void Reduce(ModelData model, int target, float cell, float stray) {
+    // No surface moves further than about `stray`; what is then still too much goes by whole loose pieces if `prune` is set, those with the most triangles for their size first.
+    public static void Reduce(ModelData model, int target, float cell, float stray, bool prune = true) {
 
         var places = new Dictionary<(int, int, int), int>();
         var points = new List<double3>();
@@ -384,7 +384,7 @@ public static class Slimmer {
 
         }
 
-        if (remaining > target) {
+        if (prune && remaining > target) {
 
             Prune();
 
@@ -472,13 +472,13 @@ public static class Slimmer {
         var indices = new List<uint>();
         var primitives = new List<PrimitiveData>();
 
-        foreach (var primitive in model.Primitives) {
+        foreach (var material in model.Primitives.Select(p => p.Material).Distinct()) {
 
             var first = indices.Count;
 
             for (var f = 0; f < faces; f++) {
 
-                if (alive[f] && materials[f] == primitive.Material) {
+                if (alive[f] && materials[f] == material) {
 
                     indices.AddRange([corners[f * 3], corners[f * 3 + 1], corners[f * 3 + 2]]);
 
@@ -488,7 +488,7 @@ public static class Slimmer {
 
             if (indices.Count > first) {
 
-                primitives.Add(new PrimitiveData(first, indices.Count - first, primitive.Material));
+                primitives.Add(new PrimitiveData(first, indices.Count - first, material));
 
             }
 

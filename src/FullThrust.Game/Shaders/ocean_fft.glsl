@@ -26,7 +26,7 @@ layout(push_constant) uniform WavePush {
     // Patch sides in metres.
     vec4 patches;
 
-    // x choppiness, y seconds since the last update, z the Jacobian below which crests break, w seconds foam takes to fade to a third.
+    // x choppiness, y share of the foam kept since the last update, z the Jacobian below which crests break, w one over how far below it they are white all over.
     vec4 shape;
 
 } wave;

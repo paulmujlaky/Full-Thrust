@@ -1,6 +1,8 @@
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Rendering;
+using FullThrust.Core.Space;
 using FullThrust.Game.Rendering.Lighting;
 
 namespace FullThrust.Game.Rendering;
@@ -59,6 +61,15 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     private readonly CachedMap[] _cached = new CachedMap[MaxCascades + 1];
     private readonly bool[] _render = new bool[MaxCascades + 1];
 
+    // What stands still in the maps, and what lies under the movers drawn over them, by layer.
+    private readonly ShadowCache _cache;
+    private readonly ShadowCasters _followed = new();
+    private readonly ImageEx _underImage;
+    private readonly bool[] _underReady = new bool[MaxCascades];
+    private readonly ShadowRect[] _covered = new ShadowRect[MaxCascades];
+
+    private bool _recorded;
+
     private float3 _anchor;
     private float3 _previousAnchor;
     private bool _previousCast;
@@ -71,20 +82,12 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         Resolution = resolution;
 
-        _image = device.CreateImage(new ImageEx.CreateInfo {
+        _cache = new ShadowCache(resolution);
 
-            Name = "ShadowMaps",
-            ImageType = VkImageType._2D,
-            ImageFormat = Format,
-            ImageExtent = new VkExtent3D { Width = resolution, Height = resolution, Depth = 1 },
-            ImageMipLevels = 1,
-            ImageArrayLayers = MaxCascades,
-            ImageSamples = VkSampleCountFlags._1Bit,
-            ImageTiling = VkImageTiling.Optimal,
-            ImageUsage = VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit,
-            AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+        const VkImageUsageFlags Copied = VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit;
 
-        });
+        _image = CreateLayers(device, "ShadowMaps", resolution, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit | Copied);
+        _underImage = CreateLayers(device, "ShadowMapsUnderMovers", resolution, Copied);
 
         _arrayView = _image.CreateImageView(VkImageViewType._2DArray, _image.GetFullRange(VkImageAspectFlags.DepthBit), null);
 
@@ -188,6 +191,25 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     }
 
+    private static ImageEx CreateLayers(DeviceEx device, string name, int resolution, VkImageUsageFlags usage) {
+
+        return device.CreateImage(new ImageEx.CreateInfo {
+
+            Name = name,
+            ImageType = VkImageType._2D,
+            ImageFormat = Format,
+            ImageExtent = new VkExtent3D { Width = resolution, Height = resolution, Depth = 1 },
+            ImageMipLevels = 1,
+            ImageArrayLayers = MaxCascades,
+            ImageSamples = VkSampleCountFlags._1Bit,
+            ImageTiling = VkImageTiling.Optimal,
+            ImageUsage = usage,
+            AllocRequiredProperties = VkMemoryPropertyFlags.DeviceLocalBit,
+
+        });
+
+    }
+
     public string Name => "Shadow maps";
 
     public RenderStage Stage => RenderStage.Prepare;
@@ -219,6 +241,9 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     // Frames a redraw for changed ground waits after the last.
     private const int GroundPeriod = 20;
+
+    // Past these, plants cast as impostors, which stand still: see Shaders/scatter_cull.comp.
+    private const int SwayingCascades = 2;
 
     private ulong _drawnStamp;
     private long _drawnFrame;
@@ -254,8 +279,14 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     // Cascades from this one on are drawn every other frame in turn and kept in between.
     public int FirstCachedCascade { get; set; } = 2;
 
+    // Draws a cascade again only once something in it has changed, and what moves over what stands still; off draws them as often as FirstCachedCascade and CachedCascadePeriod say.
+    public bool KeepStill { get; set; } = true;
+
     // A kept map is drawn this much wider than its slice, so it still covers the slice after the camera has moved a little.
     public float CacheMargin { get; set; } = 0.08f;
+
+    // The same for the cascades before FirstCachedCascade, whose fine texels show it first.
+    public float NearCacheMargin { get; set; } = 0.04f;
 
     public int CachedCascadePeriod { get; set; } = 2;
 
@@ -294,7 +325,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     // This frame's projection for a cascade, valid once the frame uniforms are written.
     public float4x4 ViewProjection(int cascade) => _viewProjection[cascade];
 
-    // Whether a cascade, or the horizon map at HorizonIndex, is drawn this frame rather than kept.
+    // Whether the ground and plants of a cascade, or the horizon map at HorizonIndex, are drawn this frame rather than kept.
     public bool Renders(int index) => _render[index];
 
     // Cascades drawn this frame; none while shadows are off.
@@ -393,8 +424,158 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     }
 
+    // Share of a cascade over which it blends into the next. Mirrors CascadeShadow in Shaders/common.glsl.
+    private const float SplitBlend = 0.1f;
+
+    private struct CascadeSlice {
+
+        public float Start;
+        public float End;
+
+        // The nearest depth the map has to cover.
+        public float First;
+
+        // Sphere around the slice: its centre's depth and its radius.
+        public float Center;
+        public float Radius;
+
+    }
+
+    // Hears what the last frame drew into the kept maps, and what moves in this one.
+    private void BeginCache(bool keep, in GroundFrame ground, float3 light) {
+
+        // A frame laid out but never recorded left the maps short of what was decided.
+        if (!keep || !_recorded) {
+
+            _cache.Reset();
+
+        }
+
+        _recorded = false;
+
+        if (!keep) {
+
+            return;
+
+        }
+
+        Span<DepthState> states = stackalloc DepthState[MaxCascades];
+
+        for (var i = 0; i < MaxCascades; i++) {
+
+            states[i] = _cache.Kept(i) ? StateOf(Frustum.FromMatrix(_viewProjection[i], includeNear: false)) : default;
+
+        }
+
+        if (ground.Body != _cache.Ground.Body) {
+
+            _followed.Clear();
+
+        }
+
+        _cache.Begin(ground, SpaceMath.ToDouble(light), Math.Clamp(Cascades, 1, MaxCascades));
+        _followed.Begin();
+
+        foreach (var caster in _casters) {
+
+            if (caster.CastsDepth) {
+
+                caster.Follow(_followed, ground);
+
+            }
+
+        }
+
+        for (var i = 0; i < _cache.Count; i++) {
+
+            _cache.Observe(i, states[i].Stamp, i < SwayingCascades ? states[i].Swayed : 0);
+
+        }
+
+    }
+
+    private DepthState StateOf(in Frustum frustum) {
+
+        var stamp = 0ul;
+        var swayed = 0.0;
+
+        for (var c = 0; c < _casters.Count; c++) {
+
+            if (_casters[c].CastsDepth) {
+
+                var state = _casters[c].State(frustum);
+
+                stamp += state.Stamp + DepthState.Mix((ulong)c + 1);
+                swayed += state.Swayed;
+
+            }
+
+        }
+
+        return new DepthState(stamp, swayed);
+
+    }
+
+    private void PlanCache(in float4x4 inverseView, float tanX, float tanY, ReadOnlySpan<CascadeSlice> slices) {
+
+        var ground = _cache.Ground;
+        var right = ground.Direction(new double3(inverseView.X.X, inverseView.X.Y, inverseView.X.Z));
+        var up = ground.Direction(new double3(inverseView.Y.X, inverseView.Y.Y, inverseView.Y.Z));
+        var back = ground.Direction(new double3(inverseView.Z.X, inverseView.Z.Y, inverseView.Z.Z));
+
+        for (var i = 0; i < slices.Length; i++) {
+
+            var kept = i >= FirstCachedCascade;
+
+            _cache.Plan(i, new ShadowSlice(right, up, back, tanX, tanY, slices[i].First, slices[i].End), slices[i].Radius, kept ? CacheMargin : NearCacheMargin, kept ? CachedCascadePeriod : 1);
+
+        }
+
+        _followed.Judge(_cache);
+        _cache.Settle();
+        _followed.Commit(_cache);
+
+    }
+
+    // A kept map's matrix from this frame's render-local space, which turns and shifts against the ground it stands on.
+    private float4x4 Project(int index, in GroundFrame ground, float3 eye) {
+
+        var (right, up, light) = _cache.Axes(index);
+        var offset = ground.Eye - _cache.Center(index);
+        var scale = 1 / _cache.Radius(index);
+
+        var x = Row(right, scale, 0, offset, eye, ground);
+        var y = Row(up, scale, 0, offset, eye, ground);
+        var z = Row(light, scale / 2, 0.5, offset, eye, ground);
+
+        float4x4 result;
+
+        result.X = new float4(x.X, y.X, z.X, 0);
+        result.Y = new float4(x.Y, y.Y, z.Y, 0);
+        result.Z = new float4(x.Z, y.Z, z.Z, 0);
+        result.W = new float4(x.W, y.W, z.W, 1);
+
+        return result;
+
+    }
+
+    // One clip coordinate: the way along an axis of the map, scaled and shifted.
+    private static float4 Row(double3 axis, double scale, double shift, double3 offset, float3 eye, in GroundFrame ground) {
+
+        var way = ground.Rotation * axis;
+        var from = double3.Dot(offset, axis) - double3.Dot(SpaceMath.ToDouble(eye), way);
+
+        return new float4(SpaceMath.ToFloat(way * scale), (float)(from * scale + shift));
+
+    }
+
     // The anchor is relative to the camera.
-    public void Update(in float4x4 view, in float4x4 projection, float3 sunDirection, float lightAngularRadius, float4 nearestBody, float3 anchor) {
+    public void Update(in float4x4 view, in float4x4 projection, float3 sunDirection, float lightAngularRadius, float4 nearestBody, float3 anchor, in GroundFrame ground) {
+
+        var keep = KeepStill && CastShadows && Enabled;
+
+        // Reads the maps of the last frame, so it comes before anything of this one.
+        BeginCache(keep, ground, sunDirection);
 
         _lightAngularRadius = lightAngularRadius;
         _frame++;
@@ -431,6 +612,9 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         var count = Math.Clamp(Cascades, 1, MaxCascades);
         var start = near;
+        var seen = near;
+
+        Span<CascadeSlice> slices = stackalloc CascadeSlice[MaxCascades];
 
         for (var i = 0; i < count; i++) {
 
@@ -454,17 +638,46 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
             }
 
-            var kept = i >= FirstCachedCascade;
-            var size = kept ? radius * (1 + CacheMargin) : radius;
+            // The blend reads a cascade a little before its own split; nearer than the sphere's near side it never covered.
+            slices[i] = new CascadeSlice { Start = start, End = end, First = MathF.Max(seen, 2 * centerDistance / k2 - end), Center = centerDistance, Radius = radius };
 
-            var mover = FindMover(eye, back, start, end, 2 * size / Resolution);
+            _splits[i] = end;
+
+            seen = end - (end - (i == 0 ? 0 : start)) * SplitBlend;
+            start = end;
+
+        }
+
+        if (keep) {
+
+            PlanCache(inverseView, tanX, tanY, slices[..count]);
+
+        }
+
+        for (var i = 0; i < count; i++) {
+
+            ref readonly var slice = ref slices[i];
+
+            if (keep && _cache.Action(i) != ShadowAction.Live) {
+
+                // Drawn afresh once it is no longer kept.
+                _cached[i].Valid = false;
+                _render[i] = _cache.Action(i) == ShadowAction.Whole;
+                _viewProjection[i] = Project(i, ground, eye);
+                _texel[i] = (float)_cache.Texel(i);
+
+                continue;
+
+            }
+
+            var kept = i >= FirstCachedCascade;
+            var size = kept ? slice.Radius * (1 + CacheMargin) : slice.Radius;
+
+            var mover = FindMover(eye, back, slice.Start, slice.End, 2 * size / Resolution);
             var period = kept && mover is null ? CachedCascadePeriod : 1;
 
-            _viewProjection[i] = Place(i, eye - back * centerDistance, radius, size, sunDirection, Resolution, period, mover ?? _anchor);
-            _splits[i] = end;
+            _viewProjection[i] = Place(i, eye - back * slice.Center, slice.Radius, size, sunDirection, Resolution, period, mover ?? _anchor);
             _texel[i] = 2 * _cached[i].Radius / Resolution;
-
-            start = end;
 
         }
 
@@ -525,47 +738,37 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
         var clear = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 0.0f } };
 
         DrawCount = 0;
+        _recorded = true;
 
         for (var i = 0; i < count; i++) {
 
-            if (!_render[i]) {
+            var kept = _cache.Kept(i);
+
+            if (_render[i]) {
+
+                _cached[i].Valid = !kept;
+
+                Draw(frame, i, RenderPass, new VkRect2D(new VkExtent2D { Width = Resolution, Height = Resolution }), kept ? DepthCasters.Still : DepthCasters.All);
+
+            }
+
+            if (!kept || _cache.Action(i) == ShadowAction.Keep) {
 
                 continue;
 
             }
 
-            _cached[i].Valid = true;
+            var rect = _followed.Rect(i);
 
-            cmd.BeginRenderPass(new VkRenderPassBeginInfo {
+            Exchange(cmd, i, _render[i] ? default : _covered[i], rect);
 
-                RenderPass = RenderPass,
-                Framebuffer = _framebuffers[i],
-                RenderArea = new VkRect2D(new VkExtent2D { Width = Resolution, Height = Resolution }),
-                ClearValueCount = 1,
-                ClearValues = &clear,
+            _covered[i] = rect;
 
-            }, VkSubpassContents.Inline);
+            if (!rect.IsEmpty) {
 
-            cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = Resolution, Height = Resolution, MinDepth = 0, MaxDepth = 1 }]);
-            cmd.SetScissor(0, [new VkRect2D(new VkExtent2D { Width = Resolution, Height = Resolution })]);
-
-            // Reverse-Z: pushing casters away from the sun lowers their depth.
-            cmd.SetDepthBias(-ConstantBias, 0.0f, -SlopeBias);
-
-            var context = new DepthContext(cmd, frame.FrameSet, DepthView.Shadow, i, Frustum.FromMatrix(_viewProjection[i], includeNear: false), ViewDetail.ForTexel(_texel[i]));
-
-            foreach (var caster in _casters) {
-
-                if (CastShadows && caster.CastsDepth) {
-
-                    caster.RecordDepth(context);
-                    DrawCount++;
-
-                }
+                Draw(frame, i, _patchPass, new VkRect2D { Offset = new VkOffset2D { X = rect.X, Y = rect.Y }, Extent = new VkExtent2D { Width = rect.Width, Height = rect.Height } }, DepthCasters.Moving);
 
             }
-
-            cmd.EndRenderPass();
 
         }
 
@@ -634,6 +837,130 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     }
 
+    private unsafe void Draw(in FrameContext frame, int index, VkRenderPass pass, VkRect2D area, DepthCasters casters) {
+
+        var cmd = frame.CommandBuffer;
+        var clear = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 0.0f } };
+
+        cmd.BeginRenderPass(new VkRenderPassBeginInfo {
+
+            RenderPass = pass,
+            Framebuffer = _framebuffers[index],
+            RenderArea = area,
+            ClearValueCount = 1,
+            ClearValues = &clear,
+
+        }, VkSubpassContents.Inline);
+
+        cmd.SetViewport(0, [new VkViewport { X = 0, Y = 0, Width = Resolution, Height = Resolution, MinDepth = 0, MaxDepth = 1 }]);
+        cmd.SetScissor(0, [area]);
+
+        // Reverse-Z: pushing casters away from the sun lowers their depth.
+        cmd.SetDepthBias(-ConstantBias, 0.0f, -SlopeBias);
+
+        var context = new DepthContext(cmd, frame.FrameSet, DepthView.Shadow, index, Frustum.FromMatrix(_viewProjection[index], includeNear: false), ViewDetail.ForTexel(_texel[index]), casters);
+
+        foreach (var caster in _casters) {
+
+            if (CastShadows && caster.CastsDepth) {
+
+                caster.RecordDepth(context);
+                DrawCount++;
+
+            }
+
+        }
+
+        cmd.EndRenderPass();
+
+    }
+
+    private const VkPipelineStageFlags MapStages = VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.EarlyFragmentTestsBit | VkPipelineStageFlags.LateFragmentTestsBit;
+    private const VkAccessFlags MapAccess = VkAccessFlags.ShaderReadBit | VkAccessFlags.DepthStencilAttachmentReadBit | VkAccessFlags.DepthStencilAttachmentWriteBit;
+
+    // Takes last time's movers off a map by putting back what lay under them, then sets aside what lies under this frame's.
+    private void Exchange(CommandBuffer cmd, int layer, ShadowRect back, ShadowRect aside) {
+
+        if (back.IsEmpty && aside.IsEmpty) {
+
+            return;
+
+        }
+
+        var layout = VkImageLayout.ShaderReadOnlyOptimal;
+        var stages = MapStages;
+        var written = VkAccessFlags.DepthStencilAttachmentWriteBit;
+
+        if (!back.IsEmpty) {
+
+            Transition(cmd, _image, layer, layout, VkImageLayout.TransferDstOptimal, stages, VkPipelineStageFlags.TransferBit, written, VkAccessFlags.TransferWriteBit);
+            Copy(cmd, _underImage, _image, layer, back);
+
+            (layout, stages, written) = (VkImageLayout.TransferDstOptimal, VkPipelineStageFlags.TransferBit, VkAccessFlags.TransferWriteBit);
+
+        }
+
+        if (!aside.IsEmpty) {
+
+            Transition(cmd, _image, layer, layout, VkImageLayout.TransferSrcOptimal, stages, VkPipelineStageFlags.TransferBit, written, VkAccessFlags.TransferReadBit);
+
+            // Between copies the set-aside layer rests ready to be read back.
+            Transition(cmd, _underImage, layer, _underReady[layer] ? VkImageLayout.TransferSrcOptimal : VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.TransferBit, VkAccessFlags.None, VkAccessFlags.TransferWriteBit);
+            Copy(cmd, _image, _underImage, layer, aside);
+            Transition(cmd, _underImage, layer, VkImageLayout.TransferDstOptimal, VkImageLayout.TransferSrcOptimal, VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.TransferBit, VkAccessFlags.TransferWriteBit, VkAccessFlags.TransferReadBit);
+
+            _underReady[layer] = true;
+
+            (layout, stages, written) = (VkImageLayout.TransferSrcOptimal, VkPipelineStageFlags.TransferBit, VkAccessFlags.None);
+
+        }
+
+        Transition(cmd, _image, layer, layout, VkImageLayout.ShaderReadOnlyOptimal, stages, MapStages, written, MapAccess);
+
+    }
+
+    private static void Copy(CommandBuffer cmd, ImageEx source, ImageEx target, int layer, ShadowRect rect) {
+
+        var part = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.DepthBit, BaseArrayLayer = layer, LayerCount = 1 };
+        var corner = new VkOffset3D { X = rect.X, Y = rect.Y };
+
+        cmd.CopyImage(source.VkImage, VkImageLayout.TransferSrcOptimal, target.VkImage, VkImageLayout.TransferDstOptimal, [
+
+            new VkImageCopy {
+
+                SrcSubresource = part,
+                SrcOffset = corner,
+                DstSubresource = part,
+                DstOffset = corner,
+                Extent = new VkExtent3D { Width = rect.Width, Height = rect.Height, Depth = 1 },
+
+            },
+
+        ]);
+
+    }
+
+    private static void Transition(CommandBuffer cmd, ImageEx image, int layer, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags before, VkPipelineStageFlags after, VkAccessFlags written, VkAccessFlags next) {
+
+        cmd.PipelineBarrier(before, after, VkDependencyFlags.None, [], [], [
+
+            new VkImageMemoryBarrier {
+
+                SrcAccessMask = written,
+                DstAccessMask = next,
+                OldLayout = from,
+                NewLayout = to,
+                SrcQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
+                DstQueueFamilyIndex = VK.QUEUE_FAMILY_IGNORED,
+                Image = image.VkImage,
+                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, BaseArrayLayer = layer, LayerCount = 1 },
+
+            },
+
+        ]);
+
+    }
+
     public void Dispose() {
 
         _device.DestroySampler(Sampler, null);
@@ -654,6 +981,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
         _device.DestroyRenderPass(_patchPass, null);
         _arrayView.Dispose();
         _image.Dispose();
+        _underImage.Dispose();
 
     }
 

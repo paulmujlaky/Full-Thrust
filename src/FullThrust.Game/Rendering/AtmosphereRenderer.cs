@@ -90,7 +90,9 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
 
         _transmittance = new Table(this, shaders, frames, "transmittance_lut.comp", new Output("TransmittanceLut", 256, 64, 1, GlobalBindings.TransmittanceLut));
         _multiScatter = new Table(this, shaders, frames, "multiscatter_lut.comp", new Output("MultiScatterLut", 32, 32, 1, GlobalBindings.MultiScatterLut));
-        _irradiance = new Table(this, shaders, frames, "irradiance_lut.comp", new Output("IrradianceLut", 64, 16, 1, GlobalBindings.IrradianceLut));
+
+        // Twice as tall as IrradianceLutSize in atmosphere.glsl, for SkyTilt.
+        _irradiance = new Table(this, shaders, frames, "irradiance_lut.comp", new Output("IrradianceLut", 64, 32, 1, GlobalBindings.IrradianceLut));
         _skyView = new Table(this, shaders, frames, "skyview_lut.comp", new Output("SkyViewLut", 192, 108, 1, GlobalBindings.SkyViewLut));
         _surfaceSky = new Table(this, shaders, frames, "surface_sky_lut.comp", new Output("SurfaceSkyLut", SurfaceSkyWidth, SurfaceSkyHeight, SurfaceSkySlices, GlobalBindings.SurfaceSkyLut));
 

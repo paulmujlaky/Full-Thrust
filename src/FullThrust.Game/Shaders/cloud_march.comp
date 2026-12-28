@@ -29,6 +29,9 @@ const float MostMissed = 0.1;
 // Metres over which the outline of billows rises or falls by a standard deviation, across the way to the sun.
 const float SlopeLength = 150.0;
 
+// Glow.side of an upright side turned to the sun past the volume, as cloud_light.comp finds it for heaps of cloud within.
+const float SideShare = 0.16;
+
 // Places along a ray at which the light of the clouds is worked out, at most, and the depth of cloud from one to the next.
 const int MostPlaces = 8;
 const float PlaceDepth = 0.4;
@@ -57,11 +60,12 @@ struct Ray {
 
 };
 
-// Light of the air round a point: of the sun or moon square on, of the sky from above and of the ground from below.
+// Light of the air round a point: of the sun or moon square on, of the sky from above, how that leans to the side of the sun or moon, and of the ground from below.
 struct Air {
 
     vec3 sun;
     vec3 sky;
+    vec3 tilt;
     vec3 ground;
 
     float at;
@@ -275,6 +279,9 @@ void Refresh(inout Air air, Ray ray, vec3 p, float t, float height) {
     air.sun = ray.moonlit ? key * Transmittance(radius, dot(overhead, ray.key)) * SunVisibility(radius, dot(overhead, ray.key)) : SunIlluminanceAt(world);
     air.sky = AtmosphereClearSkyIrradiance(world, ray.key, key) + NightIrradiance(world, overhead);
 
+    // The moon takes over where it stands as low as in Moonlit, and its light must not lean at once.
+    air.tilt = key * SkyTilt(radius, dot(overhead, ray.key)) * (ray.moonlit ? clamp(10.0 * dot(overhead, ray.key) + 0.5, 0.0, 1.0) : 1.0);
+
     // Below the clouds this knows already how little light an overcast lets down; what the ground sends back up goes to and fro between the two. Higher up the floor is cloud, which stands in the shade of what is above it.
     float under = UnderClouds(radius);
     float shut = cover.amount * (1.0 - cover.diffuse);
@@ -398,7 +405,10 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
             vec3 change = beside.shape.potential - shape.potential;
             float across = ((shape.potential.z >= max(shape.potential.x, shape.potential.y) ? change.z : shape.potential.y > shape.potential.x ? change.y : change.x) / at - sunUp * rise) / level;
 
-            float square = clamp(-(across * level + rise * sunUp) / length(vec2(across, rise)), -1.0, 1.0);
+            vec2 slope = vec2(across, rise) / length(vec2(across, rise));
+            float square = clamp(-dot(slope, vec2(level, sunUp)), -1.0, 1.0);
+
+            glow.side -= SideShare * alone * slope.x;
 
             // The side turned away still glows with light that comes through the cloud and off those round it.
             facing = mix(sunUp, square > sunUp ? square : max(sunUp, 0.0) * mix(0.25, 1.0, (square + 1.0) / (sunUp + 1.0)), alone);
@@ -446,7 +456,7 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
 
     vec3 light = air.sun * (exposed * lit / PI + 0.5 * peak * exp(-straight) + 0.3 * LobePhase(mu, shape.ice) * exp(-0.4 * straight));
 
-    light += (air.sky * (glow.sky + fall) + air.ground * (1.0 - glow.sky - fall)) * (exposed / PI);
+    light += ((air.sky + air.tilt * glow.side) * (glow.sky + fall) + air.ground * (1.0 - glow.sky - fall)) * (exposed / PI);
 
     vec3 world = p + frame.cloudShell.xyz;
 
@@ -876,7 +886,7 @@ void main() {
     }
 
     vec3 light = vec3(0.0);
-    Air air = Air(vec3(0.0), vec3(0.0), vec3(0.0), -1e9, 0.0);
+    Air air = Air(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), -1e9, 0.0);
 
     for (int i = 0; i < placeCount; i++) {
 

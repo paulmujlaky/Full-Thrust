@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using Brutal.VulkanApi;
+using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering;
 
@@ -119,6 +120,30 @@ public enum DepthView {
 
 }
 
+// Which casters a depth pass draws: a kept shadow map takes those that stand still, then those that move over them.
+public enum DepthCasters {
+
+    All,
+    Still,
+    Moving,
+
+}
+
+// What a kept shadow map goes by: a number that changes with what stands in it, and the metres its plants have swayed so far.
+public readonly record struct DepthState(ulong Stamp, double Swayed) {
+
+    // Spreads a key's bits, so that sums of them tell sets apart whatever their order.
+    public static ulong Mix(ulong key) {
+
+        key = (key ^ (key >> 30)) * 0xBF58476D1CE4E5B9ul;
+        key = (key ^ (key >> 27)) * 0x94D049BB133111EBul;
+
+        return key ^ (key >> 31);
+
+    }
+
+}
+
 public readonly struct DepthContext {
 
     public readonly CommandBuffer CommandBuffer;
@@ -132,8 +157,9 @@ public readonly struct DepthContext {
 
     public readonly Frustum Frustum;
     public readonly ViewDetail Detail;
+    public readonly DepthCasters Casters;
 
-    public DepthContext(CommandBuffer commandBuffer, VkDescriptorSet frameSet, DepthView view, int cascade, in Frustum frustum, in ViewDetail detail) {
+    public DepthContext(CommandBuffer commandBuffer, VkDescriptorSet frameSet, DepthView view, int cascade, in Frustum frustum, in ViewDetail detail, DepthCasters casters = DepthCasters.All) {
 
         CommandBuffer = commandBuffer;
         FrameSet = frameSet;
@@ -141,6 +167,7 @@ public readonly struct DepthContext {
         Cascade = cascade;
         Frustum = frustum;
         Detail = detail;
+        Casters = casters;
 
     }
 
@@ -155,6 +182,14 @@ public interface IDepthCaster {
 
     // Whether anything this draws could land in a point light's map, so empty ones need no pass.
     bool ShadesLight(in Frustum frustum) => false;
+
+    // The state of the ground and plants it drew in the last frame.
+    DepthState State(in Frustum frustum) => default;
+
+    // Reports the objects it draws, before this frame's shadow maps are laid out.
+    void Follow(ShadowCasters casters, in GroundFrame ground) {
+
+    }
 
 }
 

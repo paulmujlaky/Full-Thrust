@@ -32,6 +32,9 @@ public sealed class Recipe {
     // crop and scanned-tree: a source model relative to data/models.
     public string? Source { get; set; }
 
+    // crop and scanned-tree: a model made earlier, relative to data/models, that serves where the source is not on this machine.
+    public string? StandIn { get; set; }
+
     public double[] SourceRotationDeg { get; set; } = [0, 0, 0];
 
     public double CropMinY { get; set; } = double.NegativeInfinity;
@@ -53,6 +56,12 @@ public sealed class Recipe {
 
     // crop: triangle budget for scanned sources; 0 keeps every triangle.
     public int Decimate { get; set; }
+
+    // crop: how a tuft of loose blades decimates. thin straightens every blade; redraw makes ribbons of them, drops whole blades and widens the rest.
+    public string? Blades { get; set; }
+
+    // crop and scanned-tree: how far surfaces may move, in metres, to reach a budget that open borders and texture seams keep out of reach; 0 leaves them over it.
+    public double Stray { get; set; }
 
     // crop: the source direction turned to +Y before sourceRotationDeg, for scans whose axis is tilted.
     public double[]? SourceUp { get; set; }

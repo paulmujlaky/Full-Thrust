@@ -2,7 +2,6 @@
 #include "swash.glsl"
 
 const float ShoreZoneReach = 600.0;
-const float ShoreGradStep = 9.0;
 
 // Waves break once their height reaches this share of the water depth on a gentle bed, and a larger one on a steep bed (McCowan 1894, Galvin 1968).
 const float BreakerIndex = 0.78;
@@ -13,7 +12,7 @@ const float ShoreHandover = 12.0;
 
 struct ShoreGeometry {
 
-    // Unit vector in the wave plane from sea toward land.
+    // Unit vector in the wave plane the long train runs along, from sea toward land.
     vec2 shoreDir;
 
     float bedSlope;
@@ -50,19 +49,12 @@ struct ShoreSurface {
 
 };
 
-// east and north are the bed ShoreGradStep metres away each way.
-ShoreGeometry ShoreGeometryFrom(vec4 bed, vec4 east, vec4 north) {
+ShoreGeometry ShoreGeometryFrom(ShoreLie lie) {
 
     ShoreGeometry g;
 
-    vec2 away = vec2(east.z - bed.z, north.z - bed.z) / ShoreGradStep;
-    float rate = length(away);
-
-    g.shoreDir = rate > 1e-4 ? -away / rate : -frame.waves[2].xy;
-
-    vec2 deeper = vec2(east.x - bed.x, north.x - bed.x) / ShoreGradStep;
-
-    g.bedSlope = clamp(dot(deeper, -g.shoreDir), 0.008, 1.5);
+    g.shoreDir = lie.run / max(length(lie.run), 1e-4);
+    g.bedSlope = lie.slope;
     g.beach = 1.0 - smoothstep(0.075, 0.22, g.bedSlope);
     g.cliff = smoothstep(0.14, 0.34, g.bedSlope);
 
@@ -71,12 +63,13 @@ ShoreGeometry ShoreGeometryFrom(vec4 bed, vec4 east, vec4 north) {
 }
 
 // One swell train over the shoaling bed. spacing is the mesh's or the pixel's metres: a crest narrower than that is widened, and the train fades once its length is lost.
-void AccumulateShoreTrain(float offshore, float depth, float along, vec2 absolute, ShoreGeometry g, float swell, int train, float time, float spacing, inout ShoreWaves waves) {
+void AccumulateShoreTrain(float offshore, float depth, ShoreLie lie, vec2 absolute, ShoreGeometry g, float swell, int train, float time, float spacing, inout ShoreWaves waves) {
 
     float omega = 6.2831853 / ShorePeriods[train];
     float k;
-    float turns = (omega * time + ShorePhase(offshore, omega, k) + along) / 6.2831853 + ShoreSeeds[train];
-    float wavelength = 6.2831853 / k;
+    float turns = (omega * time + ShorePhase(offshore, omega, k)) / 6.2831853 + lie.lead[train] + ShoreSeeds[train];
+    float wavelength = 6.2831853 / (k * max(length(lie.run), 0.3));
+    vec2 onward = train == 0 ? g.shoreDir : g.shoreDir * sqrt(1.0 - lie.veer * lie.veer) + vec2(-g.shoreDir.y, g.shoreDir.x) * lie.veer;
 
     float handover = 1.0 - smoothstep(ShoreHandover * 0.7, ShoreHandover * 1.2, depth);
     float near = (1.0 - smoothstep(ShoreZoneReach * 0.55, ShoreZoneReach, offshore)) * smoothstep(-5.0, 3.0, offshore);
@@ -102,7 +95,7 @@ void AccumulateShoreTrain(float offshore, float depth, float along, vec2 absolut
 
     }
 
-    float offered = swell * stands * ShoreShares[train] * ShoreCrest(turns, absolute, ShoreSeeds[train]) * pow(ShoreHandover / max(h, 0.5), 0.25);
+    float offered = swell * lie.gains[train] * stands * ShoreShares[train] * ShoreCrest(turns, absolute, ShoreSeeds[train]) * pow(ShoreHandover / max(h, 0.5), 0.25);
 
     // The Iribarren number tells how: gentle beds let crests spill, steeper ones trip them into a curl, and cliffs only make them surge.
     float trip = g.bedSlope * ShorePeriods[train] * sqrt(1.56 / max(offered, 0.3));
@@ -138,10 +131,10 @@ void AccumulateShoreTrain(float offshore, float depth, float along, vec2 absolut
     float carriedRate = height * rate * (0.25 + 3.6 * throwing * shape * shape);
 
     waves.shift.y += height * (shape - front - back);
-    waves.shift.xz += g.shoreDir * carried;
+    waves.shift.xz += onward * carried;
 
-    // Distance offshore grows seaward, against shoreDir.
-    waves.slope -= g.shoreDir * clamp(height * rate / max(1.0 - carriedRate, 0.35), -1.6, 1.6);
+    // A phase grows seaward, against the way its crests run.
+    waves.slope -= onward * clamp(height * rate / max(1.0 - carriedRate, 0.35), -1.6, 1.6);
 
     float lip = (d + 0.5 * front) / (front * mix(0.6, 1.4, smoothstep(1.05, 1.7, excess)));
 
@@ -164,7 +157,7 @@ void AccumulateShoreTrain(float offshore, float depth, float along, vec2 absolut
 
 }
 
-ShoreWaves ShoreWavesAt(vec2 absolute, vec4 bed, float depth, ShoreGeometry g, float wind, float time, float spacing) {
+ShoreWaves ShoreWavesAt(vec2 absolute, vec4 bed, float depth, ShoreLie lie, ShoreGeometry g, float wind, float time, float spacing) {
 
     ShoreWaves waves = ShoreWaves(vec3(0.0), vec2(0.0), 0.0, 0.0, 0.0, 0.0);
     float exposure = clamp(bed.w, 0.0, 1.0);
@@ -175,19 +168,18 @@ ShoreWaves ShoreWavesAt(vec2 absolute, vec4 bed, float depth, ShoreGeometry g, f
 
     }
 
-    float along = ShoreAlongPhase(absolute);
     float swell = ShoreSwell(wind) * mix(0.3, 1.0, exposure);
 
-    AccumulateShoreTrain(bed.z, depth, along, absolute, g, swell, 0, time, spacing, waves);
-    AccumulateShoreTrain(bed.z, depth, along, absolute, g, swell, 1, time, spacing, waves);
+    AccumulateShoreTrain(bed.z, depth, lie, absolute, g, swell, 0, time, spacing, waves);
+    AccumulateShoreTrain(bed.z, depth, lie, absolute, g, swell, 1, time, spacing, waves);
 
     return waves;
 
 }
 
-vec3 ShoreDisplacement(vec2 plane, vec4 bed, ShoreGeometry g, float wind, float time, float spacing) {
+vec3 ShoreDisplacement(vec2 plane, vec4 bed, ShoreLie lie, ShoreGeometry g, float wind, float time, float spacing) {
 
-    return ShoreWavesAt(AnchoredPlane(plane), bed, max(bed.x, 0.0), g, wind, time, spacing).shift;
+    return ShoreWavesAt(AnchoredPlane(plane), bed, max(bed.x, 0.0), lie, g, wind, time, spacing).shift;
 
 }
 
@@ -204,28 +196,31 @@ ShoreSurface EvaluateShoreSurface(vec2 plane, vec2 absolute, vec4 bed, float dep
 
     }
 
-    ShoreGeometry g = ShoreGeometryFrom(bed, BathymetryFast(plane + vec2(ShoreGradStep, 0.0)), BathymetryFast(plane + vec2(0.0, ShoreGradStep)));
+    ShoreLie lie = ShoreLieAt(plane);
+    ShoreGeometry g = ShoreGeometryFrom(lie);
 
     float exposure = clamp(bed.w, 0.0, 1.0);
     float pixel = max(metresPerPixel, 1e-3);
     float swell = ShoreSwell(wind) * mix(0.3, 1.0, exposure);
 
     // The bed the mesh was raised over, not the water under this pixel, which a passing crest deepens.
-    ShoreWaves waves = ShoreWavesAt(absolute, bed, max(bed.x, 0.0), g, wind, time, pixel);
+    ShoreWaves waves = ShoreWavesAt(absolute, bed, max(bed.x, 0.0), lie, g, wind, time, pixel);
 
-    float shallows = (1.0 - smoothstep(0.3, 1.0 + 1.3 * swell, depth)) * smoothstep(-6.0, 1.0, offshore) * exposure;
+    float shallows = (1.0 - smoothstep(0.3, 1.0 + 1.3 * swell, depth)) * smoothstep(-6.0, 1.0, offshore) * exposure * min(lie.gains.x, 1.0);
 
     float high = smoothstep(0.08, 0.7, pixel);
     float rafts = 0.5;
-    float froth = 0.3;
-    float lace = 0.2;
+
+    // What SampleFoamTexture averages, so foam keeps its amount where it is no longer drawn out.
+    float froth = 0.5;
+    float lace = ShoreLace;
     float chunks = 0.5;
 
     if (max(max(waves.roller, waves.trail), max(shallows, step(depth, 1.0))) > 0.015) {
 
         if (high < 1.0) {
 
-            SampleFoamTexture(absolute, g.shoreDir, time, pixel, froth, lace, chunks);
+            SampleFoamTexture(AnchoredPlane(vec2(0.0)), plane, g.shoreDir, time, pixel, froth, lace, chunks);
 
         }
 
@@ -253,10 +248,10 @@ ShoreSurface EvaluateShoreSurface(vec2 plane, vec2 absolute, vec4 bed, float dep
 
         float omega = 6.2831853 / ShorePeriods.x;
         float k;
-        float turns = (omega * time + ShorePhase(0.0, omega, k) + ShoreAlongPhase(absolute)) / 6.2831853 + ShoreSeeds.x;
+        float turns = (omega * time + ShorePhase(0.0, omega, k)) / 6.2831853 + lie.lead.x + ShoreSeeds.x;
         float impact = exp(-3.0 * fract(turns));
 
-        splash = g.cliff * exposure * exp(-max(offshore, 0.0) / (1.5 + 3.0 * swell * impact)) * smoothstep(0.24, 0.82, froth * 0.75 + impact * 0.5) * 0.9;
+        splash = g.cliff * exposure * min(lie.gains.x, 1.0) * exp(-max(offshore, 0.0) / (1.5 + 3.0 * swell * impact)) * smoothstep(0.24, 0.82, froth * 0.75 + impact * 0.5) * 0.9;
 
     }
 

@@ -58,6 +58,21 @@ public static class TreeScan {
     public static ModelData Build(Recipe recipe, string modelsRoot) {
 
         var sourcePath = Path.Combine(modelsRoot, recipe.Source!);
+
+        // A tree made earlier keeps its cards; only its wood is brought down to budget.
+        if (recipe.StandIn is not null && !File.Exists(sourcePath)) {
+
+            Console.WriteLine($"{recipe.Output}: {recipe.Source} is missing, made from {recipe.StandIn}.");
+
+            var made = GltfModelLoader.Load(Path.Combine(modelsRoot, recipe.StandIn));
+
+            SourceModel.Slim(made, recipe.Decimate, (float)recipe.Stray);
+            made.ComputeBounds();
+
+            return made;
+
+        }
+
         var source = GltfModelLoader.Load(sourcePath);
         var transforms = TextureTransforms(sourcePath);
         var foliage = new Foliage();
@@ -231,6 +246,12 @@ public static class TreeScan {
 
                 Weld(woodModel);
                 Decimator.Reduce(woodModel, recipe.Decimate);
+
+            }
+
+            if (recipe.Stray > 0) {
+
+                SourceModel.Slim(woodModel, recipe.Decimate, (float)recipe.Stray);
 
             }
 

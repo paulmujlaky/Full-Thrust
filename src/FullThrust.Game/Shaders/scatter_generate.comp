@@ -220,6 +220,7 @@ void main() {
     vec4 surface = unpackUnorm4x8(FetchBits(tri.x, 6u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 6u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 6u)) * w.z;
     vec4 weights0 = unpackUnorm4x8(FetchBits(tri.x, 7u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 7u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 7u)) * w.z;
     vec4 weights1 = unpackUnorm4x8(FetchBits(tri.x, 8u)) * w.x + unpackUnorm4x8(FetchBits(tri.y, 8u)) * w.y + unpackUnorm4x8(FetchBits(tri.z, 8u)) * w.z;
+    vec2 horizon = unpackUnorm4x8(FetchBits(tri.x, 19u)).xy * w.x + unpackUnorm4x8(FetchBits(tri.y, 19u)).xy * w.y + unpackUnorm4x8(FetchBits(tri.z, 19u)).xy * w.z;
 
     // Ground area this cell stands for, from the triangle it falls in.
     float quadArea = length(cross(p1 - p0, p2 - p0));
@@ -299,6 +300,9 @@ void main() {
 
         density *= StandFactor(ruleKind, faceMetres);
         density *= Dominance(ruleKind, faceMetres, rule.species.x);
+
+        // Cliffs strew the slopes below them with what falls off.
+        density *= ruleKind == KindRock ? 1.0 + 2.0 * horizon.y * (1.0 - smoothstep(0.92, 0.985, slopeCos)) : 1.0;
         density = max(density, 0.0);
 
         densities[r] = density;
@@ -369,7 +373,7 @@ void main() {
     ScatterInstance instance;
 
     instance.position = position;
-    instance.prototype = prototype | ((h2.y >> 4u) & 0xFFFF0000u);
+    instance.prototype = prototype | ((h2.y >> 4u) & 0xFF0000u) | uint(round(clamp(horizon.x, 0.0, 1.0) * 255.0)) << 24u;
     instance.morphXY = packHalf2x16(morph.xy);
     instance.morphZScale = packHalf2x16(vec2(morph.z, scale));
     instance.up = PackUp(axis);

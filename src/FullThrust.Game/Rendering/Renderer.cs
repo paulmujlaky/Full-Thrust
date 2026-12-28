@@ -510,7 +510,7 @@ public sealed class Renderer : IDisposable {
 
         }
 
-        Shadows.Update(view, projection, lighting.KeyDirection, lighting.KeyAngularRadius, lighting.Occluders[0], lighting.ShadowAnchor);
+        Shadows.Update(view, projection, lighting.KeyDirection, lighting.KeyAngularRadius, lighting.Occluders[0], lighting.ShadowAnchor, lighting.Ground);
 
         for (var i = 0; i < _passes.Count; i++) {
 

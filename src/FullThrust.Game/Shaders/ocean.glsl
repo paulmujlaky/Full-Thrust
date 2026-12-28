@@ -1,9 +1,10 @@
 // Wind-driven waves from the FFT cascades in oceanWaves and the light water returns, shared by the ocean surface and the lakes; what a pixel cannot resolve folds into roughness so the glint survives from orbit.
 
-// Must match OceanWaves.Patches, ResolvedShare and CopyTurn.
+#include "foam_web.glsl"
+
+// Must match OceanWaves.Patches and ResolvedShare.
 const vec4 WavePatches = vec4(5471.0, 389.3, 27.83, 1.987);
 const float ResolvedShare = 0.85;
-const float WaveCopyTurn = 0.55;
 
 // Must match OceanWaves.Size, Levels and Cascades; each cascade's surface, displacement and last frame's displacement sit in that order of layer groups.
 const int WaveSize = 256;
@@ -16,12 +17,27 @@ const int PreviousLayer = 8;
 // The wavelength each cascade's energy centres on, which needs about a twelfth of it in depth to run unhindered.
 const vec4 WaveTypical = vec4(160.0, 30.0, 2.5, 0.2);
 
-// How much of each cascade's breaking shows as foam: mid-scale crests carry crisp heads instead of Cascade 0's 21 m blobs.
-const vec4 WhitecapShare = vec4(0.58, 0.95, 0.48, 0.0);
+// The cascade whose crests break, and the least wind whose whitecaps are drawn one by one; must match Whitecaps.Cascade and Calm.
+const int CapsCascade = 1;
+const float CapsWind = 4.0;
+
+// Metres across the wind and along it that a tile of the foam's lace covers, of the finer copy its threads are made of, and of its streaks.
+const vec2 LaceTile = vec2(12.0, 18.0);
+const vec2 FineLaceTile = vec2(2.8, 4.2);
+const vec2 StreakTile = vec2(34.0, 136.0);
+
+// Metres a pixel spans past which each of them averages out.
+const float LaceSeen = 3.0;
+const float FineLaceSeen = 0.6;
+const float StreaksSeen = 8.0;
+
+const float FoamSoft = 0.12;
+
+// Metres a second floating foam goes downwind. A drift that followed the wind would jump whenever the spectrum is rebuilt.
+const float FoamDrift = 0.8;
 
 // A lake's short fetch and sheltered shores raise only short, low waves.
 const float LakeFetch = 0.35;
-
 
 // Florida's lakes and lagoons drain swamps: tannins stain them dark tea over a bed of mud, the bed gone within a metre or two.
 const vec3 TanninStain = vec3(0.45, 0.85, 1.7);
@@ -47,110 +63,40 @@ int OceanSlot() {
 
 }
 
-// Fast 2D hash for crisp open-sea whitecap froth and wind-aligned spume streaks.
-float OceanHash2(ivec2 cell) {
+// Integer hash of a lattice point (pcg2d): the sea's broad patterns come from it rather than from the tiling noise volume, whose period prints a grid across the water.
+uvec2 SeaHash(ivec2 cell) {
 
-    uvec2 v = uvec2(cell) * uvec2(1664525u, 1013904223u);
+    uvec2 v = uvec2(cell) * 1664525u + 1013904223u;
 
-    v.x += v.y * 2246822519u;
-    v.y += v.x * 3266489917u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
     v ^= v >> 16u;
-    v.x += v.y * 668265263u;
-
-    return float(v.x & 0xFFFFu) / 65535.0;
-
-}
-
-float OceanNoise2(vec2 p) {
-
-    ivec2 i = ivec2(floor(p));
-    vec2 f = p - vec2(i);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-
-    float a = OceanHash2(i);
-    float b = OceanHash2(i + ivec2(1, 0));
-    float c = OceanHash2(i + ivec2(0, 1));
-    float d = OceanHash2(i + ivec2(1, 1));
-
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-
-}
-
-// Integer hash of a lattice point (pcg3d): the sea's fine patterns come from it rather than from the tiling noise volume, whose period of a few metres prints a grid across the water.
-uvec3 SeaHash(ivec3 cell) {
-
-    uvec3 v = uvec3(cell) * 1664525u + 1013904223u;
-
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
     v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
 
     return v;
 
 }
 
-// Gradient noise about 0.5 at p in lattice cells, never repeating.
-float SeaNoise(vec3 p) {
+float SeaGradient(ivec2 cell, vec2 away) {
 
-    ivec3 i = ivec3(floor(p));
-    vec3 f = p - vec3(i);
-    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    float result = 0.0;
-
-    for (int z = 0; z < 2; z++) {
-
-        for (int y = 0; y < 2; y++) {
-
-            for (int x = 0; x < 2; x++) {
-
-                ivec3 corner = ivec3(x, y, z);
-                vec3 gradient = vec3(SeaHash(i + corner) & 0xFFFFu) / 32767.5 - 1.0;
-                vec3 w = mix(1.0 - u, u, vec3(corner));
-
-                result += dot(gradient, f - vec3(corner)) * w.x * w.y * w.z;
-
-            }
-
-        }
-
-    }
-
-    return clamp(0.5 + 0.7 * result, 0.0, 1.0);
+    return dot(vec2(SeaHash(cell) & 0xFFFFu) / 32767.5 - 1.0, away);
 
 }
 
-// A net of drifting cells, p in cells: how far p lies inside its cell from the nearest edge (F2 - F1), so the edges draw thin lines.
-float SeaCells(vec2 p, float time) {
+// Gradient noise about 0.5 at p in lattice cells, never repeating.
+float SeaNoise(vec2 p) {
 
-    ivec2 cell = ivec2(floor(p));
-    vec2 f = p - vec2(cell);
-    float first = 8.0;
-    float second = 8.0;
+    vec2 corner = floor(p);
+    ivec2 i = ivec2(corner);
+    vec2 f = p - corner;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 
-    for (int y = -1; y <= 1; y++) {
+    float near = mix(SeaGradient(i, f), SeaGradient(i + ivec2(1, 0), f - vec2(1.0, 0.0)), u.x);
+    float far = mix(SeaGradient(i + ivec2(0, 1), f - vec2(0.0, 1.0)), SeaGradient(i + ivec2(1, 1), f - 1.0), u.x);
 
-        for (int x = -1; x <= 1; x++) {
-
-            ivec2 offset = ivec2(x, y);
-            vec3 h = vec3(SeaHash(ivec3(cell + offset, 7)) & 0xFFFFu) / 65535.0;
-
-            // Each point circles its own centre, so the net writhes rather than slides.
-            float phase = time * (0.7 + 0.6 * h.z);
-            vec2 point = vec2(offset) + 0.5 + 0.32 * vec2(cos(phase + 6.2832 * h.x), sin(phase * 0.9 + 6.2832 * h.y));
-            float d = length(point - f);
-
-            second = d < first ? first : min(second, d);
-            first = min(first, d);
-
-        }
-
-    }
-
-    return second - first;
+    return clamp(0.5 + 0.76 * mix(near, far, u.y), 0.0, 1.0);
 
 }
 
@@ -202,23 +148,25 @@ float SlopeVariance(float wind) {
 
 }
 
-// Whitecap coverage of the open sea (Monahan and O'Muircheartaigh 1980).
+// Whitecap coverage of the open sea (Monahan and O'Muircheartaigh 1980); must match Whitecaps.Coverage.
 float WhitecapCoverage(float wind) {
 
     return min(3.84e-6 * pow(wind, 3.41), 0.35);
 
 }
 
-// How the cascades lie over a stretch of sea: each one's gain for the wind there, and the two lookups turned apart whose mix hides every patch's period.
+// How much of the crests' foam lies in streaks behind them as well; must match Whitecaps.Streaks.
+float StreakShare(float wind) {
+
+    return 0.5 * smoothstep(7.5, 19.0, wind);
+
+}
+
+// How the cascades lie over a stretch of sea: each one's gain for the wind there, and the turn that lays x downwind.
 struct WaveLayout {
 
     vec4 gains;
-    mat2 toA;
-    mat2 toB;
-
-    // Shares of each lookup, scaled together so the mix keeps the variance.
-    float shareA;
-    float shareB;
+    mat2 turn;
 
 };
 
@@ -232,36 +180,25 @@ WaveLayout LayWaves(vec2 plane, float wind, float fetch) {
     // A short fetch raises only short waves.
     vec4 grown = vec4(fetch * fetch * fetch, fetch * fetch, fetch, 1.0);
 
-    vec2 heading = frame.waves[2].xy;
-    vec2 turned = vec2(heading.x * cos(WaveCopyTurn) - heading.y * sin(WaveCopyTurn), heading.y * cos(WaveCopyTurn) + heading.x * sin(WaveCopyTurn));
-    vec2 absolute = plane + vec2(frame.waves[0].w, frame.waves[1].w);
-
-    // Neither lookup ever stands alone: a single copy shows its patch's period as a grid, worst near a shore where only the short cascades are left.
-    float shareA = clamp(0.5 + (SeaNoise(vec3(absolute * (1.0 / 1700.0), 0.37)) - 0.5) * 1.6, 0.2, 0.8);
-    float groups = SeaNoise(vec3(absolute * (1.0 / 2300.0), 5.81));
-    float keep = inversesqrt(shareA * shareA + (1.0 - shareA) * (1.0 - shareA));
-
-    w.toA = mat2(heading.x, -heading.y, heading.y, heading.x);
-    w.toB = mat2(turned.x, -turned.y, turned.y, turned.x);
-    w.shareA = shareA * keep;
-    w.shareB = (1.0 - shareA) * keep;
-
     // Wave groups: the swell rises and fades over a few kilometres.
+    float groups = SeaNoise(AnchoredPlane(plane) * (1.0 / 2300.0));
+    vec2 heading = frame.waves[2].xy;
+
     w.gains = amplitude * grown * vec4(0.7 + 0.6 * groups, 1.0, 1.0, 1.0);
+    w.turn = mat2(heading.x, -heading.y, heading.y, heading.x);
 
     return w;
 
 }
 
-vec3 WaveUvA(WaveLayout w, vec2 plane, int c) {
+// Where a point lies in tiles of cascade c, and the patches of sea round it, each of which reads the tile elsewhere.
+vec2 PlaceWaves(WaveLayout w, vec2 plane, int c, out TilePatches patches) {
 
-    return vec3(frame.waves[3 + c].xy + w.toA * plane / WavePatches[c], float(c));
+    vec2 tiles = w.turn * plane / WavePatches[c];
 
-}
+    patches = PatchesAt(frame.waves[3 + c].zw + PatchSkew(tiles));
 
-vec3 WaveUvB(WaveLayout w, vec2 plane, int c) {
-
-    return vec3(frame.waves[3 + c].zw + w.toB * plane / WavePatches[c], float(c));
+    return frame.waves[3 + c].xy + tiles;
 
 }
 
@@ -274,11 +211,11 @@ vec4 DepthGains(float depth, float exposure) {
 
 }
 
-// Displacement at plane along east, up and north in metres, from one layer group, each cascade read at the level a mesh this coarse can carry, so vertices never alias a wave.
-vec3 WaveDisplacement(WaveLayout w, vec2 plane, float spacing, vec4 depthGains, int layer) {
+// Displacement at plane along east, up and north in metres, this frame's and the last's, each cascade read at the level a mesh this coarse can carry, so vertices never alias a wave.
+void WaveDisplacement(WaveLayout w, vec2 plane, float spacing, vec4 depthGains, out vec3 now, out vec3 before) {
 
-    vec2 horizontal = vec2(0.0);
-    float height = 0.0;
+    now = vec3(0.0);
+    before = vec3(0.0);
 
     for (int c = 0; c < WaveCascades; c++) {
 
@@ -291,18 +228,29 @@ vec3 WaveDisplacement(WaveLayout w, vec2 plane, float spacing, vec4 depthGains, 
 
         }
 
-        vec3 uvA = WaveUvA(w, plane, c);
-        vec3 uvB = WaveUvB(w, plane, c);
-        vec3 a = textureLod(oceanWaves, vec3(uvA.xy, uvA.z + float(layer)), level).xyz;
-        vec3 b = textureLod(oceanWaves, vec3(uvB.xy, uvB.z + float(layer)), level).xyz;
+        TilePatches patches;
+        vec2 uv = PlaceWaves(w, plane, c, patches);
 
-        // Shifts come back from each lookup's turned frame to the plane's.
-        horizontal += (w.shareA * (transpose(w.toA) * a.xz) + w.shareB * (transpose(w.toB) * b.xz)) * gain;
-        height += (w.shareA * a.y + w.shareB * b.y) * gain;
+        for (int k = 0; k < 3; k++) {
+
+            float share = patches.share[k] * gain;
+
+            if (share > 0.0) {
+
+                vec2 at = uv + PatchShift(patches, k);
+
+                now += share * textureLod(oceanWaves, vec3(at, float(DisplacementLayer + c)), level).xyz;
+                before += share * textureLod(oceanWaves, vec3(at, float(PreviousLayer + c)), level).xyz;
+
+            }
+
+        }
 
     }
 
-    return vec3(horizontal.x, height, horizontal.y);
+    // Shifts come back from the wind's frame to the plane's.
+    now.xz = now.xz * w.turn;
+    before.xz = before.xz * w.turn;
 
 }
 
@@ -317,7 +265,7 @@ struct WaterSurface {
     // 0 to 1 where crests crowd and sharpen, thin enough for light to shine through.
     float crest;
 
-    // Subtle 3D relief shading multiplier for thick breaking surf rollers.
+    // Relief of the foam: bright where it lies thick, dull at its frayed edges.
     float foamShade;
 
 };
@@ -327,16 +275,40 @@ WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthG
 
     WaterSurface s;
 
+    vec2 windX = w.turn * dx;
+    vec2 windY = w.turn * dy;
     vec2 slope = vec2(0.0);
     float lost = 0.0;
     float folds = 0.0;
-    float foam = 0.0;
     float footprint = sqrt(length(dx) * length(dy));
-    float weightA = w.shareA / (w.shareA + w.shareB);
+
+    // Share of the water whitened by breaking crests, which are tuned to the coverage at the camera's wind and follow the wind from there.
+    float coverage = WhitecapCoverage(wind);
+    float breaks = frame.waves[8].y < CapsWind ? 0.0 : coverage / WhitecapCoverage(frame.waves[8].y) * smoothstep(0.3, 0.7, w.gains[CapsCascade] * depthGains[CapsCascade]);
+    float caps = 0.0;
+
+    // How rough the shortest ripples are: they come up where a longer wave crests and leans to its lee, and its back is smooth (Cox and Munk 1954). Half of the sea leans each way, so their mean stays.
+    float lee = 1.0;
 
     for (int c = 0; c < WaveCascades; c++) {
 
         float gain = w.gains[c] * depthGains[c];
+
+        // More of them break where the longest waves crest and draw the water together.
+        if (c == CapsCascade) {
+
+            breaks *= max(1.0 + 1.5 * folds, 0.0);
+
+        }
+
+        if (c == WaveCascades - 1) {
+
+            float back = 12.0 * slope.x - 3.0 * folds;
+
+            lee = 1.0 - 0.6 * back * inversesqrt(1.0 + back * back);
+            gain *= sqrt(lee);
+
+        }
 
         if (gain <= 0.0) {
 
@@ -354,104 +326,127 @@ WaterSurface SampleWaves(WaveLayout w, vec2 plane, vec2 dx, vec2 dy, vec4 depthG
         }
 
         // Explicit gradients keep the filter anisotropic along grazing views, and defined inside the loop.
-        vec2 ddx = dx / WavePatches[c];
-        vec2 ddy = dy / WavePatches[c];
-        vec3 uvA = WaveUvA(w, plane, c);
-        vec3 uvB = WaveUvB(w, plane, c);
-        vec4 a = textureGrad(oceanWaves, uvA, w.toA * ddx, w.toA * ddy);
-        vec4 b = textureGrad(oceanWaves, uvB, w.toB * ddx, w.toB * ddy);
+        vec2 ddx = windX / WavePatches[c];
+        vec2 ddy = windY / WavePatches[c];
+        TilePatches patches;
+        vec2 uv = PlaceWaves(w, plane, c, patches);
 
-        slope += (w.shareA * (transpose(w.toA) * a.xy) + w.shareB * (transpose(w.toB) * b.xy)) * gain;
+        for (int k = 0; k < 3; k++) {
 
-        // The filter averaged away the slopes the pixel spans; what it hid comes back as roughness (LEAN mapping).
-        float hidden = w.shareA * w.shareA * max(a.w - dot(a.xy, a.xy), 0.0) + w.shareB * w.shareB * max(b.w - dot(b.xy, b.xy), 0.0);
+            float share = patches.share[k] * gain;
 
-        lost += hidden * gain * gain;
+            if (share <= 0.0) {
 
-        // Only grown waves long enough to break as whitecaps leave foam; the shortest cascades, and a lake's stunted ones, only crowd their crests.
-        if (c < 3 && gain > 0.5) {
+                continue;
 
-            folds += (weightA * (1.0 - a.z) + (1.0 - weightA) * (1.0 - b.z)) * gain;
+            }
 
-            float caps = weightA * textureGrad(oceanWaves, vec3(uvA.xy, uvA.z + float(DisplacementLayer)), w.toA * ddx, w.toA * ddy).w + (1.0 - weightA) * textureGrad(oceanWaves, vec3(uvB.xy, uvB.z + float(DisplacementLayer)), w.toB * ddx, w.toB * ddy).w;
+            vec2 at = uv + PatchShift(patches, k);
+            vec4 t = textureGrad(oceanWaves, vec3(at, float(SurfaceLayer + c)), ddx, ddy);
 
-            foam = 1.0 - (1.0 - foam) * (1.0 - clamp(caps * min(gain, 1.0) * WhitecapShare[c], 0.0, 1.0));
+            slope += share * t.xy;
+
+            // The filter averaged away the slopes the pixel spans; what it hid comes back as roughness (LEAN mapping).
+            lost += share * share * max(t.w - dot(t.xy, t.xy), 0.0);
+
+            // Light shines through no crest of the shortest ripples, nor of a lake's stunted waves.
+            if (c < 3 && gain > 0.5) {
+
+                folds += share * (1.0 - t.z);
+
+            }
+
+            if (c == CapsCascade && breaks > 0.0) {
+
+                caps += patches.share[k] * patches.share[k] * textureGrad(oceanWaves, vec3(at, float(DisplacementLayer + c)), ddx, ddy).w;
+
+            }
 
         }
 
     }
 
-    vec3 slope3 = frame.waves[0].xyz * slope.x + frame.waves[1].xyz * slope.y;
+    caps = min(caps * breaks, 1.0);
+
+    vec2 tilt = slope * w.turn;
+    vec3 slope3 = frame.waves[0].xyz * tilt.x + frame.waves[1].xyz * tilt.y;
 
     slope3 -= up * dot(slope3, up);
     s.normal = normalize(up - slope3);
 
     // GGX alpha squared grows by the unresolved slope variance, plus ripples shorter than any cascade; roughness is the square root of alpha.
-    s.roughness = pow(0.02 * 0.02 + lost + 0.5 * (1.0 - ResolvedShare) * SlopeVariance(wind), 0.25);
+    s.roughness = pow(0.02 * 0.02 + lost + 0.5 * (1.0 - ResolvedShare) * lee * SlopeVariance(wind), 0.25);
 
-    // Foam already averaged over the pixel holds the coverage; past the last cascade only the whitecap statistics remain.
-    float resolved = 1.0 - smoothstep(WavePatches[2] * 0.2, WavePatches[1] * 0.5, footprint);
-    float openFoam = foam;
-    float openShade = 1.0;
+    // A breaking crest runs on downwind faster than the foam it sheds drifts, so a rough sea is streaked behind its whitecaps: what the crests shed on their way past, averaged over a stretch downwind by one lookup the anisotropic filter draws out along the wind.
+    float streaks = StreakShare(wind);
+    float shed = caps;
 
-    // Break up smooth FFT whitecap blobs into ragged aerated froth and downwind Langmuir spume streaks in rough seas.
-    float detailFade = 1.0 - smoothstep(0.6, 12.0, footprint);
-    float roughWind = smoothstep(7.5, 19.0, wind) * fetch;
+    if (streaks > 0.0 && breaks > 0.0 && footprint < StreaksSeen) {
 
-    if (detailFade > 0.005 && (openFoam > 0.008 || roughWind > 0.02)) {
+        float stretch = mix(6.0, 42.0, streaks) / WavePatches[CapsCascade];
+        float across = max(footprint, 0.4) / WavePatches[CapsCascade];
+        float trail = 0.0;
+        TilePatches patches;
+        vec2 behind = PlaceWaves(w, plane, CapsCascade, patches) + vec2(0.5 * stretch, 0.0);
 
-        vec2 absolute = AnchoredPlane(plane);
-        vec2 windDir = frame.waves[2].xy;
-        vec2 crossDir = vec2(-windDir.y, windDir.x);
-        float time = frame.exposure.w;
+        for (int k = 0; k < 3; k++) {
 
-        // Drift foam slowly downwind so breaking crests shed trailing bubble wakes and windrows.
-        vec2 drifted = absolute - windDir * (time * (0.35 + 0.06 * wind));
-        vec2 windFrame = vec2(dot(drifted, windDir), dot(drifted, crossDir));
-        float fineFade = 1.0 - smoothstep(0.18, 2.2, footprint);
+            float share = patches.share[k];
 
-        float warp = (OceanNoise2(windFrame * vec2(0.08, 0.22) + vec2(3.1, 7.4)) - 0.5) * 4.2;
-        vec2 frothP = windFrame + vec2(warp * 0.35, warp);
+            if (share > 0.0) {
 
-        float bubbleMid = OceanNoise2(frothP * vec2(0.32, 0.58) + vec2(11.3, 1.7));
-        float bubbleFine = mix(0.5, OceanNoise2(frothP * vec2(1.35, 1.85) + vec2(5.2, 19.8)), fineFade);
-        float ridge = pow(clamp(1.0 - abs(bubbleFine * 2.0 - 1.0), 0.0, 1.0), 2.8);
-        float frothPattern = clamp(bubbleMid * 0.52 + bubbleFine * 0.32 + ridge * 0.36, 0.0, 1.0);
+                trail += share * share * textureGrad(oceanWaves, vec3(behind + PatchShift(patches, k), float(DisplacementLayer + CapsCascade)), vec2(stretch, 0.0), vec2(0.0, across)).w;
 
-        // Carve crisp ragged breaking heads out of coarse FFT foam so whitecaps read as frothy turbulence, not blurry spots.
-        float headFoam = smoothstep(0.24, 0.82, openFoam * (0.58 + 0.92 * frothPattern) - (1.0 - frothPattern) * 0.22);
-        float laceTrail = smoothstep(0.10, 0.65, openFoam) * smoothstep(0.38, 0.86, ridge * 0.72 + bubbleMid * 0.42) * 0.52;
-        float detailedCaps = max(headFoam * 0.92, laceTrail);
-
-        // A breaking crest runs on downwind faster than the foam it sheds drifts, so a rough sea is streaked behind its whitecaps: the foam here is what cascade 1's crests shed on their way past, their whitecaps averaged over a stretch downwind by one lookup the anisotropic filter draws out along the wind. Ridges of stretched value noise drew thin lines across open water instead, kinked wherever its lattice showed.
-        float spume = 0.0;
-        float trailGain = w.gains[1] * depthGains[1];
-
-        if (roughWind > 0.02 && trailGain > 0.5) {
-
-            float trailLength = mix(6.0, 24.0, roughWind);
-            vec2 behind = plane + windDir * (0.5 * trailLength);
-            vec2 along = windDir * (trailLength / WavePatches[1]);
-            vec2 across = crossDir * (max(footprint, 0.4) / WavePatches[1]);
-            vec3 trailA = WaveUvA(w, behind, 1);
-            vec3 trailB = WaveUvB(w, behind, 1);
-            float shed = weightA * textureGrad(oceanWaves, vec3(trailA.xy, trailA.z + float(DisplacementLayer)), w.toA * along, w.toA * across).w + (1.0 - weightA) * textureGrad(oceanWaves, vec3(trailB.xy, trailB.z + float(DisplacementLayer)), w.toB * along, w.toB * across).w;
-
-            // Windrows gather the foam into soft lanes along the wind, tens of metres apart.
-            float windrow = smoothstep(0.3, 0.8, OceanNoise2(vec2(windFrame.x * 0.008, windFrame.y * 0.06 + warp * 0.05) + vec2(0.0, 23.7)));
-
-            spume = roughWind * smoothstep(0.04, 0.4, shed * min(trailGain, 1.0)) * mix(0.45, 1.0, windrow) * (0.4 + 0.6 * frothPattern) * 0.55;
+            }
 
         }
 
-        openFoam = mix(openFoam, clamp(max(detailedCaps, spume), 0.0, 0.95), detailFade);
-        openShade = mix(1.0, mix(0.84, 1.12, frothPattern), detailFade * clamp(openFoam * 1.4, 0.0, 1.0));
+        shed = mix(min(trail * breaks, 1.0), shed, smoothstep(0.5, 1.0, footprint / StreaksSeen));
 
     }
 
-    s.foam = mix(WhitecapCoverage(wind) * fetch, openFoam, resolved);
+    // Share of the pixel each whitens, and how thick it lies there: the plain share, and up close the threads of the foam's net that make it up.
+    float streakShare = streaks * shed;
+    vec2 heads = vec2(caps, 0.35);
+    vec2 rows = vec2(streakShare, 0.35);
+
+    if (footprint < StreaksSeen && max(caps, streakShare) > 0.001) {
+
+        // The net floats slowly downwind, its y along the wind.
+        vec2 origin = (w.turn * AnchoredPlane(vec2(0.0)) - vec2(frame.exposure.w * FoamDrift, 0.0)).yx;
+        vec2 net = (w.turn * plane).yx;
+        vec4 fine = vec4(0.0, 0.0, 0.0, 1.0);
+
+        if (footprint < FineLaceSeen) {
+
+            fine = WebPlain(origin / FineLaceTile, net / FineLaceTile, windX.yx / FineLaceTile, windY.yx / FineLaceTile);
+
+        }
+
+        if (caps > 0.001 && footprint < LaceSeen) {
+
+            vec4 web = WebAt(origin / LaceTile, net / LaceTile, windX.yx / LaceTile, windY.yx / LaceTile);
+
+            heads = WebCover(caps, 0.8 * web.x + 0.6 * fine.x, 0.64 * web.w + 0.36 * fine.w, FoamSoft);
+
+        }
+
+        if (streakShare > 0.001) {
+
+            vec4 web = WebAt(origin / StreakTile, net / StreakTile, windX.yx / StreakTile, windY.yx / StreakTile);
+
+            rows = WebCover(streakShare, 0.8 * web.y + 0.6 * fine.x, 0.64 * web.w + 0.36 * fine.w, FoamSoft);
+
+        }
+
+    }
+
+    // Past the cascade that breaks only the whitecap statistics remain, which the crests are tuned to.
+    float resolved = 1.0 - smoothstep(WavePatches[2] * 0.2, WavePatches[1] * 0.5, footprint);
+
+    s.foam = mix(coverage * fetch, 1.0 - (1.0 - heads.x) * (1.0 - rows.x), resolved);
     s.crest = clamp(folds * 1.5, 0.0, 1.0) * resolved;
-    s.foamShade = openShade;
+    s.foamShade = mix(0.84, 1.12, mix(0.35, (heads.x * heads.y + rows.x * rows.y) / max(heads.x + rows.x, 1e-4), resolved));
 
     return s;
 
@@ -480,17 +475,15 @@ struct WaterVolume {
 
 };
 
-// How a cascade's slope changes over stride metres east and north, from one lookup turned by to: the columns of the surface's curvature, read at the mip level that blurs the waves as much as the step.
-mat2 SlopeChange(mat2 to, vec3 uv, float stride, float size, float level) {
+// How a cascade's slope changes over stride metres downwind and across the wind: the columns of the surface's curvature, read at the mip level that blurs the waves as much as the step.
+mat2 SlopeChange(vec3 uv, float stride, float size, float level) {
 
-    vec2 across = to * vec2(stride / size, 0.0);
-    vec2 along = to * vec2(0.0, stride / size);
+    float shift = stride / size;
     vec2 here = textureLod(oceanWaves, uv, level).xy;
-    vec2 east = textureLod(oceanWaves, vec3(uv.xy + across, uv.z), level).xy;
-    vec2 north = textureLod(oceanWaves, vec3(uv.xy + along, uv.z), level).xy;
-    mat2 back = transpose(to);
+    vec2 along = textureLod(oceanWaves, vec3(uv.x + shift, uv.yz), level).xy;
+    vec2 across = textureLod(oceanWaves, vec3(uv.x, uv.y + shift, uv.z), level).xy;
 
-    return mat2(back * (east - here), back * (north - here)) / stride;
+    return mat2(along - here, across - here) / stride;
 
 }
 
@@ -520,7 +513,20 @@ float Caustics(WaveLayout w, vec2 plane, vec4 depthGains, float depth, float sla
 
         float stride = texel * exp2(level);
 
-        curvature += (w.shareA * SlopeChange(w.toA, WaveUvA(w, plane, c), stride, WavePatches[c], level) + w.shareB * SlopeChange(w.toB, WaveUvB(w, plane, c), stride, WavePatches[c], level)) * gain;
+        TilePatches patches;
+        vec2 uv = PlaceWaves(w, plane, c, patches);
+
+        for (int k = 0; k < 3; k++) {
+
+            float share = patches.share[k];
+
+            if (share > 0.0) {
+
+                curvature += share * gain * SlopeChange(vec3(uv + PatchShift(patches, k), float(c)), stride, WavePatches[c], level);
+
+            }
+
+        }
 
     }
 

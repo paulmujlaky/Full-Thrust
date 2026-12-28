@@ -68,7 +68,7 @@ void main() {
     s.albedo = ImpostorAlbedo(color * color);
     s.metallic = 0.0;
     s.roughness = 0.85;
-    s.occlusion = packed.w * ScreenOcclusion(gl_FragCoord.xy, s.albedo);
+    s.occlusion = packed.w * vShading.w * ScreenOcclusion(gl_FragCoord.xy, s.albedo);
     s.emissive = vec3(0.0);
     s.reflectance = 0.04;
     s.geometricNormal = n;

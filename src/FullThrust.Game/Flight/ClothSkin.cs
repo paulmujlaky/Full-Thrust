@@ -23,6 +23,11 @@ public static class ClothSkin {
 
     }
 
+    public static bool IsCloth(int3 skin) => (skin.Z & Marker) != 0;
+
+    // Sums what shapes the cloth, each a share of its range, to tell when it changes.
+    public static double Ripple(int3 skin) => (skin.X & 4095) / 4095.0 + ((skin.X >> 22) & 511) / 511.0 + (skin.Y & 1023) / 1023.0 + ((skin.Y >> 10) & 1023) / 1023.0;
+
     private static int Share(double value, int steps) => (int)Math.Round(Math.Clamp(value, 0, 1) * steps);
 
 }

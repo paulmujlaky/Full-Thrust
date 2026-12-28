@@ -1423,6 +1423,7 @@ public sealed class GameApp : IDisposable {
         if (_scatter is not null) {
 
             _scatter.Seconds += realDeltaTime;
+            _scatter.Weather = _weather;
 
         }
 

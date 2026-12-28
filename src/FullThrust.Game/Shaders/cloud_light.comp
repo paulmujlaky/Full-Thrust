@@ -89,6 +89,7 @@ void main() {
     vec3 across = normalize(frame.cloudGridEast.xyz - up * dot(frame.cloudGridEast.xyz, up));
     vec3 along = cross(up, across);
     float climb = dot(up, key);
+    vec3 sunward = (key - up * climb) / sqrt(max(1.0 - climb * climb, 1e-4));
 
     float tropopause = TropopauseHeight(SineLatitude(up));
     float lost = LostAt(2.0 * spacing);
@@ -155,6 +156,7 @@ void main() {
         float sum = upward + downward;
         float sun = upward * overhead + downward * max(-climb, 0.0);
         float sky = upward;
+        float side = 0.0;
 
         for (int i = 0; i < Ways; i++) {
 
@@ -183,11 +185,16 @@ void main() {
 
             falls[i] = facing;
             sun += open[i] * facing;
-            sky += open[i] * (slant ? 0.85 : 0.5);
             sum += open[i];
+
+            float skyward = open[i] * (slant ? 0.85 : 0.5);
+
+            sky += skyward;
+            side += skyward * dot(ways[i], sunward);
 
         }
 
+        side /= sky;
         sun /= sum;
         sky /= sum;
 
@@ -208,7 +215,7 @@ void main() {
         ivec3 voxel = ivec3(texel, box * Slices + k);
 
         imageStore(target, voxel, vec4(sun, sky, fall, 1.0 / (1.0 + depth)));
-        imageStore(flowTarget, voxel, PackFlow(flow));
+        imageStore(flowTarget, voxel, PackFlow(vec4(flow, side)));
 
     }
 

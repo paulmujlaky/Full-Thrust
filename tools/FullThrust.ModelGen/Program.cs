@@ -4,7 +4,7 @@ using FullThrust.Assets;
 using FullThrust.ModelGen;
 using FullThrust.ModelGen.Vehicles;
 
-// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json]] | vehicles [id] | pad-b [model prefix] | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
+// dotnet run --project tools/FullThrust.ModelGen -- [build [recipes-scatter.json [output name fragment]]] | vehicles [id] | pad-b [model prefix] | profile <model.glb> [rx ry rz [upx upy upz]] | axis <model.glb> [mesh] | preview <model.glb> <out.png> [rx ry rz [upx upy upz]]| inspect <model.glb>
 var repository = FindRepository();
 var modelsRoot = Path.Combine(repository, "data", "models");
 
@@ -261,7 +261,18 @@ var recipesPath = args.Length >= 2 && args[0] == "build" ? args[1] : Path.Combin
 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 var recipes = JsonSerializer.Deserialize<RecipeFile>(File.ReadAllText(recipesPath), options) ?? throw new InvalidDataException("Recipe file is empty.");
 
-foreach (var recipe in recipes.Models) {
+var wanted = args.Length >= 3 && args[0] == "build" ? args[2] : "";
+
+foreach (var recipe in recipes.Models.Where(r => r.Output.Contains(wanted, StringComparison.OrdinalIgnoreCase))) {
+
+    // Reducing its own output again would wear the model down a little more each time.
+    if (recipe.StandIn == recipe.Output && !File.Exists(Path.Combine(modelsRoot, recipe.Source!)) && !Path.GetFileNameWithoutExtension(recipe.Output).Equals(Path.GetFileNameWithoutExtension(wanted), StringComparison.OrdinalIgnoreCase)) {
+
+        Console.WriteLine($"{recipe.Output}: skipped, it would be made from itself; name it in full to rebuild it.");
+
+        continue;
+
+    }
 
     var model = Generators.Build(recipe, modelsRoot);
     var output = Path.Combine(modelsRoot, recipe.Output);

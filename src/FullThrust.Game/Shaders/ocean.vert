@@ -74,16 +74,19 @@ void main() {
     vec4 bed = Bathymetry(plane);
     vec4 gains = DepthGains(bed.x, bed.w);
 
-    vec3 shift = WaveDisplacement(waves, plane, spacing, gains, DisplacementLayer);
-    vec3 before = WaveDisplacement(waves, plane, spacing, gains, PreviousLayer);
+    vec3 shift;
+    vec3 before;
+
+    WaveDisplacement(waves, plane, spacing, gains, shift, before);
 
     if (bed.z < ShoreZoneReach && bed.z > -12.0 && bed.w > 0.02 && bed.x < ShoreHandover * 1.2) {
 
-        ShoreGeometry g = ShoreGeometryFrom(bed, BathymetryFast(plane + vec2(ShoreGradStep, 0.0)), BathymetryFast(plane + vec2(0.0, ShoreGradStep)));
+        ShoreLie lie = ShoreLieAt(plane);
+        ShoreGeometry g = ShoreGeometryFrom(lie);
         float now = frame.exposure.w;
 
-        shift += ShoreDisplacement(plane, bed, g, wind, now, spacing);
-        before += ShoreDisplacement(plane, bed, g, wind, now - frame.exposure.z, spacing);
+        shift += ShoreDisplacement(plane, bed, lie, g, wind, now, spacing);
+        before += ShoreDisplacement(plane, bed, lie, g, wind, now - frame.exposure.z, spacing);
 
         // Troughs never drain the shallows to bare sand.
         float least = -0.15 * max(bed.x, 0.0);
@@ -93,7 +96,7 @@ void main() {
         before.y = mix(before.y, max(before.y, least), shoal);
 
         // Breaking waves push the water up against the shore.
-        float setup = 0.05 * ShoreSwell(wind) * bed.w * smoothstep(1.5, 0.0, bed.x);
+        float setup = 0.05 * ShoreSwell(wind) * bed.w * min(lie.gains.x, 1.0) * smoothstep(1.5, 0.0, bed.x);
 
         shift.y += setup;
         before.y += setup;

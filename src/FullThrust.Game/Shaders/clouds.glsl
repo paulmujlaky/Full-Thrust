@@ -13,7 +13,7 @@ const float FieldTile = 1100000.0;
 
 const float CloudNoiseSize = 128.0;
 
-// Smooth waves, rounded heaps and lumps, from cloud_shapes.comp. Standard deviations the range of each spans.
+// Smooth waves, rounded heaps, lumps and torn fibres, from cloud_shapes.comp. Standard deviations the range of each spans.
 layout(set = 0, binding = 41) uniform sampler3D cloudShapes;
 
 const float ShapesRange = 8.0;
@@ -224,10 +224,10 @@ float ShapesLod(float footprint) {
 
 }
 
-// Smooth waves, rounded heaps and lumps at a point given in tiles, in standard deviations.
-vec3 ShapesOf(vec3 p, float lod) {
+// Smooth waves, rounded heaps, lumps and torn fibres at a point given in tiles, in standard deviations.
+vec4 ShapesOf(vec3 p, float lod) {
 
-    return (textureLod(cloudShapes, p, lod).rgb - 0.5) * ShapesRange;
+    return (textureLod(cloudShapes, p, lod) - 0.5) * ShapesRange;
 
 }
 
@@ -419,7 +419,7 @@ CloudNoise NoiseAt(vec3 q, float footprint) {
     CloudNoise n;
 
     vec3 p = (q * (1.0 + frame.cloudDrift.x / frame.cloudWeather.z) + SwellAt(q)) / CloudTile;
-    vec3 shapes = ShapesOf(p, ShapesLod(footprint));
+    vec3 shapes = ShapesOf(p, ShapesLod(footprint)).rgb;
 
     n.waves = shapes.r;
     n.heaps = shapes.g;
@@ -663,20 +663,26 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
     if (shown > 0.02 && near > 0.0) {
 
         vec3 finer = q * (1.0 + frame.cloudDrift.y / frame.cloudWeather.z);
-        vec3 fine = ShapesOf(finer / BillowTile, CloudLod(footprint, BillowTile));
+        vec4 fine = ShapesOf(finer / BillowTile, CloudLod(footprint, BillowTile));
 
         // Rising tops billow outward; bases, sheets and ice fray into wisps. So does cloud too thin to rise, where billows would show from below as a net of bright cracks.
         float grown = height - c.base;
-        float heaped = smoothstep(60.0, 300.0, grown) * smoothstep(0.25, 0.95, c.low + mix(s.noise.lumps, s.noise.heaps, GrownLarge(c))) * c.cumuliform;
+        float lifted = smoothstep(60.0, 300.0, grown);
+        float upper = smoothstep(0.1, 0.6, (height - s.shape.deck.middle) / s.shape.deck.above);
+        float heaped = lifted * smoothstep(0.25, 0.95, c.low + mix(s.noise.lumps, s.noise.heaps, GrownLarge(c))) * c.cumuliform;
         float towering = smoothstep(300.0, 1200.0, grown) * smoothstep(0.25, 0.95, c.storm + 0.6 * s.noise.waves) * (1.0 - ice);
-        float turreted = smoothstep(0.1, 0.6, (height - s.shape.deck.middle) / s.shape.deck.above) * smoothstep(200.0, 1200.0, s.shape.deck.turrets) * (1.0 - ice);
+        float turreted = upper * smoothstep(200.0, 1200.0, s.shape.deck.turrets) * (1.0 - ice);
         bool decked = deck > low && deck >= storm;
         float puffed = decked ? turreted : low >= storm ? heaped : towering;
+
+        // What neither billows nor is torn: the tops of sheets, away from their thin rims.
+        float calm = (decked ? upper : lifted) * smoothstep(0.5, 1.5, max(s.shape.crest.x, max(s.shape.crest.y, s.shape.crest.z)));
+        vec4 kinds = vec4(calm * (1.0 - puffed), puffed, puffed, (1.0 - calm) * (1.0 - puffed));
 
         // Ice falls out in smooth sheets, not billows.
         float amount = shown * near * (1.0 - 0.7 * ice) * (decked ? mix(1.0, TurretRelief, turreted) : 1.0);
 
-        s.relief = amount * mix(0.34 * fine.r, 0.25 * (fine.g + fine.b), puffed);
+        s.relief = amount * dot(fine, vec4(0.34, 0.25, 0.25, 0.34) * kinds);
 
         float crispLod = CloudLod(footprint, CrispTile);
         float crisp = FinerShown(crispLod);
@@ -684,9 +690,9 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
         // Lumps upon the billows, which only matter where the outline is near.
         if (crisp > 0.02 && potential + s.relief + max(s.shape.width.x, max(s.shape.width.y, s.shape.width.z)) > -0.6) {
 
-            vec3 curls = ShapesOf(finer / CrispTile + 0.21, crispLod);
+            vec4 curls = ShapesOf(finer / CrispTile + 0.21, crispLod);
 
-            s.relief += crisp * near * mix(0.24 * curls.r, 0.06 * curls.g + 0.15 * curls.b, puffed);
+            s.relief += crisp * near * dot(curls, vec4(0.24, 0.06, 0.15, 0.24) * kinds);
             s.shape.width *= mix(1.0, 0.55, crisp * (1.0 - ice));
 
             float grainLod = CloudLod(footprint, GrainTile);
@@ -695,9 +701,9 @@ CloudSample CloudAt(CloudColumn c, vec3 q, float height, float blur, float climb
             // Without a grain clouds close by would look like wax.
             if (grain > 0.02) {
 
-                vec3 grains = ShapesOf(finer / GrainTile + 0.43, grainLod);
+                vec4 grains = ShapesOf(finer / GrainTile + 0.43, grainLod);
 
-                s.relief += grain * near * mix(0.07 * grains.r, 0.03 * grains.g + 0.05 * grains.b, puffed);
+                s.relief += grain * near * dot(grains, vec4(0.07, 0.03, 0.05, 0.07) * kinds);
                 s.shape.width *= mix(1.0, 0.75, grain * (1.0 - ice));
 
             }

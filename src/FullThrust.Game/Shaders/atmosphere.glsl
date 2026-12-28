@@ -264,7 +264,16 @@ vec2 IrradianceUv(float radius, float sunZenithCos) {
 
     vec2 uv = clamp(vec2(sunZenithCos * 0.5 + 0.5, (radius - BottomRadius()) / (TopRadius() - BottomRadius())), 0.0, 1.0);
 
-    return vec2(UnitToSubUv(uv.x, IrradianceLutSize.x), UnitToSubUv(uv.y, IrradianceLutSize.y));
+    return vec2(UnitToSubUv(uv.x, IrradianceLutSize.x), 0.5 * UnitToSubUv(uv.y, IrradianceLutSize.y));
+
+}
+
+// How much more of a clear sky's light comes from the light's side than from the other, per unit illuminance: what faces d gets the irradiance plus this times the cosine between d and the light's side. Nothing by day. It mirrors the irradiance in the upper half of that table.
+vec3 SkyTilt(float radius, float sunZenithCos) {
+
+    vec2 uv = IrradianceUv(radius, sunZenithCos);
+
+    return textureLod(irradianceLut, vec2(uv.x, 1.0 - uv.y), 0.0).rgb;
 
 }
 
