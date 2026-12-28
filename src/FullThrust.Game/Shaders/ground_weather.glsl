@@ -99,7 +99,8 @@ void ApplyGroundWeather(inout Surface s, inout vec3 n, vec3 detailPos, vec3 up, 
     s.albedo *= mix(1.0, mix(0.84, 0.46, porosity), damp);
     s.roughness = mix(s.roughness, min(s.roughness, 0.3), damp * 0.6 * near);
 
-    float level = 1.0 - smoothstep(0.015, 0.14, tilt);
+    // Water runs off anything steeper than some eight degrees.
+    float level = 1.0 - smoothstep(0.001, 0.01, tilt);
     float supply = puddles * level * thawed * (1.0 - 0.65 * sand) * (1.0 - 0.35 * forest);
     float shown = 1.0 - smoothstep(2.0, 24.0, metresPerPixel);
 
@@ -115,7 +116,8 @@ void ApplyGroundWeather(inout Surface s, inout vec3 n, vec3 detailPos, vec3 up, 
     float stretch = 0.94 / max(length(vec2(broadSeen, middleSeen)), 0.2);
     float basin = 0.5 + (0.45 * (DetailNoise(40.0, 3.0, metresPerPixel) - 0.5) + 0.38 * (DetailNoise(11.0, 17.0, metresPerPixel) - 0.5)) * stretch + 0.12 * (DetailNoise(2.4, 43.0, metresPerPixel) - 0.5) - 0.4 * relief - 0.12 * patchy;
 
-    float line = mix(0.78, 0.42, supply);
+    // Basins spread about a half by some 0.18, so even a downpour fills only the deepest tenth of them.
+    float line = mix(1.0, 0.72, supply);
     float depth = clamp((basin - line) / 0.15, 0.0, 1.0);
     float puddle = smoothstep(0.0, 0.5, depth) * shown;
     float rim = smoothstep(-0.12, 0.03, basin - line) * (1.0 - puddle) * supply * shown;

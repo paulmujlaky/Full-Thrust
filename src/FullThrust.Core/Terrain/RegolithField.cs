@@ -19,8 +19,8 @@ public sealed class RegolithField {
     public const int Octaves = 11;
 
     // Share of an octave's cells holding a crater, on highland and on the younger maria: large ones are in the measured heights already, small ones have worn into equilibrium.
-    private static readonly float[] Highland = [0.2f, 0.55f, 0.85f, 0.95f, 1, 1, 1, 1, 1, 1, 1];
-    private static readonly float[] Mare = [0.03f, 0.13f, 0.4f, 0.75f, 0.95f, 1, 1, 1, 1, 1, 1];
+    private static readonly float[] Highland = [0, 0, 0.3f, 0.8f, 0.95f, 1, 1, 1, 1, 1, 1];
+    private static readonly float[] Mare = [0, 0, 0.12f, 0.5f, 0.9f, 1, 1, 1, 1, 1, 1];
 
     // How crisp the freshest of an octave's craters are: small ones are worn round again long before the next one falls.
     private static readonly float[] Crisp = [1, 1, 0.95f, 0.85f, 0.7f, 0.58f, 0.5f, 0.45f, 0.42f, 0.4f, 0.4f];
@@ -28,11 +28,16 @@ public sealed class RegolithField {
     // Height of the rolling ground as a share of its octave's cells, and how much of it the measured heights leave to each octave.
     private const float HighlandRoll = 0.024f;
     private const float MareRoll = 0.009f;
-    private static readonly float[] Rolling = [0, 0.5f, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+    private static readonly float[] Rolling = [0, 0, 0.35f, 0.85f, 1, 1, 1, 1, 1, 1, 1];
 
     private static readonly Vector256<float> CornerX = Vector256.Create(0f, 1, 0, 1, 0, 1, 0, 1);
     private static readonly Vector256<float> CornerY = Vector256.Create(0f, 0, 1, 1, 0, 0, 1, 1);
     private static readonly Vector256<float> CornerZ = Vector256.Create(0f, 0, 0, 0, 1, 1, 1, 1);
+
+    // The corners' shares of the hash.
+    private static readonly Vector256<uint> StepX = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1) * 0x9E3779B1u;
+    private static readonly Vector256<uint> StepY = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1) * 0x85EBCA77u;
+    private static readonly Vector256<uint> StepZ = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1) * 0xC2B2AE3Du;
 
     private readonly double _radius;
     private readonly uint _seed;
@@ -47,17 +52,20 @@ public sealed class RegolithField {
     public uint Seed => _seed;
 
     // Furthest all octaves together can move the ground.
-    public static double Deepest => 2 * Largest * (0.4 + 4 * HighlandRoll);
+    public static double Deepest => 2 * Largest * (0.4 + 12 * HighlandRoll);
 
-    public static double Tallest => 2 * Largest * (0.08 + 4 * HighlandRoll);
+    public static double Tallest => 2 * Largest * (0.08 + 12 * HighlandRoll);
 
     public static double Radius(int octave) => Largest / (1 << octave);
 
     // Craters fade in as samples come close enough to draw them.
     public static double Carried(int octave, double resolution) => Noise.SmoothStep(1.5, 4, Radius(octave) / resolution);
 
+    // How much more the ground rolls where the measured heights rise by steepness a metre: slumped walls and hummocks rather than a mantled plain.
+    public static double Ruggedness(double steepness) => 1 + 2 * Noise.SmoothStep(0.06, 0.4, steepness);
+
     // One octave's relief at a point on the reference sphere, whose direction is up.
-    public void Apply(double3 point, float3 up, int octave, float mare, float strength, ref RegolithRelief relief) {
+    public void Apply(double3 point, float3 up, int octave, float mare, float rugged, float strength, ref RegolithRelief relief) {
 
         var radius = Largest / (1 << octave);
         var cell = radius * 4;
@@ -105,8 +113,8 @@ public sealed class RegolithField {
             var fresh = Bits(second, 10, 2047) * (1f / 2047);
 
             // Impacts keep softening old craters, so fresh ones are rare at every size.
-            var state = fresh * fresh * fresh * fresh * Crisp[octave];
-            var depth = size * (Vector256.Create(0.05f) + state * 0.33f);
+            var state = fresh * fresh * fresh * Crisp[octave];
+            var depth = size * (Vector256.Create(0.045f) + state * 0.335f);
             var rim = size * (Vector256.Create(0.008f) + state * 0.07f);
             var x = Vector256.Sqrt(x2);
 
@@ -133,17 +141,17 @@ public sealed class RegolithField {
         var sz = CornerZ * wz + (one - CornerZ) * (1 - wz);
         var value = Bits(hash ^ second, 22, 1023) * (2 * tenth) - one;
 
-        height += Rolling[octave] * (HighlandRoll + (MareRoll - HighlandRoll) * mare) * Vector256.Sum(sx * sy * sz * value);
+        height += Rolling[octave] * rugged * (HighlandRoll + (MareRoll - HighlandRoll) * mare) * Vector256.Sum(sx * sy * sz * value);
         relief.Height += height * cell * strength;
 
     }
 
     private Vector256<uint> Hash(int x, int y, int z, int octave) {
 
-        var h = (Vector256.Create((uint)x) + Vector256.ConvertToUInt32(CornerX)) * 0x9E3779B1u;
+        var h = Vector256.Create((uint)x * 0x9E3779B1u) + StepX;
 
-        h ^= (Vector256.Create((uint)y) + Vector256.ConvertToUInt32(CornerY)) * 0x85EBCA77u;
-        h ^= (Vector256.Create((uint)z) + Vector256.ConvertToUInt32(CornerZ)) * 0xC2B2AE3Du;
+        h ^= Vector256.Create((uint)y * 0x85EBCA77u) + StepY;
+        h ^= Vector256.Create((uint)z * 0xC2B2AE3Du) + StepZ;
         h ^= Vector256.Create(unchecked((uint)octave * 0x27D4EB2Fu + _seed));
 
         return Mix(h);

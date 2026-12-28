@@ -112,7 +112,7 @@ public class MoonTerrainTests(ITestOutputHelper output) {
     public void IsTheSameEveryTime() {
 
         var data = Moon.TerrainData!;
-        var again = new PlanetTerrain(data, Moon.Radius, Landmass.Load(TerrainFactory.FindLandmass(data.Landmass)!), TerrainFactory.Patches(data));
+        var again = new TerrainFactory().Create(data, Moon.Radius);
 
         foreach (var p in Directions(500, 40_000)) {
 

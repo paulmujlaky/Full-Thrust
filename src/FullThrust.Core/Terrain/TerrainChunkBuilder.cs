@@ -27,11 +27,8 @@ public struct TerrainVertex {
     public float Canopy;
     public uint Cover;
 
-    // The parent chunk's colour, weights and canopy here, blended towards like the position: without them every level change repaints the ground.
-    public uint MorphColor;
-    public uint MorphMaterials0;
-    public uint MorphMaterials1;
-    public float MorphCanopy;
+    // Metres of the nearest water surface: zero for the sea.
+    public float WaterLevel;
 
 }
 
@@ -62,8 +59,10 @@ public sealed class TerrainChunkBuilder {
     private readonly double3[] _parentNormals = new double3[ParentSide * ParentSide];
     private readonly double[] _parentHeights = new double[ParentBorder * ParentBorder];
     private readonly TerrainSample[] _parentSamples = new TerrainSample[ParentBorder * ParentBorder];
-    private readonly float4[] _parentSurfaces = new float4[ParentSide * ParentSide];
-    private readonly TerrainWeights[] _parentWeights = new TerrainWeights[ParentSide * ParentSide];
+
+    // Vertices farther apart than this leave the sea's edge to the ground's textures: beside it they duck under the sea, which is drawn wherever those say water.
+    private const double CoarseShore = 30;
+    private const double Ducked = -0.6;
 
     public TerrainBounds Build(ITerrain terrain, TerrainPalette palette, double radius, in TerrainNode node, Span<TerrainVertex> output) {
 
@@ -80,7 +79,7 @@ public sealed class TerrainChunkBuilder {
                 var i = gy * Border + gx;
                 var direction = CubeSphere.Direction(node.Face, node.U0 + (gx - 1) * step, node.V0 + (gy - 1) * step);
                 var sample = terrain.Sample(direction, resolution);
-                var height = ocean ? TerrainExtensions.Mesh(sample) : sample.Height;
+                var height = ocean ? Mesh(sample, resolution) : sample.Height;
 
                 _directions[i] = direction;
                 _samples[i] = sample;
@@ -118,11 +117,22 @@ public sealed class TerrainChunkBuilder {
                 var surface = palette.Surface(sample, direction, slope, out var weights);
                 var local = _positions[i] - center;
 
-                var color = Pack(surface);
-                var materials0 = weights.Pack(0);
-                var materials1 = weights.Pack(4);
+                output[y * Side + x] = new TerrainVertex {
 
-                output[y * Side + x] = new TerrainVertex { Position = ToFloat(local), Normal = ToFloat(normal), Color = color, Materials0 = materials0, Materials1 = materials1, Shore = new float2((float)Shoreline(sample, ocean), sample.ShoreDistance), Canopy = sample.Canopy, Cover = (uint)sample.Cover, MorphColor = color, MorphMaterials0 = materials0, MorphMaterials1 = materials1, MorphCanopy = sample.Canopy };
+                    Position = ToFloat(local),
+                    Normal = ToFloat(normal),
+
+                    Color = Pack(surface),
+                    Materials0 = weights.Pack(0),
+                    Materials1 = weights.Pack(4),
+
+                    Shore = new float2((float)Shoreline(sample, ocean), Math.Max(sample.ShoreDistance, 0)),
+                    WaterLevel = (float)sample.WaterLevel,
+
+                    Canopy = sample.Canopy,
+                    Cover = (uint)sample.Cover,
+
+                };
 
                 extent = Math.Max(extent, local.Length());
 
@@ -132,7 +142,7 @@ public sealed class TerrainChunkBuilder {
 
         if (node.Level > 0) {
 
-            Morph(terrain, palette, radius, node, center, output);
+            Morph(terrain, radius, node, center, output);
 
         }
 
@@ -149,8 +159,21 @@ public sealed class TerrainChunkBuilder {
 
     }
 
+    // What the mesh shows with its vertices so many metres apart.
+    private static double Mesh(in TerrainSample sample, double resolution) {
+
+        if (resolution >= CoarseShore && sample.Water < 0.5f && sample.WaterLevel == 0 && sample.ShoreDistance < 1.2 * resolution && sample.Height < 0.05 * resolution) {
+
+            return Ducked;
+
+        }
+
+        return TerrainExtensions.Mesh(sample);
+
+    }
+
     // Samples the parent's surface at its own resolution and stores, per vertex, the step onto it.
-    private void Morph(ITerrain terrain, TerrainPalette palette, double radius, in TerrainNode node, double3 center, Span<TerrainVertex> output) {
+    private void Morph(ITerrain terrain, double radius, in TerrainNode node, double3 center, Span<TerrainVertex> output) {
 
         var step = node.Size / Quads;
         var resolution = CubeSphere.EdgeLength(node, radius) / Quads * 2;
@@ -165,7 +188,7 @@ public sealed class TerrainChunkBuilder {
 
                 _parentHeights[py * ParentBorder + px] = Shoreline(sample, ocean);
                 _parentSamples[py * ParentBorder + px] = sample;
-                _parentPositions[py * ParentBorder + px] = direction * (radius + (ocean ? TerrainExtensions.Mesh(sample) : sample.Height));
+                _parentPositions[py * ParentBorder + px] = direction * (radius + (ocean ? Mesh(sample, resolution) : sample.Height));
 
             }
 
@@ -179,10 +202,7 @@ public sealed class TerrainChunkBuilder {
                 var normal = double3.Normalize(double3.Cross(_parentPositions[i + 1] - _parentPositions[i - 1], _parentPositions[i + ParentBorder] - _parentPositions[i - ParentBorder]));
                 var direction = double3.Normalize(_parentPositions[i]);
 
-                normal = double3.Dot(normal, direction) < 0 ? -normal : normal;
-
-                _parentNormals[py * ParentSide + px] = normal;
-                _parentSurfaces[py * ParentSide + px] = palette.Surface(_parentSamples[i], direction, (float)(1 - double3.Dot(normal, direction)), out _parentWeights[py * ParentSide + px]);
+                _parentNormals[py * ParentSide + px] = double3.Dot(normal, direction) < 0 ? -normal : normal;
 
             }
 
@@ -213,25 +233,12 @@ public sealed class TerrainChunkBuilder {
                 var position = (_parentPositions[a] + _parentPositions[b]) * 0.5;
                 var normal = double3.Normalize(_parentNormals[ay / 2 * ParentSide + ax / 2] + _parentNormals[by / 2 * ParentSide + bx / 2]);
                 var height = (_parentHeights[a] + _parentHeights[b]) * 0.5;
-                var na = ay / 2 * ParentSide + ax / 2;
-                var nb = by / 2 * ParentSide + bx / 2;
-                var weights = new TerrainWeights();
-
-                for (var c = 0; c < TerrainWeights.Count; c++) {
-
-                    weights[c] = (_parentWeights[na][c] + _parentWeights[nb][c]) * 0.5f;
-
-                }
 
                 ref var vertex = ref output[y * Side + x];
 
                 vertex.MorphPosition = ToFloat(position - center) - vertex.Position;
                 vertex.MorphNormal = ToFloat(normal) - vertex.Normal;
-                vertex.MorphShore = new float2((float)height - vertex.Shore.X, (_parentSamples[a].ShoreDistance + _parentSamples[b].ShoreDistance) * 0.5f - vertex.Shore.Y);
-                vertex.MorphColor = Pack((_parentSurfaces[na] + _parentSurfaces[nb]) * 0.5f);
-                vertex.MorphMaterials0 = weights.Pack(0);
-                vertex.MorphMaterials1 = weights.Pack(4);
-                vertex.MorphCanopy = (_parentSamples[a].Canopy + _parentSamples[b].Canopy) * 0.5f;
+                vertex.MorphShore = new float2((float)height - vertex.Shore.X, (Math.Max(_parentSamples[a].ShoreDistance, 0) + Math.Max(_parentSamples[b].ShoreDistance, 0)) * 0.5f - vertex.Shore.Y);
 
             }
 

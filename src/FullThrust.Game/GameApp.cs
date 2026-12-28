@@ -170,6 +170,9 @@ public sealed class GameOptions {
     // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
     public string? CameraSite;
 
+    // A text file of places to photograph in one run, a line each: see CaptureTour.
+    public string? Tour;
+
     // Metres per second the site camera travels along its yaw, holding its height above the ground.
     public double CameraSpeed;
 
@@ -330,7 +333,9 @@ public sealed class GameApp : IDisposable {
     private bool _profileAfterCapture;
 
     // Latitude and longitude in degrees and metres above the ground, from --camera-site.
-    private readonly double3? _site;
+    private double3? _site;
+
+    private readonly CaptureTour? _tour;
 
     private readonly SiteScene _sites;
 
@@ -343,6 +348,13 @@ public sealed class GameApp : IDisposable {
         if (options.CameraSite?.Split(',') is [var latitude, var longitude, var height]) {
 
             _site = new double3(double.Parse(latitude, CultureInfo.InvariantCulture), double.Parse(longitude, CultureInfo.InvariantCulture), double.Parse(height, CultureInfo.InvariantCulture));
+
+        }
+
+        if (options.Tour is not null) {
+
+            _tour = CaptureTour.Load(options.Tour);
+            _site = _tour.Current.Site;
 
         }
 
@@ -1079,6 +1091,14 @@ public sealed class GameApp : IDisposable {
 
         while (!_window.ShouldClose) {
 
+            if (_tour is not null && smoke && warmupFrames >= 0) {
+
+                RunTour();
+
+                continue;
+
+            }
+
             Glfw.PollEvents();
 
             var now = Stopwatch.GetTimestamp();
@@ -1167,6 +1187,48 @@ public sealed class GameApp : IDisposable {
                 _window.ShouldClose = true;
 
             }
+
+        }
+
+    }
+
+    private void RunTour() {
+
+        if (_tour!.Done) {
+
+            // The last picture is written while a few more frames are drawn.
+            if (!_renderer.Capture.IsPending) {
+
+                _window.ShouldClose = true;
+
+            }
+
+        } else {
+
+            var stop = _tour.Current;
+
+            _site = stop.Site;
+            _options.CameraPitch = stop.Pitch;
+            _options.CameraYaw = stop.Yaw;
+            _lighting.SunAzimuthElevation = stop.Sun;
+            _camera.Focus(_bodies.Find(stop.Body)!.Index);
+
+            if (_tour.Settle(_terrain.JobsInFlight > 0)) {
+
+                _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{stop.Name}.png"));
+                _tour.Next();
+
+            }
+
+        }
+
+        Glfw.PollEvents();
+        Frame(1 / 60.0);
+
+        // The place changes only once the picture of the last one is taken.
+        while (_renderer.Capture.IsPending) {
+
+            Frame(1 / 60.0);
 
         }
 

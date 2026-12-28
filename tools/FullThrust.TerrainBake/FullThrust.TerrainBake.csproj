@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ServerGarbageCollector>true</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FullThrust.Core\FullThrust.Core.csproj" />
+    <ProjectReference Include="..\..\src\FullThrust.Assets\FullThrust.Assets.csproj" />
+  </ItemGroup>
+
+</Project>

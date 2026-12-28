@@ -11,6 +11,7 @@ public sealed class TerrainFactory : ITerrainFactory {
 
     private readonly Dictionary<string, Func<TerrainData, double, ITerrain>> _providers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Landmass> _landmasses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ReliefField> _reliefs = new(StringComparer.OrdinalIgnoreCase);
 
     public TerrainFactory() {
 
@@ -34,14 +35,16 @@ public sealed class TerrainFactory : ITerrainFactory {
 
     }
 
-    // data/landmass beside the executable or the working folder, or in a folder above either (the repository root in development).
-    public static string? FindLandmass(string path) {
+    public static string? FindLandmass(string path) => Find(Path.Combine("landmass", path));
+
+    // In data beside the executable or the working folder, or in a folder above either (the repository root in development).
+    private static string? Find(string path) {
 
         foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() }) {
 
             for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent) {
 
-                var candidate = Path.Combine(directory.FullName, "data", "landmass", path);
+                var candidate = Path.Combine(directory.FullName, "data", path);
 
                 if (File.Exists(candidate)) {
 
@@ -75,7 +78,27 @@ public sealed class TerrainFactory : ITerrainFactory {
 
         }
 
-        return new PlanetTerrain(data, radius, landmass, Patches(data));
+        return new PlanetTerrain(data, radius, landmass, Patches(data), data.Relief.Length > 0 ? Relief(data.Relief, radius) : null);
+
+    }
+
+    // The world's pack, then any others whose names start like it, which hold single regions finer.
+    private ReliefField Relief(string name, double radius) {
+
+        lock (_landmasses) {
+
+            if (_reliefs.TryGetValue(name, out var field)) {
+
+                return field;
+
+            }
+
+            var main = Find(Path.Combine("terrain", name + ".relief")) ?? throw new FileNotFoundException($"The measured ground '{name}.relief' was not found in a data/terrain folder. Fetch it with: sh tools/fetch-terrain.sh");
+            var regions = Directory.GetFiles(Path.GetDirectoryName(main)!, name + "-*.relief").Order(StringComparer.Ordinal);
+
+            return _reliefs[name] = new ReliefField([ReliefPack.Open(main), .. regions.Select(ReliefPack.Open)], radius);
+
+        }
 
     }
 

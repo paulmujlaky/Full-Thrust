@@ -175,6 +175,12 @@ public class TerrainTests {
 
                 }
 
+                if (body == Earth) {
+
+                    color *= sample.Tone;
+
+                }
+
                 Assert.Equal(1.0f, sum, 1e-6f);
                 Assert.Equal(surface.X, color.X, 1e-6f);
                 Assert.Equal(surface.Y, color.Y, 1e-6f);
@@ -265,8 +271,11 @@ public class TerrainTests {
         var source = new AllReady(Earth.Radius);
         var camera = Earth.Terrain!.Sites[0].Direction * (Earth.Radius + 500);
 
+        // Twice over, as measured tiles stay in memory once they are read.
         builder.Build(Moon.Terrain!, palette, Moon.Radius, new TerrainNode(1, 8, 3, 4), vertices);
+        builder.Build(Moon.Terrain!, palette, Moon.Radius, new TerrainNode(1, 8, 3, 5), vertices);
         quadtree.Update(camera, source);
+        System.SurfaceAltitude(Earth.Index, camera, 0);
 
         var before = GC.GetAllocatedBytesForCurrentThread();
 

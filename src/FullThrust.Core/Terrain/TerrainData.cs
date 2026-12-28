@@ -15,8 +15,8 @@ public sealed class TerrainData {
     // Coarse landmass for the planet source, relative to a data/landmass folder.
     public string Landmass { get; set; } = "";
 
-    // The planet source's generator stages, in order; empty for the type's defaults.
-    public List<TerrainLayerData> Layers { get; set; } = [];
+    // Ground measured all over, by the name of its packs in data/terrain; without it an airless body has only its landmass.
+    public string Relief { get; set; } = "";
 
     // Folder under data/textures holding the measured colour of the whole body, one image to a cube face; empty for none. Its ground is then drawn from measured heights and colour rather than materials.
     public string Albedo { get; set; } = "";
@@ -157,12 +157,6 @@ public sealed class SiteData {
 
     // The pad never sits lower than this, keeping coastal sites dry.
     public double MinimumHeight { get; set; } = 5;
-
-    // Metres around the site raised out of the sea, so a coastal site keeps a stretch of land however the coast was smoothed; 0 for none.
-    public double Land { get; set; }
-
-    // Latitude and longitude the raised land stretches to, as a cape joining the site to the mainland; empty keeps it round.
-    public double[] LandToward { get; set; } = [];
 
     // Land cover laid over the graded ground, e.g. mown grass; a TerrainCover name.
     public string Cover { get; set; } = "Grass";
@@ -468,31 +462,5 @@ public sealed class StructureData {
     public int Count { get; set; } = 1;
 
     public List<StructureMotionData> Motions { get; set; } = [];
-
-}
-
-// One stage of a body's generator: its type picks the layer, the other properties tune it.
-public sealed class TerrainLayerData {
-
-    public string Type { get; set; } = "";
-
-    [System.Text.Json.Serialization.JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement> Settings { get; set; } = [];
-
-    public double Get(string name, double fallback) {
-
-        foreach (var (key, value) in Settings) {
-
-            if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase) && value.ValueKind == System.Text.Json.JsonValueKind.Number) {
-
-                return value.GetDouble();
-
-            }
-
-        }
-
-        return fallback;
-
-    }
 
 }

@@ -66,7 +66,8 @@ void main() {
     TerrainBody body = terrain.bodies[TerrainSlot()];
     mat3 turned = mat3(pc.model);
     float radius = body.shallowWater.w;
-    float spacing = pc.morph.w * (1.0 + vMorph);
+
+    FetchGround(false);
 
     // Seen at a slant a pixel is long and thin; its narrow side decides what can still be told apart.
     vec2 spans = vec2(dot(surfaceDx, surfaceDx), dot(surfaceDy, surfaceDy));
@@ -87,19 +88,13 @@ void main() {
     float sunLevel = max(length(sunAcross), 1e-4);
 
     vec3 meshNormal = normalize(vBodyNormal);
-    vec3 slope = up - meshNormal / max(dot(meshNormal, up), 0.1);
-
-    // The mesh carries the measured heights only where it is as fine as they are.
-    float far = smoothstep(0.35, 0.9, spacing / ground.heights.y);
-
-    if (far > 0.0) {
-
-        slope = mix(slope, MeasuredSlope(up, metresPerPixel), far);
-
-    }
+    vec3 slope = up - vMapNormal / max(dot(vMapNormal, up), 0.1);
 
     float mare = vWeights1.z / max(vWeights1.z + vWeights0.z, 1e-3);
-    float held[2] = float[](0.0, 0.0);
+
+    // Mirrors RegolithField.Ruggedness.
+    float rugged = 1.0 + 2.0 * smoothstep(0.06, 0.4, length(slope));
+    float held[2] =float[](0.0, 0.0);
 
     for (int i = 0; i < int(ground.body.y); i++) {
 
@@ -109,20 +104,6 @@ void main() {
         float weight = dot(up, area.up.xyz) > 0.0 ? smoothstep(0.0, area.up.w, min(inside.x, inside.y)) : 0.0;
 
         held[i] = weight;
-
-        // Fine enough, the mesh has the patch's heights too; short of that, only what it leaves out is added.
-        float finer = smoothstep(0.35, 0.9, spacing / area.east.w);
-
-        if (weight <= 0.0 || finer <= 0.0) {
-
-            continue;
-
-        }
-
-        vec3 whole = PatchSlope(i, place, metresPerPixel);
-        vec3 carried = far < 1.0 ? PatchSlope(i, place, max(spacing, metresPerPixel)) : vec3(0.0);
-
-        slope += weight * finer * mix(whole - carried, whole - slope, far);
 
     }
 
@@ -140,7 +121,7 @@ void main() {
 
         }
 
-        float strength = octave < RegolithMeshed ? 1.0 - smoothstep(1.5, 4.0, size / spacing) * (1.0 - far) : 1.0;
+        float strength = octave < RegolithMeshed ? 1.0 - smoothstep(1.5, 4.0, size / GroundTexel()) : 1.0;
 
         for (int i = 0; i < int(ground.body.y); i++) {
 
@@ -150,7 +131,7 @@ void main() {
 
         if (strength > 0.004) {
 
-            RegolithOctave(octave, near, page, up, radius, mare, strength * seen, sunAcross / sunLevel, sunHeight / sunLevel, relief);
+            RegolithOctave(octave, near, page, up, radius, mare, rugged, strength * seen, sunAcross / sunLevel, sunHeight / sunLevel, relief);
 
         }
 
@@ -162,7 +143,7 @@ void main() {
     CubeFace face = FaceOf(up);
     vec2 uv = atan(vec2(dot(up, face.across), dot(up, face.along)) / dot(up, face.normal)) * (4.0 / PI);
     vec3 texel = FacePoint(face, uv);
-    float lod = log2(max(metresPerPixel / (ground.heights.y * 0.5), 1e-3));
+    float lod = log2(max(metresPerPixel * float(textureSize(groundShade, 0).x) / (radius * PI / 2.0), 1e-3));
     float shade = textureLod(groundShade, texel, lod).r;
 
     // The map is stretched to fill its range, in brightness and colour: this brings highland back to 0.15, mare to 0.05 and both to a warm grey.

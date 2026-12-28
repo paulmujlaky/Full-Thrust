@@ -38,6 +38,13 @@ public sealed class WeatherSystem {
     private const double CloudSlide = 1.0;
     private const double BillowSlide = 1.5;
 
+    // Frames in which the ground still takes on the weather it finds: a probe is a few frames old by the time it is read.
+    private const int SettlingFrames = 8;
+
+    // Metres, and metres a second on top, that the eye can only have come by jumping.
+    private const double JumpDistance = 50000;
+    private const double JumpSpeed = 15000;
+
     private readonly CelestialSystem _system;
     private readonly FloatingOrigin _origin;
     private readonly WeatherSettings _settings;
@@ -52,6 +59,9 @@ public sealed class WeatherSystem {
     private double _slot = double.NaN;
     private double _evolved;
     private double3 _steering;
+
+    private double3 _eye;
+    private int _settling;
 
     public WeatherSystem(CelestialSystem system, FloatingOrigin origin, WeatherSettings settings) {
 
@@ -165,6 +175,7 @@ public sealed class WeatherSystem {
             Array.Clear(Storms);
             Wake.Clear();
             _flashes.Clear();
+            _settling = SettlingFrames;
 
         }
 
@@ -187,6 +198,14 @@ public sealed class WeatherSystem {
 
         // Time set by hand starts the ground and the drift afresh.
         var seconds = Elapsed is >= 0 and < 86400 ? Elapsed : 0;
+
+        if (seconds != Elapsed || (relative - _eye).Length() > JumpDistance + JumpSpeed * seconds) {
+
+            _settling = SettlingFrames;
+
+        }
+
+        _eye = relative;
 
         UpdateDrift(body, seconds);
         UpdateAir(body);
@@ -422,20 +441,28 @@ public sealed class WeatherSystem {
     // Rain wets the ground within a minute and fills puddles in several; sun and wind dry it over the better part of an hour.
     private void UpdateGround(double seconds) {
 
+        var settling = _settling > 0;
+
+        if (settling && StormsKnown) {
+
+            _settling--;
+
+        }
+
         var rain = Probe.Overhead.Y * (1 - SnowShare);
         var snow = Probe.Overhead.Y * SnowShare;
         var drying = 0.4 + 1.2 * (1 - Humidity) + Math.Max(Temperature, 0) / 30;
 
         Wetness = Ease(Wetness, Math.Min(rain * 4, 1), 40, 2400 / drying);
-        Puddles = Ease(Puddles, Math.Clamp((rain - 0.1) * 1.8, 0, 1), 240, 1500 / drying);
+        Puddles = Ease(Puddles, Math.Clamp((rain - 0.2) * 1.5, 0, 1), 240, 1500 / drying);
         SnowCover = Ease(SnowCover, Math.Min(snow * 2, 1), 900, Temperature < 0 ? 86400 : 1800);
 
         float Ease(double now, double target, double rise, double fall) {
 
-            // The first probe finds the ground as the weather has already left it.
-            if (seconds <= 0) {
+            // The first probes of a place find the ground as the weather has already left it.
+            if (settling) {
 
-                return (float)Math.Max(now, target);
+                return (float)target;
 
             }
 

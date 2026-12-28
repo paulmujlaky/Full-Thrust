@@ -104,6 +104,14 @@ public static class CubeSphere {
 
     }
 
+    // Unit vectors along the ground at a direction: the way u grows, and square to it.
+    public static void Frame(int face, double3 direction, out double3 across, out double3 along) {
+
+        across = double3.Normalize(UAxes[face] - direction * double3.Dot(direction, UAxes[face]));
+        along = double3.Cross(direction, across);
+
+    }
+
     public static double3 Center(in TerrainNode node) => Direction(node.Face, node.U0 + node.Size / 2, node.V0 + node.Size / 2);
 
     // Arc length of a node edge on a sphere of the given radius (equal-angle mapping keeps this nearly uniform).

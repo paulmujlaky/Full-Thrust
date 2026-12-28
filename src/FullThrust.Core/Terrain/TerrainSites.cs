@@ -8,9 +8,13 @@ public sealed class TerrainSites {
     private readonly TerrainSite[] _sites;
     private readonly TerrainCover[] _covers;
     private readonly double _radius;
-    private readonly double[] _land;
-    private readonly double[] _minimum;
-    private readonly double3[] _landEnds;
+    private readonly bool _ocean;
+
+    // Metres inland over which an apron gives way to the water's edge, so it never moves a shore.
+    private const double ShoreGrade = 90;
+
+    // Metres over which the edge of filled water wanders in and out.
+    private const double FillWander = 420;
 
     // Between which each site's flat ground stretches; both its middle for a round one.
     private readonly (double3 From, double3 To)[] _spines;
@@ -21,9 +25,7 @@ public sealed class TerrainSites {
         _radius = radius;
         _sites = new TerrainSite[data.Count];
         _covers = new TerrainCover[data.Count];
-        _land = data.Select(s => s.Land).ToArray();
-        _minimum = data.Select(s => s.MinimumHeight).ToArray();
-        _landEnds = new double3[data.Count];
+        _ocean = ocean;
         _spines = new (double3, double3)[data.Count];
 
         for (var i = 0; i < _sites.Length; i++) {
@@ -42,7 +44,6 @@ public sealed class TerrainSites {
 
             _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height, site.Radius, site.Blend);
             _covers[i] = string.IsNullOrEmpty(site.Cover) ? TerrainCover.Grass : TerrainCovers.Parse(site.Cover);
-            _landEnds[i] = site.LandToward is [var toLatitude, var toLongitude] ? Direction(toLatitude * Math.PI / 180, toLongitude * Math.PI / 180) : direction;
             _spines[i] = site.Toward is [var endLatitude, var endLongitude] ? (direction, Direction(endLatitude * Math.PI / 180, endLongitude * Math.PI / 180)) : site.Runway is { } strip ? Ends(strip, radius) : (direction, direction);
 
         }
@@ -103,9 +104,6 @@ public sealed class TerrainSites {
 
     public void Apply(double3 direction, ref TerrainSample sample) {
 
-        Raise(direction, ref sample);
-
-
         for (var i = 0; i < _sites.Length; i++) {
 
             ref readonly var site = ref _sites[i];
@@ -122,10 +120,27 @@ public sealed class TerrainSites {
             // Smootherstep keeps the apron's slope and curvature continuous at both ends, so no crease shows in the lighting.
             var grade = 1 - t * t * t * (t * (t * 6 - 15) + 10);
 
-            sample.Height += (site.Height - sample.Height) * grade;
+            if (_ocean && t > 0) {
+
+                // Fill runs further out in some places than in others, or its edge would be a circle.
+                var fill = Math.Clamp(0.17 + 0.5 * LatticeNoise.Fbm(direction * (_radius / FillWander), (uint)i, 3), 0.03, 0.4);
+
+                grade *= double.Lerp(1, SmoothStep(0, ShoreGrade, sample.ShoreDistance), SmoothStep(0, fill, t));
+
+            }
+
+            // Over water the bed comes up to the surface by the time the grading is half done, which is where its shore is drawn.
+            var wet = _ocean ? 1 - SmoothStep(0, ShoreGrade, sample.ShoreDistance) : 0;
+            var bed = double.Lerp(sample.Height, Math.Max(sample.Height, sample.WaterLevel), wet * Math.Min(2 * grade, 1));
+
+            sample.Height = double.Lerp(bed, site.Height, double.Lerp(grade, Math.Max(2 * grade - 1, 0), wet));
             sample.Feature *= (float)(1 - grade);
             sample.Ocean *= (float)(1 - grade);
             sample.Water *= (float)(1 - grade);
+            sample.Sand *= (float)(1 - grade);
+
+            // Filled ground draws its own edge where the grading passes one half.
+            sample.ShoreDistance = (float)(Math.Min(sample.ShoreDistance, 0) * Math.Max(1 - 2 * grade, 0) + Math.Max(sample.ShoreDistance, 0) + Math.Max(2 * grade - 1, 0) * TerrainSample.FarShore);
 
             if (grade > 0.35 && sample.Cover != TerrainCover.None) {
 
@@ -152,63 +167,6 @@ public sealed class TerrainSites {
         var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0, 1);
 
         return t * t * (3 - 2 * t);
-
-    }
-
-
-    // A ragged stretch of land around a coastal site, rising from the sea to just above the pad's minimum height.
-    private void Raise(double3 direction, ref TerrainSample sample) {
-
-        for (var i = 0; i < _sites.Length; i++) {
-
-            if (_land[i] <= 0) {
-
-                continue;
-
-            }
-
-            ref readonly var site = ref _sites[i];
-            var distance = SegmentDistance(direction, site.Direction, _landEnds[i]) * _radius;
-
-            if (distance >= _land[i] * 1.4) {
-
-                continue;
-
-            }
-
-            var ragged = 1 + 0.28 * Noise.Fbm(direction * _radius / (_land[i] * 0.45), 0x51735u + (uint)i, 5, 0.55);
-            var t = distance / (_land[i] * ragged);
-            var raise = 1 - Noise.SmoothStep(0.5, 1, t);
-            var target = double.Lerp(sample.Height, _minimum[i] + 1, raise);
-
-            if (target <= sample.Height) {
-
-                continue;
-
-            }
-
-            var wasWater = sample.Water >= 0.5f;
-
-            // The raised land draws its own coast, climbing off the sea floor across the outer half of its reach.
-            var x = Math.Clamp((t - 0.5) / 0.5, 0, 1);
-            var rise = (_minimum[i] + 1 - sample.Height) * 6 * x * (1 - x) / (0.5 * _land[i] * ragged);
-            var shore = (float)Math.Min(Math.Max(target, 0) / Math.Max(rise, 1e-6), TerrainPoint.FarShore);
-
-            sample.ShoreDistance = wasWater ? shore : Math.Max(sample.ShoreDistance, shore);
-            sample.Height = target;
-
-            var sea = (float)(1 - Noise.SmoothStep(-0.25, 0.25, target));
-
-            sample.Ocean = Math.Min(sample.Ocean, sea);
-            sample.Water = sample.WaterLevel == 0 ? Math.Min(sample.Water, sea) : sample.Water;
-
-            if (wasWater && sample.Water < 0.5f) {
-
-                sample.Cover = _covers[i];
-
-            }
-
-        }
 
     }
 

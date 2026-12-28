@@ -14,7 +14,7 @@
       "initialRotationDeg": 80.6041,
       "debugColor": [0.18, 0.35, 0.65],
       "terrain": {
-        "source": "planet", "landmass": "earth.landmass",
+        "source": "planet", "landmass": "earth.landmass", "relief": "earth",
         "type": "continental", "seed": 33, "ocean": true, "orbitalDetailScale": 1.65,
         "colors": {
           "deepWater": [0.006, 0.02, 0.045], "shallowWater": [0.02, 0.07, 0.09], "beach": [0.42, 0.39, 0.33],
@@ -35,7 +35,7 @@
           { "covers": ["BroadleafForest", "Wetland", "Mangrove"], "texture": "brown_mud_leaves_01", "tileSize": 3, "relief": 0.03, "color": [0.055, 0.047, 0.033] }
         ],
         "sites": [ {
-          "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 640, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "name": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 520, "blend": 900, "minimumHeight": 6,
           // Kept clear of plants and rocks: the pad's platform and the tank farm behind it.
           "clearings": [
             { "points": [[-40, 20]], "radius": 200, "blend": 30 },
@@ -121,7 +121,7 @@
             ]
           }
         }, {
-          "name": "Space Launch Complex 40", "latitudeDeg": 28.5619, "longitudeDeg": -80.5774, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6, "land": 4000, "landToward": [28.45, -80.70],
+          "name": "Space Launch Complex 40", "latitudeDeg": 28.5619, "longitudeDeg": -80.5774, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6,
           "clearings": [ { "points": [[0, 0], [190, 0]], "radius": 130, "blend": 40 } ],
           // Converted from KSP pads by ModelGen (models/site/falcon), standing on a mound with its trench along z. The strongback leans about its foot, a little at first and all the way as the vehicle leaves.
           "structures": [
@@ -165,7 +165,7 @@
             "vents": [ { "position": [-6, 14, 9], "rate": 0.6 } ]
           }
         }, {
-          "name": "Launch Complex 39A South", "latitudeDeg": 28.5885, "longitudeDeg": -80.5985, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6, "land": 4000, "landToward": [28.45, -80.86],
+          "name": "Launch Complex 39A South", "latitudeDeg": 28.5885, "longitudeDeg": -80.5985, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6,
           "clearings": [ { "points": [[0, 0], [190, 0]], "radius": 130, "blend": 40 } ],
           // Converted from KSP pads by ModelGen (models/site/falcon), standing on a mound with its trench along z. The strongback leans about its foot, a little at first and all the way as the vehicle leaves.
           "structures": [
@@ -214,25 +214,25 @@
           }
         }, {
           // Round pad where boosters come back to (28.4857, -80.5444 PUB); one that gives it up falls into the sea to the east.
-          "name": "Landing Zone 1", "latitudeDeg": 28.4857, "longitudeDeg": -80.5444, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 5, "land": 2500, "landToward": [28.52, -80.62],
+          "name": "Landing Zone 1", "latitudeDeg": 28.4857, "longitudeDeg": -80.5444, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 5,
           "clearings": [ { "points": [[0, 0]], "radius": 136, "blend": 30 } ],
           "structures": [ { "name": "Landing Zone 1", "model": "site/landing/landing-zone-1.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 43, "height": 0.6, "divert": [3800, 0, 0] }
         }, {
-          "name": "Landing Zone 2", "latitudeDeg": 28.4884, "longitudeDeg": -80.5444, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 5, "land": 2500, "landToward": [28.52, -80.62],
+          "name": "Landing Zone 2", "latitudeDeg": 28.4884, "longitudeDeg": -80.5444, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 5,
           "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
           "structures": [ { "name": "Landing Zone 2", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 43, "height": 0.6, "divert": [3800, 0, 0] }
         }, {
-          "name": "Space Launch Complex 4E", "like": "Space Launch Complex 40", "latitudeDeg": 34.6321, "longitudeDeg": -120.6106, "cover": "Grass", "pad": 0, "radius": 620, "blend": 900, "minimumHeight": 60, "land": 3200, "landToward": [34.70, -120.48]
+          "name": "Space Launch Complex 4E", "like": "Space Launch Complex 40", "latitudeDeg": 34.6321, "longitudeDeg": -120.6106, "cover": "Grass", "pad": 0, "radius": 620, "blend": 900, "minimumHeight": 60
         }, {
-          "name": "Landing Zone 4", "latitudeDeg": 34.6329, "longitudeDeg": -120.6152, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 60, "land": 2500, "landToward": [34.70, -120.48],
+          "name": "Landing Zone 4", "latitudeDeg": 34.6329, "longitudeDeg": -120.6152, "cover": "Grass", "pad": 0, "radius": 190, "blend": 500, "minimumHeight": 60,
           "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
           "structures": [ { "name": "Landing Zone 4", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 43, "height": 0.6, "divert": [-3400, 0, 0] }
         }, {
           // The pad (28.47056, -80.54 PUB) on a mound like its neighbours', with the hangars and tanks that LC-36's own model puts round it, and the tower and water tank of the old Atlas pads.
-          "name": "Launch Complex 36", "latitudeDeg": 28.47056, "longitudeDeg": -80.54, "cover": "Grass", "pad": 0, "radius": 620, "blend": 700, "minimumHeight": 6, "land": 4000, "landToward": [28.45, -80.70],
+          "name": "Launch Complex 36", "latitudeDeg": 28.47056, "longitudeDeg": -80.54, "cover": "Grass", "pad": 0, "radius": 620, "blend": 700, "minimumHeight": 6,
           "clearings": [
             { "points": [[0, 0], [100, 120], [60, 300]], "radius": 120, "blend": 40 },
             { "points": [[60, -40], [200, -190], [300, -360]], "radius": 110, "blend": 40 }
@@ -274,7 +274,7 @@
           }
         }, {
           // Pad 39B (28.6272, -80.6208 PUB) with Mobile Launcher 1 on it, whose tower stands north of the vehicle. Mound, launcher and lightning towers come from three models (models/site/lc-39b); their places over the trench are the models'.
-          "name": "Launch Complex 39B", "latitudeDeg": 28.6272, "longitudeDeg": -80.6208, "cover": "Grass", "pad": 0, "radius": 640, "blend": 700, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "name": "Launch Complex 39B", "latitudeDeg": 28.6272, "longitudeDeg": -80.6208, "cover": "Grass", "pad": 0, "radius": 520, "blend": 700, "minimumHeight": 6,
           "clearings": [
             { "points": [[0, 0]], "radius": 215, "blend": 30 },
             { "points": [[0, 150], [0, 400]], "radius": 60, "blend": 30 }
@@ -321,7 +321,7 @@
           }
         }, {
           // Pad 39A as Apollo 11 left it, on the Starship tower's ground and only there while a Saturn V is. The mound is pad 39B's model, its twin (models/site/lc-39b); the launcher with its red tower north of the vehicle, arms, hold-downs and tail masts are another's (models/site/lc-39a-apollo).
-          "name": "Launch Complex 39A 1969", "insteadOf": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 640, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "name": "Launch Complex 39A 1969", "insteadOf": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 520, "blend": 900, "minimumHeight": 6,
           "clearings": [
             { "points": [[0, 0]], "radius": 215, "blend": 30 },
             { "points": [[0, 150], [0, 400]], "radius": 60, "blend": 30 }
@@ -402,7 +402,7 @@
           }
         }, {
           // The same pad in the Shuttle's years, converted by ModelGen shuttle-pad. The tower stands west of the vehicle, whose tail faces south, and the rotating tower is swung open. The pad's ground lies 31 m south, where the rotating tower's legs find it level (EST).
-          "name": "Launch Complex 39A Shuttle", "insteadOf": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 640, "blend": 900, "minimumHeight": 6, "land": 6000, "landToward": [28.45, -80.86],
+          "name": "Launch Complex 39A Shuttle", "insteadOf": "Launch Complex 39A", "latitudeDeg": 28.6083, "longitudeDeg": -80.6041, "cover": "Grass", "pad": 0, "radius": 520, "blend": 900, "minimumHeight": 6,
           "clearings": [
             { "points": [[0, 0]], "radius": 215, "blend": 30 },
             { "points": [[0, 150], [0, 400]], "radius": 60, "blend": 30 }
@@ -504,7 +504,7 @@
           "landing": { "radius": 36, "height": 0.6, "divert": [-900, 0, 0] }
         }, {
           // Kennedy's Shuttle Landing Facility: thresholds, heading, 15,000 by 300 ft and 1,000 ft overruns (PUB). A site's ground is flat all along its runway.
-          "name": "Shuttle Landing Facility", "latitudeDeg": 28.614889, "longitudeDeg": -80.694371, "cover": "Grass", "pad": 0, "radius": 620, "blend": 800, "level": 5, "minimumHeight": 5, "land": 4500, "landToward": [28.57, -80.67],
+          "name": "Shuttle Landing Facility", "latitudeDeg": 28.614889, "longitudeDeg": -80.694371, "cover": "Grass", "pad": 0, "radius": 620, "blend": 800, "level": 5, "minimumHeight": 5,
           "runway": {
             "name": "Kennedy 15", "other": "Kennedy 33", "latitudeDeg": 28.632753, "longitudeDeg": -80.706062, "headingDeg": 150.12, "length": 4572, "width": 91.4, "overrun": 305, "shoulder": 15, "height": 0.06, "surface": "concrete",
             // Edge lamps 85 ft out, 2,400 ft of approach lamps and lamps down the middle 3,063 m (PUB).
@@ -566,13 +566,7 @@
           "structures": [ { "name": "Moron 20 Aim Point", "model": "site/runways/aim-point.glb", "lamps": "aim-point", "position": [0, 0.06, 0], "yawDeg": -25.39 } ]
         } ],
         "canopyAlbedo": [0.042, 0.068, 0.026],
-        "scatter": "earth.json",
-        // Generator stages in order (Core/Terrain/TerrainLayers.cs); the smoothed real landmass only sets continents, coasts and broad heights.
-        "layers": [
-          { "type": "landmass" }, { "type": "climate" }, { "type": "coast" }, { "type": "mountains", "reliefStart": 75, "reliefFull": 550, "gullies": 0.17, "gullyFalloff": 0.52 }, { "type": "hills", "flat": 6, "scale": 0.45 }, { "type": "valleys" },
-          { "type": "lakes", "cell": 9000, "chance": 0.6, "smallest": 300, "largest": 2600, "depth": 0.015 },
-          { "type": "lakes", "seed": 1, "cell": 2600, "chance": 0.4, "smallest": 60, "largest": 450, "depth": 0.03 }
-        ]
+        "scatter": "earth.json"
       },
       "weather": true,
       "atmosphere": {
@@ -604,7 +598,7 @@
       "initialRotationDeg": 38.5,
       "debugColor": [0.55, 0.55, 0.52],
       "terrain": {
-        "source": "planet", "landmass": "moon.landmass",
+        "source": "planet", "landmass": "moon.landmass", "relief": "moon",
         "patches": [{ "file": "moon-tranquility.patch", "blend": 9000, "detail": 128 }, { "file": "moon-apollo-11.patch", "blend": 500, "detail": 8 }],
         "type": "cratered", "albedo": "moon", "seed": 11, "orbitalDetailScale": 4.1,
         "colors": { "highland": [0.152, 0.149, 0.145], "mare": [0.048, 0.047, 0.046], "ejecta": [0.2, 0.197, 0.192], "rock": [0.14, 0.137, 0.133] },

@@ -6,6 +6,7 @@ namespace FullThrust.Game.Terrain;
 public sealed class TerrainJob {
 
     public readonly TerrainVertex[] Vertices = new TerrainVertex[TerrainChunkBuilder.VertexCount];
+    public readonly byte[] Maps = new byte[TerrainMapBuilder.TotalBytes];
 
     public ulong Key;
     public int Body;
@@ -87,6 +88,7 @@ public sealed class TerrainWorkers : IDisposable {
     private void Work() {
 
         var builder = new TerrainChunkBuilder();
+        var maps = new TerrainMapBuilder();
 
         while (true) {
 
@@ -107,6 +109,7 @@ public sealed class TerrainWorkers : IDisposable {
             var job = _jobs[index];
 
             job.Bounds = builder.Build(job.Terrain!, job.Palette!, job.Radius, job.Node, job.Vertices);
+            maps.Build(job.Terrain!, job.Palette!, job.Radius, job.Node, job.Maps);
 
             Interlocked.Increment(ref _built);
             _done.Enqueue(index);

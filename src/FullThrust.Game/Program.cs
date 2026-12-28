@@ -97,6 +97,7 @@ options.GpuTarget = Number("--gpu-target", options.SmokeFrames > 0 || Value("--r
 
 options.NoTaa = args.Contains("--no-taa");
 options.CameraSite = Value("--camera-site");
+options.Tour = Value("--tour");
 options.CameraSpeed = Number("--camera-speed", 0);
 options.CameraClimb = Number("--camera-climb", 1);
 options.CameraTurn = Number("--camera-turn", 0);

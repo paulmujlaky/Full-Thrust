@@ -30,6 +30,26 @@ public static partial class BlockCompression {
 
     }
 
+    // Pairs of bytes, on the calling thread alone.
+    public static void EncodeBc5(ReadOnlySpan<byte> pairs, int width, int height, Span<byte> output) {
+
+        var blocksX = (width + 3) / 4;
+
+        for (var by = 0; by < (height + 3) / 4; by++) {
+
+            for (var bx = 0; bx < blocksX; bx++) {
+
+                var block = output.Slice((by * blocksX + bx) * Bc5BlockBytes, Bc5BlockBytes);
+
+                EncodeChannel(pairs, 2, 0, width, height, bx, by, block[..8]);
+                EncodeChannel(pairs, 2, 1, width, height, bx, by, block[8..]);
+
+            }
+
+        }
+
+    }
+
     public static void EncodeBc7(byte[] rgba, int width, int height, byte[] output, int outputOffset) {
 
         var blocksX = (width + 3) / 4;

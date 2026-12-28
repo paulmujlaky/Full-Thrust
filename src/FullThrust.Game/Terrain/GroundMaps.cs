@@ -22,7 +22,7 @@ public struct GroundPatchUniforms {
     public float4 East;
     public float4 North;
 
-    // x, y: metres from the middle to where the patch ends; z: metres to a whole unit of its texture.
+    // x, y: metres from the middle to where the patch ends.
     public float4 Reach;
 
 }
@@ -40,14 +40,11 @@ public struct GroundMapUniforms {
     // x: the body's slot in TerrainMaterials; y: its patches; z: the seed of its made craters.
     public uint4 Body;
 
-    // x: metres to a whole unit of the height map; y: metres between its texels; z: its texels along a face.
-    public float4 Heights;
-
     public GroundPatchArray Patches;
 
 }
 
-// The measured heights and colour of an airless body, for shading its ground finer than the mesh: Shaders/terrain_regolith.frag.
+// The measured colour of an airless body, and where its patches of finer heights lie, for shading its ground finer than the mesh: Shaders/terrain_regolith.frag.
 public sealed class GroundMaps : IDisposable {
 
     public const int MaxPatches = 2;
@@ -60,8 +57,6 @@ public sealed class GroundMaps : IDisposable {
     private readonly DeviceEx _device;
     private readonly GpuTexture _shade;
     private readonly GpuTexture _tint;
-    private readonly GpuTexture _heights;
-    private readonly GpuTexture[] _patches = new GpuTexture[MaxPatches];
     private readonly BufferEx _uniforms;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorPool _pool;
@@ -76,31 +71,9 @@ public sealed class GroundMaps : IDisposable {
         _shade = new GpuTexture(uploader, "GroundShade", VkFormat.Bc4UNormBlock, BlockCompression.Bc4BlockBytes, shade, size, size, Levels(size), CubeTexture.Faces, cube: true);
         _tint = new GpuTexture(uploader, "GroundTint", VkFormat.R8G8B8A8UNorm, 4, tint, TintSize, TintSize, 1, CubeTexture.Faces, cube: true, block: 1);
 
-        var grid = terrain.Landmass.Grid(LandmassChannel.Height);
-        var whole = (float)Math.Max(Math.Abs(terrain.Landmass.MinHeight), Math.Abs(terrain.Landmass.MaxHeight));
-        var faces = new float[CubeTexture.Faces][];
-
-        // Cube map rows run down where the grid's run up.
-        for (var face = 0; face < faces.Length; face++) {
-
-            faces[face] = new float[grid.FaceSize * grid.FaceSize];
-
-            for (var y = 0; y < grid.FaceSize; y++) {
-
-                var row = (face * grid.Side + CubeGrid.Border + grid.FaceSize - 1 - y) * grid.Side + CubeGrid.Border;
-
-                grid.Texels.AsSpan(row, grid.FaceSize).CopyTo(faces[face].AsSpan(y * grid.FaceSize));
-
-            }
-
-        }
-
-        _heights = Heights(uploader, "GroundHeights", faces, grid.FaceSize, grid.FaceSize, 0, whole, cube: true);
-
         var uniforms = new GroundMapUniforms {
 
             Body = new uint4((uint)slot, (uint)terrain.Patches.Count, seed, 0),
-            Heights = new float4(whole, (float)(radius * Math.PI / 2 / grid.FaceSize), grid.FaceSize, 0),
 
         };
 
@@ -110,28 +83,16 @@ public sealed class GroundMaps : IDisposable {
 
         }
 
-        for (var i = 0; i < MaxPatches; i++) {
-
-            if (i >= terrain.Patches.Count) {
-
-                _patches[i] = Heights(uploader, "GroundPatch", [new float[1]], 1, 1, 0, 1, cube: false);
-
-                continue;
-
-            }
+        for (var i = 0; i < terrain.Patches.Count; i++) {
 
             var patch = terrain.Patches[i];
-            var middle = (float)((patch.MinHeight + patch.MaxHeight) / 2);
-            var span = (float)Math.Max((patch.MaxHeight - patch.MinHeight) / 2, 1);
-
-            _patches[i] = Heights(uploader, "GroundPatch", [patch.Texels], patch.Width, patch.Height, middle, span, cube: false);
 
             uniforms.Patches[i] = new GroundPatchUniforms {
 
                 Up = new float4(SpaceMath.ToFloat(patch.Up), (float)patch.Blend),
                 East = new float4(SpaceMath.ToFloat(patch.East), (float)patch.Spacing),
                 North = new float4(SpaceMath.ToFloat(patch.North), (float)patch.Detail),
-                Reach = new float4((float)(patch.Width * patch.Spacing / 2), (float)(patch.Height * patch.Spacing / 2), span, 0),
+                Reach = new float4((float)(patch.Width * patch.Spacing / 2), (float)(patch.Height * patch.Spacing / 2), 0, 0),
 
             };
 
@@ -159,16 +120,13 @@ public sealed class GroundMaps : IDisposable {
             Descriptors.Binding(0, VkDescriptorType.UniformBuffer, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(3, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(4, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
-            Descriptors.Binding(5, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit),
 
         ]);
 
         _pool = Descriptors.CreatePool(device, 1, [
 
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 1 },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 },
 
         ]);
 
@@ -177,9 +135,6 @@ public sealed class GroundMaps : IDisposable {
         Descriptors.WriteUniformBuffer(device, Set, 0, _uniforms.VkBuffer, ByteSize.Of<GroundMapUniforms>());
         Descriptors.WriteImage(device, Set, 1, _shade.View, _sampler);
         Descriptors.WriteImage(device, Set, 2, _tint.View, _sampler);
-        Descriptors.WriteImage(device, Set, 3, _heights.View, _sampler);
-        Descriptors.WriteImage(device, Set, 4, _patches[0].View, _sampler);
-        Descriptors.WriteImage(device, Set, 5, _patches[1].View, _sampler);
 
     }
 
@@ -301,40 +256,6 @@ public sealed class GroundMaps : IDisposable {
 
     }
 
-    private static GpuTexture Heights(GpuUploader uploader, string name, float[][] layers, int width, int height, float middle, float whole, bool cube) {
-
-        var levels = Levels(Math.Min(width, height));
-        var sizes = Enumerable.Range(0, levels).Select(l => (width >> l) * (height >> l)).ToArray();
-        var texels = new short[sizes.Sum() * layers.Length];
-
-        Parallel.For(0, layers.Length, layer => {
-
-            var values = layers[layer];
-
-            for (var l = 0; l < levels; l++) {
-
-                var target = texels.AsSpan(sizes[..l].Sum() * layers.Length + layer * sizes[l], sizes[l]);
-
-                for (var i = 0; i < target.Length; i++) {
-
-                    target[i] = (short)MathF.Round(Math.Clamp((values[i] - middle) / whole, -1, 1) * short.MaxValue);
-
-                }
-
-                if (l + 1 < levels) {
-
-                    values = Halve(values, width >> l, height >> l);
-
-                }
-
-            }
-
-        });
-
-        return new GpuTexture(uploader, name, VkFormat.R16SNorm, sizeof(short), MemoryMarshal.AsBytes(texels.AsSpan()), width, height, levels, cube ? layers.Length : 0, cube, block: 1);
-
-    }
-
     private static float[] Halve(float[] values, int width, int height) {
 
         var half = new float[(width / 2) * (height / 2)];
@@ -366,13 +287,6 @@ public sealed class GroundMaps : IDisposable {
         _uniforms.Dispose();
         _shade.Dispose();
         _tint.Dispose();
-        _heights.Dispose();
-
-        foreach (var patch in _patches) {
-
-            patch.Dispose();
-
-        }
 
     }
 

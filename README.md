@@ -32,6 +32,7 @@ Requires the .NET 10 SDK and a Vulkan 1.3 GPU on Windows. Install the LunarG Vul
 
 ```sh
 sh tools/fetch-mods.sh # once
+sh tools/fetch-terrain.sh # once
 sh tools/fetch-audio.sh # once, optional
 sh tools/build.sh
 dotnet test
@@ -41,6 +42,9 @@ sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 
 The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.6 GB.
 The game does not start without them.
+
+The ground of the Earth and the Moon is made from satellite measurements, too large to keep here: `fetch-terrain.sh` downloads and bakes them. The game and its
+tests need it; its first lines say how much room it takes, and `data/landmass/NOTICE.md` where the measurements come from.
 
 The sounds and the music may not be passed on either. `fetch-audio.sh` cuts the sounds from recordings and from an installed Kerbal Space Program, and needs
 yt-dlp and ffmpeg; its first lines say which mods, and `KSP_DIR` where the game is. The music is converted from `soundtrack_files/`, if that is there. Whatever

@@ -4,6 +4,9 @@ namespace FullThrust.Core.Terrain;
 
 public struct TerrainSample {
 
+    // Shore distances stop counting here, in metres.
+    public const float FarShore = 5000;
+
     // Metres above the body's reference radius (sea level when there is an ocean).
     public double Height;
 
@@ -22,8 +25,11 @@ public struct TerrainSample {
     // Metres of the nearest water surface: zero for the sea, a lake's own level under it and on its banks.
     public double WaterLevel;
 
-    // Metres across the ground to the edge of that water, 0 under it: beaches, wet sand and shore plants keep to the water's side whatever the ground's height.
+    // Metres across the ground to the edge of that water, negative under it: beaches, wet sand and shore plants keep to the water's side whatever the ground's height.
     public float ShoreDistance;
+
+    // 0..1 how sandy the sea's shore is here, rather than grown over to the water's edge.
+    public float Sand;
 
     // Mean annual temperature in degrees Celsius, for snow and the palette.
     public float Temperature;
@@ -33,6 +39,10 @@ public struct TerrainSample {
 
     // The land cover class here, for materials and ground scatter.
     public TerrainCover Cover;
+
+    // On ground that was measured: what covers it by shares, and how its colour differs from what those covers have on average.
+    public GroundShares Shares;
+    public float3 Tone;
 
 }
 
@@ -50,6 +60,20 @@ public interface ITerrain {
     // Resolution in metres: detail finer than this is skipped (LOD); physics uses about a metre.
     TerrainSample Sample(double3 direction, double resolution);
 
+    // Heights and water alone, where that is cheaper.
+    TerrainSample Shape(double3 direction, double resolution) => Sample(direction, resolution);
+
+    // A whole grid, row by row, whose points lie about a resolution apart, where that is cheaper.
+    void Fill(ReadOnlySpan<double3> directions, int width, double resolution, Span<TerrainSample> samples) {
+
+        for (var i = 0; i < directions.Length; i++) {
+
+            samples[i] = Sample(directions[i], resolution);
+
+        }
+
+    }
+
     double Height(double3 direction, double resolution = 1.0);
 
 }
@@ -65,9 +89,7 @@ public static class TerrainExtensions {
 
         }
 
-        var sample = terrain.Sample(direction, resolution);
-
-        return Ground(sample);
+        return Ground(terrain.Shape(direction, resolution));
 
     }
 

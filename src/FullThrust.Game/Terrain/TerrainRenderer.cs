@@ -23,7 +23,7 @@ public struct TerrainPush {
     // xyz: chunk centre in the body-fixed frame; w: shadow cascade for the shadow vertex shader.
     public float4 Center;
 
-    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19; y: the chunk's place among those drawn; z: its first vertex; w: the chunk centre's metres above the reference sphere, as a float's bits.
+    // x: the body's slot in TerrainMaterials, with the chunk centre's near-period page within the detail period in bits 8-19 and its cube face in bits 20-22; y: the chunk's place among those drawn; z: its first vertex; w: the chunk centre's metres above the reference sphere, as a float's bits.
     public int4 Body;
 
     // x, y: camera distances between which the chunk's vertices slide onto the parent level's surface; z: the body's radius in metres; w: metres between the chunk's vertices.
@@ -76,6 +76,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private const int UploadsPerFrame = 24;
 
     private static readonly int VertexBytes = Marshal.SizeOf<TerrainVertex>();
+    private static readonly int ChunkBytes = TerrainChunkBuilder.VertexCount * VertexBytes;
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
@@ -85,6 +86,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private readonly BodyTerrain[] _bodies;
     private readonly TerrainWorkers _workers;
     private readonly TerrainMaterials _materials;
+    private readonly TerrainMaps _maps;
 
     // The body drawn from measured maps, if one is, in a pass of its own.
     private readonly GroundMaps? _ground;
@@ -95,6 +97,9 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     private readonly Slot[] _slots = new Slot[SlotCount];
     private readonly int[] _freeSlots = new int[SlotCount];
     private readonly TerrainChunkRecord[] _records = new TerrainChunkRecord[SlotCount];
+
+    // The slots this frame's uploads went to.
+    private readonly int[] _uploaded = new int[UploadsPerFrame];
 
     private int _recordCount;
     private bool _plainInView;
@@ -191,6 +196,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         });
 
         _indices = uploader.CreateDeviceBuffer<ushort>("TerrainIndices", TerrainChunkBuilder.Indices, VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.StorageBufferBit);
+        _maps = new TerrainMaps(device, uploader, SlotCount);
         uploader.Flush();
 
         for (var i = 0; i < _staging.Length; i++) {
@@ -198,7 +204,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             _staging[i] = device.CreateBuffer(new BufferEx.CreateInfo {
 
                 Name = "TerrainStaging",
-                BufferSize = new ByteSize((nuint)(UploadsPerFrame * TerrainChunkBuilder.VertexCount * VertexBytes)),
+                BufferSize = new ByteSize((nuint)(UploadsPerFrame * (ChunkBytes + TerrainMapBuilder.TotalBytes))),
                 BufferUsage = VkBufferUsageFlags.TransferSrcBit,
                 AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
 
@@ -216,12 +222,13 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             Descriptors.Binding(1, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(2, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
             Descriptors.Binding(3, VkDescriptorType.StorageBuffer, VkShaderStageFlags.FragmentBit),
+            .. Enumerable.Range(0, TerrainMaps.Count).Select(i => Descriptors.Binding(4 + i, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit)),
 
         ]);
 
         _surfacePool = Descriptors.CreatePool(device, _surfaceSets.Length, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = _surfaceSets.Length },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = (1 + TerrainMaps.Count) * _surfaceSets.Length },
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 3 * _surfaceSets.Length },
 
         ]);
@@ -243,6 +250,12 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
             Descriptors.WriteStorageBuffer(device, _surfaceSets[i], 1, _vertices.VkBuffer, _vertices.BufferSize);
             Descriptors.WriteStorageBuffer(device, _surfaceSets[i], 2, _indices.VkBuffer, _indices.BufferSize);
             Descriptors.WriteStorageBuffer(device, _surfaceSets[i], 3, _chunks[i].VkBuffer, _chunks[i].BufferSize);
+
+            for (var map = 0; map < TerrainMaps.Count; map++) {
+
+                Descriptors.WriteImage(device, _surfaceSets[i], 4 + map, _maps.View(map), _maps.Sampler);
+
+            }
 
         }
 
@@ -520,10 +533,14 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
+    // Where an upload's textures lie in the staging buffer, past every upload's vertices.
+    private static long MapOffset(int upload) => (long)UploadsPerFrame * ChunkBytes + (long)upload * TerrainMapBuilder.TotalBytes;
+
     public void Upload(in FrameContext frame) {
 
         var cmd = frame.CommandBuffer;
-        var staging = _stagingMapped[frame.FrameIndex].AsSpan<TerrainVertex>();
+        var staging = _stagingMapped[frame.FrameIndex].AsSpan<byte>();
+        var source = _staging[frame.FrameIndex].VkBuffer;
         var uploads = 0;
 
         while (uploads < UploadsPerFrame && _workers.TryTakeCompleted(out var index)) {
@@ -541,15 +558,17 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             }
 
-            job.Vertices.AsSpan().CopyTo(staging.Slice(uploads * TerrainChunkBuilder.VertexCount, TerrainChunkBuilder.VertexCount));
+            MemoryMarshal.AsBytes(job.Vertices.AsSpan()).CopyTo(staging[(uploads * ChunkBytes)..]);
+            job.Maps.CopyTo(staging[(int)MapOffset(uploads)..]);
 
-            var bytes = (ulong)(TerrainChunkBuilder.VertexCount * VertexBytes);
+            cmd.CopyBuffer(source, _vertices.VkBuffer, [
 
-            cmd.CopyBuffer(_staging[frame.FrameIndex].VkBuffer, _vertices.VkBuffer, [
-
-                new VkBufferCopy { SrcOffset = new ByteSize64((ulong)uploads * bytes), DstOffset = new ByteSize64((ulong)slot * bytes), Size = new ByteSize64(bytes) },
+                new VkBufferCopy { SrcOffset = new ByteSize64((ulong)uploads * (ulong)ChunkBytes), DstOffset = new ByteSize64((ulong)slot * (ulong)ChunkBytes), Size = new ByteSize64((ulong)ChunkBytes) },
 
             ]);
+
+            _maps.Expect(slot);
+            _uploaded[uploads] = slot;
 
             _slots[slot] = new Slot { Key = job.Key, Body = job.Body, LastUsed = _frame, Bounds = job.Bounds, Upload = ++_uploadCounter };
             _slotOf[job.Key] = slot;
@@ -563,7 +582,17 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         if (uploads > 0) {
 
-            cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexInputBit | VkPipelineStageFlags.ComputeShaderBit, VkDependencyFlags.None, [
+            _maps.Begin(cmd);
+
+            for (var i = 0; i < uploads; i++) {
+
+                _maps.Copy(cmd, source, MapOffset(i), _uploaded[i]);
+
+            }
+
+            _maps.End(cmd);
+
+            cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexInputBit | VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.FragmentShaderBit, VkDependencyFlags.None, [
 
                 new VkMemoryBarrier { SrcAccessMask = VkAccessFlags.TransferWriteBit, DstAccessMask = VkAccessFlags.VertexAttributeReadBit | VkAccessFlags.ShaderReadBit },
 
@@ -807,7 +836,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         var body = _bodies[record.BodySlot];
         var c = record.Center;
         var detail = new double3(Wrap(c.X, NearDetailPeriod), Wrap(c.Y, NearDetailPeriod), Wrap(c.Z, NearDetailPeriod));
-        var slot = record.BodySlot | Page(c.X) << 8 | Page(c.Y) << 12 | Page(c.Z) << 16;
+        var slot = record.BodySlot | Page(c.X) << 8 | Page(c.Y) << 12 | Page(c.Z) << 16 | record.Node.Face << 20;
 
         return new TerrainPush {
 
@@ -860,6 +889,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         _vertices.Dispose();
         _indices.Dispose();
+        _maps.Dispose();
 
     }
 

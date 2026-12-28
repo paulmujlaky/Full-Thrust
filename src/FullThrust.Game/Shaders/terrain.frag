@@ -128,19 +128,17 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
 }
 
-vec3 SrgbToLinear(vec3 c) {
-
-    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-
-}
-
 const int Picks = 3;
 
 // Metres above the sea past which no wash is looked for.
 const float WashCeiling = 6.0;
 
+// Metres between a chunk's vertices past which it, or the parent it slides onto, ducks under the sea along the shore: half TerrainChunkBuilder.CoarseShore.
+const float CoarseShore = 14.0;
+
 // The sea floor: the beach's own sand soaked dark under the water, silt past the depth the waves stir, and seagrass on the flats between.
 const int BeachChannel = 3;
+const float PlainRoughness = 0.92;
 const float SoakedSand = 0.6;
 const vec3 SeaSilt = vec3(0.16, 0.15, 0.12);
 const vec3 SeaGrass = vec3(0.035, 0.06, 0.03);
@@ -155,14 +153,14 @@ vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPi
     if (body.layers0[BeachChannel] >= 0) {
 
         float fade;
-        DetailSample sand = SampleMaterial(body, BeachChannel, vNear, dx, dy, bodyNormal, metresPerPixel, vSurface.a, fade);
+        DetailSample sand = SampleMaterial(body, BeachChannel, vNear, dx, dy, bodyNormal, metresPerPixel, PlainRoughness, fade);
 
         grain = mix(vec3(1.0), sand.albedo, fade);
         relief = sand.normal * fade;
 
     }
 
-    floorNormal = normalize(mat3(pc.model) * normalize(bodyNormal + relief));
+    floorNormal = normalize(mat3(pc.model) * normalize(vMapNormal + relief));
 
     vec3 bed = body.palette[BeachChannel].rgb * grain * SoakedSand;
 
@@ -249,21 +247,28 @@ void main() {
 
     bool ocean = body.deepWater.w > 0.5;
 
-    // Signed metres above the nearest water, from the vertices: the builder keeps it exact where the shore crosses them, so the waterline is smooth between them.
-    float shore = vShore.x;
+    FetchGround(ocean);
 
-    // Coarse terrain chords sag below the sea sphere, so alpha tells ocean.frag whether the ground is dry or its true depth.
+    // The textures say where the water ends, to a fraction of their texels.
+    bool wet = ocean && vAcross < 0.0;
+    float shore = max(vShore.x, 0.0);
+
+    // Coarse chunks duck under the sea along its shore, and their chords sag below it, so alpha tells ocean.frag whether the ground is dry or its true depth.
     float terrainSpacing = pc.morph.w * (1.0 + vMorph);
     float terrainSag = terrainSpacing * terrainSpacing / (4.0 * max(pc.morph.z, 1.0));
-    bool sagged = ocean && terrainSag > 0.01;
+    bool sagged = ocean && pc.morph.w > CoarseShore;
+
+    // Beside the shore the bed falls as EarthGround.SeaBed lays it; past the textures' reach the mesh is the floor.
+    float away = max(-vAcross, 0.0);
+    float floorDepth = sagged ? max(mix(0.15 + 0.028 * away, -vAltitude, smoothstep(0.5, 0.95, away / (MapShoreReach * pc.morph.w * 0.25))), 1e-4) : max(-vAltitude, 0.0);
 
     // Coarse orbital triangles sag kilometres below the sphere, which piles clamped sea-level haze into every quad centre.
     vec3 bodyCenter = (pc.model * vec4(-pc.center.xyz, 1.0)).xyz;
     vec3 spherePos = bodyCenter + normalize(vUp) * (pc.morph.z + vAltitude);
     vec3 shadePos = mix(vWorldPosition, spherePos, smoothstep(0.5, 5.0, terrainSag));
 
-    // A lake's mesh is its level surface, standing above the sea and over its own bed; under the sea the mesh is the floor, where shore and altitude agree. Lagoons lie lower than any fixed height, and the faces joining a lake to the sea carry the lake's depth down towards it.
-    bool lake = ocean && shore < 0.0 && vAltitude > 0.0 && vAltitude - shore > LakeRise;
+    // A lake's mesh is its level surface, over its own bed; under the sea the mesh is the floor.
+    bool lake = wet && vWaterLevel > 0.15;
 
     // Ground behind cloud the composite will all but blot out is finished as haze alone, before any of its noise or texturing. The whole 2x2 quad decides together, so the derivatives below stay whole wherever it runs on.
     if (CloudHiddenQuad(TerrainSlot(), vWorldPosition)) {
@@ -272,7 +277,7 @@ void main() {
 
         if (sagged) {
 
-            outColor.a = lake ? DryGround : ocean && shore < 0.0 ? -clamp(min(-shore, -vAltitude), 1e-4, 60000.0) : DryGround;
+            outColor.a = wet && !lake ? -min(floorDepth, 60000.0) : DryGround;
 
         }
 
@@ -280,9 +285,8 @@ void main() {
 
     }
 
-    vec3 n = normalize(vNormal);
+    vec3 n = normalize(mat3(pc.model) * vMapNormal);
     vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
-    vec3 macro = SrgbToLinear(vSurface.rgb);
 
     // Derivatives are taken here, in uniform control flow, for the texture fetches inside branches below.
     vec3 detailDx = surfaceDx;
@@ -290,12 +294,12 @@ void main() {
     float metresPerPixel = length(abs(detailDx) + abs(detailDy)) * frame.outputSize.z;
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
 
-    // Relief the mesh is too coarse to carry, as a height whose screen slope tilts the shading normal.
+    // Relief the textures are too coarse to carry, as a height whose screen slope tilts the shading normal.
     vec2 variation = Detail(vDetail);
     float d = variation.x;
     vec2 reliefSlope = vec2(dFdx(d), dFdy(d)) * joined / coarse;
     vec2 ruggedSlope = vec2(dFdx(variation.y), dFdy(variation.y)) * joined / coarse;
-    vec2 broad = Relief(vDetail, pc.morph.w * (1.0 + vMorph), metresPerPixel);
+    vec2 broad = Relief(vDetail, GroundTexel(), metresPerPixel);
     vec2 broadSlope = vec2(dFdx(broad.x), dFdy(broad.x)) * joined / coarse;
     vec2 broadCreaseSlope = vec2(dFdx(broad.y), dFdy(broad.y)) * joined / coarse;
     vec3 worldDx = mat3(pc.model) * surfaceDx;
@@ -307,10 +311,7 @@ void main() {
     vec2 lakeDy = WavePlane(worldDy);
 
     // Under the sea the ground is its floor, lit as if no water stood over it and finished like any ground, haze and all: the sea drawn over it takes the haze back out to dim the floor through the water, and floor it never covers shows as hazed ground rather than a dark hole.
-    if (ocean && shore < 0.0 && !lake) {
-
-        // The sea stands over the floor by the mesh's own depth: where a face runs up to a lake, shore holds the lake's.
-        float floorDepth = max(min(-shore, -vAltitude), 0.0);
+    if (wet && !lake) {
 
         // No light comes back up through this much water, so the bed is not worth lighting.
         if (floorDepth > SeaFloorSeen) {
@@ -335,7 +336,7 @@ void main() {
 
         if (sagged) {
 
-            outColor.a = -max(floorDepth, 1e-4);
+            outColor.a = -floorDepth;
 
         }
 
@@ -347,7 +348,8 @@ void main() {
     if (lake) {
 
         vec3 lakeUp = normalize(vUp);
-        vec3 radiance = ShadeLake(lakePlane, lakeDx, lakeDy, -shore, mix(macro, vec3(0.07, 0.055, 0.035), 0.8), shadePos, lakeUp, v);
+        float lakeDepth = max(min(away * 0.09 + 0.05, 2.5 + sqrt(away) * 0.5), -vShore.x);
+        vec3 radiance = ShadeLake(lakePlane, lakeDx, lakeDy, lakeDepth, mix(body.palette[1].rgb, vec3(0.07, 0.055, 0.035), 0.8), shadePos, lakeUp, v);
 
         outColor = SceneOutput(radiance, shadePos, shadedAt);
 
@@ -371,7 +373,7 @@ void main() {
 
     vec3 geometric = normalize(vNormal);
     vec3 bodyNormal = normalize(vBodyNormal);
-    float tilt = 1.0 - dot(geometric, normalize(vUp));
+    float tilt = 1.0 - dot(vMapNormal, bodyUp);
     float steep = smoothstep(0.12, 0.38, tilt);
 
     // Trees cannot hold onto steep rocky cliffs; shedding canopy by slope lets exposed mountain rock and strata break through naturally.
@@ -446,7 +448,7 @@ void main() {
         if (layers[4] >= 0 && layers[5] >= 0 && weights[5] > 0.0) {
 
             vec3 pole = vec3(0.0, 1.0, 0.0) - bodyUp * bodyUp.y;
-            float sunward = -sign(bodyUp.y) * dot(bodyNormal, pole) * inversesqrt(max(dot(pole, pole), 1e-6));
+            float sunward = -sign(bodyUp.y) * dot(vMapNormal, pole) * inversesqrt(max(dot(pole, pole), 1e-6));
             float lying = 1.25 * weights[5] - 0.6 * sunward - 0.45 * d - 0.45 * fine + 0.4 * patchy;
             float snow = smoothstep(0.22, 0.78, lying) * (1.0 - smoothstep(0.15, 0.38, tilt - 0.08 * fine - 0.05 * d));
             float rest = 1.0 - weights[5];
@@ -507,27 +509,17 @@ void main() {
 
     // Where the ground stands steep the soil and snow slide off and leave crag, extending rocky hillsides to mid-range slopes without spotting snowfields.
     float crag = layers[4] >= 0 && weathered ? smoothstep(0.095, 0.30, tilt + 0.055 * fine + 0.03 * patchy) * (1.0 - 0.55 * forestShare) * (1.0 - 0.65 * weights[5]) : 0.0;
-    vec3 rebuilt = vec3(0.0);
-    float known = 0.0;
+    // What the ground looks like too far off for its materials.
+    vec3 macro = vec3(0.0);
 
     for (int c = 0; c < 8; c++) {
 
         weights[c] = weights[c] * (1.0 - crag) + (c == 4 ? crag : 0.0);
-
-        if (layers[c] >= 0) {
-
-            rebuilt += body.palette[c].rgb * weights[c];
-            known += weights[c];
-
-        }
+        macro += body.palette[c].rgb * weights[c];
 
     }
 
-    // The vertex colour is the palette under the vertex weights: rebuilt from the weights as edited here, distant ground shows the same edits as near ground.
-    macro = weathered && known > 0.995 ? rebuilt : mix(macro, body.palette[4].rgb, crag);
-
-    // Ground that lost its snow here loses the snow's gloss with it.
-    float baseRoughness = clamp(vSurface.a + 0.4 * (vWeights1.y - weights[5]), 0.0, 1.0);
+    float baseRoughness = PlainRoughness - 0.4 * weights[5];
 
     // The heaviest channels that have a detail material; the rest keep the palette colour.
     int pick[Picks] = int[](-1, -1, -1);
@@ -716,7 +708,7 @@ void main() {
 
             float w = heightWeight[i] / total;
 
-            // The texture's variation about its mean, over the palette colour: detail averages back to the vertex colours at a distance.
+            // The texture's variation about its mean, over the palette colour: detail averages back to the plain colours at a distance.
             albedo += w * body.palette[pick[i]].rgb * samples[i].albedo;
             normalOffset += w * samples[i].normal;
             roughness += w * samples[i].roughness;
@@ -747,7 +739,7 @@ void main() {
 
     if (detail > 0.0) {
 
-        n = normalize(mat3(pc.model) * normalize(bodyNormal + normalOffset * detail));
+        n = normalize(mat3(pc.model) * normalize(vMapNormal + normalOffset * detail));
 
     }
 
@@ -763,7 +755,7 @@ void main() {
 
         // Dry basins and highland valleys vary between pale scree, ochre dust and darker vegetated draws so distant valleys never read as flat clay.
         float basinMottle = patchy * 0.75 + fine * 0.65;
-        float ridgeTone = clamp(broad.y / max(pc.morph.w * (1.0 + vMorph) * 1.5, 40.0), -0.5, 0.5);
+        float ridgeTone = clamp(broad.y / max(GroundTexel() * 6.0, 40.0), -0.5, 0.5);
 
         s.albedo *= exp2(weights[1] * (vec3(0.55, 0.42, 0.25) * basinMottle + vec3(-0.35, -0.22, -0.1) * ridgeTone));
         s.albedo *= exp2(weights[2] * (vec3(-0.35, 0.15, -0.25) * basinMottle + vec3(0.45, 0.4, 0.35) * (ridgeTone + 0.5 * d)));
@@ -795,25 +787,17 @@ void main() {
 
             }
 
-            s.albedo *= exp2(1.2 * rockBed * bands);
+            // Scree, soil and lichen hide most of it.
+            float bare = smoothstep(0.4, 0.75, DetailNoise(1100.0, 43.0, metresPerPixel));
+
+            s.albedo *= exp2((0.3 + 0.7 * bare) * rockBed * bands);
 
         }
 
     }
 
-    // Body-fixed kilometres bridge the gap between the vertex colours and metre-scale detail; the noise volume is mip-mapped, so it settles with distance.
-    vec3 regional = bodyUp * (body.shallowWater.w / 52000.0);
-    vec3 distortion = texture(cloudNoise, regional * 0.09).gba - 0.5;
-    float geology = ValueNoise(regional + distortion * 1.7, DetailPeriod) - 0.5;
-    float localTone = ValueNoise(regional * 4.7 + distortion * 2.3, DetailPeriod) - 0.5;
-
-    localTone *= 1.0 - smoothstep(1400.0, 6000.0, metresPerPixel);
-    geology *= 1.0 - smoothstep(9000.0, 40000.0, metresPerPixel);
-
-    float tone = geology + 0.52 * localTone;
-
-    s.albedo *= exp2(tone * vec3(0.85, 0.72, 0.6) * 0.6);
-    s.albedo *= mix(vec3(1.0), exp2(tone * vec3(0.6, -0.12, -0.45) * 0.6), vWeights0.x);
+    // The ground's own colour, as satellites see it round here.
+    s.albedo *= vTone;
 
     // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach.
     float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
@@ -828,7 +812,7 @@ void main() {
         float resolved = 1.0 - smoothstep(3.0, 12.0, metresPerPixel);
         float shading = mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
 
-        vec3 canopyTint = body.canopy.rgb * exp2(patchy * vec3(0.35, 0.22, -0.15) + tone * vec3(0.3, 0.2, 0.1));
+        vec3 canopyTint = body.canopy.rgb * vTone * exp2(patchy * vec3(0.35, 0.22, -0.15));
 
         s.albedo = mix(s.albedo, canopyTint * shading, canopy);
         s.roughness = mix(s.roughness, 0.9, canopy);
@@ -861,7 +845,7 @@ void main() {
 
     }
 
-    if (ocean && shore >= 0.0 && shore < WashCeiling && vShore.y < 120.0) {
+    if (ocean && shore < WashCeiling && vShore.y < 120.0) {
 
         ApplySwash(s, n, shore, tilt, forestShare, metresPerPixel);
 

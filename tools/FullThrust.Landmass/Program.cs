@@ -37,86 +37,12 @@ for (var i = 0; i < args.Length; i++) {
 
 }
 
-if (targets.Count > 0 && targets[0] == "profile") {
-
-    // profile <body> <lat> <lon> <span km> <resolution m>: what each layer costs a sample, on a warm second pass.
-    var system = FullThrust.Core.Bodies.CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(FindRoot(), "data", "celestial", "earth-moon.json")));
-    var body = system.Bodies.First(b => string.Equals(b.Name, targets[1], StringComparison.OrdinalIgnoreCase));
-    var data = body.Terrain!;
-    var land = Landmass.Load(TerrainFactory.FindLandmass(data.Landmass)!);
-    var terrain = new PlanetTerrain(data, body.Radius, land, TerrainFactory.Patches(data));
-    var numbers = targets.Skip(2).Select(double.Parse).ToArray();
-    var layers = new List<(string Name, ITerrainLayer Layer)>();
-
-    foreach (var layer in data.Layers) {
-
-        var count = layers.Count;
-        var built = layers;
-
-        layers.Add((layer.Type, TerrainLayers.Factories[layer.Type](layer, new TerrainLayerContext {
-
-            Radius = body.Radius,
-            Seed = (uint)data.Seed * 0x9E3779B9u,
-            Landmass = land,
-            Climate = terrain.Climate,
-            Earlier = (direction, resolution) => terrain.Height(direction, resolution),
-
-        })));
-
-    }
-
-    var random = new Random(5);
-    var degrees = numbers[2] / 111.0;
-    var directions = Enumerable.Range(0, 20000).Select(_ => Preview.Direction((numbers[0] + (random.NextDouble() - 0.5) * degrees) * Math.PI / 180, (numbers[1] + (random.NextDouble() - 0.5) * degrees) * Math.PI / 180)).ToArray();
-    var ticks = new long[layers.Count + 1];
-
-    for (var pass = 0; pass < 2; pass++) {
-
-        Array.Clear(ticks);
-
-        foreach (var d in directions) {
-
-            var point = new TerrainPoint { Direction = d, Position = d * body.Radius, Resolution = numbers[3] };
-
-            for (var i = 0; i < layers.Count; i++) {
-
-                var start = Stopwatch.GetTimestamp();
-
-                layers[i].Layer.Apply(ref point);
-                ticks[i] += Stopwatch.GetTimestamp() - start;
-
-            }
-
-        }
-
-        var whole = Stopwatch.GetTimestamp();
-
-        foreach (var d in directions) {
-
-            terrain.Sample(d, numbers[3]);
-
-        }
-
-        ticks[layers.Count] = Stopwatch.GetTimestamp() - whole;
-
-    }
-
-    for (var i = 0; i <= layers.Count; i++) {
-
-        Console.WriteLine($"{(i < layers.Count ? layers[i].Name : "whole sample"),-14} {ticks[i] * 1e6 / Stopwatch.Frequency / directions.Length:F2} us");
-
-    }
-
-    return;
-
-}
-
 if (targets.Count > 0 && targets[0] == "scan") {
 
     // scan <body> <south> <north> <west> <east> <rows> <columns>: a character map of the ground, for placing views on it.
     var system = FullThrust.Core.Bodies.CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(FindRoot(), "data", "celestial", "earth-moon.json")));
     var body = system.Bodies.First(b => string.Equals(b.Name, targets[1], StringComparison.OrdinalIgnoreCase));
-    var terrain = new PlanetTerrain(body.Terrain!, body.Radius, Landmass.Load(TerrainFactory.FindLandmass(body.Terrain!.Landmass)!), TerrainFactory.Patches(body.Terrain!));
+    var terrain = TerrainFactory.Default.Create(body.Terrain!, body.Radius);
     var numbers = targets.Skip(2).Select(double.Parse).ToArray();
     var (rows, columns) = ((int)numbers[4], (int)numbers[5]);
 
@@ -164,7 +90,7 @@ if (targets.Count > 0 && targets[0] == "preview") {
     var land = Landmass.Load(TerrainFactory.FindLandmass(data.Landmass) ?? Path.Combine(output, data.Landmass));
     var name = targets.Count > 5 ? targets[5] : $"{targets[1]}-{targets[2]}-{targets[3]}-{targets[4]}";
     var watch = Stopwatch.StartNew();
-    var terrain = new PlanetTerrain(data, body.Radius, land, TerrainFactory.Patches(data));
+    var terrain = (PlanetTerrain)TerrainFactory.Default.Create(data, body.Radius);
 
     Console.WriteLine($"Generator ready in {watch.ElapsedMilliseconds} ms, heights {terrain.MinHeight:F0} to {terrain.MaxHeight:F0} m");
 

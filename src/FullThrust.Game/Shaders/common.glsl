@@ -201,6 +201,7 @@ vec3 PreviousCloudPosition(int body, vec3 world) {
 }
 
 float VolumeScale();
+float CloudReach(float scene);
 
 // What the clouds show at one of their texels: metres to the middle of what is seen, the light it lets through, and metres to its front. The image holds kilometres.
 vec3 CloudSeen(ivec2 texel) {
@@ -261,14 +262,23 @@ bool CloudHidden(int body, vec3 world) {
 
     }
 
+    float reach = CloudReach(length(world - frame.cameraPosition.xyz));
+
     for (int y = -1; y <= 1; y++) {
 
         for (int x = -1; x <= 1; x++) {
 
-            vec2 seen = texelFetch(pastCloudDistance, centre + ivec2(x, y) * 2, 0).rg;
+            vec3 seen = texelFetch(pastCloudDistance, centre + ivec2(x, y) * 2, 0).rgb * vec3(1000.0, 1.0, 1000.0);
 
             // Volumes riding a craft move with it, not the ground.
-            if (seen.x <= 0.0 || seen.y > CloudHiddenTransmission) {
+            if (seen.r <= 0.0 || seen.g > CloudHiddenTransmission) {
+
+                return false;
+
+            }
+
+            // The composite lays only the cloud in front over the ground: a bank behind a hill hides none of it.
+            if (reach < seen.b + max(2.0 * (seen.r - seen.b), 30.0)) {
 
                 return false;
 
@@ -1146,9 +1156,6 @@ vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
 
 // Metres of water past which the sea floor sends no light back up, and is left unlit.
 const float SeaFloorSeen = 60.0;
-
-// Metres a lake's level surface stands over its own bed's shore value at least; on the sea floor the two agree.
-const float LakeRise = 1.0;
 
 vec3 QuaternionRotate(vec4 q, vec3 v) {
 
