@@ -14,7 +14,7 @@ public struct HingeVectors {
 
 }
 
-// Mirrors HeatSkin in Shaders/heat.glsl (std430, 256 bytes). Temperatures in kelvins; directions of the air are the way it comes from, in world axes.
+// Mirrors HeatSkin in Shaders/heat.glsl (std430, 272 bytes). Temperatures in kelvins; directions of the air are the way it comes from, in world axes.
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuHeat {
 
@@ -44,6 +44,9 @@ public struct GpuHeat {
 
     // Hinges: xyz middle in the model's axes and w temperature, then xyz axis and w half its length.
     public HingeVectors Hinges;
+
+    // Engines: x kelvins of the nozzle's skirt, y height of its lip and z how far up from there it glows, in the model's axes.
+    public float4 Skirt;
 
 }
 
@@ -160,7 +163,28 @@ public sealed class HeatSkins {
     // One record serves all of a stage's engines.
     public int AddEngines(Vessel vessel, int stage) {
 
-        if (vessel.StageHeat[stage].Engines < FaintestGlow && vessel.StageHeat[stage].EnginesPeak < FaintestTint) {
+        var skirt = 0.0;
+        var data = default(EngineData);
+
+        foreach (var e in vessel.Vehicle.Stages[stage].Engines) {
+
+            ref readonly var state = ref vessel.Engines[e];
+            var engine = vessel.Vehicle.Engines[e].Engine;
+            var burning = state.Phase is EnginePhase.Starting or EnginePhase.Running;
+
+            if (engine.Data.Glow <= 0 || !burning && state.Cut <= 0) {
+
+                continue;
+
+            }
+
+            var kelvin = engine.SkirtHeat(state.Clock, burning ? state.Level * state.Throttle : state.Cut * state.Throttle, burning);
+
+            (skirt, data) = kelvin > skirt ? (kelvin, engine.Data) : (skirt, data);
+
+        }
+
+        if (skirt < FaintestGlow && vessel.StageHeat[stage].Engines < FaintestGlow && vessel.StageHeat[stage].EnginesPeak < FaintestTint) {
 
             return 0;
 
@@ -170,6 +194,7 @@ public sealed class HeatSkins {
 
         record.Walls.W = 2;
         record.Ends = new float4(0, (float)vessel.StageHeat[stage].Engines, 0, 0);
+        record.Skirt = data is null ? float4.Zero : new float4((float)skirt, (float)(-data.Length * data.Long), (float)(data.ExitDiameter * 0.85), 0);
 
         return Add(record);
 

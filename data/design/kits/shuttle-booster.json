@@ -15,6 +15,8 @@
     "id": "shuttle-booster", "name": "Solid booster", "model": "kits/shuttle/booster.glb", "length": 45.46, "diameter": 3.71, "dryMass": 88000, "dryCenter": 18.6, "noseFineness": 0.6, "noseLength": 5.7, "skirt": 5.28,
     // Eight motors of some 98 kN each push it off for 0.7 s (PUB).
     "separationSpeed": 5, "separationThrottle": 0,
+    // Four in the frustum and four on the skirt, blowing at the tank and forward; places EST.
+    "separationMotors": { "thrust": 98000, "seconds": 0.7, "heights": [2.4, 40.6], "count": 4, "radius": 1.7, "arcDeg": 80, "outward": 1, "up": 0.75 },
     "tanks": [
       { "propellant": "Perchlorate", "mass": 349650, "bottom": 4.6, "top": 37.9 },
       { "propellant": "Binder", "mass": 152023, "bottom": 4.6, "top": 37.9 }

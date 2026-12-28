@@ -15,6 +15,7 @@ struct HeatSkin {
     vec4 along;
     vec4 part;
     vec4 hinges[MaxHinges * 2];
+    vec4 skirt;
 
 };
 

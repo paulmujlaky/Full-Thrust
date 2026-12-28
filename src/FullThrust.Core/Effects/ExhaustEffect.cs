@@ -291,6 +291,18 @@ public sealed class ExhaustLayerDefinition {
 
 }
 
+// What shows inside a burning nozzle: linear RGB, 1 being as bright as a plume at its brightest.
+public sealed class NozzleGlowData {
+
+    // Fire seen through the throat, and the gas in the bell.
+    public double[] Throat { get; set; } = [1.0, 0.8, 0.6];
+
+    public double[] Gas { get; set; } = [0.4, 0.3, 0.2];
+
+}
+
+public readonly record struct NozzleGlow(float3 Throat, float3 Gas);
+
 public sealed class ExhaustEffectData {
 
     public string Id { get; set; } = "";
@@ -319,6 +331,14 @@ public sealed class ExhaustEffectData {
     // Seconds that what is left in the chamber goes on burning after cutoff.
     public double ShutdownDuration { get; set; } = 1.0;
 
+    public NozzleGlowData Nozzle { get; set; } = new();
+
+    // How much of its gas shows in the sun high up, next to a sooty exhaust's.
+    public double FanIce { get; set; } = 1;
+
+    // Whether spare fuel makes it burn orange.
+    public bool Sooty { get; set; }
+
     public List<ExhaustLayerData> Layers { get; set; } = [];
 
 }
@@ -344,6 +364,12 @@ public sealed class ExhaustEffectDefinition {
     public required float IgnitionDuration { get; init; }
 
     public required float ShutdownDuration { get; init; }
+
+    public required NozzleGlow Nozzle { get; init; }
+
+    public bool Sooty { get; init; }
+
+    public required float FanIce { get; init; }
 
     public required ExhaustLayerDefinition[] Layers { get; init; }
 
@@ -446,6 +472,9 @@ public sealed class ExhaustEffectCatalog {
                 LengthVacuum = (float)Math.Max(item.LengthVacuum, 2.0),
                 IgnitionDuration = (float)Math.Max(item.IgnitionDuration, 0.1),
                 ShutdownDuration = (float)Math.Max(item.ShutdownDuration, 0.1),
+                Nozzle = new NozzleGlow(Color(item.Nozzle.Throat, $"{item.Id}.nozzle.throat"), Color(item.Nozzle.Gas, $"{item.Id}.nozzle.gas")),
+                Sooty = item.Sooty,
+                FanIce = (float)Math.Max(item.FanIce, 0.0),
                 Layers = layers,
 
             };

@@ -41,6 +41,9 @@ public struct EngineState {
 
     public int Burns;
 
+    // How much more fuel than it should it runs on in this burn, 0 for nearly all and up to 1. Only seen.
+    public double Rich;
+
 }
 
 public struct Pose {
@@ -614,6 +617,9 @@ public sealed class Vessel {
     public int MotorPart { get; set; } = -1;
 
     public double MotorClock { get; set; }
+
+    // When it came off the rest of the stack, NaN if it never did.
+    public double PartedAt { get; set; } = double.NaN;
 
     public MotorSlot? Motor => MotorPart < 0 ? null : Vehicle.Parts[MotorPart].Motor;
 

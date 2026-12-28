@@ -62,21 +62,21 @@ public sealed partial class Payloads {
             using var json = JsonDocument.Parse(text);
 
             var root = json.RootElement;
-            var nodes = root.GetProperty("nodes");
+            var nodes = root.GetProperty("nodes"u8);
             var paths = new List<string>();
 
             void Visit(int index, string parent) {
 
                 var node = nodes[index];
-                var name = $"{parent}/{(node.TryGetProperty("name", out var given) ? given.GetString() : "")}";
+                var name = $"{parent}/{(node.TryGetProperty("name"u8, out var given) ? given.GetString() : "")}";
 
-                if (node.TryGetProperty("mesh", out _)) {
+                if (node.TryGetProperty("mesh"u8, out _)) {
 
                     paths.Add(name);
 
                 }
 
-                if (node.TryGetProperty("children", out var children)) {
+                if (node.TryGetProperty("children"u8, out var children)) {
 
                     foreach (var child in children.EnumerateArray()) {
 
@@ -88,7 +88,7 @@ public sealed partial class Payloads {
 
             }
 
-            foreach (var index in root.GetProperty("scenes")[root.TryGetProperty("scene", out var scene) ? scene.GetInt32() : 0].GetProperty("nodes").EnumerateArray()) {
+            foreach (var index in root.GetProperty("scenes"u8)[root.TryGetProperty("scene"u8, out var scene) ? scene.GetInt32() : 0].GetProperty("nodes"u8).EnumerateArray()) {
 
                 Visit(index.GetInt32(), "");
 

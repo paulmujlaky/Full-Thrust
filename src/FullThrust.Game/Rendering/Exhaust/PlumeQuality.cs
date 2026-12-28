@@ -53,6 +53,8 @@ public static class PlumePresets {
 
         };
 
+        exhaust.SharpContacts = quality != PlumeQuality.Low;
+
         exhaust.JetStepCount = quality switch {
 
             PlumeQuality.High => 14,
@@ -61,7 +63,7 @@ public static class PlumePresets {
 
         };
 
-        exhaust.HazeStepCount = quality switch {
+        exhaust.FanStepCount = quality switch {
 
             PlumeQuality.High => 28,
             PlumeQuality.Medium => 20,

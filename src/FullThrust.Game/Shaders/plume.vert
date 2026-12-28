@@ -42,7 +42,7 @@ void main() {
     float h = mix(heights.x - margin, heights.y + margin, inPosition.z);
     float radius = (v.bounds.x + v.bounds.y * max(h, 0.0)) * 1.02;
 
-    vec3 world = origin + axis * h + (right * inPosition.x + up * inPosition.y) * radius;
+    vec3 world = origin + axis * h + PlumeLean(v, h) + (right * inPosition.x + up * inPosition.y) * radius;
 
     gl_Position = frame.viewProjection * vec4(world, 1.0);
 

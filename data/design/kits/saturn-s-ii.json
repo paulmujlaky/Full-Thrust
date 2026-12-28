@@ -22,6 +22,8 @@
     // 81.5 ft long, and the cone up to the third stage with it. Dry weight with that cone; the ring is a part of its own. Tank stations EST from volumes.
     "id": "s-ii", "name": "Second stage", "length": 30.085, "diameter": 10.06, "dryMass": 40393, "dryCenter": 12,
     "separationSpeed": 1.2, "separationThrottle": 0,
+    // Four retrorockets of 155 kN for 1.5 s on its upper ring (REP); places EST.
+    "separationMotors": { "thrust": 155000, "seconds": 1.5, "exitDiameter": 0.36, "heights": [23.5], "count": 4, "radius": 5.1, "outward": 0.28, "up": 1 },
     "hull": [ { "model": "kits/saturn/s-ii.glb", "y": 0 } ],
     "tanks": [
       { "propellant": "LOX", "mass": 371515, "bottom": 5.4, "top": 10 },

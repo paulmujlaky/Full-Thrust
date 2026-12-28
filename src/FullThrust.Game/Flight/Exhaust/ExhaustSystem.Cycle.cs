@@ -14,6 +14,9 @@ public sealed partial class ExhaustSystem {
     // Pascals above which vapour hangs about as puffs instead.
     public const double HangingAir = 12_000;
 
+    // Pascals at which cold gas out of a bell flies apart as freely as in space.
+    private const double FreeAir = 5;
+
     private const double BleedSight = 6000;
     private const int MostBleeds = 14;
 
@@ -137,13 +140,14 @@ public sealed partial class ExhaustSystem {
         var (exit, axis) = BellOf(vessel, engine);
         var leaking = state is { Phase: EnginePhase.Off or EnginePhase.Stopping, Cause: CutCause.Failed };
         var seed = engine * 0.37f % 1;
+        var open = Smooth((float)(Math.Log(HangingAir / Math.Max(ResolveAmbientPressure(vessel), 1e-3)) / Math.Log(HangingAir / FreeAir)));
 
         if (leaking) {
 
             // Thin, and drawn out by the air it is left in.
             var wind = -vessel.Environment.AirVelocity * Math.Min(vessel.Environment.Air.Density * 4, 1) + axis * 60;
 
-            AddJet(new GasJet(exit, wind, (float)data.ExitDiameter * 0.22f) { Length = 70, Spread = 0.05f, Strength = strength, Seed = seed });
+            AddJet(new GasJet(exit, wind, (float)data.ExitDiameter * 0.22f) { Length = 70, Spread = float.Lerp(0.05f, 0.55f, open), Strength = strength, Seed = seed });
 
             return;
 
@@ -151,8 +155,9 @@ public sealed partial class ExhaustSystem {
 
         AddJet(new GasJet(exit, axis, (float)data.ExitDiameter * 0.34f) {
 
-            Length = state.Phase == EnginePhase.Starting ? 16 : 24,
-            Spread = 0.42f,
+            Length = (state.Phase == EnginePhase.Starting ? 16 : 24) * float.Lerp(0.9f, 1.6f, open),
+            Spread = float.Lerp(0.28f, 1.15f, open),
+            Depth = float.Lerp(0.9f, 1.8f, open),
             Strength = strength,
             Head = (float)Math.Max(state.Clock, 0.05) * 45,
             Seed = seed,

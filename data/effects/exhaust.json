@@ -9,10 +9,13 @@
     "lightColor": [1.0, 0.70, 0.70],
     "lightPower": 1.05,
     "smokeSoot": 0.04,
-    "lengthSeaLevel": 44.0,
-    "lengthVacuum": 60.0,
+    "lengthSeaLevel": 50.0,
+    "lengthVacuum": 120.0,
     "ignitionDuration": 1.1,
     "shutdownDuration": 1.3,
+    "sooty": true,
+    "fanIce": 0.1,
+    "nozzle": { "throat": [1.6, 1.25, 1.45], "gas": [0.62, 0.52, 1] },
     "layers": [
       {
         "name": "nozzle-core",
@@ -21,12 +24,12 @@
         "innerColor": [0.42, 0.62, 1.0],
         "outerColor": [0.56, 0.34, 1.0],
         "tailColor": [0.90, 0.40, 0.62],
-        "intensity": 0.85,
+        "intensity": 0.62,
         "extinction": 0.0,
         "lengthScale": 1.0,
         "radiusScale": 0.90,
         "spreadScale": 0.65,
-        "axialFalloff": 1.25,
+        "axialFalloff": 0.7,
         "radialPower": 2.3,
         "hollowness": 0.0,
         "noiseAmplitude": 0.14,
@@ -35,9 +38,9 @@
         "turbulenceStart": 0.20,
         "throttleIntensity": [[0.0, 0.0], [0.15, 0.35], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.3], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.24, 0.60], [0.44, 0.14], [0.58, 0.0]],
+        "atmosphereIntensity": [[0.0, 1.0], [0.08, 0.62], [0.24, 0.36], [0.4, 0.22], [0.58, 0.09], [0.75, 0.0]],
         "atmosphereSpread": [[0.0, 0.65], [0.35, 1.10], [1.0, 1.85]],
-        "atmosphereLength": [[0.0, 1.0], [0.6, 1.15], [1.0, 1.30]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
         "machStretch": [[0.0, 1.0], [2.5, 1.08], [6.0, 1.16]]
       },
       {
@@ -47,12 +50,12 @@
         "innerColor": [0.58, 0.88, 1.0],
         "outerColor": [0.24, 0.50, 1.0],
         "tailColor": [0.88, 0.38, 0.92],
-        "intensity": 2.65,
+        "intensity": 1.7,
         "extinction": 0.0,
         "lengthScale": 1.0,
         "radiusScale": 0.86,
         "spreadScale": 0.45,
-        "axialFalloff": 1.5,
+        "axialFalloff": 0.8,
         "radialPower": 2.8,
         "diamondSharpness": 3.6,
         "diamondCount": 7.0,
@@ -62,7 +65,7 @@
         "turbulenceStart": 0.40,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.26, 0.70], [0.50, 0.12], [0.64, 0.0]],
+        "atmosphereIntensity": [[0.0, 1.0], [0.08, 0.7], [0.26, 0.38], [0.40, 0.12], [0.52, 0.0]],
         "atmosphereSpread": [[0.0, 0.5], [0.5, 0.85], [1.0, 1.2]],
         "atmosphereLength": [[0.0, 1.0], [0.5, 1.10], [1.0, 1.0]],
         "machStretch": [[0.0, 1.0], [3.0, 1.10]]
@@ -94,10 +97,10 @@
         "innerColor": [1.0, 0.72, 0.34],
         "outerColor": [1.0, 0.38, 0.10],
         "tailColor": [0.78, 0.18, 0.03],
-        "intensity": 3.80,
-        "lengthScale": 1.35,
-        "radiusScale": 1.15,
-        "spreadScale": 1.80,
+        "intensity": 5,
+        "lengthScale": 0.75,
+        "radiusScale": 1.45,
+        "spreadScale": 6,
         "axialFalloff": 1.3,
         "radialPower": 1.6,
         "noiseAmplitude": 0.60,
@@ -111,37 +114,37 @@
         "name": "cluster-core",
         "scope": "Cluster",
         "kind": "Core",
-        "innerColor": [0.86, 0.74, 1.0],
-        "outerColor": [0.70, 0.40, 0.96],
-        "tailColor": [1.0, 0.46, 0.44],
-        "intensity": 0.27,
+        "innerColor": [0.98, 0.66, 0.72],
+        "outerColor": [0.62, 0.42, 1.0],
+        "tailColor": [1.0, 0.44, 0.28],
+        "intensity": 0.170,
         "extinction": 0.0,
         "lengthScale": 0.92,
         "radiusScale": 0.92,
         "spreadScale": 0.62,
-        "axialFalloff": 1.30,
+        "axialFalloff": 1.3,
         "radialPower": 2.30,
         "diamondSharpness": 1.10,
-        "diamondCount": 4.0,
+        "diamondCount": 6.0,
         "noiseAmplitude": 0.62,
         "noiseFrequency": 0.70,
         "scrollSpeed": 26.0,
         "turbulenceStart": 0.12,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.4], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.22, 0.76], [0.42, 0.26], [0.58, 0.0]],
-        "atmosphereSpread": [[0.0, 0.55], [0.25, 1.15], [0.50, 1.85], [1.0, 2.20]],
-        "atmosphereLength": [[0.0, 1.0], [0.5, 1.12], [1.0, 0.92]],
+        "atmosphereIntensity": [[0.0, 0.55], [0.06, 0.42], [0.22, 0.32], [0.38, 0.24], [0.56, 0.11], [0.75, 0.0]],
+        "atmosphereSpread": [[0.0, 0.36], [0.25, 1.15], [0.50, 1.85], [1.0, 2.20]],
+        "atmosphereLength": [[0.0, 1.3], [0.06, 1.45], [0.18, 1.7], [0.4, 1.45], [0.75, 1.1]],
         "machStretch": [[0.0, 1.0], [2.5, 1.10], [6.0, 1.18]]
       },
       {
         "name": "afterburn-sheath",
         "scope": "Cluster",
         "kind": "Sheath",
-        "innerColor": [1.0, 0.62, 0.42],
-        "outerColor": [1.0, 0.42, 0.34],
-        "tailColor": [0.94, 0.30, 0.18],
-        "intensity": 0.40,
+        "innerColor": [1.0, 0.54, 0.40],
+        "outerColor": [0.88, 0.44, 0.72],
+        "tailColor": [1.0, 0.36, 0.13],
+        "intensity": 0.30,
         "extinction": 0.0,
         "lengthScale": 1.06,
         "radiusScale": 0.95,
@@ -155,9 +158,9 @@
         "turbulenceStart": 0.16,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.35], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.4], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.20, 0.62], [0.38, 0.14], [0.52, 0.0]],
-        "atmosphereSpread": [[0.0, 0.62], [0.25, 1.15], [0.55, 1.80], [1.0, 2.10]],
-        "atmosphereLength": [[0.0, 1.0], [0.45, 1.05], [1.0, 0.70]],
+        "atmosphereIntensity": [[0.0, 0.6], [0.06, 0.36], [0.2, 0.22], [0.38, 0.12], [0.56, 0.04], [0.7, 0.0]],
+        "atmosphereSpread": [[0.0, 0.36], [0.25, 1.15], [0.55, 1.80], [1.0, 2.10]],
+        "atmosphereLength": [[0.0, 1.3], [0.06, 1.45], [0.18, 1.7], [0.4, 1.4], [0.7, 1.1]],
         "machStretch": [[0.0, 1.0], [2.5, 1.10], [6.0, 1.18]]
       },
       {
@@ -181,7 +184,7 @@
         "turbulenceStart": 0.20,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.16, 0.18], [0.35, 0.72], [0.60, 0.90], [0.80, 0.42], [1.0, 0.09]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.10], [0.6, 0.26], [0.74, 0.17], [1.0, 0.07]],
         "atmosphereSpread": [[0.0, 0.45], [0.30, 0.95], [0.65, 1.45], [1.0, 1.80]],
         "atmosphereLength": [[0.0, 0.85], [0.55, 1.15], [1.0, 1.35]],
         "machStretch": [[0.0, 1.0], [4.0, 1.1]]
@@ -220,6 +223,9 @@
     "lengthVacuum": 88.0,
     "ignitionDuration": 1.2,
     "shutdownDuration": 1.5,
+    "sooty": true,
+    "fanIce": 0.1,
+    "nozzle": { "throat": [1.5, 1.1, 1.05], "gas": [0.42, 0.5, 1.05] },
     "layers": [
       {
         "name": "methane-ignition",
@@ -248,10 +254,10 @@
         "innerColor": [1.0, 0.72, 0.36],
         "outerColor": [1.0, 0.40, 0.12],
         "tailColor": [0.78, 0.20, 0.05],
-        "intensity": 3.00,
-        "lengthScale": 1.10,
-        "radiusScale": 1.0,
-        "spreadScale": 1.60,
+        "intensity": 3.9,
+        "lengthScale": 0.75,
+        "radiusScale": 1.3,
+        "spreadScale": 6,
         "axialFalloff": 1.3,
         "radialPower": 1.6,
         "noiseAmplitude": 0.55,
@@ -280,7 +286,8 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.30,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.95], [0.25, 0.48], [0.46, 0.10], [0.58, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 0.95], [0.15, 0.807], [0.3, 0.57], [0.45, 0.342], [0.6, 0.133], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.7], [0.5, 1.10], [1.0, 1.65]]
       },
       {
@@ -304,7 +311,7 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.40,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.50], [0.52, 0.08], [0.64, 0.0]]
+        "atmosphereIntensity": [[0, 1], [0.15, 0.75], [0.3, 0.4], [0.42, 0.12], [0.52, 0]]
       },
       {
         "name": "cluster-core",
@@ -327,7 +334,8 @@
         "scrollSpeed": 26.0,
         "turbulenceStart": 0.25,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.95], [0.24, 0.56], [0.46, 0.14], [0.58, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 0.95], [0.15, 0.807], [0.3, 0.57], [0.45, 0.342], [0.6, 0.133], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.65], [0.30, 1.25], [0.65, 1.95], [1.0, 2.20]]
       },
       {
@@ -351,7 +359,7 @@
         "turbulenceStart": 0.22,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.04], [0.20, 0.32], [0.50, 0.80], [0.80, 0.30], [1.0, 0.11]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.12], [0.6, 0.28], [0.74, 0.18], [1.0, 0.08]],
         "atmosphereSpread": [[0.0, 0.60], [0.40, 1.15], [0.75, 1.55], [1.0, 1.85]]
       },
       {
@@ -388,6 +396,8 @@
     "lengthVacuum": 88.0,
     "ignitionDuration": 1.2,
     "shutdownDuration": 1.5,
+    "sooty": true,
+    "nozzle": { "throat": [1.6, 0.8, 0.26], "gas": [1, 0.4, 0.11] },
     "layers": [
       {
         "name": "tea-teb-flash",
@@ -416,10 +426,10 @@
         "innerColor": [1.0, 0.72, 0.36],
         "outerColor": [1.0, 0.40, 0.12],
         "tailColor": [0.78, 0.20, 0.05],
-        "intensity": 1.40,
-        "lengthScale": 0.80,
-        "radiusScale": 1.0,
-        "spreadScale": 1.60,
+        "intensity": 1.8,
+        "lengthScale": 0.6,
+        "radiusScale": 1.3,
+        "spreadScale": 6,
         "axialFalloff": 1.3,
         "radialPower": 1.6,
         "noiseAmplitude": 0.55,
@@ -448,7 +458,8 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.30,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.95], [0.25, 0.48], [0.46, 0.10], [0.58, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 0.95], [0.15, 0.807], [0.3, 0.57], [0.45, 0.342], [0.6, 0.133], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.7], [0.5, 1.10], [1.0, 1.65]]
       },
       {
@@ -472,7 +483,7 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.40,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.50], [0.52, 0.08], [0.64, 0.0]]
+        "atmosphereIntensity": [[0, 1], [0.15, 0.75], [0.3, 0.4], [0.42, 0.12], [0.52, 0]]
       },
       {
         "name": "cluster-core",
@@ -495,17 +506,18 @@
         "scrollSpeed": 26.0,
         "turbulenceStart": 0.25,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.95], [0.24, 0.56], [0.46, 0.14], [0.58, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 0.95], [0.15, 0.807], [0.3, 0.57], [0.45, 0.342], [0.6, 0.133], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.65], [0.30, 1.25], [0.65, 1.95], [1.0, 2.20]]
       },
       {
         "name": "vacuum-fan",
         "scope": "Cluster",
         "kind": "VacuumFan",
-        "innerColor": [0.92, 0.88, 0.86],
-        "outerColor": [0.60, 0.68, 0.86],
+        "innerColor": [1.0, 0.70, 0.44],
+        "outerColor": [0.78, 0.72, 0.78],
         "tailColor": [0.40, 0.52, 0.86],
-        "intensity": 0.30,
+        "intensity": 0.09,
         "extinction": 0.0,
         "lengthScale": 1.28,
         "radiusScale": 1.0,
@@ -519,7 +531,7 @@
         "turbulenceStart": 0.22,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
         "throttleLength": [[0.0, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.04], [0.20, 0.32], [0.50, 0.80], [0.80, 0.30], [1.0, 0.11]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.35], [0.6, 0.85], [0.75, 0.9], [1.0, 0.6]],
         "atmosphereSpread": [[0.0, 0.60], [0.40, 1.15], [0.75, 1.55], [1.0, 1.85]]
       },
       {
@@ -552,10 +564,12 @@
     "lightColor": [1.0, 0.60, 0.24],
     "lightPower": 1.35,
     "smokeSoot": 0.62,
-    "lengthSeaLevel": 60.0,
-    "lengthVacuum": 72.0,
+    "lengthSeaLevel": 62.0,
+    "lengthVacuum": 130.0,
     "ignitionDuration": 2.4,
     "shutdownDuration": 1.2,
+    "sooty": true,
+    "nozzle": { "throat": [1.7, 1.05, 0.42], "gas": [0.62, 0.3, 0.09] },
     "layers": [
       {
         "name": "sooty-start",
@@ -586,12 +600,12 @@
         "innerColor": [1.0, 0.74, 0.34],
         "outerColor": [1.0, 0.36, 0.08],
         "tailColor": [0.60, 0.14, 0.02],
-        "intensity": 1.60,
+        "intensity": 2.1,
         "extinction": 0.12,
         "albedo": [0.20, 0.18, 0.16],
-        "lengthScale": 0.80,
-        "radiusScale": 1.10,
-        "spreadScale": 1.60,
+        "lengthScale": 0.55,
+        "radiusScale": 1.4,
+        "spreadScale": 6,
         "axialFalloff": 1.4,
         "radialPower": 1.6,
         "noiseAmplitude": 0.60,
@@ -622,7 +636,7 @@
         "scrollSpeed": 26.0,
         "turbulenceStart": 0.30,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.5], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.45, 0.65], [0.80, 0.15], [1.0, 0.05]]
+        "atmosphereIntensity": [[0.0, 1.0], [0.4, 0.5], [0.6, 0.0]]
       },
       {
         "name": "nozzle-core",
@@ -645,7 +659,8 @@
         "turbulenceStart": 0.14,
         "onset": 0.150,
         "throttleIntensity": [[0.0, 0.0], [0.18, 0.42], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.65], [0.50, 0.18], [0.65, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.65], [0.45, 1.25], [1.0, 2.2]]
       },
       {
@@ -655,13 +670,13 @@
         "innerColor": [1.0, 0.84, 0.46],
         "outerColor": [1.0, 0.46, 0.12],
         "tailColor": [0.80, 0.22, 0.04],
-        "intensity": 1.75,
+        "intensity": 1.15,
         "extinction": 0.42,
         "albedo": [0.22, 0.20, 0.18],
         "lengthScale": 1.10,
         "radiusScale": 0.94,
         "spreadScale": 0.95,
-        "axialFalloff": 1.1,
+        "axialFalloff": 1.6,
         "radialPower": 2.0,
         "diamondSharpness": 1.1,
         "diamondCount": 2.0,
@@ -671,9 +686,9 @@
         "turbulenceStart": 0.06,
         "onset": 0.140,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.42], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.80], [0.52, 0.35], [0.72, 0.0]],
-        "atmosphereSpread": [[0.0, 0.72], [0.35, 1.40], [0.70, 2.2], [1.0, 2.5]],
-        "atmosphereLength": [[0.0, 1.0], [0.5, 1.15], [1.0, 1.10]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
+        "atmosphereSpread": [[0.0, 0.45], [0.35, 1.40], [0.70, 2.2], [1.0, 2.5]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
         "machStretch": [[0.0, 1.0], [2.5, 1.20], [5.0, 1.38]]
       },
       {
@@ -697,7 +712,7 @@
         "scrollSpeed": 14.0,
         "turbulenceStart": 0.06,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.45, 0.65], [0.80, 0.15], [1.0, 0.05]]
+        "atmosphereIntensity": [[0.0, 1.0], [0.4, 0.5], [0.6, 0.0]]
       },
       {
         "name": "vacuum-fan",
@@ -720,8 +735,8 @@
         "scrollSpeed": 22.0,
         "turbulenceStart": 0.25,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.18, 0.22], [0.40, 0.80], [0.60, 0.90], [0.80, 0.40], [1.0, 0.08]],
-        "atmosphereSpread": [[0.0, 0.55], [0.35, 1.15], [0.65, 1.70], [1.0, 2.10]]
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.352], [0.6, 0.968], [0.74, 1.045], [1.0, 0.5]],
+        "atmosphereSpread": [[0.0, 0.36], [0.35, 1.15], [0.65, 1.70], [1.0, 2.10]]
       },
       {
         "name": "impingement-flare",
@@ -757,6 +772,8 @@
     "lengthVacuum": 26.0,
     "ignitionDuration": 0.5,
     "shutdownDuration": 0.6,
+    "fanIce": 0.25,
+    "nozzle": { "throat": [0.55, 0.33, 0.22], "gas": [0.16, 0.095, 0.07] },
     "layers": [
       {
         "name": "start-flash",
@@ -796,7 +813,7 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.3,
         "throttleIntensity": [[0.0, 0.0], [0.1, 0.3], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.5, 0.45], [1.0, 0.12]]
+        "atmosphereIntensity": [[0.0, 1.0], [0.35, 0.45], [0.6, 0.0]]
       },
       {
         "name": "vacuum-fan",
@@ -829,10 +846,12 @@
     "lightColor": [1.0, 0.58, 0.22],
     "lightPower": 1.25,
     "smokeSoot": 0.58,
-    "lengthSeaLevel": 46.0,
-    "lengthVacuum": 60.0,
+    "lengthSeaLevel": 56.0,
+    "lengthVacuum": 130.0,
     "ignitionDuration": 1.35,
     "shutdownDuration": 0.9,
+    "sooty": true,
+    "nozzle": { "throat": [1.7, 1.1, 0.48], "gas": [1.15, 0.62, 0.2] },
     "layers": [
       {
         "name": "tea-teb-flash",
@@ -863,12 +882,12 @@
         "innerColor": [1.0, 0.74, 0.34],
         "outerColor": [1.0, 0.36, 0.08],
         "tailColor": [0.60, 0.14, 0.02],
-        "intensity": 1.60,
+        "intensity": 2.1,
         "extinction": 0.12,
         "albedo": [0.20, 0.18, 0.16],
-        "lengthScale": 0.80,
-        "radiusScale": 1.10,
-        "spreadScale": 1.60,
+        "lengthScale": 0.55,
+        "radiusScale": 1.4,
+        "spreadScale": 6,
         "axialFalloff": 1.4,
         "radialPower": 1.6,
         "noiseAmplitude": 0.60,
@@ -882,10 +901,10 @@
         "name": "nozzle-core",
         "scope": "Engine",
         "kind": "Core",
-        "innerColor": [1.0, 0.94, 0.72],
+        "innerColor": [1.0, 0.86, 0.56],
         "outerColor": [1.0, 0.62, 0.20],
         "tailColor": [1.0, 0.40, 0.10],
-        "intensity": 1.55,
+        "intensity": 0.80,
         "extinction": 0.18,
         "albedo": [0.25, 0.22, 0.18],
         "lengthScale": 1.0,
@@ -898,7 +917,8 @@
         "scrollSpeed": 24.0,
         "turbulenceStart": 0.18,
         "throttleIntensity": [[0.0, 0.0], [0.18, 0.42], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.65], [0.50, 0.18], [0.65, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.65], [0.45, 1.25], [1.0, 2.2]]
       },
       {
@@ -922,33 +942,33 @@
         "scrollSpeed": 26.0,
         "turbulenceStart": 0.30,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.95], [0.35, 0.55], [0.65, 0.08], [0.85, 0.0]]
+        "atmosphereIntensity": [[0, 1], [0.15, 0.75], [0.3, 0.4], [0.42, 0.12], [0.52, 0]]
       },
       {
         "name": "soot-column",
         "scope": "Cluster",
         "kind": "Soot",
-        "innerColor": [1.0, 0.84, 0.44],
+        "innerColor": [1.0, 0.74, 0.32],
         "outerColor": [1.0, 0.44, 0.11],
         "tailColor": [0.76, 0.19, 0.03],
-        "intensity": 1.55,
+        "intensity": 0.95,
         "extinction": 0.38,
         "albedo": [0.22, 0.20, 0.18],
         "lengthScale": 1.05,
         "radiusScale": 0.96,
         "spreadScale": 0.90,
-        "axialFalloff": 1.25,
+        "axialFalloff": 1.6,
         "radialPower": 2.0,
         "diamondSharpness": 1.2,
-        "diamondCount": 3.0,
+        "diamondCount": 5.0,
         "noiseAmplitude": 0.56,
         "noiseFrequency": 1.25,
         "scrollSpeed": 20.0,
         "turbulenceStart": 0.07,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.42], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.75], [0.52, 0.25], [0.68, 0.0]],
-        "atmosphereSpread": [[0.0, 0.72], [0.35, 1.30], [0.70, 2.0], [1.0, 2.3]],
-        "atmosphereLength": [[0.0, 1.0], [0.5, 1.15], [1.0, 1.10]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
+        "atmosphereSpread": [[0.0, 0.45], [0.35, 1.30], [0.70, 2.0], [1.0, 2.3]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
         "machStretch": [[0.0, 1.0], [2.5, 1.20], [5.0, 1.38]]
       },
       {
@@ -972,7 +992,7 @@
         "scrollSpeed": 14.0,
         "turbulenceStart": 0.06,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.45, 0.65], [0.80, 0.15], [1.0, 0.05]]
+        "atmosphereIntensity": [[0.0, 1.0], [0.4, 0.5], [0.6, 0.0]]
       },
       {
         "name": "vacuum-fan",
@@ -995,8 +1015,8 @@
         "scrollSpeed": 22.0,
         "turbulenceStart": 0.25,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.18, 0.22], [0.40, 0.80], [0.60, 0.85], [0.80, 0.34], [1.0, 0.07]],
-        "atmosphereSpread": [[0.0, 0.55], [0.35, 1.05], [0.65, 1.50], [1.0, 1.90]]
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.352], [0.6, 0.968], [0.74, 1.045], [1.0, 0.5]],
+        "atmosphereSpread": [[0.0, 0.36], [0.35, 1.05], [0.65, 1.50], [1.0, 1.90]]
       },
       {
         "name": "impingement-flare",
@@ -1028,9 +1048,11 @@
     "lightColor": [1.0, 0.70, 0.34],
     "lightPower": 1.15,
     "smokeSoot": 0.22,
-    "lengthSeaLevel": 30.0,
-    "lengthVacuum": 56.0,
+    "lengthSeaLevel": 40.0,
+    "lengthVacuum": 110.0,
     "ignitionDuration": 1.1,
+    "sooty": true,
+    "nozzle": { "throat": [1.7, 1.35, 0.85], "gas": [1, 0.7, 0.36] },
     "layers": [
       {
         "name": "nozzle-core",
@@ -1052,7 +1074,8 @@
         "scrollSpeed": 26.0,
         "turbulenceStart": 0.20,
         "throttleIntensity": [[0.0, 0.0], [0.18, 0.4], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.62], [0.50, 0.16], [0.64, 0.0]]
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]]
       },
       {
         "name": "mach-diamonds",
@@ -1075,7 +1098,7 @@
         "scrollSpeed": 28.0,
         "turbulenceStart": 0.35,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.38, 0.65], [0.68, 0.12], [0.85, 0.0]]
+        "atmosphereIntensity": [[0, 1], [0.15, 0.75], [0.3, 0.4], [0.42, 0.12], [0.52, 0]]
       },
       {
         "name": "soot-column",
@@ -1084,23 +1107,24 @@
         "innerColor": [1.0, 0.90, 0.62],
         "outerColor": [1.0, 0.56, 0.20],
         "tailColor": [0.86, 0.26, 0.06],
-        "intensity": 1.40,
+        "intensity": 0.95,
         "extinction": 0.18,
         "albedo": [0.26, 0.24, 0.22],
         "lengthScale": 1.02,
         "radiusScale": 0.94,
         "spreadScale": 0.88,
-        "axialFalloff": 1.3,
+        "axialFalloff": 1.6,
         "radialPower": 2.1,
         "diamondSharpness": 1.5,
-        "diamondCount": 4.0,
+        "diamondCount": 6.0,
         "noiseAmplitude": 0.36,
         "noiseFrequency": 1.05,
         "scrollSpeed": 20.0,
         "turbulenceStart": 0.12,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.4], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.28, 0.72], [0.52, 0.22], [0.66, 0.0]],
-        "atmosphereSpread": [[0.0, 0.72], [0.35, 1.30], [0.70, 2.0], [1.0, 2.3]]
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
+        "atmosphereSpread": [[0.0, 0.45], [0.35, 1.30], [0.70, 2.0], [1.0, 2.3]]
       },
       {
         "name": "vacuum-fan",
@@ -1123,7 +1147,7 @@
         "scrollSpeed": 24.0,
         "turbulenceStart": 0.25,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.18, 0.22], [0.45, 0.82], [0.75, 0.95], [1.0, 0.70]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.304], [0.6, 0.836], [0.74, 0.902], [1.0, 0.7]],
         "atmosphereSpread": [[0.0, 0.65], [0.40, 1.25], [1.0, 2.1]]
       },
       {
@@ -1156,9 +1180,11 @@
     "lightColor": [0.64, 0.80, 1.0],
     "lightPower": 0.22,
     "smokeSoot": 0.0,
-    "lengthSeaLevel": 20.0,
-    "lengthVacuum": 42.0,
+    "lengthSeaLevel": 23.0,
+    "lengthVacuum": 44.0,
     "ignitionDuration": 0.8,
+    "fanIce": 0.25,
+    "nozzle": { "throat": [0.9, 0.68, 0.55], "gas": [0.2, 0.27, 0.38] },
     "layers": [
       {
         "name": "nozzle-core",
@@ -1167,7 +1193,7 @@
         "innerColor": [0.78, 0.90, 1.0],
         "outerColor": [0.46, 0.70, 1.0],
         "tailColor": [0.75, 0.66, 0.58],
-        "intensity": 0.42,
+        "intensity": 0.16,
         "extinction": 0.0,
         "lengthScale": 1.0,
         "radiusScale": 0.88,
@@ -1179,16 +1205,17 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.28,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.26, 0.58], [0.48, 0.12], [0.60, 0.0]]
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]]
       },
       {
         "name": "mach-diamonds",
         "scope": "Engine",
         "kind": "Diamonds",
-        "innerColor": [0.92, 0.96, 1.0],
-        "outerColor": [0.60, 0.80, 1.0],
+        "innerColor": [1.0, 0.93, 0.88],
+        "outerColor": [0.62, 0.74, 1.0],
         "tailColor": [0.72, 0.78, 1.0],
-        "intensity": 1.10,
+        "intensity": 0.70,
         "extinction": 0.0,
         "lengthScale": 0.95,
         "radiusScale": 0.82,
@@ -1202,7 +1229,7 @@
         "scrollSpeed": 34.0,
         "turbulenceStart": 0.42,
         "throttleIntensity": [[0.0, 0.0], [0.25, 0.45], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.35, 0.65], [0.65, 0.12], [0.85, 0.0]]
+        "atmosphereIntensity": [[0, 1], [0.15, 0.75], [0.3, 0.4], [0.42, 0.12], [0.52, 0]]
       },
       {
         "name": "cluster-core",
@@ -1211,7 +1238,7 @@
         "innerColor": [0.80, 0.88, 1.0],
         "outerColor": [0.88, 0.74, 0.56],
         "tailColor": [0.82, 0.54, 0.34],
-        "intensity": 0.32,
+        "intensity": 0.14,
         "extinction": 0.0,
         "lengthScale": 0.92,
         "radiusScale": 0.92,
@@ -1225,7 +1252,8 @@
         "scrollSpeed": 24.0,
         "turbulenceStart": 0.18,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.35], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 1.0], [0.24, 0.65], [0.46, 0.18], [0.60, 0.0]],
+        "atmosphereLength": [[0, 1], [0.25, 1.1], [0.5, 1.05], [0.75, 1]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
         "atmosphereSpread": [[0.0, 0.65], [0.35, 1.30], [0.70, 2.0], [1.0, 2.3]]
       },
       {
@@ -1248,7 +1276,7 @@
         "scrollSpeed": 30.0,
         "turbulenceStart": 0.30,
         "throttleIntensity": [[0.0, 0.0], [0.2, 0.3], [1.0, 1.0]],
-        "atmosphereIntensity": [[0.0, 0.0], [0.18, 0.22], [0.48, 0.85], [0.75, 0.95], [1.0, 0.60]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.304], [0.6, 0.836], [0.74, 0.902], [1.0, 0.6]],
         "atmosphereSpread": [[0.0, 0.60], [0.40, 1.20], [1.0, 2.0]]
       },
       {
@@ -1282,10 +1310,11 @@
     "lightPower": 2.2,
     "smokeSoot": 0.05,
     "smokeTrail": 1,
-    "lengthSeaLevel": 74,
+    "lengthSeaLevel": 64.0,
     "lengthVacuum": 70,
     "ignitionDuration": 0.5,
     "shutdownDuration": 2.5,
+    "nozzle": { "throat": [2.6, 2.1, 1.4], "gas": [2.4, 1.8, 1] },
     "layers": [
       {
         "name": "burnout",
@@ -1329,7 +1358,7 @@
         "scrollSpeed": 24,
         "turbulenceStart": 0.18,
         "throttleIntensity": [[0, 0], [0.18, 0.42], [1, 1]],
-        "atmosphereIntensity": [[0, 1], [0.2, 0.7], [0.4, 0.2], [0.6, 0.08], [1, 0.04]],
+        "atmosphereIntensity": [[0, 1], [0.15, 0.85], [0.3, 0.6], [0.45, 0.36], [0.6, 0.14], [0.75, 0]],
         "atmosphereSpread": [[0, 0.65], [0.45, 1.25], [1, 2.2]]
       },
       {
@@ -1353,7 +1382,7 @@
         "scrollSpeed": 22,
         "turbulenceStart": 0.25,
         "throttleIntensity": [[0, 0], [0.2, 0.35], [1, 1]],
-        "atmosphereIntensity": [[0, 0], [0.18, 0.15], [0.4, 0.45], [0.6, 0.5], [0.8, 0.25], [1, 0.07]],
+        "atmosphereIntensity": [[0.0, 0.0], [0.28, 0.0], [0.44, 0.224], [0.6, 0.616], [0.74, 0.665], [1.0, 0.4]],
         "atmosphereSpread": [[0, 0.55], [0.35, 1.05], [0.65, 1.5], [1, 1.9]]
       },
       {
@@ -1377,6 +1406,32 @@
         "turbulenceStart": 0.05,
         "throttleIntensity": [[0, 0], [0.2, 0.45], [1, 1]],
         "atmosphereIntensity": [[0, 1], [0.6, 0.8], [1, 0.55]]
+      }
+    ]
+  },
+  {
+    "id": "separation-motor",
+    "description": "Small aluminised solid motors that push spent boosters and stages off: short, fierce red-orange jets ringed by shocks, gone in under a second.",
+    "lightColor": [1.0, 0.46, 0.22],
+    "lightPower": 1.6,
+    "smokeSoot": 0.5,
+    "lengthSeaLevel": 60.0,
+    "lengthVacuum": 90.0,
+    "ignitionDuration": 0.1,
+    "shutdownDuration": 0.2,
+    "nozzle": { "throat": [2.2, 1.3, 0.7], "gas": [1.8, 0.9, 0.4] },
+    "layers": [
+      {
+        "name": "nozzle-core", "scope": "Engine", "kind": "Core",
+        "innerColor": [1.0, 0.58, 0.28], "outerColor": [1.0, 0.24, 0.12], "tailColor": [0.80, 0.12, 0.08],
+        "intensity": 0.50, "extinction": 0.05, "albedo": [0.60, 0.52, 0.46],
+        "axialFalloff": 1.6, "radialPower": 1.8, "noiseAmplitude": 0.30, "noiseFrequency": 1.4, "scrollSpeed": 26.0, "turbulenceStart": 0.10
+      },
+      {
+        "name": "shock-rings", "scope": "Engine", "kind": "Diamonds",
+        "innerColor": [1.0, 0.72, 0.48], "outerColor": [1.0, 0.26, 0.14], "tailColor": [0.9, 0.16, 0.10],
+        "intensity": 1.6,
+        "axialFalloff": 1.2, "radialPower": 2.4, "diamondSharpness": 3.4, "diamondCount": 7.0, "noiseAmplitude": 0.04
       }
     ]
   }

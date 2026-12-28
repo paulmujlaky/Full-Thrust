@@ -137,6 +137,17 @@ void ApplyHeat(inout Surface s, HeatSkin h, vec3 n) {
 
     }
 
+    if (h.walls.w > 1.5 && h.skirt.x > 0.0) {
+
+        // Hottest where the bare skirt joins the cooled bell, and cooler towards the lip and in streaks under the film of cool gas.
+        float up = (p.y - h.skirt.y) / h.skirt.z;
+        float lanes = texture(cloudNoise, vec3(normalize(p.xz) * 0.9, p.y * 0.05)).g;
+        float kelvin = h.skirt.x * (0.90 + 0.10 * smoothstep(0.0, 0.7, up)) * (0.985 + 0.05 * (lanes - 0.47));
+
+        heat = max(heat, Fourth(kelvin) * (1.0 - smoothstep(0.92, 1.12, up)));
+
+    }
+
     // No two tiles sit quite alike in the flow.
     s.emissive += Blackbody(FourthRoot(heat) * (1.0 + 0.030 * (mark.x - 0.5) * (1.0 - steel))) * 0.85;
 

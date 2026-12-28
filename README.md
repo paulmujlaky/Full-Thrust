@@ -37,6 +37,7 @@ sh tools/fetch-audio.sh # once, optional
 sh tools/build.sh
 dotnet test
 sh tools/run.sh
+sh tools/run.sh --debug # the debug build, slower
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 

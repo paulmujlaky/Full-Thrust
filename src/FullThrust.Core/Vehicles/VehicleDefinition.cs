@@ -96,6 +96,33 @@ public sealed class EngineDefinition {
 
     }
 
+    // Kelvins of a glowing skirt, so many seconds into a burn at a level or after one that ended at it.
+    public double SkirtHeat(double clock, double level, bool burning) {
+
+        const double Warming = 9;
+        const double Cold = 290;
+
+        // Seconds in which a thin sheet at 1000 K would lose its heat if it kept glowing as hard.
+        const double Cooling = 14;
+
+        var settled = Data.Glow * Math.Pow(Math.Clamp(level, 0, 1), 0.25);
+
+        if (settled <= Cold) {
+
+            return Cold;
+
+        }
+
+        if (burning) {
+
+            return Cold + (settled - Cold) * (1 - Math.Exp(-Math.Max(clock, 0) / Warming));
+
+        }
+
+        return Math.Max(1000 * Math.Pow(Math.Pow(settled / 1000, -3) + 3 * Math.Max(clock, 0) / Cooling, -1.0 / 3), Cold);
+
+    }
+
     public EngineData Data { get; }
 
     public double ExitArea { get; }

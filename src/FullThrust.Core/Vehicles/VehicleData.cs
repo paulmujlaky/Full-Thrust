@@ -163,6 +163,9 @@ public sealed class EngineData {
     // Pascals in the main chamber at full throttle; with the thrust and exit area it fixes the pressure the exhaust leaves the nozzle at.
     public double ChamberPressure { get; set; }
 
+    // Kelvins the skirt of a nozzle that only its own glow cools settles at; 0 for one its propellant cools.
+    public double Glow { get; set; }
+
     // An exhaust profile from data/effects/exhaust.json.
     public string Exhaust { get; set; } = "";
 
@@ -634,6 +637,55 @@ public sealed class TakeData {
 }
 
 // The solid motor of a part that flies off by itself; its engine's thrust is for each of its nozzles.
+// Small solid motors that push a stage off as it parts, on rings about its axis. Only seen: SeparationSpeed is what they do.
+public sealed class SeparationMotorData {
+
+    // Newtons of each, and how long they burn.
+    public double Thrust { get; set; } = 98000;
+
+    public double Seconds { get; set; } = 0.7;
+
+    public double ExitDiameter { get; set; } = 0.28;
+
+    // Metres up the stage of each ring, how many stand on one, and over what arc: on the side of what a stage rides on, or all round.
+    public double[] Heights { get; set; } = [];
+
+    public int Count { get; set; } = 4;
+
+    public double Radius { get; set; }
+
+    public double ArcDeg { get; set; } = 360;
+
+    // The way they blow, as shares away from the axis and up it.
+    public double Outward { get; set; } = 1;
+
+    public double Up { get; set; }
+
+    public EngineSlot Slot(int stage) => new() {
+
+        Index = -1,
+        Stage = stage,
+        Group = "",
+        Position = Brutal.Numerics.double3.Zero,
+        Azimuth = 0,
+        Gimbal = false,
+
+        Engine = new EngineDefinition(new EngineData {
+
+            Id = "separation-motor",
+            ThrustVacuum = Thrust,
+            IspVacuum = 250,
+            ExitDiameter = ExitDiameter,
+            Length = ExitDiameter,
+            ChamberPressure = 1.2e7,
+            Exhaust = "separation-motor",
+
+        }),
+
+    };
+
+}
+
 public sealed class MotorData {
 
     public EngineData Engine { get; set; } = new();
@@ -752,6 +804,8 @@ public sealed class StageData {
 
     // Speed the stages part at, shared by mass.
     public double SeparationSpeed { get; set; } = 1;
+
+    public SeparationMotorData? SeparationMotors { get; set; }
 
     // Nose shape for drag: 0 blunt, 1 a fine ogive.
     public double NoseFineness { get; set; } = 0.5;

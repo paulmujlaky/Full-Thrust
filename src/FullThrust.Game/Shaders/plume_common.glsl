@@ -5,7 +5,7 @@ const int PlumeScopeCluster = 1;
 const int PlumeScopeWallJet = 2;
 const int PlumeScopeContact = 3;
 const int PlumeScopeJet = 4;
-const int PlumeScopeHaze = 5;
+const int PlumeScopeFan = 5;
 
 // Mirrors ExhaustSystem.MaxCurrents.
 const int PlumeMaxCurrents = 8;
@@ -34,8 +34,47 @@ struct PlumeVolume {
     vec4 wakeFar;
     vec4 rival;
     vec4 footprint;
+    vec4 edge;
+    vec4 shocks;
+    vec4 bend;
+    vec4 bell;
 
 };
+
+// Radius of a jet's edge down its axis, for shock cells counted from the lip. Mirrors PlumeFlow.Edge, less its growth.
+float PlumeEdge(PlumeVolume v, float x, float cells) {
+
+    float leaving = v.edge.y - v.edge.x;
+    float peak = leaving * 1.5;
+    float wave = abs(sin(PI * cells));
+
+    if (cells < 0.5 && abs(peak) > 1e-4) {
+
+        wave = max(wave, 1.0 - exp(-max(v.edge.z / peak, 0.0) * x));
+
+    }
+
+    return v.edge.y + leaving * (1.5 * wave - 1.0) * pow(0.62, cells);
+
+}
+
+// Mirrors PlumeFlow.Drift.
+float PlumeDrift(float x, float follow) {
+
+    float pull = max(follow, 0.0) * x;
+
+    return pull < 0.02 ? x * x * (0.5 - pull / 3.0) : x * x * (pull - log(1.0 + pull)) / (pull * pull);
+
+}
+
+// How far aside a volume leans at a height, as a straight line to where its end has been blown.
+vec3 PlumeLean(PlumeVolume v, float h) {
+
+    float len = v.axisLength.w;
+
+    return v.bend.xyz * (PlumeDrift(len, v.bend.w) / len * max(h, 0.0));
+
+}
 
 // The momentum of one stage's exhaust. Mirrors GpuPlumeCurrent in Flight/Exhaust/ExhaustGpuTypes.cs.
 struct PlumeCurrent {
@@ -103,7 +142,7 @@ vec2 PlumeHeights(PlumeVolume v) {
 
     }
 
-    return vec2(v.layerRange.z == PlumeScopeEngine ? -1.10 * v.originRadius.w : 0.0, len);
+    return vec2(v.layerRange.z == PlumeScopeEngine ? -v.surface.w : 0.0, len);
 
 }
 

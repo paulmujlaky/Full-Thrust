@@ -10,11 +10,11 @@ public enum PlumeVolumeScope {
     WallJet = 2,
     Contact = 3,
     Jet = 4,
-    Haze = 5,
+    Fan = 5,
 
 }
 
-// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 224 bytes).
+// Mirrors PlumeVolume in Shaders/plume_common.glsl (std430, 288 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuPlumeVolume {
 
@@ -28,19 +28,19 @@ public struct GpuPlumeVolume {
     public float4 RightSpread;
 
     // x merge start distance (m), y merge end distance (m), z Prandtl-Meyer shock cell spacing (m), w shock mismatch strength (0..1).
-    // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground).
+    // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground), w how high fire climbs the hull (0 unless it is what stopped engines leave); for that fire x is how far it has come and y how far down it is pushed, with Flow.w its age from 0 to 1 and Surface.x how far from the axis the engines reach.
     // Contact: x width of the plumes where they meet, y natural log of the pressure there, z half the thickness of the sheets in widths.
     // Jet: x distance along the axis of the gas's tail, y of where it has faded out.
-    // Haze: x how wide the gas spreads before the air holds it (m).
+    // Fan: x how far the first gas has got and y how far the last of it has (m).
     public float4 Shape;
 
-    // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w unused.
+    // x effective throttle/level (0..1), y atmospheric thinning (0 sea level .. 1 vacuum), z unique noise seed, w how hard the air tears a plume to rags.
     public float4 Flow;
 
     // xyz surface strike normal in render-local space, w distance along axis to strike plane (0 if no ground strike).
     public float4 Strike;
 
-    // Engine: xyz throat glow colour. Cluster: xy and zw where across the axis two dead engines leave gaps. WallJet: x reach, y thickness, z strength. Contact: w radiance per metre. Jet and Haze: rgb albedo, w extinction per metre at the port.
+    // Engine: xyz radiance of the fire in its throat, w depth of its bell. Cluster: xy and zw where across the axis two dead engines leave gaps. WallJet: x reach, y thickness, z strength. Contact: rgb tint, w radiance per metre. Jet and Fan: rgb albedo, w extinction per metre, a jet's at its port and a fan's a metre out.
     public float4 Surface;
 
     // x first layer index, y layer count, z scope (PlumeVolumeScope), w march step count.
@@ -49,18 +49,30 @@ public struct GpuPlumeVolume {
     // x first hull index in hullIndices, y hull count, z engines feeding the column (0 if none), w 1 if any layer scatters/absorbs light.
     public int4 HullRange;
 
-    // Cone that holds every layer out to where it has faded: x radius at the exit, y slope (dr/dx); z 1 to be drawn at half size, w how far the jets have joined into one (0..1).
+    // Cone that holds every layer out to where it has faded: x radius at the exit, y slope (dr/dx); z 1 to be drawn at half size, w how far the jets have joined into one (0..1). Cluster: w how far off it is seen from, 1 where no jets can be told apart.
     public float4 Bounds;
 
-    // Axis of the body standing in the exhaust, nearest end first: xyz render-local ends; w its radius (0 if none), then how far behind the exit the gas seems to spread from.
+    // Axis of the body standing in the exhaust, nearest end first: xyz render-local ends; w its radius (0 if none), then how far behind the exit the gas seems to spread from. Contact with a hull: that hull, and how far off it the sheet stands.
     public float4 WakeNear;
     public float4 WakeFar;
 
-    // Exhausts that clash, by index into the currents: x this one's, y the other's (-1 if none), z depth from this one's apex at which it has been turned aside.
+    // Exhausts that clash, by index into the currents: x this one's, y the other's (-1 if none, or if a contact is with a hull), z depth from this one's apex at which it has been turned aside.
     public float4 Rival;
 
-    // Cluster: xy the way across the axis its footprint is longest, as long as one less its shortest over its longest width; zw how empty the two gaps in Surface are, 0 to 1.
+    // Engine: x how much more a jet widens per metre to meet its neighbours. Cluster: xy the way across the axis its footprint is longest, as long as one less its shortest over its longest width; zw how empty the two gaps in Surface are, 0 to 1.
     public float4 Footprint;
+
+    // The jet's edge, from PlumeFlow: x radius at the exit, y radius it settles to, z slope at the lip, w length of its first shock cell.
+    public float4 Edge;
+
+    // x where in a cell the Mach disk stands, y its radius over the jet's, z how hard the shocks are, w radians the outermost gas turns to in vacuum.
+    public float4 Shocks;
+
+    // xyz the side the air blows the jet to, times how much its slope grows per metre, w how the air following it holds that back.
+    public float4 Bend;
+
+    // Engine: rgb radiance of the gas in its bell, w its throat's radius over the exit's. Cluster: xy where across the axis an engine runs rich in fuel, z that one's radius, w how rich.
+    public float4 Bell;
 
 }
 

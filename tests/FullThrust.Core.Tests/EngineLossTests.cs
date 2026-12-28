@@ -189,4 +189,45 @@ public class EngineLossTests {
 
     }
 
+    // A few burns run rich in fuel, the same ones for the same luck.
+    [Fact]
+    public void AFewBurnsRunRich() {
+
+        var vessel = MissionTests.Launch().Focus!;
+        var burns = 0;
+        var rich = 0;
+
+        for (var seed = 1UL; seed <= 400; seed++) {
+
+            var failures = new EngineFailures(seed * 7919) { Rate = FailureRate.Off };
+            var again = new EngineFailures(seed * 7919) { Rate = FailureRate.Off };
+            var first = Burn(failures);
+
+            Assert.Equal(first, Burn(again));
+
+            burns += first.Length;
+            rich += first.Count(r => r > 0);
+
+            Assert.All(first, r => Assert.InRange(r, 0, 1));
+
+        }
+
+        Assert.InRange((double)rich / burns, 0.015, 0.035);
+
+        double[] Burn(EngineFailures failures) {
+
+            for (var e = 0; e < vessel.Engines.Length; e++) {
+
+                vessel.Engines[e] = new EngineState { Level = 1 };
+
+            }
+
+            failures.Update(vessel, 0.01);
+
+            return [.. vessel.Engines.Select(e => e.Rich)];
+
+        }
+
+    }
+
 }

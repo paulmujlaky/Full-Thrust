@@ -55,7 +55,7 @@
       "data": {
         "id": "merlin-vac", "name": "Merlin Vacuum", "thrustVacuum": 981000, "ispVacuum": 348, "ispSeaLevel": 0,
         "minThrottle": 0.39, "gimbalDeg": 4, "gimbalRateDeg": 15, "mass": 610, "exitDiameter": 3.1, "length": 4.575,
-        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.36, "chamberPressure": 1.08e7, "exhaust": "kerolox-vacuum",
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.36, "chamberPressure": 1.08e7, "glow": 1335, "exhaust": "kerolox-vacuum",
         "cycle": { "chill": 0.8, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.8, "overshoot": 0.03, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.7, "scatter": 0.05 },
         "model": "kits/falcon/merlin-vacuum.glb"
       }
@@ -149,7 +149,7 @@
       "data": {
         "id": "sps", "name": "Service propulsion engine", "thrustVacuum": 91200, "ispVacuum": 314.5, "ispSeaLevel": 0,
         "minThrottle": 1, "gimbalDeg": 6, "gimbalRateDeg": 10, "mass": 293, "exitDiameter": 2.39, "length": 2.756,
-        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 6.9e5, "exhaust": "hypergolic",
+        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 6.9e5, "glow": 1360, "exhaust": "hypergolic",
         "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.4, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.7, "scatter": 0.02 },
         "model": "kits/apollo/sps.glb"
       }
@@ -160,7 +160,7 @@
       "data": {
         "id": "dps", "name": "Descent engine", "thrustVacuum": 46700, "ispVacuum": 305, "ispSeaLevel": 0,
         "minThrottle": 0.1, "gimbalDeg": 6, "gimbalRateDeg": 6, "mass": 179, "exitDiameter": 1.49, "length": 1.572,
-        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 7.1e5, "exhaust": "hypergolic",
+        "oxidizer": "NTO", "fuel": "Aerozine 50", "mixtureRatio": 1.6, "chamberPressure": 7.1e5, "glow": 1300, "exhaust": "hypergolic",
         "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.5, "overshoot": 0.02, "settle": 0.2, "throttleLag": 0.15, "tailOff": 0.4, "scatter": 0.02 },
         "model": "kits/apollo/dps.glb"
       }
@@ -207,7 +207,7 @@
       "data": {
         "id": "shuttle-oms", "name": "Orbital manoeuvring engine", "model": "kits/shuttle/oms.glb", "thrustVacuum": 26689, "ispVacuum": 313, "ispSeaLevel": 0,
         "minThrottle": 1, "gimbalDeg": 6, "gimbalRateDeg": 8, "mass": 118, "exitDiameter": 1.09, "length": 1.45,
-        "oxidizer": "NTO", "fuel": "MMH", "mixtureRatio": 1.65, "chamberPressure": 8.6e5, "exhaust": "hypergolic",
+        "oxidizer": "NTO", "fuel": "MMH", "mixtureRatio": 1.65, "chamberPressure": 8.6e5, "glow": 1400, "exhaust": "hypergolic",
         "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0 }
       }
     },
@@ -229,7 +229,7 @@
       "data": {
         "id": "rl10b-2", "name": "RL10B-2", "thrustVacuum": 110100, "ispVacuum": 465.5, "ispSeaLevel": 0,
         "minThrottle": 1, "gimbalDeg": 3, "gimbalRateDeg": 10, "mass": 301, "exitDiameter": 2.04, "length": 4.1,
-        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.88, "chamberPressure": 4.41e6, "exhaust": "hydrolox",
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.88, "chamberPressure": 4.41e6, "glow": 1280, "exhaust": "hydrolox",
         "cycle": { "chill": 1.2, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.4, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0 },
         "model": "kits/sls/rl10b-2.glb"
       }
@@ -240,7 +240,7 @@
       "data": {
         "id": "aj10-190", "name": "AJ10-190", "thrustVacuum": 26700, "ispVacuum": 316, "ispSeaLevel": 0,
         "minThrottle": 1, "gimbalDeg": 7, "gimbalRateDeg": 8, "mass": 118, "exitDiameter": 1.11, "length": 1.238,
-        "oxidizer": "NTO", "fuel": "MMH", "mixtureRatio": 1.65, "chamberPressure": 8.62e5, "exhaust": "hypergolic",
+        "oxidizer": "NTO", "fuel": "MMH", "mixtureRatio": 1.65, "chamberPressure": 8.62e5, "glow": 1420, "exhaust": "hypergolic",
         "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0 },
         "model": "kits/orion/aj10-190.glb"
       }

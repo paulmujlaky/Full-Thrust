@@ -24,6 +24,37 @@ struct SheetPoint {
 
 };
 
+// Signed distance to the sheet that stands off a hull, seen as a rounded cylinder, and sweeps away from it behind its front.
+float HullOffset(PlumeVolume v, vec3 p, vec3 flow, out vec3 normal) {
+
+    const float Sweep = 0.28;
+
+    float radius = v.wakeNear.w;
+    float bevel = radius * 0.35;
+    vec3 middle = 0.5 * (v.wakeNear.xyz + v.wakeFar.xyz);
+    vec3 reach = v.wakeNear.xyz - middle;
+    float size = length(reach);
+    vec3 axis = size > 1e-3 ? reach / size : v.axisLength.xyz;
+    vec3 offset = p - middle;
+    float along = dot(offset, axis);
+    vec3 aside = offset - axis * along;
+    float r = length(aside);
+    vec2 d = vec2(r - radius + bevel, abs(along) - max(size - bevel, 0.0));
+    vec2 q = max(d, 0.0);
+    float outside = length(q);
+    vec2 way = outside > 1e-4 ? q / outside : (d.x > d.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+    float behind = max(dot(p - v.originRadius.xyz, flow), 0.0);
+
+    normal = aside * (way.x / max(r, 1e-3)) + axis * (sign(along) * way.y) - flow * (behind > 0.0 ? Sweep : 0.0);
+
+    float steepness = max(length(normal), 1e-3);
+
+    normal /= steepness;
+
+    return (outside + min(max(d.x, d.y), 0.0) - bevel - v.wakeFar.w - Sweep * behind) / (steepness * v.shape.x);
+
+}
+
 // Signed distance from the balance in plume widths, the way it grows, and how squarely the exhausts press on it.
 float ContactOffset(PlumeVolume v, vec3 p, out vec3 normal, out float pressed, out float weaker) {
 
@@ -32,6 +63,18 @@ float ContactOffset(PlumeVolume v, vec3 p, out vec3 normal, out float pressed, o
     vec3 slopeA;
     vec3 slopeB;
     float a = PlumeFlux(plumeVolumes.currents[int(v.rival.x)], p, flowA, slopeA);
+
+    if (v.rival.y < 0.0) {
+
+        float away = HullOffset(v, p, flowA, normal);
+
+        pressed = clamp(-dot(flowA, normal), 0.0, 1.0);
+        weaker = a;
+
+        return away;
+
+    }
+
     float b = PlumeFlux(plumeVolumes.currents[int(v.rival.y)], p, flowB, slopeB);
     vec3 slope = slopeA - slopeB;
     float steepness = max(length(slope), 1e-6);
@@ -141,6 +184,22 @@ SheetPoint SheetAt(PlumeVolume v, mat3 basis, vec3 p, vec3 rayDir, float time) {
     vec3 along = rayDir * basis / width;
     float edge = length(q.xy) * width / v.originRadius.w;
     float end = abs(q.z) * width / v.axisLength.w;
+    float inside = (1.0 - smoothstep(0.85, 1.0, edge)) * (1.0 - smoothstep(0.85, 1.0, end));
+    float patchy = 1.0;
+
+    // Along a hull it takes hold in patches that ride on the metal, and its edge is torn.
+    if (v.rival.y < 0.0) {
+
+        vec3 hull = v.wakeNear.xyz - v.wakeFar.xyz;
+        vec3 off = p - v.wakeFar.xyz;
+        vec3 at = vec3(dot(off, basis[0]), dot(off, basis[1]), dot(off, hull) / max(length(hull), 1e-3)) / v.wakeNear.w;
+        vec4 torn = textureLod(cloudNoise, at * 0.24 + vec3(0.02) * time + v.flow.z * 0.37, 0.0);
+
+        edge = max(edge + (torn.g - 0.47) * 1.9, 0.0);
+        end = max(end + (torn.a - 0.47) * 1.2, 0.0);
+        patchy = mix(0.20, 1.55, smoothstep(0.34, 0.60, torn.b * 0.55 + torn.r * 0.45));
+
+    }
 
     Flee(q, along, v.flow.z, time);
 
@@ -152,7 +211,7 @@ SheetPoint SheetAt(PlumeVolume v, mat3 basis, vec3 p, vec3 rayDir, float time) {
     s.rolled = q;
     s.height = ContactOffset(v, v.originRadius.xyz + basis * q * width, normal, pressed, weaker);
     s.climb = dot(basis * along, normal);
-    s.strength = exp(0.6 * min(weaker - v.shape.y, 0.5)) * smoothstep(0.04, 0.50, pressed) * (1.0 - smoothstep(0.55, 1.0, edge)) * (1.0 - smoothstep(0.70, 1.0, end));
+    s.strength = patchy * exp((v.rival.y < 0.0 ? 0.3 : 0.6) * min(weaker - v.shape.y, 0.5)) * smoothstep(0.04, 0.50, pressed) * (1.0 - smoothstep(0.55, 1.0, edge)) * (1.0 - smoothstep(0.70, 1.0, end)) * inside;
 
     return s;
 
@@ -201,7 +260,7 @@ float SheetCrossed(SheetPoint a, SheetPoint b, float gap, float thin, out float 
 
 }
 
-// Colour of the sheet at a point of it, and how much of it is there: torn open in places, and red where it burns out along a tear.
+// Colour of the sheet at a point of it, and how much of it is there: torn open in places, and orange where it burns out along a tear.
 vec3 SheetColor(vec3 at, float seed, float time) {
 
     float r = length(at.xy) + 0.4;
@@ -209,14 +268,15 @@ vec3 SheetColor(vec3 at, float seed, float time) {
     float travel = log(r);
     vec4 broad = SpreadingNoise(side * 0.30, travel * 0.36 - time * 0.36 * Outflow, at.z * 0.10, seed);
     vec4 fine = SpreadingNoise(side * 0.78 + (broad.gb - 0.47) * 0.5, travel * 0.92 - time * 0.92 * Outflow, at.z * 0.25, seed + 3.7);
+    vec4 threads = SpreadingNoise(side * 1.9 + (fine.gb - 0.47) * 0.6, travel * 2.2 - time * 2.2 * Outflow, at.z * 0.60, seed + 8.1);
 
-    float cover = smoothstep(0.40, 0.54, broad.g * 0.65 + fine.g * 0.35);
-    vec3 color = mix(vec3(0.64, 0.25, 0.92), vec3(1.0, 0.24, 0.62), smoothstep(0.34, 0.50, fine.b * 0.4 + broad.b * 0.6));
+    float cover = smoothstep(0.41, 0.53, broad.g * 0.52 + fine.g * 0.30 + threads.g * 0.18) * mix(0.70, 1.30, smoothstep(0.34, 0.60, threads.b));
+    vec3 color = mix(vec3(1.0, 0.56, 0.13), vec3(1.0, 0.78, 0.32), smoothstep(0.34, 0.50, fine.b * 0.4 + broad.b * 0.6));
 
     // Embers along the tears, and here and there across the sheet.
     float ember = max((1.0 - smoothstep(0.15, 0.75, cover)) * smoothstep(0.42, 0.52, fine.a), smoothstep(0.50, 0.58, broad.a * 0.5 + fine.b * 0.5));
 
-    return mix(color, vec3(1.0, 0.28, 0.14), ember * 0.9) * cover;
+    return mix(color, vec3(1.0, 0.36, 0.08), ember * 0.9) * cover;
 
 }
 
@@ -255,7 +315,7 @@ vec3 MarchContact(PlumeVolume v, vec3 rayOrigin, vec3 rayDir, float tEnter, floa
         // Gas about the sheets, warmed by what leaks out of them.
         float mist = exp(-3.0 * abs(0.5 * (a.height + b.height)));
 
-        light += vec3(0.70, 0.27, 0.46) * (mist * gap * v.shape.z * 2.0);
+        light += vec3(0.62, 0.40, 0.13) * (mist * gap * v.shape.z * (v.rival.y < 0.0 ? 0.5 : 2.0));
         light *= strength * smoothstep(0.0, 0.45, sceneDistance - mix(from, to, where));
         radiance += light;
 
@@ -269,6 +329,6 @@ vec3 MarchContact(PlumeVolume v, vec3 rayOrigin, vec3 rayDir, float tEnter, floa
 
     }
 
-    return radiance * v.surface.w;
+    return radiance * v.surface.rgb * v.surface.w;
 
 }

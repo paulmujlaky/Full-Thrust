@@ -1374,6 +1374,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         lower.Controls.Throttle = Math.Min(vessel.Controls.Throttle, vehicle.Stages[stage].Data.SeparationThrottle);
         lower.Controls.Input = double3.Zero;
+        lower.PartedAt = standing ? double.NaN : Time;
         lower.Adrift = vehicle.Stages[stage].Data.BlastOffset > 0;
         lower.Venting = vessel.Venting;
         vessel.Venting = false;

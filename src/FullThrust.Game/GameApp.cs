@@ -1213,7 +1213,7 @@ public sealed class GameApp : IDisposable {
             _lighting.SunAzimuthElevation = stop.Sun;
             _camera.Focus(_bodies.Find(stop.Body)!.Index);
 
-            if (_tour.Settle(_terrain.JobsInFlight > 0)) {
+            if (_tour.Settle(_terrain is { JobsInFlight: > 0 })) {
 
                 _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{stop.Name}.png"));
                 _tour.Next();
@@ -1333,7 +1333,7 @@ public sealed class GameApp : IDisposable {
         _lighting.SunOverride = _session.FilmShare > 0 ? _session.Film.SunAt(_clock.UniversalTime, _session.FilmShare) : null;
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
-        _renderer.Shadows.GroundStamp = _lighting.OccluderGlow[0].X > 0 ? 0 : _terrain.GroundStamp;
+        _renderer.Shadows.GroundStamp = _lighting.OccluderGlow[0].X > 0 ? 0 : _terrain?.GroundStamp ?? 0;
         _renderer.Shadows.Movers.Clear();
 
         foreach (var vessel in _flight.Simulation.Vessels) {

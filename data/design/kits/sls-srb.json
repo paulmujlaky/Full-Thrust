@@ -10,6 +10,8 @@
     // 726 t at launch and 99 t burnt out, 53.9 m by 3.71 m REP. Heights are the model's.
     "id": "sls-srb", "name": "SLS solid booster", "length": 51.89, "diameter": 3.71, "dryMass": 99000, "dryCenter": 21, "noseFineness": 0.7, "noseLength": 5.2,
     "separationSpeed": 5, "separationThrottle": 0,
+    // The Shuttle's, in the same places (EST).
+    "separationMotors": { "thrust": 98000, "seconds": 0.7, "heights": [2.4, 47.2], "count": 4, "radius": 1.7, "arcDeg": 80, "outward": 1, "up": 0.75 },
     "hull": [ { "model": "kits/sls/booster.glb", "y": 0 } ],
     // The parts of the grain, which burns from its bore outwards along all of its length.
     "tanks": [

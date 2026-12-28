@@ -9,7 +9,9 @@ public sealed class GasMotions {
     public const int Capacity = 8;
 
     // Sources of each kind of gas, the stage or the place added. No two may meet; exhaust counts from 0, two for each stage.
-    public const int HazeSource = 50;
+    public const int FanSource = 50;
+    public const int PushedSource = 70;
+    public const int FireSource = 85;
     public const int HeatSource = 100;
     public const int AeroSource = 200;
     public const int PortSource = 400;
@@ -21,7 +23,7 @@ public sealed class GasMotions {
 
     public int Count { get; private set; }
 
-    // Four vectors per column: origin and radius, axis and length, last frame's origin and slope, last frame's axis.
+    // Four vectors per column: origin and radius, axis and length, last frame's origin and slope, last frame's axis and how far eddies ran down it since.
     public ReadOnlySpan<float4> Columns => _columns.AsSpan(0, Count * 4);
 
     public void Begin() {
@@ -33,7 +35,7 @@ public sealed class GasMotions {
     }
 
     // Render-local cone that holds the gas; what lies outside every cone moves with the scene behind it. `source` tells the columns of one vessel apart.
-    public void Track(int vessel, int source, float3 origin, float3 axis, float radius, float slope, float length) {
+    public void Track(int vessel, int source, float3 origin, float3 axis, float radius, float slope, float length, float ran = 0) {
 
         _now[(vessel, source)] = (origin, axis);
 
@@ -49,7 +51,7 @@ public sealed class GasMotions {
         _columns[slot] = new float4(origin, radius);
         _columns[slot + 1] = new float4(axis, length);
         _columns[slot + 2] = new float4(previousOrigin, slope);
-        _columns[slot + 3] = new float4(previousAxis, 0.0f);
+        _columns[slot + 3] = new float4(previousAxis, ran);
 
     }
 

@@ -22,6 +22,10 @@ public sealed partial class PuffSystem {
     // Airspeed that halves the life of cold vapour, or a falling stage would draw it out into a column.
     private const double TearSpeed = 25;
 
+    // Seconds after an engine stops in which its fire burns the fumes, and how much faster they spread where the air is thin.
+    private const double FireSeconds = 1.8;
+    private const double ThinGrowth = 1.6;
+
     private const double BlastSeconds = 0.2;
     private const int BlastPuffs = 26;
 
@@ -163,7 +167,7 @@ public sealed partial class PuffSystem {
 
         }
 
-        for (var n = Births(FumeRate * Math.Sqrt(left) * deltaTime); n > 0; n--) {
+        for (var n = Births(FumeRate * Math.Sqrt(left) * Math.Clamp(state.Clock / FireSeconds - 1, 0, 1) * deltaTime); n > 0; n--) {
 
             AddFrom(vessel, engine, Range(1, 5), 1.2, new Puff {
 
@@ -215,6 +219,7 @@ public sealed partial class PuffSystem {
         var (exit, axis) = ExhaustSystem.BellOf(vessel, engine);
         var aside = Stray();
         var width = vessel.Vehicle.Engines[engine].Engine.Data.ExitDiameter * 0.35;
+        var loose = 1 + ThinGrowth * (1 - Math.Clamp(vessel.Environment.Air.Pressure / 101_325, 0, 1));
 
         aside -= axis * double3.Dot(aside, axis);
         _engineCount++;
@@ -223,7 +228,8 @@ public sealed partial class PuffSystem {
 
             Vessel = vessel,
             Position = exit + aside * width - vessel.CenterOfMass,
-            Velocity = axis * speed + aside * stray,
+            Velocity = axis * speed + aside * (stray * loose),
+            Growth = puff.Growth * (float)loose,
             Seed = (float)_random.NextDouble(),
             Engine = true,
 

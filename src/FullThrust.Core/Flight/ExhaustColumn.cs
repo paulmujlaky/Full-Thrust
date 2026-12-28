@@ -131,6 +131,50 @@ public readonly record struct ExhaustColumn(double3 Exit, double3 Axis, double R
 
     }
 
+    // Where it presses on a cylinder, and how hard: the mean over its ends and side, weighed towards where it presses hardest, so that it slides along as the cylinder turns.
+    public double PressOn(double3 fore, double3 aft, double radius, out double3 point, out double3 normal) {
+
+        const int Places = 32;
+
+        var length = (fore - aft).Length();
+        var up = double3.NormalizeOrZero(fore - aft);
+        var end = Math.PI * radius * radius;
+        var slice = 2 * radius * length / Places;
+        var weights = 0.0;
+        var pressure = 0.0;
+
+        point = double3.Zero;
+        normal = double3.Zero;
+
+        for (var i = -2; i < Places; i++) {
+
+            var place = i == -2 ? fore : aft + (fore - aft) * (Math.Max(i + 0.5, 0) / Places);
+            var toward = Exit - place;
+            var way = i == -2 ? up : i == -1 ? -up : double3.NormalizeOrZero(toward - up * double3.Dot(toward, up));
+            var at = i < 0 ? place : place + way * radius;
+            var press = Flux(at, out var flow) * Math.Max(-double3.Dot(flow, way), 0);
+            var weight = press * press * press * (i < 0 ? end : slice);
+
+            weights += weight;
+            pressure += weight * press;
+            point += at * weight;
+            normal += way * weight;
+
+        }
+
+        if (weights <= 0) {
+
+            return 0;
+
+        }
+
+        point /= weights;
+        normal = double3.NormalizeOrZero(normal);
+
+        return pressure / weights;
+
+    }
+
     // Natural log of the flux at a point as another exhaust meets it: with a wider skirt than Flux gives it, and as strong behind the bells as at them, since nothing gets past a burning stage. Mirrored by PlumeFlux in plume_common.glsl.
     public double LogFlux(double3 point, out double3 flow) {
 

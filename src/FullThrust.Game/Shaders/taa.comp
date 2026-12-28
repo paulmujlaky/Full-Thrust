@@ -75,12 +75,14 @@ vec3 SampleHistory(vec2 uv) {
 }
 
 // Where the gas seen along a view ray was last frame, taken where the ray passes closest to a cone's axis; `distance` is how far along the ray that is, 1e30 outside every cone.
-vec3 PreviousPlumePosition(vec3 direction, out float distance) {
+// `ran` is how far its eddies have run down the column since.
+vec3 PreviousPlumePosition(vec3 direction, out float distance, out vec3 ran) {
 
     int count = int(frame.plumeCount.x);
     float best = 1.0;
     vec3 before = vec3(0.0);
 
+    ran = vec3(0.0);
     distance = 1e30;
 
     for (int i = 0; i < count; i++) {
@@ -97,6 +99,13 @@ vec3 PreviousPlumePosition(vec3 direction, out float distance) {
 
         vec3 gap = offset + direction * reach - axis.xyz * along;
         float miss = length(gap) / (origin.w + frame.plumes[i * 4 + 2].w * along);
+
+        if (miss < 1.0 && frame.plumes[i * 4 + 3].w > 0.0) {
+
+            // Right behind the bells the shocks stand still.
+            ran = frame.plumes[i * 4 + 3].xyz * (frame.plumes[i * 4 + 3].w * smoothstep(2.5, 22.0, along / origin.w) * (1.0 - smoothstep(0.5, 1.0, miss)));
+
+        }
 
         if (miss < best) {
 
@@ -276,7 +285,8 @@ void main() {
     if (plumeReactive > 0.5) {
 
         float distance;
-        vec3 before = PreviousPlumePosition(direction, distance);
+        vec3 ran;
+        vec3 before = PreviousPlumePosition(direction, distance, ran);
 
         if (distance < 1e9 && (nearest <= 0.0 || distance < frame.projection[3][2] / nearest)) {
 
@@ -284,6 +294,11 @@ void main() {
 
             velocity = clip.w > 0.0 ? (ndc - clip.xy / clip.w) * 0.5 : vec2(2.0);
             blurred = velocity;
+
+            // History follows the eddies, but motion blur does not, or it would wipe them out.
+            vec4 carried = frame.previousViewProjection * vec4(before - ran, 1.0);
+
+            velocity = clip.w > 0.0 && carried.w > 0.0 ? (ndc - carried.xy / carried.w) * 0.5 : velocity;
             seenAt = distance;
             adrift *= 0.5;
 

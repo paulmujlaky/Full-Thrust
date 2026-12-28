@@ -24,6 +24,9 @@ public sealed class EngineFailures {
     // Seconds a nozzle lasts with the flow tearing off its wall.
     private const double TornFuse = 2;
 
+    // Share of burns that run rich in fuel.
+    private const double RichShare = 0.025;
+
     private ulong _state;
 
     public EngineFailures(ulong seed) {
@@ -72,6 +75,7 @@ public sealed class EngineFailures {
 
                 engine.Rolled = true;
                 engine.Burns++;
+                engine.Rich = Rich(e, engine.Burns);
                 engine.Fuse = Fuse(vessel.Vehicle.Engines[e], engine.Burns > 1, scale);
 
             }
@@ -107,6 +111,17 @@ public sealed class EngineFailures {
         }
 
         return failed;
+
+    }
+
+    // Drawn aside from the dice, so that how an engine looks never changes what fails.
+    private double Rich(int engine, int burn) {
+
+        var draw = new EngineFailures(_state ^ ((ulong)(engine * 64 + burn) * 0x9E3779B97F4A7C15));
+
+        draw.Next();
+
+        return draw.Next() < RichShare ? 0.45 + 0.55 * draw.Next() : 0;
 
     }
 
