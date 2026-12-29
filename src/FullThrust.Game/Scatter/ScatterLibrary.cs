@@ -326,7 +326,7 @@ public sealed class ScatterLibrary : IDisposable {
             gpu.Band = new float4(rule.LatitudeMin, rule.LatitudeMax, rule.AltitudeMin, rule.AltitudeMax);
             gpu.Shape = new float4(rule.SlopeCosMin, rule.SlopeCosMax, rule.ScaleMin, rule.ScaleMax);
             gpu.Cluster = new float4(rule.ClusterSize, rule.Clustering, rule.Shore, rule.ScalePower);
-            gpu.Species = new int4(species.FirstPrototype, species.PrototypeCount, 0, 0);
+            gpu.Species = new int4(species.FirstPrototype, species.PrototypeCount, BitConverter.SingleToInt32Bits(rule.Closed), 0);
 
         }
 

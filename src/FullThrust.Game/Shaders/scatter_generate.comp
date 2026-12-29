@@ -270,6 +270,7 @@ void main() {
     }
 
     float densities[16];
+    float clumps[16];
     float total = 0.0;
     uint coverIndex = min(cover, 19u);
     vec2 faceMetres = (vec2(cell) + jitter) * layer.params.y;
@@ -291,21 +292,21 @@ void main() {
         }
 
         uint period = uint(max(rule.cluster.x / layer.params.y, 1.0));
-        float clump = FractalNoise(cell, jitter, period, layer.info.z * 13u + r * 7u + 5u);
+        float clump = smoothstep(0.28, 0.72, FractalNoise(cell, jitter, period, layer.info.z * 13u + r * 7u + 5u));
 
         density *= slope;
         density *= mix(1.0, rule.cluster.z, shore);
-        density *= mix(1.0, 2.0 * smoothstep(0.28, 0.72, clump), rule.cluster.y);
+        density *= mix(1.0, 2.0 * clump, rule.cluster.y);
         uint ruleKind = uint(prototypes[rule.species.x].info.w) & 0xFFu;
 
-        density *= StandFactor(ruleKind, faceMetres);
-        density *= Dominance(ruleKind, faceMetres, rule.species.x);
+        density *= mix(StandFactor(ruleKind, faceMetres) * Dominance(ruleKind, faceMetres, rule.species.x), 1.0, uintBitsToFloat(rule.species.z));
 
         // Cliffs strew the slopes below them with what falls off.
         density *= ruleKind == KindRock ? 1.0 + 2.0 * horizon.y * (1.0 - smoothstep(0.92, 0.985, slopeCos)) : 1.0;
         density = max(density, 0.0);
 
         densities[r] = density;
+        clumps[r] = clump;
         total += density;
 
     }
@@ -352,6 +353,9 @@ void main() {
     }
 
     scale *= StandAge(uint(proto.info.w) & 0xFFu, faceMetres);
+
+    // Grass stands tallest where it grows thickest; tufts all of a size read as a pattern.
+    scale *= (uint(proto.info.w) & 0xFFu) == KindGrass ? 1.0 + rule.cluster.y * (2.0 * clumps[chosen] - 1.0) : 1.0;
 
     // Upright, or following the ground, then leaning a little in a random direction.
     vec3 axis = normalize(mix(up, normal, proto.placement.y));

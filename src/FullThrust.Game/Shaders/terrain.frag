@@ -61,12 +61,25 @@ float ValueNoise(vec3 p, float period) {
 
 }
 
+// Every octave turns the lattice another way: planes lined up across octaves print as a grid on the ground. The turns are whole numbers, three times life size, so the noise still closes across DetailPeriod.
+float TurnedNoise(vec3 p, float wavelength, float offset, int turn) {
+
+    float cells = max(round(DetailPeriod / (3.0 * wavelength)), 1.0);
+
+    p.x = (turn & 1) != 0 ? -p.x : p.x;
+    p.y = (turn & 2) != 0 ? -p.y : p.y;
+    p = vec3(p.x + 2.0 * (p.y + p.z), 2.0 * (p.x - p.z) + p.y, 2.0 * (p.x - p.y) + p.z);
+
+    return ValueNoise(p * (cells / DetailPeriod) + offset, cells);
+
+}
+
 // Value noise over the body-fixed detail position at a wavelength in metres, settling to its mean once a pixel spans a quarter to a half of it, where it would only shimmer.
 float DetailNoise(float wavelength, float offset, float metresPerPixel) {
 
     float fade = smoothstep(0.25 * wavelength, 0.5 * wavelength, metresPerPixel);
 
-    return fade >= 1.0 ? 0.5 : mix(ValueNoise(vDetail / wavelength + offset, DetailPeriod / wavelength), 0.5, fade);
+    return fade >= 1.0 ? 0.5 : mix(TurnedNoise(vDetail, wavelength, offset, int(offset) >> 1), 0.5, fade);
 
 }
 
@@ -91,7 +104,7 @@ vec2 Detail(vec3 p) {
 
         }
 
-        float noise = ValueNoise(p * scale, DetailPeriod * scale) - 0.5;
+        float noise = TurnedNoise(p, 1.0 / scale, 0.0, octave) - 0.5;
 
         sum += vec2(noise * amplitude, (0.25 - abs(noise)) / scale) * fade;
         amplitude *= 0.75;
@@ -115,7 +128,7 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
         if (carried > 0.0) {
 
-            float n = ValueNoise(p / wavelength + 7.0 * float(octave), DetailPeriod / wavelength) - 0.5;
+            float n = TurnedNoise(p, wavelength, 7.0 * float(octave), octave) - 0.5;
 
             sum += vec2(n, 0.25 - abs(n)) * (wavelength * carried);
 
@@ -130,6 +143,9 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 }
 
 const int Picks = 3;
+
+// Metres over which the undergrowth scattered under trees gives out.
+const vec2 UndergrowthReach = vec2(100.0, 400.0);
 
 // Metres above the sea past which no wash is looked for.
 const float WashCeiling = 6.0;
@@ -747,7 +763,8 @@ void main() {
 
     n = normalize(n - reliefGradient);
 
-    s.albedo *= 1.0 + 0.6 * d;
+    // Sand and bare soil are of one colour; as strong a mottle as on turf reads as blotches.
+    s.albedo *= 1.0 + mix(0.6, 0.3, weathered ? clamp(weights[1] + weights[3], 0.0, 1.0) : 0.0) * d;
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
 
     if (weathered) {
@@ -801,9 +818,10 @@ void main() {
     // The ground's own colour, as satellites see it round here.
     s.albedo *= vTone;
 
-    // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach.
+    // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach. Close by it stays litter, while undergrowth is still drawn on it.
     float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
-    float beyond = canopyReach > 0.0 ? smoothstep(0.3 * canopyReach, canopyReach, length(frame.cameraPosition.xyz - vWorldPosition)) : 1.0;
+    float canopyDistance = length(frame.cameraPosition.xyz - vWorldPosition);
+    float beyond = canopyReach > 0.0 ? max(smoothstep(0.3 * canopyReach, canopyReach, canopyDistance), 0.75 * smoothstep(UndergrowthReach.x, UndergrowthReach.y, canopyDistance)) : 1.0;
 
     if (body.canopy.w > 0.0 && forestShare > 0.0) {
 
