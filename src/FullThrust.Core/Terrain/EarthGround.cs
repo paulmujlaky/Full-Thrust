@@ -192,7 +192,7 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
     // No swell throws sand up on a sheltered shore; under deep water it makes no difference.
     private float Shelter(double3 direction, double resolution, double shore, bool sea, in ReliefPoint point) {
 
-        if (resolution > CoarsestShelter || shore >= 2 * PlanetTerrain.BeachReach || !sea) {
+        if (resolution > CoarsestShelter || shore >= Math.Max(2 * PlanetTerrain.BeachReach, 2 * resolution) || !sea) {
 
             return 0;
 
