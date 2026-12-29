@@ -201,39 +201,51 @@ public class ReliefTests {
 
     }
 
-    // Eastwards over the Banana River, Cocoa Beach and the Atlantic.
+    // In from the Atlantic onto Cocoa Beach at many places, as coarse samples miss a thin beach at any one, and over the Banana River behind it.
     [Theory]
     [InlineData(20)]
+    [InlineData(40)]
     [InlineData(300)]
     public void LagoonsHaveMudAndTheOceanSand(double resolution) {
 
         var palette = new TerrainPalette(Earth.TerrainData!);
-        var (lagoon, beach, ocean) = (0f, 0f, 1f);
+        var (lagoon, beach, ocean, shelter) = (0f, 0f, 1f, 0f);
 
-        for (var longitude = -80.64; longitude < -80.55; longitude += 0.0002) {
+        TerrainSample At(double latitude, double longitude, out float sand) {
 
-            var direction = TerrainSites.Direction(28.33 * Math.PI / 180, longitude * Math.PI / 180);
+            var direction = TerrainSites.Direction(latitude * Math.PI / 180, longitude * Math.PI / 180);
             var sample = Earth.Terrain!.Sample(direction, resolution);
 
             palette.Surface(sample, direction, 0, out var weights);
+            sand = weights[(int)TerrainChannel.Beach];
 
-            if (sample.Water < 0.5f) {
-
-                beach = longitude > -80.612 ? Math.Max(beach, weights[(int)TerrainChannel.Beach]) : beach;
-
-            } else if (longitude < -80.625) {
-
-                lagoon = Math.Max(lagoon, weights[(int)TerrainChannel.Beach]);
-
-            } else if (longitude > -80.605) {
-
-                ocean = Math.Min(ocean, weights[(int)TerrainChannel.Beach]);
-
-            }
+            return sample;
 
         }
 
-        Assert.True(lagoon < 0.1f && beach > 0.4f && ocean > 0.95f, $"lagoon {lagoon:F2}, beach {beach:F2}, ocean {ocean:F2}");
+        for (var latitude = 28.3; latitude < 28.38; latitude += 0.002) {
+
+            var longitude = -80.55;
+
+            while (At(latitude, longitude, out var floor).Water >= 0.5f) {
+
+                ocean = Math.Min(ocean, floor);
+                longitude -= 0.0002;
+
+            }
+
+            shelter = Math.Max(shelter, At(latitude, longitude, out var sand).Shelter);
+            beach = Math.Max(beach, sand);
+
+        }
+
+        for (var longitude = -80.655; longitude < -80.63; longitude += 0.0002) {
+
+            lagoon = At(28.33, longitude, out var floor).Water >= 0.5f ? Math.Max(lagoon, floor) : lagoon;
+
+        }
+
+        Assert.True(lagoon < 0.1f && beach > 0.8f && ocean > 0.95f && shelter < 0.05f, $"lagoon {lagoon:F2}, beach {beach:F2}, ocean {ocean:F2}, shelter {shelter:F2}");
 
     }
 
