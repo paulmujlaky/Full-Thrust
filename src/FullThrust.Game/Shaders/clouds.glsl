@@ -220,7 +220,8 @@ float CloudLod(float footprint, float tile) {
 // The mip of the noise of single clouds. Shapes as small as a footprint would only sparkle.
 float ShapesLod(float footprint) {
 
-    return CloudLod(1.4 * footprint, CloudTile);
+    // Seen from high above, where single clouds are hardly wider than a pixel, a mip finer would leave specks for edges.
+    return CloudLod(mix(1.4, 2.8, frame.aerialPerspective.w) * footprint, CloudTile);
 
 }
 

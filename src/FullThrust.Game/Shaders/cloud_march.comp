@@ -32,6 +32,9 @@ const float SlopeLength = 150.0;
 // Glow.side of an upright side turned to the sun past the volume, as cloud_light.comp finds it for heaps of cloud within.
 const float SideShare = 0.16;
 
+// Optical depth of cloud taken as dense all through, some 1500 m of it, at which it holds half that water; so 500 m come to 9, about the mean over the sea.
+const float ShallowDepth = 100.0;
+
 // Places along a ray at which the light of the clouds is worked out, at most, and the depth of cloud from one to the next.
 const int MostPlaces = 8;
 const float PlaceDepth = 0.4;
@@ -316,6 +319,12 @@ vec3 Shade(Ray ray, inout Air air, vec4 place, vec3 found, float mu, float peak)
     // Round the eye the volume knows how clouds stand to each other; from further off each column is lit by itself.
     float alone = smoothstep(0.4, 1.0, t / LightReach);
     vec2 around = alone > 0.0 ? CloudAround(c, noise, height) : vec2(0.0);
+
+    // Air gains water as it rises, so shallow cloud is thinner than its height alone would have it, or from orbit all cloud would be as white.
+    float total = around.x + around.y;
+
+    around *= mix(1.0, total / (total + ShallowDepth), frame.aerialPerspective.w);
+
     Glow glow = LevelGlow(around.x + 0.3, around.y + 0.3, overhead, sunUp);
 
     if (alone < 1.0) {
