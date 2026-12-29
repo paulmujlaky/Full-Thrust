@@ -97,7 +97,7 @@ public class ExposureMeterTests {
         var dayUnder = Meter.TargetEv(day) - Math.Log2(day * 100 / ExposureMeter.MeterConstant);
         var nightUnder = Meter.TargetEv(moonlit) - Math.Log2(moonlit * 100 / ExposureMeter.MeterConstant);
 
-        Assert.Equal(0, dayUnder, 6);
+        Assert.Equal(-Meter.DayStops, dayUnder, 6);
         Assert.InRange(nightUnder, 0.5, Meter.DimStops);
 
     }
@@ -108,7 +108,7 @@ public class ExposureMeterTests {
         var steam = 2.4e4;
         var over = Math.Log2(steam * 100 / ExposureMeter.MeterConstant) - Meter.TargetEv(steam);
 
-        Assert.Equal(1, over, 6);
+        Assert.Equal(1 + Meter.DayStops, over, 6);
 
     }
 

@@ -88,7 +88,7 @@ public sealed class LocalToneMapping : IRenderPass, IResizeListener {
     // Share of each stop between a region's level and the key that is kept: 1 leaves the image as metered, lower pulls dark regions up and bright ones down.
     public float ShadowContrast { get; set; } = 0.7f;
 
-    public float HighlightContrast { get; set; } = 0.8f;
+    public float HighlightContrast { get; set; } = 1.0f;
 
     // Most a region is brightened or darkened, in stops.
     public float MaximumLift { get; set; } = 2.0f;
