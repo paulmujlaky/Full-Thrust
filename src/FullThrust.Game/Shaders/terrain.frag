@@ -821,7 +821,7 @@ void main() {
     // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach. Close by it stays litter, while undergrowth is still drawn on it.
     float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
     float canopyDistance = length(frame.cameraPosition.xyz - vWorldPosition);
-    float beyond = canopyReach > 0.0 ? max(smoothstep(0.3 * canopyReach, canopyReach, canopyDistance), 0.6 * smoothstep(UndergrowthReach.x, UndergrowthReach.y, canopyDistance)) : 1.0;
+    float beyond = canopyReach > 0.0 ? max(smoothstep(0.3 * canopyReach, canopyReach, canopyDistance), 0.75 * smoothstep(UndergrowthReach.x, UndergrowthReach.y, canopyDistance)) : 1.0;
 
     if (body.canopy.w > 0.0 && forestShare > 0.0) {
 
