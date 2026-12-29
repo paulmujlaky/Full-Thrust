@@ -144,6 +144,9 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
 const int Picks = 3;
 
+// Metres past which no blade's screen-space shadow reaches the ground.
+const float TurfShadeReach = 80.0;
+
 // Metres over which the undergrowth scattered under trees gives out.
 const vec2 UndergrowthReach = vec2(100.0, 400.0);
 
@@ -386,8 +389,12 @@ void main() {
 
     // Ground patchiness about zero, from kilometres down to a few metres: the drier the ground runs, the higher. Only the fine part moves borders, so whole fields never change material.
     float fine = (DetailNoise(110.0, 19.0, metresPerPixel) - 0.5) * 0.25 + (DetailNoise(27.0, 23.0, metresPerPixel) - 0.5) * 0.2 + (DetailNoise(6.5, 29.0, metresPerPixel) - 0.5) * 0.15;
-    float patchy = fine + (DetailNoise(1600.0, 3.0, metresPerPixel) - 0.5) * 0.5 + (DetailNoise(420.0, 11.0, metresPerPixel) - 0.5) * 0.35;
+    float sweep = (DetailNoise(1600.0, 3.0, metresPerPixel) - 0.5) * 0.5;
+    float patchy = fine + sweep + (DetailNoise(420.0, 11.0, metresPerPixel) - 0.5) * 0.35;
     bool weathered = body.deepWater.w > -0.5;
+
+    // Sand and gravel plains lie even: from the air nothing between a stone and a kilometre stands out on them.
+    float calm = weathered ? smoothstep(0.5, 0.8, vWeights0.y + vWeights0.w) * (1.0 - smoothstep(0.03, 0.1, 1.0 - dot(vMapNormal, bodyUp))) * mix(0.35, 1.0, smoothstep(0.3, 2.0, metresPerPixel)) : 0.0;
 
     vec3 geometric = normalize(vNormal);
     vec3 bodyNormal = normalize(vBodyNormal);
@@ -494,7 +501,7 @@ void main() {
         for (int c = 0; c < 8; c++) {
 
             float angle = 2.4 * float(c);
-            float wander = c == 5 ? 1.4 : 3.5;
+            float wander = c == 5 ? 1.4 : 3.5 * (1.0 - 0.9 * calm);
 
             weights[c] *= exp2(wander * (cos(angle) * fine + sin(angle) * d));
             wandered += weights[c];
@@ -511,7 +518,7 @@ void main() {
 
     // Rock and broken ground stand metres proud; turf, sand and snow lie nearly smooth.
     float rocky = clamp(max(weights[4] * 1.5 + weights[2] * 0.65 + weights[1] * 0.3 + weights[6] * 0.4 + weights[7] * 0.6, steep), 0.0, 1.0);
-    float reliefMetres = mix(0.35, 2.8, rocky) * (1.0 - 0.8 * forestShare) * (1.0 - 0.5 * weights[5]);
+    float reliefMetres = mix(0.35, 2.8, rocky) * (1.0 - 0.8 * forestShare) * (1.0 - 0.5 * weights[5]) * (1.0 - 0.7 * calm);
     vec3 r1 = cross(worldDy, geometric);
     vec3 r2 = cross(geometric, worldDx);
     float area = dot(worldDx, r1);
@@ -519,7 +526,7 @@ void main() {
     // Any sloping open ground is broken, not only what the palette calls rock: level fields stay smooth.
     float broken = max(rocky, smoothstep(0.03, 0.18, tilt)) * (1.0 - 0.75 * forestShare);
     float broadBroken = max(rocky, smoothstep(0.02, 0.14, tilt)) * (1.0 - 0.65 * forestShare) * (1.0 - 0.45 * weights[5]);
-    vec2 creases = ruggedSlope * (0.24 * broken) + broadCreaseSlope * (0.24 * broadBroken);
+    vec2 creases = ruggedSlope * (0.24 * broken) * (1.0 - 0.7 * calm) + broadCreaseSlope * (0.24 * broadBroken);
     vec2 slopes = reliefSlope * reliefMetres + creases + broadSlope * broadMetres;
     float tangentScale = sign(area) / max(abs(area), 1e-9);
     vec3 reliefGradient = (r1 * slopes.x + r2 * slopes.y) * tangentScale;
@@ -765,8 +772,7 @@ void main() {
 
     n = normalize(n - reliefGradient);
 
-    // Sand and bare soil are of one colour; as strong a mottle as on turf reads as blotches.
-    s.albedo *= 1.0 + mix(0.6, 0.3, weathered ? clamp(weights[1] + weights[3], 0.0, 1.0) : 0.0) * d;
+    s.albedo *= 1.0 + 0.6 * (1.0 - 0.9 * calm) * d;
     s.roughness = clamp(s.roughness + 0.1 * d, 0.3, 1.0);
 
     if (weathered) {
@@ -776,6 +782,13 @@ void main() {
 
         // Dry basins and highland valleys vary between pale scree, ochre dust and darker vegetated draws so distant valleys never read as flat clay.
         float basinMottle = patchy * 0.75 + fine * 0.65;
+
+        if (calm > 0.0) {
+
+            basinMottle = mix(basinMottle, 1.3 * sweep + 0.9 * (DetailNoise(5200.0, 47.0, metresPerPixel) - 0.5), calm);
+
+        }
+
         float ridgeTone = clamp(broad.y / max(GroundTexel() * 6.0, 40.0), -0.5, 0.5);
 
         s.albedo *= exp2(weights[1] * (vec3(0.55, 0.42, 0.25) * basinMottle + vec3(-0.35, -0.22, -0.1) * ridgeTone));
@@ -906,11 +919,16 @@ void main() {
 
     s.roughness = sqrt(clamp(s.roughness * s.roughness + min(dot(normalChange, normalChange) * 2.0, 0.4), 0.0, 1.0));
 
-    s.occlusion *= vOpenSky * ScreenOcclusion(shadedAt, s.albedo);
+    // Turf on level ground is one surface with its tufts, which shade it only by the maps: screen-space shadows of every blade would blacken it.
+    float lawn = weathered ? smoothstep(0.4, 0.7, weights[0]) * (1.0 - forestShare) : 0.0;
+
+    s.occlusion *= vOpenSky * mix(ScreenOcclusion(shadedAt, s.albedo), 1.0, 0.6 * lawn);
     s.albedo *= CascadeTint(vWorldPosition);
 
     vec3 shadeView = normalize(frame.cameraPosition.xyz - shadePos);
-    float shadow = SunShadow(shadePos, normalize(vNormal)) * parallaxShadow;
+    float shadow = lawn > 0.5 && distance(vWorldPosition, frame.cameraPosition.xyz) < TurfShadeReach ? CascadeSunShadow(shadePos, normalize(vNormal)) : SunShadow(shadePos, normalize(vNormal));
+
+    shadow *= parallaxShadow;
     vec3 radiance = ShadeSurface(s, shadePos, n, shadeView, shadow);
 
     outColor = SceneOutput(radiance, shadePos, shadedAt);

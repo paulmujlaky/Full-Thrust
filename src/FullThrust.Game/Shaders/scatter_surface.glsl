@@ -37,13 +37,15 @@ float ScatterLuminance(vec3 c) {
 }
 
 // Varied per instance, then pulled towards the ground: leaves take its hue, grass, rock and wood its colour and brightness with their own detail.
-vec3 ScatterAlbedo(vec3 albedo, ScatterMaterial material) {
+vec3 ScatterAlbedo(vec3 albedo, ScatterMaterial material, float away) {
 
     albedo = InstanceVariation(albedo, vTint.a, vShading.z);
 
     if ((material.textures.w & 2) == 0 || uint(vShading.w) == KindGrass) {
 
-        vec3 matched = albedo / max(material.mean.rgb, vec3(1e-3)) * vTint.rgb;
+        // Farther off the texture's coarse levels take in the black round its blades, and a lawn is one even green.
+        float even = Sward(uint(vShading.w), vShading.x) * mix(0.35, 0.95, smoothstep(4.0, 25.0, away));
+        vec3 matched = mix(albedo / max(material.mean.rgb, vec3(1e-3)), vec3(1.0), even) * vTint.rgb;
 
         return mix(albedo, matched, vShading.x);
 

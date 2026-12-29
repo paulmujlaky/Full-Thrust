@@ -326,6 +326,20 @@ float CrownStretch(uint kind, uint random) {
 
 }
 
+// How much of one surface with the ground a plant forms: grass that takes most of the ground's colour is turf, lit and shaded as the ground is.
+float Sward(uint kind, float groundTint) {
+
+    return kind == KindGrass ? smoothstep(0.3, 0.9, groundTint) : 0.0;
+
+}
+
+// Height over width against the model's: turf lies low and spreads until its tufts meet.
+float SwardStretch(uint kind, float groundTint) {
+
+    return mix(1.0, 0.55, Sward(kind, groundTint));
+
+}
+
 #ifndef SCATTER_BAKE
 
 // What a blast does to a plant once it gets there: nearest it leaves nothing, farther out it throws trees down away from itself, and past that they only lean.
@@ -401,7 +415,8 @@ InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 came
 
     frame.prototype = instance.prototype & 0xFFFFu;
 
-    float stretch = CrownStretch(uint(prototypes[frame.prototype].info.w) & 0xFFu, instance.tint >> 24u);
+    uint kind = uint(prototypes[frame.prototype].info.w) & 0xFFu;
+    float stretch = CrownStretch(kind, instance.tint >> 24u) * SwardStretch(kind, prototypes[frame.prototype].shading.x);
     mat3 shape = mat3(inversesqrt(stretch), 0.0, 0.0, 0.0, stretch, 0.0, 0.0, 0.0, inversesqrt(stretch));
 
     frame.root = (chunk.model * vec4(local, 1.0)).xyz;
