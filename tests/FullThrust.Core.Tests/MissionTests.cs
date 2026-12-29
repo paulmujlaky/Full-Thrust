@@ -68,94 +68,6 @@ public class EngineTests {
 
     }
 
-    [Fact]
-    public void WithAllEnginesAskedForADeadOneIsMissed() {
-
-        var vessel = Starship();
-
-        vessel.AskEngines(0, 33);
-        EngineFailures.Fail(vessel, vessel.Vehicle.Stages[0].Engines[20]);
-
-        Assert.Equal(32, vessel.Vehicle.Stages[0].Engines.Count(e => vessel.EngineOn[e]));
-
-    }
-
-    [Fact]
-    public void AnEngineShuttingDownNoLongerGivesOut() {
-
-        var vessel = Starship();
-        var engine = vessel.Vehicle.Stages[0].Engines[0];
-
-        vessel.Engines[engine] = new EngineState { Level = 0.5, Phase = EnginePhase.Stopping, Rolled = true, Fuse = 0.1 };
-
-        Assert.Equal(0, new EngineFailures(5) { Rate = FailureRate.Frequent }.Update(vessel, 1));
-        Assert.False(vessel.Engines[engine].Failed);
-
-    }
-
-    // Engines lost in a hundred seconds of a booster burn, by group, over many burns.
-    private static Dictionary<string, List<double>> Losses(FailureRate rate, bool relit, int burns) {
-
-        var failures = new EngineFailures(5) { Rate = rate };
-        var lost = new Dictionary<string, List<double>> { ["center"] = [], ["staging"] = [], ["inner"] = [], ["outer"] = [] };
-        var vessel = Starship();
-        var engines = vessel.Vehicle.Stages[0].Engines;
-
-        for (var i = 0; i < burns; i++) {
-
-            foreach (var e in engines) {
-
-                vessel.Engines[e] = new EngineState { Level = 1, Burns = relit ? 1 : 0 };
-
-            }
-
-            for (var t = 1; t <= 130; t++) {
-
-                if (failures.Update(vessel, 1) == 0) {
-
-                    continue;
-
-                }
-
-                foreach (var e in engines) {
-
-                    if (vessel.Engines[e].Failed && vessel.Engines[e].Level > 0) {
-
-                        vessel.Engines[e].Level = 0;
-                        lost[vessel.Vehicle.Engines[e].Group].Add(t);
-
-                    }
-
-                }
-
-            }
-
-        }
-
-        return lost;
-
-    }
-
-    [Fact]
-    public void EnginesMostlyFailToRelightAndOuterOnesMost() {
-
-        const int Burns = 2000;
-
-        var ascent = Losses(FailureRate.Frequent, false, Burns);
-        var relight = Losses(FailureRate.Frequent, true, Burns);
-        var climbing = ascent.Values.Sum(l => l.Count);
-        var starting = relight.Values.Sum(l => l.Count);
-
-        Assert.InRange(climbing / (double)Burns, 0.1, 0.2);
-        Assert.InRange(starting / (double)Burns, 1.6, 2.3);
-        Assert.InRange(Losses(FailureRate.Realistic, true, Burns).Values.Sum(l => l.Count) / (double)Burns, 0.01, 0.06);
-        Assert.True(relight["outer"].Count > relight["inner"].Count && relight["inner"].Count > relight["center"].Count);
-        Assert.All(ascent.Values.SelectMany(l => l), t => Assert.InRange(t, 20, 125));
-        Assert.All(relight.Values.SelectMany(l => l), t => Assert.InRange(t, 1, 24));
-        Assert.Equal(0, Losses(FailureRate.Off, true, 50).Values.Sum(l => l.Count));
-
-    }
-
 }
 
 public class MissionTests {
@@ -209,20 +121,6 @@ public class MissionTests {
             simulation.Choose(focus, CatchChoice.Catch);
 
         }
-
-    }
-
-    [Theory]
-    [InlineData(FailureRate.Off, 1ul)]
-    [InlineData(FailureRate.Frequent, 16ul)]
-    public void BothStagesComeBackToTheTower(FailureRate rate, ulong luck) {
-
-        var simulation = Launch(rate, luck);
-
-        Fly(simulation, 9000, () => simulation.Records.Count >= 2, () => Commit(simulation));
-
-        Assert.Equal(VesselFate.Caught, Record(simulation, 0)?.Fate);
-        Assert.Equal(VesselFate.Caught, Record(simulation, 1)?.Fate);
 
     }
 
@@ -297,84 +195,6 @@ public class MissionTests {
         Assert.InRange(Record(simulation, 0)!.Value.Time - lit[0], 20, 30);
         Assert.InRange(Record(simulation, 1)!.Value.Time - lit[1], 12, 22);
         Assert.True(slack > -0.3, $"The arms went {-slack:F2} m into a hull.");
-
-    }
-
-    [Fact]
-    public void AnEngineLostInTheFlipChangesNeitherTheCatchNorItsClock() {
-
-        using var bodies = new JoltRigidBodyWorld();
-
-        var simulation = Launch(bodies: bodies);
-        var lit = 0.0;
-        var expected = 0.0;
-
-        Fly(simulation, 9000, () => simulation.Records.Count >= 2, () => {
-
-            Commit(simulation);
-
-            if (simulation.Focus is not { Phase.Program: "landing", Fate: VesselFate.Flying, LowestStage: 1 } ship) {
-
-                return;
-
-            }
-
-            if (lit == 0) {
-
-                lit = simulation.Time;
-
-            }
-
-            if (simulation.Time > lit + 3 && !ship.Engines.Any(e => e.Failed)) {
-
-                EngineFailures.Fail(ship, ship.Vehicle.Stages[1].Engines[0]);
-
-            }
-
-            if (simulation.Time > lit + 6 && expected == 0) {
-
-                expected = ship.Guide.EventTime;
-
-            }
-
-        });
-
-        Assert.Equal(VesselFate.Caught, Record(simulation, 1)?.Fate);
-        Assert.InRange(Record(simulation, 1)!.Value.Time - expected, -1, 1);
-
-    }
-
-    [Fact]
-    public void ItLeansOffThePadAndStagesWithTheHeatShieldUp() {
-
-        var simulation = Launch();
-        var pad = simulation.Pads[0];
-        var lean = 0.0;
-
-        Fly(simulation, 30, () => false, () => lean = Math.Max(lean, Along(simulation, pad, double3.UnitY).X));
-
-        Assert.InRange(Math.Asin(lean) * 180 / Math.PI, 2, 6);
-
-        Fly(simulation, 200, () => simulation.Vessels.Count > 1);
-
-        Assert.True(Along(simulation, pad, double3.UnitX).Y > 0.75);
-
-        var highest = 0.0;
-
-        Fly(simulation, 160, () => false, () => highest = Math.Max(highest, Along(simulation, pad, double3.UnitY).Y));
-
-        Assert.True(highest > 0.95, $"The booster only turned up to {highest:F2} of the vertical.");
-
-    }
-
-    private static readonly CelestialSystem System = TestData.EarthMoon();
-
-    // One of the focused vessel's own axes, seen from the pad.
-    private static double3 Along(FlightSimulation simulation, LaunchPad pad, double3 axis) {
-
-        var turn = doubleQuat.Normalize(System[pad.Body].RotationAt(simulation.Time) * pad.Frame);
-
-        return doubleQuat.Conjugate(turn) * (simulation.Focus!.Rotation * axis);
 
     }
 

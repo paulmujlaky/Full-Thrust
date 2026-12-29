@@ -1118,14 +1118,6 @@ float CascadeShadow(vec3 worldPosition, vec3 normal, bool soft) {
 
 }
 
-vec3 CascadeTint(vec3 worldPosition) {
-
-    const vec3 tints[5] = vec3[](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.35, 0.5, 1.0), vec3(1.0, 1.0, 0.35), vec3(1.0));
-
-    return frame.shadowParams.w > 0.5 ? tints[min(ShadowCascade(ViewDepth(worldPosition)), 4)] : vec3(1.0);
-
-}
-
 // Screen-space occlusion with Jimenez's multi-bounce fit, which brightens it on light surfaces.
 float ScreenOcclusion(vec2 fragCoord, vec3 albedo) {
 
@@ -1146,14 +1138,7 @@ float ScreenOcclusion(vec2 fragCoord, vec3 albedo) {
 
 }
 
-// The overlay can show the raw occlusion in place of the shaded scene.
 vec4 SceneOutput(vec3 radiance, vec3 worldPosition, vec2 fragCoord) {
-
-    if (frame.aoParams.y > 0.5) {
-
-        return vec4(texelFetch(ambientOcclusion, ivec2(fragCoord), 0).rrr, 1.0);
-
-    }
 
     return vec4(Expose(ApplyAerialPerspective(radiance, worldPosition, fragCoord)), 1.0);
 

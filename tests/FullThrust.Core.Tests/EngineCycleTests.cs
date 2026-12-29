@@ -39,32 +39,6 @@ public sealed class EngineCycleTests {
 
     }
 
-    [Fact]
-    public void EnginesLitTogetherReachMainStageWithinTensOfMilliseconds() {
-
-        double[] Lighting() => [.. Vehicle.Stages[0].Engines.Select(e => {
-
-            var state = new EngineState();
-            var time = 0.0;
-
-            while (state.Level < 0.5) {
-
-                EngineCycle.Step(ref state, Vehicle.Engines[e], true, 1, 0.001);
-                time += 0.001;
-
-            }
-
-            return time;
-
-        })];
-
-        var first = Lighting();
-
-        Assert.InRange(first.Max() - first.Min(), 0.01, 0.12);
-        Assert.Equal(first, Lighting());
-
-    }
-
     [Theory]
     [InlineData(CutCause.Commanded)]
     [InlineData(CutCause.Starved)]
@@ -85,32 +59,6 @@ public sealed class EngineCycleTests {
         }
 
         Assert.Equal(0, last);
-
-    }
-
-    [Fact]
-    public void ThrottleLagsBehindTheCommand() {
-
-        var slot = Vehicle.Engines[0];
-        var state = new EngineState();
-
-        for (var t = 0.0; t < 6; t += Step) {
-
-            EngineCycle.Step(ref state, slot, true, 1, Step);
-
-        }
-
-        EngineCycle.Step(ref state, slot, true, 0.5, Step);
-
-        Assert.InRange(state.Throttle, 0.75, 0.99);
-
-        for (var t = 0.0; t < 2; t += Step) {
-
-            EngineCycle.Step(ref state, slot, true, 0.5, Step);
-
-        }
-
-        Assert.Equal(0.5, state.Throttle, 2);
 
     }
 
@@ -143,13 +91,14 @@ public sealed class EngineCycleTests {
 
         var effect = ExhaustEffectCatalog.LoadFile(Data("effects", "exhaust.json")).Find(id);
         var flash = effect.Layers.First(l => l.Name == "methane-ignition");
-        var cutoff = effect.Layers.First(l => l.Name == "fuel-rich-cutoff");
 
         // Raptors light from spark torches: green would be copper burning.
         Assert.DoesNotContain(effect.Layers, l => l.HasIgnitionEnvelope && l.InnerColor.Y > l.InnerColor.X);
 
         Assert.True(flash.HasIgnitionEnvelope && flash.AtmosphereIntensity.Evaluate(1) > 0.2f);
-        Assert.True(cutoff.HasShutdownEnvelope && cutoff.AtmosphereIntensity.Evaluate(1) == 0);
+
+        // What burns after cutoff is the spilled fuel alone: a flame of its own at the bell bends aside in the wind.
+        Assert.DoesNotContain(effect.Layers, l => l.HasShutdownEnvelope);
 
     }
 

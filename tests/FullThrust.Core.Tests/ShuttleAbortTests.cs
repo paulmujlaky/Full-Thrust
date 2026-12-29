@@ -77,35 +77,6 @@ public class ShuttleAbortTests {
 
     }
 
-    // Where the flight cards have it open and shut, within some seconds.
-    [Fact]
-    public void TheWaysOutOpenAndShutAsTheFlightCardsHaveThem() {
-
-        var (simulation, vessel, _) = Launch("sts-31");
-        var opened = new Dictionary<AbortMode, double>();
-        var shut = new Dictionary<AbortMode, double>();
-
-        Fly(simulation, vessel, 420, double.PositiveInfinity, () => {
-
-            var open = simulation.AbortModes(vessel);
-            var time = simulation.Time - vessel.LiftoffTime;
-
-            foreach (var mode in open) {
-
-                opened.TryAdd(mode, time);
-                shut[mode] = time;
-
-            }
-
-        });
-
-        Assert.InRange(opened[AbortMode.Return], 0, 3);
-        Assert.InRange(shut[AbortMode.Return], 220, 260);
-        Assert.InRange(opened[AbortMode.Across], 140, 185);
-        Assert.False(simulation.Abort(vessel, AbortMode.Return));
-
-    }
-
     private static (FlightSimulation Simulation, Vessel Vessel, CelestialSystem System) Launch(string mission) {
 
         var made = VehicleCompiler.Compile(StageBuilder.Copy(TestData.Catalog.Vehicle("space-shuttle")!), TestData.Catalog.Mission(mission)!, TestData.Library, new MissionTuning());

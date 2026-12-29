@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
@@ -138,11 +137,6 @@ public sealed class Renderer : IDisposable {
     // Shaders see the frame count wrapped here, a multiple of every dither cycle and exact in a float.
     private const int FrameIndexWrap = 1024;
 
-    // Milliseconds the last frame spent blocked on the GPU: its fence and image acquire, and presentation.
-    public double WaitMs { get; private set; }
-
-    public double PresentMs { get; private set; }
-
     public long SwapchainRecreations { get; private set; }
 
     public double Seconds { get; set; }
@@ -265,8 +259,6 @@ public sealed class Renderer : IDisposable {
         }
 
         var fence = _inFlight[_frame];
-        var waitStart = Stopwatch.GetTimestamp();
-
         device.WaitForFences([fence], true, -1);
 
         try {
@@ -286,8 +278,6 @@ public sealed class Renderer : IDisposable {
             return false;
 
         }
-
-        WaitMs = Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds;
 
         device.ResetFences([fence]);
 
@@ -601,8 +591,6 @@ public sealed class Renderer : IDisposable {
 
     private void PresentPending() {
 
-        var start = Stopwatch.GetTimestamp();
-
         if (_pendingImage >= 0) {
 
             Present(_renderFinished[_pendingImage], _pendingImage);
@@ -610,8 +598,6 @@ public sealed class Renderer : IDisposable {
             _pendingImage = -1;
 
         }
-
-        PresentMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
     }
 

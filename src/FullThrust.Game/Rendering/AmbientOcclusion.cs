@@ -106,8 +106,6 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
     public float MaxRadiusPixels { get; set; } = 96.0f;
 
-    public bool ShowOcclusion { get; set; }
-
     public void OnResize(VkExtent2D extent) {
 
         _raw.Resize(extent.Width, extent.Height);
@@ -129,7 +127,7 @@ public sealed class AmbientOcclusion : IRenderPass, IResizeListener, IFrameUnifo
 
     public void Fill(ref FrameUniforms uniforms, bool enabled) {
 
-        uniforms.AmbientOcclusion = new float4(enabled && Active ? 1 : 0, ShowOcclusion ? 1 : 0, 0, 0);
+        uniforms.AmbientOcclusion = new float4(enabled && Active ? 1 : 0, 0, 0, 0);
 
     }
 

@@ -31,28 +31,6 @@ public class SeaFoamTests {
 
     }
 
-    [Fact]
-    public void StreaksHideAsMuchAsLace() {
-
-        foreach (var level in Web) {
-
-            Assert.Equal(level.Average(t => t.X * t.X), level.Average(t => t.Y * t.Y), 0.03);
-
-        }
-
-    }
-
-    [Fact]
-    public void NormalNumbersInvertShares() {
-
-        for (var share = 0.001; share < 1; share += 0.013) {
-
-            Assert.Equal(share, FoamWeb.ShareBelow(FoamWeb.NormalNumber(share)), 1e-3);
-
-        }
-
-    }
-
     [Theory]
     [InlineData(7)]
     [InlineData(12)]

@@ -182,12 +182,6 @@ void main() {
     s.regolith = 1.0;
     s.probe = 0.0;
 
-    if (pc.detail.w > 0.0) {
-
-        s.albedo = 0.5 + 0.5 * cos(6.2831 * ((pc.detail.w - 1.0) / 7.0 + vec3(0.0, 0.33, 0.67)));
-
-    }
-
     // Past the terminator only peaks still catch the sun.
     float day = smoothstep(-0.07, -0.01, sunHeight);
     vec3 sunlight = SunIlluminanceAt(vWorldPosition);
@@ -205,7 +199,6 @@ void main() {
     radiance += s.albedo / PI * s.occlusion * (sunlight * (GroundGlow * max(sunHeight, 0.0)) + lighting.nightSkyDown.rgb);
     radiance += LampLight(s, layers, vWorldPosition, n, v);
 
-    radiance *= CascadeTint(vWorldPosition);
     outColor = SceneOutput(radiance, vWorldPosition, shadedAt);
 
 }

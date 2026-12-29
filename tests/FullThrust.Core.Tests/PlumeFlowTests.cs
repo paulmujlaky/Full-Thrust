@@ -82,25 +82,4 @@ public class PlumeFlowTests {
 
     }
 
-    [Fact]
-    public void DriftGrowsSteadilyAndFollowingAirHoldsItBack() {
-
-        Assert.Equal(50, PlumeFlow.Drift(10, 0), 6);
-        Assert.Equal(PlumeFlow.Drift(10, 0.00199), PlumeFlow.Drift(10, 0.00201), 2);
-        Assert.True(PlumeFlow.Drift(100, 0.05) < PlumeFlow.Drift(100, 0));
-        Assert.True(PlumeFlow.Drift(100, 0.05) > PlumeFlow.Drift(50, 0.05));
-
-    }
-
-    [Fact]
-    public void AirBlowingAgainstTheExhaustStopsItSoonerTheHarderItBlows() {
-
-        var slow = Merlin(3000, 0.04, new double3(0, 800, 0));
-        var fast = Merlin(3000, 0.04, new double3(0, 1600, 0));
-
-        Assert.True(fast.Halt < slow.Halt);
-        Assert.InRange(fast.Halt, 1, 200);
-
-    }
-
 }

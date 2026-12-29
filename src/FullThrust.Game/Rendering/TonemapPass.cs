@@ -26,7 +26,6 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
         public float Scotopic;
 
         public float Sharpness;
-        public float EdgeFilter;
 
         public float Key;
         public float ShadowContrast;
@@ -137,9 +136,6 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     // Contrast-adaptive sharpening of the resolved image, 0 for none: it restores what accumulating jittered frames softens.
     public float Sharpness { get; set; } = 0.25f;
 
-    // A last edge filter for when no temporal resolve has anti-aliased the image; over one it only blurs.
-    public bool EdgeFilter { get; set; }
-
     // How dark the picture is behind the interface, from 0 to 1: all of it, its left side and its foot.
     public float3 Veil { get; set; }
 
@@ -173,7 +169,6 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             Scotopic = Scotopic ? 1 : 0,
 
             Sharpness = Sharpness,
-            EdgeFilter = EdgeFilter ? 1 : 0,
 
             Key = _local.Key,
             ShadowContrast = local ? _local.ShadowContrast : 1,

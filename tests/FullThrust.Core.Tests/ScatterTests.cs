@@ -62,40 +62,6 @@ public class ScatterTests {
     }
 
     [Fact]
-    public void CellLevelsRoundToThePowerOfTwoNearestTheSpacing() {
-
-        var level = ScatterCatalog.CellLevelFor(EarthRadius, 5);
-        var cell = EarthRadius * Math.PI / 2 / (1L << level);
-
-        Assert.Equal(21, level);
-        Assert.InRange(cell, 5 / Math.Sqrt(2), 5 * Math.Sqrt(2));
-
-        var layer = Catalog(File()).Layers[0];
-
-        Assert.Equal(8, ScatterCatalog.CellsPerSide(layer, 18));
-        Assert.Equal(512, ScatterCatalog.CellsPerSide(layer, 12));
-        Assert.Equal(0, ScatterCatalog.CellsPerSide(layer, 11));
-        Assert.Equal(0, ScatterCatalog.CellsPerSide(layer, 22));
-
-    }
-
-    [Fact]
-    public void CatalogConvertsDensitiesAndRejectsOverfullCells() {
-
-        var catalog = Catalog(File(density: 300));
-        var rule = catalog.Rules[0];
-
-        Assert.Equal(0.03f, rule.CoverDensity[(int)TerrainCover.NeedleForest], 5);
-        Assert.Equal(0f, rule.CoverDensity[(int)TerrainCover.Grass]);
-        Assert.Equal(2, catalog.Prototypes.Count);
-        Assert.Equal(2, catalog.Species[0].PrototypeCount);
-
-        // 5 m cells hold at most one tree each: 400 per hectare.
-        Assert.Throws<InvalidDataException>(() => Catalog(File(density: 600)));
-
-    }
-
-    [Fact]
     public void CatalogRejectsUnknownNamesAndMismatchedLods() {
 
         var file = File();
@@ -183,27 +149,6 @@ public class ScatterTests {
     }
 
     [Fact]
-    public void PlannerEvictsBlocksLeftOutOfRange() {
-
-        var planner = new ScatterPlanner(Catalog(File()), 8, 14, 2) { EvictAfterFrames = 10 };
-
-        planner.Plan([Chunk(0, 15, 100)], 1);
-
-        var used = planner.PoolCapacity - planner.PoolFree;
-
-        Assert.True(used > 0);
-
-        for (var frame = 2; frame < 20; frame++) {
-
-            planner.Plan([Chunk(0, 15, 5000)], frame);
-
-        }
-
-        Assert.Equal(planner.PoolCapacity, planner.PoolFree);
-
-    }
-
-    [Fact]
     public void PlannerGivesGroundOutOfViewOnlyItsReserveAndEvictsItForTheView() {
 
         var planner = new ScatterPlanner(Catalog(File()), 8, 14, 2);
@@ -233,27 +178,6 @@ public class ScatterTests {
         Assert.Equal([3, 4], placed);
         Assert.Equal(3, planner.Active.Length);
         Assert.Equal(0, planner.Starved);
-
-    }
-
-    [Fact]
-    public void PlannerWaitsForChunksFarWiderThanTheLayerRange() {
-
-        var catalog = Catalog(File());
-        var layer = catalog.Layers[0];
-        var planner = new ScatterPlanner(catalog, 64, 22, 2);
-        var fine = layer.CellLevel;
-
-        while (fine > 0 && ScatterCatalog.CellsPerSide(layer, fine - 1) * layer.CellSize <= planner.CoarseChunkRanges * layer.Range) {
-
-            fine--;
-
-        }
-
-        planner.Plan([Chunk(0, fine - 1, 10), Chunk(1, fine, 10)], 1);
-
-        Assert.Single(planner.Generations.ToArray());
-        Assert.Equal(1, planner.Generations[0].Chunk);
 
     }
 

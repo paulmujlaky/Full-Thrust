@@ -6,8 +6,13 @@ using Brutal.VulkanApi.Abstractions;
 
 namespace FullThrust.Game.Rendering;
 
-// Copies a presented swapchain image to a PNG. Capturing stalls the GPU, so it is for tooling only.
+// Copies a presented swapchain image to a PNG, which stalls the GPU; a run of them is also laid out on one sheet, row by row.
 public sealed class FrameCapture : IDisposable {
+
+    // Pictures to a row of the sheet, and pixels across each at most.
+    public const int Across = 5;
+
+    private const int TileWidth = 400;
 
     private static readonly LogCategory Log = LogCategory.Make("Capture");
 
@@ -23,6 +28,13 @@ public sealed class FrameCapture : IDisposable {
     private VkExtent2D _recordedExtent;
     private VkFormat _recordedFormat;
 
+    private readonly List<Task> _writing = [];
+    private readonly List<byte[]> _tiles = [];
+
+    private bool _collects;
+    private int _tileWidth;
+    private int _tileHeight;
+
     public FrameCapture(VulkanContext context) {
 
         _context = context;
@@ -30,8 +42,6 @@ public sealed class FrameCapture : IDisposable {
     }
 
     public bool IsPending => _pendingPath is not null;
-
-    public int CapturesWritten { get; private set; }
 
     public void Request(string path) => _pendingPath = path;
 
@@ -155,30 +165,109 @@ public sealed class FrameCapture : IDisposable {
 
         }
 
-        var directory = Path.GetDirectoryName(Path.GetFullPath(_recordedPath));
+        var path = _recordedPath;
 
-        if (!string.IsNullOrEmpty(directory)) {
+        if (_collects) {
 
-            Directory.CreateDirectory(directory);
-
-        }
-
-        if (Stb.WritePng(_recordedPath, width, height, 4, pixels)) {
-
-            CapturesWritten++;
-            Log.Info($"Captured {width}x{height} frame to {_recordedPath}");
-
-        } else {
-
-            Log.Error($"Failed to write capture {_recordedPath}");
+            _tiles.Add(Shrink(pixels, (int)width, (int)height));
 
         }
 
+        _writing.Add(Task.Run(() => Write(path, width, height, pixels)));
         _recordedPath = null;
 
     }
 
+    // Pictures left from an earlier run there would pass for this one's.
+    public void BeginRun(string directory) {
+
+        Directory.CreateDirectory(directory);
+
+        foreach (var old in Directory.EnumerateFiles(directory, "frame-*.png").ToArray()) {
+
+            File.Delete(old);
+
+        }
+
+        _collects = true;
+
+    }
+
+    public void EndRun(string sheet) {
+
+        _collects = false;
+        Task.WaitAll(_writing);
+
+        if (_tiles.Count == 0) {
+
+            return;
+
+        }
+
+        var width = _tileWidth * Math.Min(_tiles.Count, Across);
+        var height = _tileHeight * ((_tiles.Count + Across - 1) / Across);
+        var pixels = new byte[width * height * 4];
+
+        for (var i = 0; i < _tiles.Count; i++) {
+
+            var left = i % Across * _tileWidth;
+            var top = i / Across * _tileHeight;
+
+            for (var y = 0; y < _tileHeight; y++) {
+
+                _tiles[i].AsSpan(y * _tileWidth * 4, _tileWidth * 4).CopyTo(pixels.AsSpan(((top + y) * width + left) * 4));
+
+            }
+
+        }
+
+        Write(sheet, width, height, pixels);
+        _tiles.Clear();
+
+    }
+
+    private byte[] Shrink(byte[] pixels, int width, int height) {
+
+        var by = Math.Max((width + TileWidth - 1) / TileWidth, 1);
+
+        (_tileWidth, _tileHeight) = (width / by, height / by);
+
+        var tile = new byte[_tileWidth * _tileHeight * 4];
+
+        for (var i = 0; i < tile.Length; i++) {
+
+            var (x, y) = (i / 4 % _tileWidth * by, i / 4 / _tileWidth * by);
+            var sum = 0;
+
+            for (var n = 0; n < by * by; n++) {
+
+                sum += pixels[((y + n / by) * width + x + n % by) * 4 + i % 4];
+
+            }
+
+            tile[i] = (byte)(sum / (by * by));
+
+        }
+
+        return tile;
+
+    }
+
+    private static void Write(string path, int width, int height, byte[] pixels) {
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+
+        if (!Stb.WritePng(path, width, height, 4, pixels)) {
+
+            Log.Error($"Failed to write {path}");
+
+        }
+
+    }
+
     public void Dispose() {
+
+        Task.WaitAll(_writing);
 
         if (_hasReadback) {
 

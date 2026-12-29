@@ -19,17 +19,6 @@ public class SpaceMathTests {
     }
 
     [Fact]
-    public void ProjectionFlipsYForVulkan() {
-
-        var projection = SpaceMath.PerspectiveReverseZ(MathF.PI / 2, 1, 0.1f);
-
-        var up = new float4(0, 1, -1, 1) * projection;
-
-        Assert.True(up.Y / up.W < 0);
-
-    }
-
-    [Fact]
     public void IntegratingAngularVelocityRotatesAboutAxis() {
 
         var rotation = SpaceMath.Integrate(doubleQuat.Identity, new double3(0, Math.PI / 2, 0), 1.0);

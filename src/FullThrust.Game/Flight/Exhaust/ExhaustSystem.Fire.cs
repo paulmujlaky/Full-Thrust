@@ -85,7 +85,7 @@ public sealed partial class ExhaustSystem {
 
         }
 
-        if (!Debug.ShowImpingementLayer || _flames.Count == 0) {
+        if (_flames.Count == 0) {
 
             return;
 
@@ -421,7 +421,7 @@ public sealed partial class ExhaustSystem {
         }
 
         var engine = vessel.Vehicle.Engines[stage.Engines[0]].Engine;
-        var thinning = Debug.OverrideAtmosphere ? Debug.AtmosphereThinning : (float)engine.Thinning(ResolveAmbientPressure(vessel), 1);
+        var thinning = (float)engine.Thinning(ResolveAmbientPressure(vessel), 1);
 
         // It needs air to burn in.
         var fed = 1.0f - Smooth((thinning - 0.12f) / 0.35f);

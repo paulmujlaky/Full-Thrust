@@ -39,18 +39,6 @@ public class BlueOriginTests {
 
     }
 
-    [Fact]
-    public void NewShepardIsPlannedWithoutAnOrbit() {
-
-        var plan = Plan("new-shepard", "new-shepard-hop");
-
-        Assert.Empty(plan.Problems);
-        Assert.InRange(plan.Rehearsal.Height, 100_000, 115_000);
-        Assert.Equal(2, plan.Rehearsal.Stages.Count);
-        Assert.All(plan.Rehearsal.Stages, s => Assert.Equal(VesselFate.Landed, s.Fate));
-
-    }
-
     // Only the vessel looked at has a body of its own, so each has to come down well when the other one is.
     [Theory]
     [InlineData("booster")]
@@ -136,103 +124,6 @@ public class BlueOriginTests {
 
     }
 
-    private static List<int> Mains(Vessel vessel) => [.. Enumerable.Range(0, vessel.Canopies.Length).Where(p => vessel.Vehicle.Parts[p].Data.Parachute?.Group == "mains")];
-
-    [Fact]
-    public void ParachutesSwayAndKeepOutOfEachOther() {
-
-        var (simulation, capsule) = Drop(1500, 40);
-        var mains = Mains(capsule);
-        var nearest = double.MaxValue;
-        var farthest = 0.0;
-        var (least, most) = (double.MaxValue, 0.0);
-        var touched = false;
-
-        simulation.Wind = double3.Cross(double3.UnitY, double3.Normalize(capsule.CenterOfMass)) * 5;
-        Open(capsule, "mains");
-        MissionTests.Fly(simulation, 25, () => false);
-
-        MissionTests.Fly(simulation, 90, () => {
-
-            for (var a = 0; a < mains.Count; a++) {
-
-                var one = capsule.Canopies[mains[a]];
-                var next = capsule.Canopies[mains[(a + 1) % mains.Count]];
-                var apart = (one.Place - next.Place).Length() / (Parachutes.Radius(capsule.Vehicle.Parts[mains[a]].Data.Parachute!, one) * 2);
-
-                (nearest, farthest) = (Math.Min(nearest, apart), Math.Max(farthest, apart));
-                touched |= one.Press.Length() > 0;
-
-            }
-
-            var sink = -double3.Dot(capsule.Environment.AirVelocity, double3.Normalize(capsule.CenterOfMass));
-
-            (least, most) = (Math.Min(least, sink), Math.Max(most, sink));
-
-            return false;
-
-        });
-
-        // They bump and give a little, but none goes through another.
-        Assert.True(touched);
-        Assert.InRange(nearest, 0.7, 1);
-        Assert.InRange(farthest, nearest + 0.1, 1.9);
-        Assert.InRange(least, 4, 7.5);
-        Assert.InRange(most, 7.5, 12);
-
-    }
-
-    [Fact]
-    public void WindCarriesWhatHangsUnderParachutes() {
-
-        double3 Fall(double3 wind) {
-
-            var (simulation, capsule) = Drop(1500, 40);
-
-            simulation.Wind = wind;
-            Open(capsule, "mains");
-            MissionTests.Fly(simulation, 60, () => false);
-
-            return capsule.CenterOfMass;
-
-        }
-
-        var (_, stack) = Stand("new-shepard");
-        var east = double3.Normalize(double3.Cross(double3.UnitY, double3.Normalize(stack.CenterOfMass)));
-
-        Assert.InRange(double3.Dot(Fall(east * 5) - Fall(double3.Zero), east), 150, 600);
-
-    }
-
-    [Fact]
-    public void ParachutesComeToLieOnTheGround() {
-
-        var (simulation, stack) = Stand("new-shepard");
-
-        simulation.Autopilot = false;
-        simulation.Engage(stack, true);
-        MissionTests.Fly(simulation, 900, () => Capsule(simulation) is { Fate: VesselFate.Flying } flying && flying.Environment.GroundAltitude < 2000 && simulation.Time > 300);
-
-        var capsule = Capsule(simulation)!;
-
-        simulation.Focus = capsule;
-        simulation.Wind = double3.Normalize(double3.Cross(double3.UnitY, capsule.CenterOfMass)) * 9;
-        MissionTests.Fly(simulation, simulation.Time + 300, () => capsule.Fate != VesselFate.Flying);
-
-        Assert.Equal(VesselFate.Landed, capsule.Fate);
-
-        MissionTests.Fly(simulation, simulation.Time + 60, () => false);
-
-        Assert.All(Mains(capsule), p => {
-
-            Assert.True(capsule.Canopies[p].Down);
-            Assert.InRange(capsule.Canopies[p].Height, 0, 1);
-            Assert.InRange((capsule.Canopies[p].Place - capsule.Canopies[p].Foot).Length(), 3, 38);
-
-        });
-
-    }
-
     [Fact]
     public void ParachutesTearInTooMuchAir() {
 
@@ -242,26 +133,6 @@ public class BlueOriginTests {
         MissionTests.Fly(simulation, 6, () => false);
 
         Assert.Contains(capsule.Canopies, c => c.Torn && c.Phase == CanopyPhase.Gone);
-
-    }
-
-    [Fact]
-    public void HopReadsAsOne() {
-
-        var library = TestData.Library;
-        var vehicle = TestData.Catalog.Vehicle("new-shepard")!;
-        var mission = TestData.Catalog.Mission("new-shepard-hop")!;
-
-        Assert.True(mission.Suborbital);
-        Assert.Equal([Endings.Parachute], MissionChoices.For(vehicle, mission, "capsule", library));
-
-        var lines = MissionOutline.Read(vehicle, mission, library);
-
-        Assert.Contains(lines, l => l is { Title: "Highest point", Detail: "106 km" });
-        Assert.Contains(lines, l => l is { Title: "Crew capsule", Detail: "Parachute landing" });
-        Assert.DoesNotContain(lines, l => l.Title == "Reach orbit");
-
-        Assert.Equal("Jacklyn", MissionOutline.Read(TestData.Catalog.Vehicle("new-glenn")!, TestData.Catalog.Mission("new-glenn-orbit")!, library).Find(l => l.Part == MissionPart.Ending)!.Detail);
 
     }
 

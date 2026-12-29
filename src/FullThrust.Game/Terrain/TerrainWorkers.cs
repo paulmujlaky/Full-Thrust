@@ -33,8 +33,6 @@ public sealed class TerrainWorkers : IDisposable {
 
     private volatile bool _stopping;
 
-    private long _built;
-
     public TerrainWorkers(int jobCount, int threadCount) {
 
         _jobs = new TerrainJob[jobCount];
@@ -61,8 +59,6 @@ public sealed class TerrainWorkers : IDisposable {
     }
 
     public int InFlight => _jobs.Length - _free.Count;
-
-    public long Built => Interlocked.Read(ref _built);
 
     public TerrainJob Job(int index) => _jobs[index];
 
@@ -111,7 +107,6 @@ public sealed class TerrainWorkers : IDisposable {
             job.Bounds = builder.Build(job.Terrain!, job.Palette!, job.Radius, job.Node, job.Vertices);
             maps.Build(job.Terrain!, job.Palette!, job.Radius, job.Node, job.Maps);
 
-            Interlocked.Increment(ref _built);
             _done.Enqueue(index);
 
         }

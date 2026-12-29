@@ -32,7 +32,6 @@ layout(std430, set = 1, binding = 3) readonly buffer PlumeHulls {
 layout(push_constant) uniform Push {
 
     vec4 params;
-    vec4 tuning;
 
 } pc;
 

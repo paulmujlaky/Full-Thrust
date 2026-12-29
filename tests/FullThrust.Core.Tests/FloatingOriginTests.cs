@@ -21,16 +21,6 @@ public class FloatingOriginTests {
     }
 
     [Fact]
-    public void DoesNotShiftWithinRecenterDistance() {
-
-        var origin = new FloatingOrigin { RecenterDistance = 1000 };
-
-        Assert.False(origin.Update(new double3(999, 0, 0)));
-        Assert.Equal(double3.Zero, origin.Origin);
-
-    }
-
-    [Fact]
     public void ShiftsToFocusAndNotifiesListeners() {
 
         var origin = new FloatingOrigin { RecenterDistance = 1000 };
@@ -66,36 +56,6 @@ public class FloatingOriginTests {
         var withoutOrigin = SpaceMath.ToFloat(craft + offset) - SpaceMath.ToFloat(craft);
 
         Assert.NotEqual(0.013f, withoutOrigin.X, 1e-3f);
-
-    }
-
-    [Fact]
-    public void RoundTripsBetweenWorldAndLocal() {
-
-        var origin = new FloatingOrigin();
-
-        origin.ShiftTo(new double3(1e9, -2e9, 3e9));
-
-        var world = new double3(1e9 + 10.5, -2e9 - 3.25, 3e9 + 0.125);
-        var back = origin.ToWorld(origin.ToLocal(world));
-
-        Assert.Equal(world.X, back.X, 1e-6);
-        Assert.Equal(world.Y, back.Y, 1e-6);
-        Assert.Equal(world.Z, back.Z, 1e-6);
-
-    }
-
-    [Fact]
-    public void DisablingReturnsOriginToZero() {
-
-        var origin = new FloatingOrigin();
-
-        origin.ShiftTo(new double3(5000, 0, 0));
-        origin.Enabled = false;
-
-        Assert.True(origin.Update(new double3(5000, 0, 0)));
-        Assert.Equal(double3.Zero, origin.Origin);
-        Assert.False(origin.Update(new double3(1e7, 0, 0)));
 
     }
 

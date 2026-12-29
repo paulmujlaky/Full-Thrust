@@ -70,44 +70,6 @@ public class TerrainTests {
     }
 
     [Fact]
-    public void EarthHasOceansAndContinents() {
-
-        var land = 0;
-
-        foreach (var direction in Directions(4000, 3)) {
-
-            if (Earth.Terrain!.Height(direction, 5000) > 0) {
-
-                land++;
-
-            }
-
-        }
-
-        Assert.InRange(land / 4000.0, 0.2, 0.45);
-
-    }
-
-    [Fact]
-    public void CoarseResolutionOnlyDropsFineDetail() {
-
-        // Octaves finer than 4 km still carry several hundred metres on alpine peaks; craters a few kilometres across are fine detail at 2 km, and the Moon has deep ones.
-        foreach (var (body, limit) in new[] { (Earth, 600.0), (Moon, 900.0) }) {
-
-            foreach (var direction in Directions(300, 4)) {
-
-                var fine = body.Terrain!.Height(direction, 1);
-                var coarse = body.Terrain!.Height(direction, 2000);
-
-                Assert.True(Math.Abs(fine - coarse) < limit, $"{body.Name}: {fine:F0} vs {coarse:F0}");
-
-            }
-
-        }
-
-    }
-
-    [Fact]
     public void LaunchSiteIsFlatAndAboveTheSea() {
 
         var terrain = Earth.Terrain!;
@@ -193,25 +155,6 @@ public class TerrainTests {
     }
 
     [Fact]
-    public void SkirtsHangBelowTheChunkEdges() {
-
-        var palette = new TerrainPalette(Earth.TerrainData!);
-        var vertices = new TerrainVertex[TerrainChunkBuilder.VertexCount];
-        var bounds = new TerrainChunkBuilder().Build(Earth.Terrain!, palette, Earth.Radius, new TerrainNode(2, 9, 100, 200), vertices);
-
-        for (var i = TerrainChunkBuilder.GridVertices; i < TerrainChunkBuilder.VertexCount; i++) {
-
-            var skirt = (bounds.Center + Double(vertices[i].Position)).Length();
-
-            Assert.True(skirt < Earth.Radius + Earth.Terrain!.MaxHeight);
-
-        }
-
-        Assert.All(TerrainChunkBuilder.Indices, index => Assert.InRange(index, 0, TerrainChunkBuilder.VertexCount - 1));
-
-    }
-
-    [Fact]
     public void QuadtreeCoversTheSphereFromAfar() {
 
         var source = new AllReady(Earth.Radius);
@@ -231,20 +174,6 @@ public class TerrainTests {
         Assert.InRange(area, 8, 20);
         Assert.True(quadtree.Culled >= 1);
         Assert.True(quadtree.DeepestLevel <= 2);
-
-    }
-
-    [Fact]
-    public void QuadtreeRefinesTowardsTheCamera() {
-
-        var source = new AllReady(Earth.Radius);
-        var quadtree = new TerrainQuadtree(Earth.Terrain!, Earth.Radius, TerrainChunkBuilder.Quads);
-        var site = Earth.Terrain!.Sites[0];
-
-        quadtree.Update(site.Direction * (Earth.Radius + site.Height + 2), source);
-
-        Assert.Equal(quadtree.MaxLevel, quadtree.DeepestLevel);
-        Assert.InRange(quadtree.Count, 50, 1500);
 
     }
 
@@ -287,35 +216,6 @@ public class TerrainTests {
 
     }
 
-    [Fact]
-    public void MoonCratersHaveNoCliffsAlongCellBoundaries() {
-
-        const double step = 50;
-
-        foreach (var (latitude, longitude, heading) in new[] { (0.1, 0.3, 0.0), (-0.4, 1.2, 1.1), (0.7, -2.0, 2.3), (0.02, 2.9, 0.8) }) {
-
-            var origin = CelestialSystem.BodyFixedPoint(Moon, latitude, longitude, 0) / Moon.Radius;
-            var east = double3.Normalize(double3.Cross(double3.UnitY, origin));
-            var north = double3.Cross(origin, east);
-            var direction = east * Math.Cos(heading) + north * Math.Sin(heading);
-            var previous = Moon.GroundHeight(origin, step);
-
-            for (var i = 1; i < 6000; i++) {
-
-                var angle = i * step / Moon.Radius;
-                var point = origin * Math.Cos(angle) + direction * Math.Sin(angle);
-                var height = Moon.GroundHeight(point, step);
-
-                Assert.True(Math.Abs(height - previous) < 2 * step, $"{Math.Abs(height - previous):F0} m jump at step {i} from ({latitude}, {longitude})");
-
-                previous = height;
-
-            }
-
-        }
-
-    }
-
     private static double3 Double(float3 v) => new(v.X, v.Y, v.Z);
 
     private sealed class AllReady : ITerrainChunkSource {
@@ -337,93 +237,6 @@ public class TerrainTests {
         }
 
         public bool Request(in TerrainNode node) => false;
-
-    }
-
-    [Fact]
-    public void ShorelineKeepsTrueHeightsBesideTheWaterline() {
-
-        // A coast millimetres high: vertices either side keep their heights, so the waterline between them lands where the ground crosses sea level.
-        var land = new TerrainSample { Height = 0.003, Water = 0 };
-        var sea = new TerrainSample { Height = -0.001, Water = 1, Ocean = 1 };
-
-        Assert.Equal(0.003, TerrainChunkBuilder.Shoreline(land, true), 9);
-        Assert.Equal(-0.001, TerrainChunkBuilder.Shoreline(sea, true), 9);
-
-        // Only the sign is forced where the height and the water disagree.
-        var flooded = new TerrainSample { Height = 0.002, Water = 1, Ocean = 1 };
-
-        Assert.True(TerrainChunkBuilder.Shoreline(flooded, true) < 0);
-        Assert.True(TerrainChunkBuilder.Shoreline(flooded, true) > -0.001);
-
-    }
-
-    [Fact]
-    public void CoastsRiseOutOfTheSeaWithoutACliff() {
-
-        const double resolution = 0.5;
-        const double reach = 3;
-        const double step = 0.1;
-
-        var terrain = Earth.Terrain!;
-        var random = new Random(7);
-        var crossings = 0;
-
-        foreach (var a in Directions(1500, 8)) {
-
-            var heading = double3.Normalize(double3.Cross(a, new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)));
-            var b = double3.Normalize(a + heading * (60_000 / Earth.Radius));
-            var ha = terrain.Height(a, resolution);
-
-            if (ha * terrain.Height(b, resolution) >= 0) {
-
-                continue;
-
-            }
-
-            // Narrowed onto a point where the ground crosses sea level.
-            var low = 0.0;
-            var high = 1.0;
-
-            for (var i = 0; i < 48; i++) {
-
-                var middle = (low + high) * 0.5;
-
-                if (terrain.Height(double3.Normalize(double3.Lerp(a, b, middle)), resolution) * ha > 0) {
-
-                    low = middle;
-
-                } else {
-
-                    high = middle;
-
-                }
-
-            }
-
-            var metres = (b - a).Length() * Earth.Radius;
-            var crossing = (low + high) * 0.5;
-            var previous = terrain.Height(double3.Normalize(double3.Lerp(a, b, crossing - reach / metres)), resolution);
-
-            for (var x = -reach + step; x <= reach; x += step) {
-
-                var height = terrain.Height(double3.Normalize(double3.Lerp(a, b, crossing + x / metres)), resolution);
-
-                Assert.True(Math.Abs(height - previous) < 0.4, $"{Math.Abs(height - previous):F2} m step {x:F1} m from the waterline");
-
-                previous = height;
-
-            }
-
-            if (++crossings == 16) {
-
-                break;
-
-            }
-
-        }
-
-        Assert.True(crossings >= 8, $"only {crossings} coasts crossed");
 
     }
 

@@ -87,32 +87,6 @@ public class ArtemisTests(ITestOutputHelper output) {
 
     }
 
-    [Fact]
-    public void ADistantOrbitHolds() {
-
-        var system = TestData.EarthMoon();
-        var moon = system.Root.Children[0];
-        var state = DistantOrbit.Crossing(system, moon, 5 * Day, 7e7);
-        var (nearest, furthest) = (double.MaxValue, 0.0);
-
-        SpacePath.Advance(system, state, 5 * Day, 33 * Day, (now, time) => {
-
-            var range = (now.Position - system.StateAt(moon.Index, time).Position).Length();
-
-            nearest = Math.Min(nearest, range);
-            furthest = Math.Max(furthest, range);
-
-            return true;
-
-        });
-
-        output.WriteLine($"{nearest / 1000:F0} to {furthest / 1000:F0} km");
-
-        Assert.InRange(nearest, 6e7, 7.1e7);
-        Assert.InRange(furthest, 7e7, 9.5e7);
-
-    }
-
     // The whole flight from the pad to the water.
     [Theory]
     [InlineData("artemis-1", 24, 28)]

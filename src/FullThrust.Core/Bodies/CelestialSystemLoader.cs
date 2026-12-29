@@ -59,10 +59,6 @@ public static class CelestialSystemLoader {
         var mu = definition.GravitationalParameter ?? GravitationalConstant * definition.Mass;
         var mass = definition.Mass > 0 ? definition.Mass : mu / GravitationalConstant;
 
-        var color = definition.DebugColor.Length >= 3
-            ? new float3((float)definition.DebugColor[0], (float)definition.DebugColor[1], (float)definition.DebugColor[2])
-            : new float3(0.6f);
-
         if (parent is null) {
 
             return new CelestialBody {
@@ -80,7 +76,6 @@ public static class CelestialSystemLoader {
                 AtmosphereModel = CreateAtmosphere(definition, mu),
                 Terrain = CreateTerrain(definition, terrain),
                 TerrainData = definition.Terrain,
-                DebugColor = color,
 
             };
 
@@ -121,7 +116,6 @@ public static class CelestialSystemLoader {
             AtmosphereModel = CreateAtmosphere(definition, mu),
             Terrain = CreateTerrain(definition, terrain),
             TerrainData = definition.Terrain,
-            DebugColor = color,
 
         };
 

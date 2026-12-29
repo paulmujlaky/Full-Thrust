@@ -366,8 +366,7 @@ public sealed class PlumeRenderer : IRenderPass, IFrameUploader, IResizeListener
         var cmd = frame.CommandBuffer;
         var push = new PlumePush {
 
-            Params = new float4(0.0f, _seconds, _exhaust.Debug.RadianceScale, pixelSize),
-            Tuning = new float4(1.0f, _exhaust.Debug.DiamondBoost, _exhaust.Debug.TurbulenceBoost, 0.0f),
+            Params = new float4(0.0f, _seconds, 0.0f, pixelSize),
 
         };
 

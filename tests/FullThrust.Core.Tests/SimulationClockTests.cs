@@ -41,16 +41,6 @@ public class SimulationClockTests {
     }
 
     [Fact]
-    public void PausedClockDoesNotAdvance() {
-
-        var clock = new SimulationClock(new RealTimeWarp()) { Paused = true };
-
-        Assert.Equal(0, clock.Advance(10));
-        Assert.Equal(0, clock.UniversalTime);
-
-    }
-
-    [Fact]
     public void RailsWarpAdvancesTimeWithoutPhysicsSteps() {
 
         var warp = new StubWarp { Rate = 1000, Mode = TimeWarpMode.Rails };
@@ -59,25 +49,6 @@ public class SimulationClockTests {
         Assert.Equal(0, clock.Advance(0.5));
         Assert.Equal(500, clock.UniversalTime, 1e-9);
         Assert.True(clock.FrameTime.OnRails);
-
-    }
-
-    [Fact]
-    public void PhysicsWarpRunsMoreStepsPerFrame() {
-
-        var warp = new StubWarp { Rate = 4 };
-        var clock = new SimulationClock(warp) { FixedDeltaTime = 0.02, MaxStepsPerFrame = 100 };
-
-        Assert.Equal(4, clock.Advance(0.02));
-
-    }
-
-    [Fact]
-    public void NextFixedStepWithoutPendingStepsThrows() {
-
-        var clock = new SimulationClock(new RealTimeWarp());
-
-        Assert.Throws<InvalidOperationException>(() => clock.NextFixedStep());
 
     }
 

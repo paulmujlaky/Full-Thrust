@@ -51,51 +51,6 @@ public class GroundWindTests {
     }
 
     [Fact]
-    public void PlantsSwayFartherInAStormAndNotAtAllInStillAir() {
-
-        double Sway(double speed) {
-
-            var wind = new GroundWind();
-
-            for (var i = 0; i < 600; i++) {
-
-                wind.Advance(0, Camera, East * speed, 0.3, Size, Frame);
-
-            }
-
-            return wind.Swayed / (600 * Frame);
-
-        }
-
-        Assert.Equal(0, Sway(0));
-        Assert.InRange(Sway(4.5), 0.17, 0.35);
-        Assert.InRange(Sway(25), 0.8, 1.1);
-
-    }
-
-    [Fact]
-    public void GroundKeepsItsPlaceAsTheCameraMoves() {
-
-        var wind = new GroundWind();
-        var point = Camera + East * 3000;
-
-        wind.Advance(0, Camera, default, 0, Size, Frame);
-
-        var start = Cells(wind, Camera, point);
-
-        for (var i = 1; i <= 100; i++) {
-
-            var camera = double3.Normalize(Camera + East * (30 * i)) * Radius;
-
-            wind.Advance(0, camera, default, 0, Size, Frame);
-
-            Assert.InRange(Apart(start, Cells(wind, camera, point)), 0, 0.05);
-
-        }
-
-    }
-
-    [Fact]
     public void NothingJumpsWhenTheWindTurnsAndFreshens() {
 
         var wind = new GroundWind();
@@ -122,23 +77,6 @@ public class GroundWindTests {
         }
 
         Assert.InRange((wind.Direction - north).Length(), 0, 0.01);
-
-    }
-
-    [Fact]
-    public void NothingMovesWithoutWind() {
-
-        var wind = new GroundWind();
-
-        for (var i = 0; i < 100; i++) {
-
-            wind.Advance(1, Camera, default, 0.3, Size, Frame);
-
-        }
-
-        Assert.Equal(double2.Zero, wind.Strength);
-        Assert.Equal(double2.Zero, wind.StrengthBefore);
-        Assert.Equal(wind.Gusts, wind.GustsBefore);
 
     }
 

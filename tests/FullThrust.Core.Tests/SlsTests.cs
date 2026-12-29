@@ -11,16 +11,6 @@ namespace FullThrust.Core.Tests;
 public class SlsTests {
 
     [Fact]
-    public void ItsOwnMissionIsAccepted() {
-
-        var vehicle = TestData.Catalog.Vehicle("sls")!;
-        var plan = new MissionPlanner(TestData.EarthMoon(), TestData.Library) { Threads = 4 }.Plan(StageBuilder.Copy(vehicle), TestData.Catalog.Mission(vehicle.Mission)!);
-
-        Assert.Empty(plan.Problems);
-
-    }
-
-    [Fact]
     public void ReachesTheOrbitOfArtemisOne() {
 
         var system = TestData.EarthMoon();

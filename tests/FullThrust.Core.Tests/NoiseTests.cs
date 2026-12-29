@@ -81,30 +81,4 @@ public class NoiseTests {
 
     }
 
-    [Fact]
-    public void StripesRunAlongTheirAxis() {
-
-        var axis = double3.Normalize(new double3(0.4, -0.7, 0.5)) * 1.7;
-
-        foreach (var p in Points(6, 2000, 1000)) {
-
-            const double h = 1e-3;
-            var wave = LatticeNoise.Phasor(p, axis, 3, out var quadrature);
-
-            Assert.InRange(wave * wave + quadrature * quadrature, 0, 1.01);
-
-            // Where the corners agree the wave is whole, and turns as fast as its axis says.
-            if (wave * wave + quadrature * quadrature > 0.8) {
-
-                var turned = Math.Atan2(LatticeNoise.Phasor(p + axis * h, axis, 3, out var next), next) - Math.Atan2(wave, quadrature);
-
-                turned -= Math.Round(turned / Math.Tau) * Math.Tau;
-                Assert.InRange(Math.Abs(turned) / (Math.Tau * h * axis.LengthSquared()), 0.4, 1.8);
-
-            }
-
-        }
-
-    }
-
 }

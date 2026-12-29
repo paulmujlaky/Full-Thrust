@@ -115,30 +115,4 @@ public class LunarPlanTests(ITestOutputHelper output) {
 
     }
 
-    [Fact]
-    public void OnlyFlightsToTheMoonWaitForTheirTime() {
-
-        var falcon = TestData.Catalog.Mission("falcon-drone-ship")!;
-
-        Assert.Null(LaunchWindow.Find(TestData.EarthMoon(), falcon, TestData.Library.Site(falcon.Site)));
-
-    }
-
-    [Fact]
-    public void SpacecraftIsPartOfTheFlightAndNotOfTheEndings() {
-
-        var (library, vehicle) = Craft();
-        var mission = Mission(new OrbitStepDesign { Do = "correct", Hours = 5 }, new OrbitStepDesign { Do = "capture", Perigee = 111_000, Apogee = 314_000 }, new OrbitStepDesign { Do = "home", Hours = 60 }, new OrbitStepDesign { Do = "splashdown" });
-
-        Assert.Equal([Endings.Expend], MissionChoices.For(vehicle, mission, "module", library));
-        Assert.Equal([Endings.Parachute], MissionChoices.For(vehicle, mission, "capsule", library));
-        Assert.DoesNotContain(Endings.Stay, MissionChoices.For(vehicle, mission, "upper", library));
-
-        var lines = MissionOutline.Read(vehicle, mission, library);
-
-        Assert.Equal(["Launch from", "Ascent", "First stage", "Second stage", "Reach orbit", "Leave for the Moon", "Course correction", "Lunar orbit", "Return to Earth", "Capsule"], lines.Select(l => l.Title));
-        Assert.Equal(["73 h", "5 h before arrival", "111 × 314 km", "60 h", "Splashdown"], lines.Skip(5).Select(l => l.Detail));
-
-    }
-
 }

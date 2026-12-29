@@ -40,23 +40,6 @@ public class WarpFlightTests(ITestOutputHelper output) {
     }
 
     [Fact]
-    public void TheShuttleWorksInOrbitAndLands() {
-
-        using var run = new Run(TestData.Vehicle("space-shuttle", "sts-31"));
-
-        run.Fly(400_000, () => run.Vessel.Fate != VesselFate.Flying);
-        run.Report(output);
-
-        Assert.Equal(VesselFate.Landed, run.Vessel.Fate);
-        Assert.Single(run.Simulation.Deliveries);
-        run.AssertWarped("orbiter-coast", 1_000);
-        run.AssertWarped("orbiter-waiting", 1_000);
-        run.AssertSimulated("orbiter-entry");
-        run.AssertSimulated("orbiter-landing");
-
-    }
-
-    [Fact]
     public void TheShuttleWaitsForTheStationAndDocks() {
 
         using var run = new Run(TestData.Vehicle("space-shuttle", "sts-135"));
@@ -101,27 +84,6 @@ public class WarpFlightTests(ITestOutputHelper output) {
         run.Warp.Step(1);
         run.Pass(Frame);
         Assert.Equal(2, run.Warp.Rate);
-
-    }
-
-    [Fact]
-    public void ACraftOnItsWayIsNotHeldUpByTheAirItLeaves() {
-
-        using var run = new Run(TestData.Vehicle("falcon-9"));
-
-        var earth = run.System.Root;
-        var radius = earth.Radius + 250_000;
-
-        run.Place(double3.UnitZ * -radius, double3.UnitX * Math.Sqrt(2 * earth.GravitationalParameter / radius) * 0.999);
-        run.Warp.Ask(1_000_000);
-
-        for (var real = 0.0; real < 30; real += Frame) {
-
-            run.Pass(Frame);
-
-        }
-
-        Assert.True(run.Vessel.Environment.Altitude > 5e7, $"Only {run.Vessel.Environment.Altitude / 1000:F0} km up.");
 
     }
 

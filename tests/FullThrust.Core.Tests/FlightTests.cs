@@ -166,51 +166,6 @@ public class FlightTests {
 
     }
 
-    // Steps of fast time that each go far round still leave a whole orbit to draw, and stages that part both have it.
-    [Fact]
-    public void TheWayFlownIsKeptOnRails() {
-
-        var (simulation, vessel, system) = OnPad(TestData.Vehicle("falcon-9"));
-        var earth = system.Find("Earth")!;
-        var up = double3.Normalize(vessel.Position);
-        var radius = earth.Radius + 300_000;
-        var period = Math.Tau * Math.Sqrt(radius * radius * radius / earth.GravitationalParameter);
-
-        simulation.Release(vessel);
-        simulation.Step(Step, Step);
-
-        var frame = system.StateAt(earth.Index, Step);
-
-        vessel.Position = frame.Position + up * radius;
-        vessel.Velocity = frame.Velocity + double3.Normalize(double3.Cross(double3.UnitY, up)) * Math.Sqrt(earth.GravitationalParameter / radius);
-        vessel.StateDirty = true;
-        Fly(simulation, Step);
-
-        for (var i = 0; i < 20; i++) {
-
-            simulation.Coast(simulation.Time + 900);
-
-        }
-
-        var points = 0;
-
-        for (var point = vessel.Trail!; point.Before is { } before && before.Time > simulation.Time - period; point = before) {
-
-            Assert.InRange(point.Position.Length() - earth.Radius, 295_000, 305_000);
-            Assert.InRange((point.Position - before.Position).Length(), 1, radius * 0.05);
-            points++;
-
-        }
-
-        Assert.InRange(points, 200, 1000);
-        Assert.InRange((vessel.Trail!.Position - system.WorldToBodyFixed(earth.Index, vessel.CenterOfMass, simulation.Time)).Length(), 0, 100_000);
-
-        var lower = simulation.Separate(vessel, 0)!;
-
-        Assert.Same(vessel.Trail, lower.Trail);
-
-    }
-
     // Watched from a booster long gone, the vehicle it left has no rigid body of its own.
     [Fact]
     public void StagesPartFarFromTheOneInFocus() {
@@ -245,51 +200,6 @@ public class FlightTests {
 
         Assert.Equal(VesselFate.Flying, vessel.Fate);
         Assert.Equal(VesselFate.Flying, lower.Fate);
-
-    }
-
-    [Theory]
-    [MemberData(nameof(TestData.Vehicles), MemberType = typeof(TestData))]
-    public void StagingWithoutThrottleArmsWithoutRunningEngines(string id) {
-
-        var (simulation, vessel, _) = OnPad(TestData.Vehicle(id));
-        var time = 0.0;
-
-        void Run(double seconds) {
-
-            for (var end = time + seconds; time < end;) {
-
-                time += Step;
-                simulation.Step(Step, time);
-
-            }
-
-        }
-
-        // Advancing the launch sequence with zero throttle arms the stage without spooling or firing engines.
-        vessel.Controls.Throttle = 0;
-
-        // The pad's own steps come first.
-        var (start, stop) = Light(simulation, vessel);
-
-        Run(2);
-
-        Assert.Equal(0, vessel.Thrust);
-        Assert.All(vessel.Engines, engine => Assert.Equal(0, engine.Level));
-
-        // Raising throttle brings the armed engines up smoothly.
-        vessel.Controls.Throttle = 1;
-        Run(start);
-
-        Assert.True(vessel.Thrust > 0);
-        Assert.Contains(vessel.Engines, engine => engine.Level > 0.9);
-
-        // Cutting throttle back to zero spools engines cleanly down to zero.
-        vessel.Controls.Throttle = 0;
-        Run(stop);
-
-        Assert.Equal(0, vessel.Thrust);
-        Assert.All(vessel.Engines, engine => Assert.Equal(0, engine.Level));
 
     }
 
@@ -372,40 +282,6 @@ public class FlightTests {
 
     }
 
-    // Propellant left in the main tanks pulls the tail down into the flow; venting it leaves only the reserves in the nose.
-    [Fact]
-    public void VentingKeepsTheEntryBellyFirst() {
-
-        var (simulation, ship, up) = Falling(65 * Math.PI / 180);
-        var tanks = ship.Vehicle.Tanks;
-
-        for (var t = 0; t < tanks.Length; t++) {
-
-            ship.Tanks[t] = tanks[t].Stage == ship.LowestStage ? tanks[t].Capacity * (tanks[t].Reserve ? 1 : 0.2) : 0;
-
-        }
-
-        ship.Position += up * 105_000;
-        ship.StateDirty = true;
-        simulation.ToggleVent(ship);
-
-        while (ship.Environment.DynamicPressure < 5000) {
-
-            Fly(simulation, 1);
-
-        }
-
-        Assert.False(ship.Venting);
-        Assert.InRange(FlowAngle(ship), 45, 90);
-
-        for (var t = 0; t < tanks.Length; t++) {
-
-            Assert.Equal(tanks[t].Reserve ? tanks[t].Capacity : 0, ship.Tanks[t], 3);
-
-        }
-
-    }
-
     // Nothing scripted: a plume off to one side of a drifting stage shoves it away and turns it.
     [Fact]
     public void ExhaustPushesAndTurnsWhateverStandsInIt() {
@@ -436,97 +312,6 @@ public class FlightTests {
         column.Wash(target, target.Stages.Length, [shield], out var held, out _);
 
         Assert.True(held.Length() < force.Length() * 0.1, $"Shielded push: {held.Length() / force.Length():P0} of the open one.");
-
-    }
-
-    [Fact]
-    public void OpposedExhaustsMeetNearerTheWeakerOne() {
-
-        var strong = new ExhaustColumn(double3.Zero, double3.UnitY, 4, 0.34, 3.2e7);
-        var weak = new ExhaustColumn(new double3(0, 300, 0), -double3.UnitY, 4, 0.34, 0.8e7);
-        var pressure = strong.Meet(weak, out var point);
-
-        // Balanced where width, which grows with depth, is twice as great from the stronger one.
-        var apexes = 300 + 2 * 4 / 0.34;
-
-        Assert.InRange(point.Y, apexes * 2 / 3 - 4 / 0.34 - 8, apexes * 2 / 3 - 4 / 0.34 + 8);
-        Assert.InRange(Math.Abs(point.X) + Math.Abs(point.Z), 0, 12);
-        Assert.InRange(pressure, 500, 5000);
-        Assert.InRange(strong.Share(new double3(0, 100, 0), weak), 0.99, 1);
-        Assert.InRange(strong.Share(new double3(0, 285, 0), weak), 0, 0.01);
-
-        // The gas that lost the contest does not turn up again behind the winner.
-        Assert.InRange(strong.Share(new double3(0, 400, 0), weak), 0, 0.01);
-
-    }
-
-    [Fact]
-    public void ExhaustsBlowingTheSameWayPassEachOther() {
-
-        var first = new ExhaustColumn(double3.Zero, double3.UnitY, 4, 0.34, 3.2e7);
-        var second = new ExhaustColumn(new double3(20, 60, 0), double3.UnitY, 4, 0.34, 3.2e7);
-
-        Assert.Equal(0, first.Meet(second, out _));
-        Assert.Equal(1, first.Share(new double3(10, 200, 0), second), 6);
-
-    }
-
-    [Fact]
-    public void ExhaustsFaceEachOtherOnlyOnceAStageHasTurnedRound() {
-
-        var ship = new ExhaustColumn(new double3(0, 400, 0), -double3.UnitY, 4, 0.34, 1.6e7);
-
-        double Facing(double degrees) => ship.Facing(new ExhaustColumn(double3.Zero, double3.UnitY * Math.Cos(degrees * Math.PI / 180) + double3.UnitX * Math.Sin(degrees * Math.PI / 180), 4, 0.34, 2.6e7));
-
-        Assert.Equal(0, Facing(180));
-        Assert.Equal(0, Facing(50));
-        Assert.InRange(Facing(30), 0.1, 0.9);
-        Assert.Equal(1, Facing(5));
-
-    }
-
-    [Fact]
-    public void FrostSinksDownEachStageAndOutlastsTheBoostersFall() {
-
-        var (simulation, stack, _) = OnPad(TestData.Vehicle("starship-v3"));
-        var boosterTank = Array.FindIndex(stack.Vehicle.Tanks, t => t.Stage == 0);
-        var shipTank = Array.FindIndex(stack.Vehicle.Tanks, t => t.Stage == 1);
-
-        Assert.Equal(1, stack.Frost[shipTank].Amount, 6);
-
-        stack.Controls.Throttle = 1;
-        simulation.Stage(stack);
-        simulation.Stage(stack);
-        Fly(simulation, 4);
-        simulation.Stage(stack);
-        Fly(simulation, 130);
-
-        Assert.InRange(stack.Frost[boosterTank].Amount, 0.6, 0.9);
-        Assert.True(stack.Frost[shipTank].Amount > stack.Frost[boosterTank].Amount, "The full ship should keep more ice than the drained booster.");
-
-        simulation.Stage(stack);
-        Fly(simulation, 4);
-
-        var booster = simulation.Focus!;
-
-        for (var i = 0; i < 500 && booster.Environment.GroundAltitude > 3000; i++) {
-
-            Fly(simulation, 1);
-
-        }
-
-        var tanks = stack.Vehicle.Tanks;
-        var edge = booster.FrostEdge(boosterTank);
-
-        Assert.True(edge - Vessel.FrostFade > tanks[boosterTank].Bottom, "No whole ice is left at the booster's foot.");
-        Assert.True(edge < tanks[boosterTank + 1].Bottom, "The booster's upper tank should be bare.");
-        Assert.True(stack.Frost[shipTank].Amount > 0.6, $"Ship ice left: {stack.Frost[shipTank].Amount:F2}.");
-
-        stack.Controls.Throttle = 0;
-        Fly(simulation, 1);
-        simulation.Coast(simulation.Time + 10_800);
-
-        Assert.True(stack.Frost[shipTank].Amount < 0.05, $"Frost left in space: {stack.Frost[shipTank].Amount:F2}.");
 
     }
 

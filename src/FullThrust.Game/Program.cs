@@ -1,24 +1,16 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Brutal.Logging;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Game;
 using Microsoft.Extensions.Logging;
 
 LogSystem.Initialize(builder => builder.AddConsole().SetMinimumLevel(LogLevel.Information));
 
-var options = new GameOptions {
-
-    Validation = !args.Contains("--no-validation"),
-    VSync = !args.Contains("--no-vsync"),
-    Overlay = args.Contains("--overlay"),
-    Hud = args.Contains("--hud") || !args.Contains("--no-hud") && !args.Contains("--frames"),
-    FlyCatch = args.Contains("--fly-catch"),
-    HandsOff = args.Contains("--hands-off"),
-    Assist = args.Contains("--assist"),
-    Scatter = !args.Contains("--no-scatter"),
-
-};
+var known = new SortedSet<string>();
 
 string? Value(string name) {
+
+    known.Add(name);
 
     var index = Array.IndexOf(args, name);
 
@@ -26,7 +18,58 @@ string? Value(string name) {
 
 }
 
+bool Has(string name) {
+
+    known.Add(name);
+
+    return args.Contains(name);
+
+}
+
 double Number(string name, double fallback) => Value(name) is { } text ? double.Parse(text, CultureInfo.InvariantCulture) : fallback;
+
+// Any number of pictures makes it a scripted run: hidden, silent and the same every time.
+var frames = (int)Number("--frames", 0);
+var scripted = frames > 0;
+
+var options = new GameOptions {
+
+    Frames = frames,
+    FrameStep = Number("--step", 0.1),
+
+    WindowSize = scripted ? new(960, 540) : new(1600, 900),
+    Validation = Has("--validation") || !Has("--no-validation") && !scripted,
+    Hud = Has("--hud") || !scripted,
+    Quality = Value("--quality") ?? GameOptions.DefaultQuality,
+
+    Vehicle = Value("--vehicle"),
+    Mission = Value("--mission"),
+    FlyAt = Value("--at"),
+    Mishaps = Value("--fail")?.Split(',').Select(Fail).ToArray() ?? [],
+
+    View = Value("--view"),
+    Screen = Value("--screen"),
+    Presses = Value("--press")?.Split(',').Select(Press).ToArray() ?? [],
+
+    CameraSite = Value("--camera-site"),
+    CameraDistance = Number("--camera-distance", 0),
+    CameraLift = Number("--camera-lift", 0),
+    CameraPitch = Number("--camera-pitch", double.NaN),
+    CameraYaw = Number("--camera-yaw", double.NaN),
+
+    Sun = Value("--sun"),
+    Weather = WeatherSettings.Parse(Value("--weather-seed"), Value("--weather-hours")),
+    DisabledPasses = Value("--disable-pass")?.Replace(" ", "").Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [],
+
+};
+
+options.CaptureDirectory = Value("--out") ?? options.CaptureDirectory;
+
+if (Value("--window")?.Split('x') is [var width, var height]) {
+
+    options.WindowSize = new Brutal.Numerics.int2(int.Parse(width, CultureInfo.InvariantCulture), int.Parse(height, CultureInfo.InvariantCulture));
+
+}
 
 // A hex mask of logical processors; FFFF0000 keeps the dev box off its unstable P-cores (README, Running).
 if (Value("--affinity") is { } affinity && (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())) {
@@ -35,76 +78,13 @@ if (Value("--affinity") is { } affinity && (OperatingSystem.IsWindows() || Opera
 
 }
 
-options.SmokeFrames = (int)Number("--frames", 0);
+if (args.FirstOrDefault(a => a.StartsWith("--") && !known.Contains(a)) is { } unknown) {
 
-if (Value("--window")?.Split('x') is [var width, var height]) {
+    Console.Error.WriteLine($"There is no {unknown}. There are {string.Join(", ", known)}.");
 
-    options.WindowSize = new Brutal.Numerics.int2(int.Parse(width, CultureInfo.InvariantCulture), int.Parse(height, CultureInfo.InvariantCulture));
-
-}
-
-options.SmokeWarpRate = Number("--warp", 1);
-options.CaptureEvery = (int)Number("--capture-every", 0);
-options.CaptureLast = args.Contains("--capture-last");
-options.CaptureTail = (int)Number("--capture-tail", 0);
-var captureFps = Number("--capture-fps", 0);
-
-if (captureFps > 0 && double.IsFinite(captureFps)) {
-
-    options.CaptureFrameSeconds = 1 / captureFps;
+    return 1;
 
 }
-options.Focus = (int)Number("--focus", -1);
-options.CameraDistance = Number("--camera-distance", 0);
-options.CaptureDirectory = Value("--capture-dir") ?? options.CaptureDirectory;
-options.CaptureAudio = Value("--capture-audio");
-options.CameraPitch = Number("--camera-pitch", double.NaN);
-options.CameraYaw = Number("--camera-yaw", double.NaN);
-options.TimeScale = Number("--time-scale", 1);
-options.StartTime = Number("--ut", 0);
-options.DebugView = Value("--debug-view");
-options.Vehicle = Value("--vehicle") ?? options.Vehicle;
-options.Mission = Value("--mission") ?? options.Mission;
-options.FlyTo = Number("--fly-to", 0);
-options.FlyWith = Value("--fly-with");
-options.FlyAt = Value("--at");
-options.Presses = Value("--press")?.Split(',').Select(Press).ToArray() ?? [];
-options.View = Value("--view");
-options.Screen = Value("--screen");
-options.Failures = Enum.TryParse<FullThrust.Core.Flight.FailureRate>(Value("--failures"), true, out var failures) ? failures : null;
-options.Mishaps = Value("--fail")?.Split(',').Select(Fail).ToArray() ?? [];
-options.CameraLift = Number("--camera-lift", 0);
-options.Deploy = Value("--deploy")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
-options.StageTimes = Value("--stage-at")?.Split(',').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray() ?? [];
-options.DisabledPasses = Value("--disable-pass")?.Replace(" ", "").Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
-options.Ev100 = Number("--ev100", double.NaN);
-options.Sun = Value("--sun");
-options.Moon = Value("--moon");
-
-// --quality stands in for each quality flag not given, and sets the render scale unless --render-scale does.
-var quality = Value("--quality") ?? GameOptions.DefaultQuality;
-
-options.LightingQuality = Value("--lighting-quality") ?? quality;
-options.WaterQuality = Value("--water-quality") ?? quality;
-options.CloudQuality = Value("--cloud-quality") ?? quality;
-options.ScatterQuality = Value("--scatter-quality") ?? quality;
-options.PlumeQuality = Value("--plume-quality") ?? quality;
-options.PlumeEffectOverride = Value("--plume-effect");
-options.PlumeThinningOverride = Number("--plume-thinning", double.NaN);
-options.RenderScale = (float)Number("--render-scale", GameOptions.RenderScaleFor(quality));
-
-// A scale asked for by name is kept, and so is that of a scripted run, which has to repeat exactly.
-options.GpuTarget = Number("--gpu-target", options.SmokeFrames > 0 || Value("--render-scale") is not null ? 0 : GameOptions.DefaultGpuTarget);
-
-options.NoTaa = args.Contains("--no-taa");
-options.CameraSite = Value("--camera-site");
-options.Tour = Value("--tour");
-options.CameraSpeed = Number("--camera-speed", 0);
-options.CameraClimb = Number("--camera-climb", 1);
-options.CameraTurn = Number("--camera-turn", 0);
-options.CameraHold = (int)Number("--camera-hold", 1);
-options.WarmupFrames = (int)Number("--warmup-frames", 0);
-options.Weather = FullThrust.Core.Atmosphere.Weather.WeatherSettings.Parse(Value("--weather-seed"), Value("--weather-hours"));
 
 if (GameApp.MissingModels(options) is [var first, ..] missing) {
 

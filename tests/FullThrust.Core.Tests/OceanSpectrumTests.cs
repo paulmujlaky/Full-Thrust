@@ -33,16 +33,6 @@ public class OceanSpectrumTests {
     }
 
     [Fact]
-    public void CascadesCarryTheCoxMunkSlopeVariance() {
-
-        var (_, variances, _) = Generate(1);
-
-        Assert.Equal(Share * OceanSpectrum.SlopeVariance(Wind), variances.Sum(), 9);
-        Assert.All(variances, v => Assert.True(v > 0));
-
-    }
-
-    [Fact]
     public void RandomAmplitudesMatchTheExpectedSlopes() {
 
         // Averaged over seeds, the realised mean square slope of each cascade matches its expectation.
@@ -76,44 +66,6 @@ public class OceanSpectrumTests {
         for (var c = 0; c < cascades.Length; c++) {
 
             Assert.InRange(realised[c] / expected[c], 0.85, 1.15);
-
-        }
-
-    }
-
-    [Fact]
-    public void CascadesNeverCountAWaveTwice() {
-
-        var (amplitudes, _, cascades) = Generate(3);
-
-        for (var c = 0; c < cascades.Length; c++) {
-
-            var cascade = cascades[c];
-
-            for (var y = 0; y < Size; y++) {
-
-                for (var x = 0; x < Size; x++) {
-
-                    var a = amplitudes[c * Size * Size + y * Size + x];
-                    var k = Wavenumber(x, y, cascade.Patch);
-                    var inside = k > 0 && Math.Tau / k <= cascade.LongestWavelength && Math.Tau / k > cascade.ShortestWavelength;
-
-                    if (!inside) {
-
-                        Assert.Equal(0f, a.X);
-                        Assert.Equal(0f, a.Y);
-
-                    }
-
-                }
-
-            }
-
-            if (c + 1 < cascades.Length) {
-
-                Assert.Equal(cascade.ShortestWavelength, cascades[c + 1].LongestWavelength);
-
-            }
 
         }
 

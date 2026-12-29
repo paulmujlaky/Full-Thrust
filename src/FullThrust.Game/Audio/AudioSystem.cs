@@ -81,16 +81,16 @@ public sealed partial class AudioSystem : IDisposable {
         _loading = Task.Run(() => SoundLibrary.Load(bank, Path.Combine(data, "effects")));
 
         book.Keep(_player.Has);
-        _heard = session.Settings.Scripted ? new MusicMemory() : MusicMemory.LoadFile(HeardPath);
-        _score = new Score(book, device.Captures ? new Random(1) : new Random(), _heard);
+        _heard = MusicMemory.LoadFile(HeardPath);
+        _score = new Score(book, new Random(), _heard);
         _session.Started += Clear;
 
     }
 
     // Null where nothing can be played.
-    public static AudioSystem? Start(FlightSession session, CelestialSystem bodies, SimulationClock clock, TimeWarpController warp, string? capture) {
+    public static AudioSystem? Start(FlightSession session, CelestialSystem bodies, SimulationClock clock, TimeWarpController warp) {
 
-        return AudioDevice.Open(capture) is { } device ? new AudioSystem(device, session, bodies, clock, warp) : null;
+        return AudioDevice.Open() is { } device ? new AudioSystem(device, session, bodies, clock, warp) : null;
 
     }
 

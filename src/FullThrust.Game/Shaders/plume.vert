@@ -16,7 +16,6 @@ layout(std430, set = 1, binding = 1) readonly buffer PlumeVolumes {
 layout(push_constant) uniform Push {
 
     vec4 params;
-    vec4 tuning;
 
 } pc;
 

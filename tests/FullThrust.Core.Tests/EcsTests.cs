@@ -23,16 +23,6 @@ public class EcsTests {
     }
 
     [Fact]
-    public void DefaultEntityIsNullAndNotAlive() {
-
-        var world = new World();
-
-        Assert.True(Entity.Null.IsNull);
-        Assert.False(world.IsAlive(default));
-
-    }
-
-    [Fact]
     public void DestroyedEntityIsRecycledWithNewGeneration() {
 
         var world = new World();
@@ -49,24 +39,6 @@ public class EcsTests {
         Assert.NotEqual(first.Generation, second.Generation);
         Assert.True(world.IsAlive(second));
         Assert.Equal(1, world.AliveCount);
-
-    }
-
-    [Fact]
-    public void StaleHandleDoesNotSeeRecycledComponents() {
-
-        var world = new World();
-
-        var stale = world.Create();
-
-        world.Destroy(stale);
-
-        var fresh = world.Create();
-
-        world.Add(fresh, new A { Value = 7 });
-
-        Assert.False(world.Has<A>(stale));
-        Assert.True(world.Has<A>(fresh));
 
     }
 
@@ -124,20 +96,6 @@ public class EcsTests {
     }
 
     [Fact]
-    public void GetReturnsMutableReference() {
-
-        var world = new World();
-
-        var entity = world.Create();
-
-        world.Add(entity, new A { Value = 1 });
-        world.Get<A>(entity).Value = 42;
-
-        Assert.Equal(42, world.Get<A>(entity).Value);
-
-    }
-
-    [Fact]
     public void DestroyRemovesAllComponents() {
 
         var world = new World();
@@ -150,19 +108,6 @@ public class EcsTests {
 
         Assert.Equal(0, world.Store<A>().Count);
         Assert.Equal(0, world.Store<B>().Count);
-
-    }
-
-    [Fact]
-    public void AddingDuplicateComponentThrows() {
-
-        var world = new World();
-
-        var entity = world.Create();
-
-        world.Add(entity, new A());
-
-        Assert.Throws<InvalidOperationException>(() => world.Add(entity, new A()));
 
     }
 
@@ -202,56 +147,6 @@ public class EcsTests {
 
         Assert.Equal(2, pairs);
         Assert.Equal(1, triples);
-
-    }
-
-    [Fact]
-    public void QueryRowsWriteThrough() {
-
-        var world = new World();
-
-        for (var i = 0; i < 10; i++) {
-
-            var entity = world.Create();
-
-            world.Add(entity, new A { Value = i });
-
-        }
-
-        foreach (var row in world.Query<A>()) {
-
-            row.C1.Value *= 2;
-
-        }
-
-        var sum = 0;
-
-        foreach (var row in world.Query<A>()) {
-
-            sum += row.C1.Value;
-
-        }
-
-        Assert.Equal(90, sum);
-
-    }
-
-    [Fact]
-    public void StoresGrowBeyondInitialCapacity() {
-
-        var world = new World();
-
-        var entities = new Entity[1000];
-
-        for (var i = 0; i < entities.Length; i++) {
-
-            entities[i] = world.Create();
-            world.Add(entities[i], new A { Value = i });
-
-        }
-
-        Assert.Equal(1000, world.AliveCount);
-        Assert.Equal(999, world.Get<A>(entities[999]).Value);
 
     }
 

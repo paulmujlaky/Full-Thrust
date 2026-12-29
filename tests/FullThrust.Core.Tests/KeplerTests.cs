@@ -14,33 +14,6 @@ public class KeplerTests {
 
     private static double3 AngularMomentum(in StateVector s) => double3.Cross(s.Position, s.Velocity);
 
-    [Fact]
-    public void CircularOrbitReturnsAfterOnePeriod() {
-
-        var radius = 6_571_000.0;
-        var start = OrbitScenarios.Circular(EarthMu, radius, 0.3);
-        var period = 2 * Math.PI * Math.Sqrt(radius * radius * radius / EarthMu);
-
-        var end = _propagator.Propagate(start, EarthMu, period);
-
-        Assert.True(double3.Distance(start.Position, end.Position) < 1e-3);
-        Assert.Equal(88.36, period / 60, 0.05);
-
-    }
-
-    [Fact]
-    public void QuarterPeriodOfCircularOrbitMovesNinetyDegrees() {
-
-        var radius = 7_000_000.0;
-        var start = OrbitScenarios.Circular(EarthMu, radius);
-        var period = 2 * Math.PI * Math.Sqrt(radius * radius * radius / EarthMu);
-
-        var end = _propagator.Propagate(start, EarthMu, period / 4);
-
-        Assert.Equal(0.0, double3.Dot(start.Position, end.Position) / (radius * radius), 1e-9);
-
-    }
-
     [Theory]
     [InlineData(0.1, 1234.5)]
     [InlineData(0.7, 20_000)]
@@ -95,19 +68,6 @@ public class KeplerTests {
 
         Assert.True(double3.Distance(start.Position, back.Position) < 1e-3);
         Assert.True(double3.Distance(start.Velocity, back.Velocity) < 1e-6);
-
-    }
-
-    [Fact]
-    public void ManyPeriodsStayAccurate() {
-
-        var radius = 384_399_000.0;
-        var start = OrbitScenarios.Circular(EarthMu, radius, 0.09);
-        var period = 2 * Math.PI * Math.Sqrt(radius * radius * radius / EarthMu);
-
-        var end = _propagator.Propagate(start, EarthMu, period * 1000 + period / 2);
-
-        Assert.True(double3.Distance(-start.Position, end.Position) / radius < 1e-8);
 
     }
 

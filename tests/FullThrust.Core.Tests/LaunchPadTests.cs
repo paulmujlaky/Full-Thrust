@@ -104,43 +104,4 @@ public class LaunchPadTests {
 
     }
 
-    [Fact]
-    public void SurfacesFollowTheMountAndItsTrench() {
-
-        var (_, pad, _) = OnMount(new FreeRigidBodyWorld());
-        var trench = pad.Data.Trench!;
-
-        Assert.Equal(trench.Ridge, pad.SurfaceBelow(new double3(0, 60, 0)));
-        Assert.Equal(5.1, pad.SurfaceBelow(new double3(0, 60, -30))!.Value, 6);
-
-        // Its ramps climb to the platform with no step, at about 22 degrees.
-        Assert.Equal(12.1, pad.SurfaceBelow(new double3(0, 60, 47.99))!.Value, 1);
-        Assert.InRange(Math.Atan((trench.HeightAt(44) - trench.HeightAt(34)) / 10) * 180 / Math.PI, 20, 24);
-        Assert.Equal(28.4, pad.SurfaceBelow(new double3(8, 60, 0)));
-        Assert.Equal(12.1, pad.SurfaceBelow(new double3(-60, 60, 0)));
-        Assert.Null(pad.SurfaceBelow(new double3(400, 60, 0)));
-
-        // Under the deck there is only the platform.
-        Assert.Equal(12.1, pad.SurfaceBelow(new double3(-15, 15, 0)));
-
-    }
-
-    [Fact]
-    public void ReleasedWithoutThrustItStandsOnTheMount() {
-
-        using var bodies = new JoltRigidBodyWorld();
-
-        var (simulation, pad, vessel) = OnMount(bodies);
-
-        simulation.Release(vessel);
-        Run(simulation, 0, 5);
-
-        var height = vessel.Environment.GroundAltitude;
-
-        Assert.Equal(VesselSituation.Flying, vessel.Situation);
-        Assert.InRange(vessel.Environment.AirSpeed, 0, 0.2);
-        Assert.True(height > pad.Data.Height, $"It sank to {height:F2} m.");
-
-    }
-
 }

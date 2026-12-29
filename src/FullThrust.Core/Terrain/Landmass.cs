@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 
 namespace FullThrust.Core.Terrain;
@@ -265,25 +266,30 @@ public sealed class Landmass {
         }
 
         using var inflate = new ZLibStream(stream, CompressionMode.Decompress, true);
-        using var data = new BinaryReader(inflate);
         var result = new float[channels][];
 
         for (var c = 0; c < channels; c++) {
 
-            result[c] = new float[6 * side * side];
+            var steps = new short[6 * side * side];
+            var texels = new float[steps.Length];
+            var scale = scales[c];
 
-            for (var row = 0; row < 6 * side; row++) {
+            inflate.ReadExactly(MemoryMarshal.AsBytes(steps.AsSpan()));
+
+            Parallel.For(0, 6 * side, row => {
 
                 var previous = 0;
 
-                for (var x = 0; x < side; x++) {
+                for (var i = row * side; i < (row + 1) * side; i++) {
 
-                    previous += data.ReadInt16();
-                    result[c][row * side + x] = (short)previous * scales[c];
+                    previous += steps[i];
+                    texels[i] = (short)previous * scale;
 
                 }
 
-            }
+            });
+
+            result[c] = texels;
 
         }
 

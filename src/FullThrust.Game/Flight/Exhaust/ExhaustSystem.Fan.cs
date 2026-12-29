@@ -78,14 +78,14 @@ public sealed partial class ExhaustSystem {
 
         }
 
-        if (layer is null || !IsLayerVisible(layer) || struck || _volumeCount >= MaxVolumes || _layerCount >= MaxLayers) {
+        if (layer is null || struck || _volumeCount >= MaxVolumes || _layerCount >= MaxLayers) {
 
             return;
 
         }
 
         var open = IceOpen(pressure);
-        var glow = layer.Intensity * layer.ThrottleIntensity.Evaluate(column.Level) * layer.AtmosphereIntensity.Evaluate(thinning) * Debug.RadianceScale;
+        var glow = layer.Intensity * layer.ThrottleIntensity.Evaluate(column.Level) * layer.AtmosphereIntensity.Evaluate(thinning);
 
         if (glow <= 1e-4f && open <= 0 || column.Level < 0.01f) {
 

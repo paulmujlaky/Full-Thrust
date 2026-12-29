@@ -145,7 +145,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     }
 
-    public TerrainRenderer(DeviceEx device, GpuUploader uploader, HdrTarget target, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, CelestialSystem system, FloatingOrigin origin, float anisotropy, string texturesRoot) {
+    public TerrainRenderer(DeviceEx device, GpuUploader uploader, HdrTarget target, VkRenderPass shadowPass, VkDescriptorSetLayout frameLayout, ShaderLibrary shaders, CelestialSystem system, FloatingOrigin origin, float anisotropy, string texturesRoot, int threads) {
 
         _device = device;
         _target = target;
@@ -175,8 +175,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
         }
 
-        // Generation is the costly part of a chunk, so it gets half the cores the process may use, leaving the rest to the frame.
-        _workers = new TerrainWorkers(JobCount, Math.Clamp(Environment.ProcessorCount / 2 - 1, 1, 8));
+        _workers = new TerrainWorkers(JobCount, threads);
 
         for (var i = 0; i < SlotCount; i++) {
 
@@ -333,9 +332,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
     public bool Enabled { get; set; } = true;
 
-    // Tints each chunk by its quadtree level.
-    public bool ShowLevels { get; set; }
-
     public bool CastsDepth => Enabled;
 
     public int DrawCount { get; private set; }
@@ -343,8 +339,6 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
     public int ResidentChunks => SlotCount - _freeCount;
 
     public int Uploads { get; private set; }
-
-    public long ChunksBuilt => _workers.Built;
 
     public int JobsInFlight => _workers.InFlight;
 
@@ -862,7 +856,7 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
         return new TerrainPush {
 
             Model = record.Model,
-            Detail = new float4(SpaceMath.ToFloat(detail), ShowLevels ? record.Node.Level + 1 : -body.CanopyReach),
+            Detail = new float4(SpaceMath.ToFloat(detail), -body.CanopyReach),
             Center = new float4(SpaceMath.ToFloat(c), cascade),
             Body = new int4(slot, index, record.Slot * TerrainChunkBuilder.VertexCount, BitConverter.SingleToInt32Bits((float)(c.Length() - body.Body.Radius))),
             Morph = new float4(record.MorphStart, record.MorphEnd, (float)body.Body.Radius, (float)(CubeSphere.EdgeLength(record.Node, body.Body.Radius) / TerrainChunkBuilder.Quads)),

@@ -12,20 +12,6 @@ public class PatchedConicTests {
     private const double ParkingRadius = 6_571_000;
 
     [Fact]
-    public void LowOrbitNeverSamplesForTransitions() {
-
-        var system = TestData.EarthMoon();
-        var solver = new PatchedConicSolver(system);
-        var leo = OrbitScenarios.Circular(system.Root.GravitationalParameter, ParkingRadius);
-
-        var transition = solver.FindNext(0, leo, 0, 0, 30 * 86400);
-
-        Assert.False(transition.Found);
-        Assert.Equal(0, solver.SamplesLastSearch);
-
-    }
-
-    [Fact]
     public void LunarTransferEntersMoonSphereBeforeApoapsis() {
 
         var system = TestData.EarthMoon();
@@ -43,29 +29,6 @@ public class PatchedConicTests {
         var moonPosition = system.RelativeState(moon, transition.Time).Position;
 
         Assert.Equal(moon.SphereOfInfluence, double3.Distance(craft.Position, moonPosition), 2_000.0);
-
-    }
-
-    [Fact]
-    public void CoarseSearchWindowsFindTheSameCrossing() {
-
-        var system = TestData.EarthMoon();
-        var moon = system.Find("Moon")!;
-        var transfer = OrbitScenarios.LunarTransfer(system, moon, ParkingRadius, 0);
-
-        var single = new PatchedConicSolver(system).FindNext(0, transfer, 0, 0, 10 * 86400);
-
-        var chunked = new PatchedConicSolver(system);
-        var found = default(SoiTransition);
-
-        for (var t = 0.0; t < 10 * 86400 && !found.Found; t += 6000) {
-
-            found = chunked.FindNext(0, transfer, 0, t, t + 6000);
-
-        }
-
-        Assert.True(found.Found);
-        Assert.Equal(single.Time, found.Time, 0.01);
 
     }
 

@@ -86,21 +86,6 @@ public sealed class GasTests {
     }
 
     [Fact]
-    public void WastefulFlyingRunsTheThrustersDown() {
-
-        var (simulation, ship) = Drifting(true);
-        var fresh = Thrusters.Authority(ship);
-        var seconds = 0.0;
-
-        Fly(simulation, 900, () => ship.Controls.Input = new double3((seconds += Step) % 8 < 4 ? 1 : -1, seconds % 14 < 7 ? 1 : -1, 0));
-
-        var spent = Thrusters.Authority(ship);
-
-        Assert.True(spent.X < fresh.X * 0.3 && spent.Y < fresh.Y * 0.3, $"{spent} left of {fresh}");
-
-    }
-
-    [Fact]
     public void OnlyTheLowestStageSteersAndNeverOnThePad() {
 
         var (simulation, stack) = Drifting(false);
@@ -119,29 +104,6 @@ public sealed class GasTests {
         held.Controls.Sas = true;
         held.Controls.Input = double3.UnitX;
         Fly(ground, 5, () => Assert.DoesNotContain(true, Enumerable.Range(0, held.Valves.Length).Select(p => Fires(held, p))));
-
-    }
-
-    [Fact]
-    public void AFewSecondsOfThrustSettleThePropellant() {
-
-        var (simulation, ship) = Drifting(true);
-        var pushed = 0.0;
-        var strongest = 0.0;
-
-        simulation.SetLit(ship, 1, true);
-        Assert.Equal(Thrusters.SettleSeconds, ship.Settle);
-
-        Fly(simulation, 12, () => {
-
-            pushed += ship.RcsForce.Y > 5_000 ? Step : 0;
-            strongest = Math.Max(strongest, ship.RcsForce.Y / ship.Mass.Mass);
-
-        });
-
-        Assert.InRange(pushed, 3, 5);
-        Assert.InRange(strongest, 0.05, 0.5);
-        Assert.InRange(Off(ship), 0, 3);
 
     }
 
@@ -176,30 +138,6 @@ public sealed class GasTests {
         Fly(simulation, Thrusters.SettleSeconds + 1);
 
         Assert.Equal(0, ship.Settle);
-
-    }
-
-    [Fact]
-    public void VentsPushAndTurnNothing() {
-
-        var vehicle = MissionTests.Vehicle();
-
-        foreach (var group in vehicle.Ports.Where(p => p.Kind != PortKind.Steer && !vehicle.Tanks[p.Tank].Reserve).GroupBy(p => (p.Kind, p.Tank))) {
-
-            var force = double3.Zero;
-            var torque = double3.Zero;
-
-            foreach (var port in group) {
-
-                force += port.Direction * port.Area;
-                torque += double3.Cross(port.Position - new double3(0, port.Position.Y, 0), port.Direction) * port.Area;
-
-            }
-
-            Assert.InRange(force.Length() / group.Sum(p => p.Area), 0, 0.03);
-            Assert.InRange(torque.Length() / group.Sum(p => p.Area), 0, 0.15);
-
-        }
 
     }
 

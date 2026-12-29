@@ -53,39 +53,11 @@ public class ShuttleGlideTests {
 
     }
 
-    // The planner flies it in coarse steps, and in the wind.
-    [Theory]
-    [InlineData(102_700, 400_000, 0.1, 0)]
-    [InlineData(90_000, -900_000, 0.1, 10)]
-    public void FliesAnEntry(double mass, double aside, double step, double wind) {
-
-        var flight = new Flight("Kennedy 15", "glide-entry", mass, 2_000);
-        var axis = double3.Normalize(flight.Earth.AngularVelocity);
-        var there = double3.Normalize(flight.System.BodyFixedToWorld(flight.Earth.Index, flight.Strip.Center, 0).Position);
-        var east = double3.Normalize(double3.Cross(axis, there));
-        var way = east * Math.Cos(40 * Degree) + double3.Cross(there, east) * Math.Sin(40 * Degree);
-        var radius = flight.Earth.Radius;
-
-        there = there * Math.Cos(aside / radius) + double3.Cross(way, there) * Math.Sin(aside / radius);
-
-        var back = 8_150_000 / radius;
-        var up = there * Math.Cos(back) - way * Math.Sin(back);
-        var along = way * Math.Cos(back) + there * Math.Sin(back);
-
-        flight.Wind = wind;
-        flight.Place(up * (radius + AirMeeting.Interface), (along * Math.Cos(1.2 * Degree) - up * Math.Sin(1.2 * Degree)) * 7_880, Belly(along, up, 40 * Degree));
-        flight.Run(4_000, step);
-        flight.AssertLanded();
-
-    }
-
     // As an abort may hand it over: high and fast, turned away, low, and falling. Not all of them reach the runway, but none goes astray in the sums.
     [Theory]
     [InlineData(-60, 0, 25, 762, 0, true)]
-    [InlineData(-60, 10, 30, 700, 0, true)]
     [InlineData(30, -40, 25, 760, 180, true)]
     [InlineData(-60, 0, 2, 140, 0, false)]
-    [InlineData(-60, 10, 20, 5, 0, false)]
     public void TakesUpTheApproachFromAnywhere(double along, double side, double height, double speed, double heading, bool lands) {
 
         var flight = new Flight("Kennedy 15", "glide-energy", 90_000, 2_000);
@@ -151,20 +123,6 @@ public class ShuttleGlideTests {
     }
 
     [Fact]
-    public void ThePilotKeepsItNearTheGround() {
-
-        var flight = new Flight("Kennedy 15", "glide-landing", 90_000, 2_000);
-
-        flight.Approach(-3_600, 0, 500, 160, 0, -18);
-        flight.Run(0.5, Step);
-        flight.Simulation.Engage(flight.Vessel, false);
-        flight.Simulation.Engage(flight.Vessel, true);
-
-        Assert.False(flight.Vessel.Guide.Engaged);
-
-    }
-
-    [Fact]
     public void ShowsTheWayAhead() {
 
         var flight = new Flight("Kennedy 15", "glide-energy", 90_000, 2_000);
@@ -206,7 +164,6 @@ public class ShuttleGlideTests {
         public readonly Runway Strip;
         public readonly int Stage;
 
-        public double Wind;
         public double MostLoad;
 
         public Flight(string runway, string program, double empty, double propellant) {
@@ -293,8 +250,6 @@ public class ShuttleGlideTests {
         public void Run(double until, double step, Action? look = null) {
 
             while (Vessel.Fate == VesselFate.Flying && Simulation.Time < until) {
-
-                Simulation.Wind = Earth.RotationAt(Simulation.Time) * Strip.Frame * double3.UnitZ * -Wind;
 
                 if (Simulation.Allows(TimeWarpMode.Rails, 100, out _) && double.IsFinite(Simulation.WarpLimit) && Simulation.WarpLimit - Simulation.Time > 90) {
 

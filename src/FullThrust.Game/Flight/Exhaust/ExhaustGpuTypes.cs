@@ -139,14 +139,11 @@ public struct GpuHullSdf {
 
 }
 
-// Push constants for plume.vert / plume.frag (std430, 32 bytes).
+// Push constants for plume.vert / plume.frag (std430, 16 bytes).
 [StructLayout(LayoutKind.Sequential)]
 public struct PlumePush {
 
-    // x base volume index for this draw, y time in seconds, z global radiance scale, w debug flags.
+    // x base volume index for this draw, y time in seconds, w pixels across a ray.
     public float4 Params;
-
-    // x merge softness, y diamond boost, z turbulence boost, w reserved.
-    public float4 Tuning;
 
 }

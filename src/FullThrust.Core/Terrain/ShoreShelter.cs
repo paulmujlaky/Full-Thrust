@@ -33,7 +33,7 @@ public sealed class ShoreShelter(ReliefField relief) {
     // Texels inland that take the value of the water beside them.
     private const int Spread = 2;
 
-    private const int Kept = 2048;
+    private const int Kept = 8192;
 
     private readonly ConcurrentDictionary<ulong, Lazy<byte[]>> _tiles = new();
 

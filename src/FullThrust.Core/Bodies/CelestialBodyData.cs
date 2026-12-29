@@ -41,8 +41,6 @@ public sealed class CelestialBodyData {
 
     public TerrainData? Terrain { get; set; }
 
-    public double[] DebugColor { get; set; } = [0.6, 0.6, 0.6];
-
 }
 
 public sealed class OrbitData {

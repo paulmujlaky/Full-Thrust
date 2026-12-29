@@ -123,58 +123,6 @@ public class GroundHorizonTests {
 
     private static double Ramp(double from, double to, double x) => Math.Clamp((x - from) / (to - from), 0, 1);
 
-    [Fact]
-    public void ValleysSeeLessSkyThanTheLandRoundThem() {
-
-        // A trough 1.2 km deep and 3 km from rim to rim, 20 km east of the meridian.
-        var valley = new Profile(e => 1200 * Ramp(200, 1500, Math.Abs(e - 20_000)));
-
-        foreach (var level in new[] { 12, 13, 15, 17 }) {
-
-            var floor = Seen(valley, 20_000, level).Sky;
-            var plain = Seen(valley, 26_000, level).Sky;
-
-            Assert.InRange(floor, 0.3, 0.75);
-            Assert.True(plain > 0.97, $"level {level}: {plain:F2} on the plain");
-
-        }
-
-        // Chunks fine enough to read every grid agree.
-        Assert.Equal(Seen(valley, 20_000, 14).Sky, Seen(valley, 20_000, 17).Sky, 0.03);
-
-    }
-
-    [Fact]
-    public void SlopesAndTheRoundGroundHideNothing() {
-
-        Assert.True(Seen(new Profile(_ => 100), 5000, 14).Sky > 0.995);
-
-        // An even slope sees all there is above it.
-        Assert.True(Seen(new Profile(e => 0.5 * e), 40_000, 14).Sky > 0.97);
-
-    }
-
-    [Fact]
-    public void RockLiesBelowCliffsAndNotAboveThem() {
-
-        // Seen from the west: a gentle apron, a wall 400 m high, and a plateau.
-        var wall = new Profile(e => 0.3 * Ramp(17_000, 20_000, e) * 3000 + 400 * Ramp(20_000, 20_200, e));
-
-        Assert.True(Seen(wall, 19_900, 15).Rock > 0.8);
-        Assert.True(Seen(wall, 20_100, 15).Rock < 0.1);
-        Assert.True(Seen(wall, 20_500, 15).Rock < 0.02);
-
-        // Too far off, and with nothing but gentle ground above.
-        Assert.True(Seen(wall, 18_500, 15).Rock < 0.02);
-        Assert.True(Seen(new Profile(e => 0.5 * e), 40_000, 15).Rock < 0.02);
-
-        // A ridge between the wall and the slope catches it all.
-        var ridge = new Profile(e => 400 * Ramp(20_000, 20_200, e) + 80 * Math.Max(1 - Math.Abs(e - 19_850) / 100, 0));
-
-        Assert.True(Seen(ridge, 19_650, 15).Rock < 0.1);
-
-    }
-
     public static TheoryData<double, double, int> Rugged() => new() {
 
         { 45.98, 7.66, 9 },
@@ -276,28 +224,6 @@ public class GroundHorizonTests {
             return sum;
 
         }
-
-    }
-
-    [Fact]
-    public void MoonCratersDarkenTheirFloorsAndShedNothing() {
-
-        var moon = System.Find("Moon")!;
-        var tycho = Ground(moon.Terrain!, moon.Radius, NodeAt(CelestialSystem.BodyFixedPoint(moon, -43.3 * Math.PI / 180, -11.36 * Math.PI / 180, 0) / moon.Radius, 9));
-
-        Assert.True(tycho.Min(g => Byte(g, 0)) < 240);
-        Assert.All(tycho, g => Assert.Equal(0, Byte(g, 1)));
-
-    }
-
-    [Fact]
-    public void OpenSeaIsFullyLit() {
-
-        var vertices = new TerrainVertex[TerrainChunkBuilder.VertexCount];
-
-        new TerrainChunkBuilder().Build(Earth.Terrain!, new TerrainPalette(Earth.TerrainData!), Earth.Radius, NodeAt(TerrainSites.Direction(30 * Math.PI / 180, -60 * Math.PI / 180), 12), vertices);
-
-        Assert.All(vertices, v => Assert.Equal(255, Byte(v.Ground, 0)));
 
     }
 

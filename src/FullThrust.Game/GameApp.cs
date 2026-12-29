@@ -45,105 +45,20 @@ namespace FullThrust.Game;
 
 public sealed class GameOptions {
 
-    public int2 WindowSize = new(1600, 900);
+    public int2 WindowSize;
 
-    public bool Validation = true;
+    public bool Validation;
 
-    public bool VSync = true;
+    // The flight display; scripted runs leave it out unless asked, so their pictures show the scene alone.
+    public bool Hud;
 
-    // The developer's windows, F3 in play.
-    public bool Overlay;
-
-    // The flight display; scripted runs leave it out unless asked, so their captures show the scene alone.
-    public bool Hud = true;
-
-    public bool Scatter = true;
-
-    public string SystemFile = Path.Combine("data", "celestial", "earth-moon.json");
-
-    public string ModelsDirectory = Path.Combine("data", "models");
-
-    // Ids of the vehicle and mission to start with, in place of the last ones flown; "none" leaves the pad empty.
-    public string? Vehicle;
-
-    public string? Mission;
-
-    // Scripted runs: seconds after the start at which each step of the vehicle's sequence fires, at full throttle.
-    public double[] StageTimes = [];
-
-    // Flown without drawing before the first frame: seconds of universal time to reach, the stage to go along with, and whether it commits to the tower.
-    public double FlyTo;
-
-    public string? FlyWith;
-
-    // A phase of the plan by its id, and seconds into it after a plus.
-    public string? FlyAt;
-
-    public bool FlyCatch;
-
-    // What goes wrong, and so many seconds after the start.
-    public (double Seconds, Mishap Mishap)[] Mishaps = [];
-
-    // Scripted runs: keys tapped at these seconds, or where the mouse goes then and whether it clicks there.
-    public (double Seconds, GlfwKey Key, double2? Point, bool Click)[] Presses = [];
-
-    // Nobody flies from there on.
-    public bool HandsOff;
-
-    // The assist flies from the start.
-    public bool Assist;
-
-    // chase, onboard or ground, and a screen to open at the start.
-    public string? View;
-
-    public string? Screen;
-
-    public FailureRate? Failures;
-
-    public string HudDirectory = Path.Combine("data", "hud");
-
-    // For words and for numbers.
-    public string TextFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "FullThrust.ttf");
-
-    public string NumberFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "JetBrainsMono-SemiBold.ttf");
-
-    // Scripted runs: deploy groups switched over at the start, e.g. legs and fins, to capture them deployed.
-    public string[] Deploy = [];
-
-    // Metres up the vessel's axis from its centre of mass that the vessel camera looks at.
-    public double CameraLift;
-
-    // Camera target index: bodies in system order, then the free camera; -1 picks the free camera.
-    public int Focus = -1;
-
-    public double CameraDistance;
-
-    public double CameraPitch = double.NaN;
-
-    public double CameraYaw = double.NaN;
-
-    // NaN keeps the default daylight exposure.
-    public double Ev100 = double.NaN;
-
-    // "azimuth,elevation" in degrees relative to the local horizon.
-    public string? Sun;
-
-    // The same for the brightest moon; its phase follows from where it stands against the sun.
-    public string? Moon;
-
-    // low, medium or high: the cost of reflections, soft and contact shadows and lamp beams.
-    public string? LightingQuality;
-
-    // low, medium or high: how fine the sea's mesh is and whether it refracts the floor.
-    public string? WaterQuality;
-
-    // low, medium or high: the default for every quality flag not given, and for the render scale. High is the full look; medium renders at two thirds scale and trades a little detail for about half the GPU time.
+    // low, medium or high. High is the full look; medium renders at two thirds scale and trades a little detail for about half the GPU time.
     public const string DefaultQuality = "medium";
 
-    // Share of the window's width and height the scene renders at before temporal anti-aliasing upscales it.
-    public float RenderScale = 1.0f;
+    public string Quality = DefaultQuality;
 
-    public static float RenderScaleFor(string quality) => quality.ToLowerInvariant() switch {
+    // Share of the window's width and height the scene renders at before temporal anti-aliasing upscales it.
+    public float RenderScale => Quality.ToLowerInvariant() switch {
 
         "high" => 1.0f,
         "low" => 0.5f,
@@ -151,85 +66,64 @@ public sealed class GameOptions {
 
     };
 
-    // Milliseconds of GPU time a frame may take before the render scale gives way, or zero to hold the scale. The default leaves 60 frames a second some room.
-    public const double DefaultGpuTarget = 14;
+    // Ids of the vehicle and mission to start with, in place of the last ones flown; "none" leaves the pad empty.
+    public string? Vehicle;
+    public string? Mission;
 
-    public double GpuTarget;
+    // A phase of the plan by its id, and seconds into it after a plus, flown to before the first frame.
+    public string? FlyAt;
 
-    // low, medium or high: rays and steps through the clouds, and the resolution of their shadows.
-    public string? CloudQuality;
+    // What goes wrong, and so many seconds after the start.
+    public (double Seconds, Mishap Mishap)[] Mishaps = [];
 
-    // low, medium or high: how far vegetation keeps its finer mesh levels and how far small plants cast shadows.
-    public string? ScatterQuality;
+    // chase, onboard or ground, and a screen to open at the start.
+    public string? View;
+    public string? Screen;
 
-    // low, medium or high: raymarch step counts for exhaust plumes and resolution of the volumetric launch smoke.
-    public string? PlumeQuality;
+    // Scripted runs: keys tapped at these seconds, or where the mouse goes then and whether it clicks there.
+    public (double Seconds, GlfwKey Key, double2? Point, bool Click)[] Presses = [];
 
-    // Optional effect id override (e.g. kerolox-gas-generator) and atmospheric thinning override (0..1) for scripted testing.
-    public string? PlumeEffectOverride;
-
-    public double PlumeThinningOverride = double.NaN;
-
-    // "latitude,longitude,altitude" pins the camera above that place; --camera-yaw and --camera-pitch aim it.
+    // "latitude,longitude,height" pins the camera above that place, on the Earth or a body named after them.
     public string? CameraSite;
 
-    // A text file of places to photograph in one run, a line each: see CaptureTour.
-    public string? Tour;
+    public double CameraDistance;
 
-    // Metres per second the site camera travels along its yaw, holding its height above the ground.
-    public double CameraSpeed;
+    // Metres up the vessel's axis from its centre of mass that the camera looks at.
+    public double CameraLift;
 
-    // Each second the site camera multiplies its height by this and turns by these degrees, as the orbit camera also does in a scripted run, which counts seconds in captured frames.
-    public double CameraClimb = 1;
-    public double CameraTurn;
+    public double CameraPitch = double.NaN;
+    public double CameraYaw = double.NaN;
 
-    // Frames each scripted camera pose is held, the last of them captured: above 1 gives settled reference frames for a moving run of the same poses.
-    public int CameraHold = 1;
+    // "azimuth,elevation" in degrees relative to the local horizon.
+    public string? Sun;
 
-    // Frames rendered before a scripted run starts, in place of the timed warm-up, so runs repeat exactly.
-    public int WarmupFrames;
-
-    // Replaces the shaded scene with a debug view for captures: "ao", "cascades" or "levels".
-    public string? DebugView;
+    // Seed and hour of the weather.
+    public WeatherSettings Weather = new();
 
     // Render passes switched off by name at start, for isolating what a pass contributes.
     public string[] DisabledPasses = [];
 
-    // Turns temporal anti-aliasing off, for before-and-after captures.
-    public bool NoTaa;
+    // Pictures a scripted run takes before it exits, and seconds between them; none for a game to play.
+    public int Frames;
+    public double FrameStep;
 
-    // Seed and hour of the weather, so captures are reproducible.
-    public WeatherSettings Weather = new();
+    public string CaptureDirectory = Path.Combine("captures", "run");
 
-    public double TimeScale = 1;
+    public string SystemFile = Path.Combine("data", "celestial", "earth-moon.json");
+    public string ModelsDirectory = Path.Combine("data", "models");
+    public string HudDirectory = Path.Combine("data", "hud");
 
-    // Universal time in seconds the game starts at.
-    public double StartTime;
-
-    public string CaptureDirectory = "captures";
-
-    // Scripted runs: a file to write the sound to, in place of the speakers. They are silent without it.
-    public string? CaptureAudio;
-
-    // Non-zero runs a scripted smoke test: warm up, measure this many frames, log a summary and exit.
-    public int SmokeFrames;
-    public double CaptureFrameSeconds;
-    public bool CaptureLast;
-
-    public double SmokeWarpRate = 1;
-
-    public int CaptureEvery;
-
-    // Consecutive frames captured at the end of the run, for spotting flicker between them.
-    public int CaptureTail;
+    // For words and for numbers.
+    public string TextFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "FullThrust.ttf");
+    public string NumberFont = Path.Combine(AppContext.BaseDirectory, "data", "fonts", "JetBrainsMono-SemiBold.ttf");
 
 }
-
-public sealed class GameApp : IDisposable {
+public sealed partial class GameApp : IDisposable {
 
     private static readonly LogCategory Log = LogCategory.Make("Game");
 
-    private const double SmokeWarmupSeconds = 3.0;
+    // Milliseconds of GPU time a frame may take before the render scale gives way, which leaves 60 frames a second some room.
+    private const double GpuTarget = 14;
 
     // Covers the bodies and whatever is placed on them without growing ECS storage mid-run.
     private const int ReservedEntities = 1024;
@@ -324,23 +218,12 @@ public sealed class GameApp : IDisposable {
     private int _calmFrames;
 
     private int _vesselTarget;
-    private int _scriptedStage;
-
     private int _tapped;
-    private double _tapSeconds;
-
-    private readonly DebugLines _lines;
-    private readonly OrbitDebugDraw _orbitDraw;
 
     private readonly FrameStats _stats = new();
-    private readonly FrameProfile _profile = new();
-
-    private bool _profileAfterCapture;
 
     // Latitude and longitude in degrees and metres above the ground, from --camera-site.
-    private double3? _site;
-
-    private readonly CaptureTour? _tour;
+    private readonly double3? _site;
 
     private readonly SiteScene _sites;
 
@@ -352,20 +235,13 @@ public sealed class GameApp : IDisposable {
 
         _options = options;
 
-        if (options.CameraSite?.Split(',') is [var latitude, var longitude, var height]) {
+        if (options.CameraSite?.Split(',') is [var latitude, var longitude, var height, ..]) {
 
             _site = new double3(double.Parse(latitude, CultureInfo.InvariantCulture), double.Parse(longitude, CultureInfo.InvariantCulture), double.Parse(height, CultureInfo.InvariantCulture));
 
         }
 
-        if (options.Tour is not null) {
-
-            _tour = CaptureTour.Load(options.Tour);
-            _site = _tour.Current.Site;
-
-        }
-
-        _clock = new SimulationClock(_warp, options.StartTime) { TimeScale = options.TimeScale };
+        _clock = new SimulationClock(_warp);
         _world.Reserve(ReservedEntities);
 
         var system = CelestialSystemLoader.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, options.SystemFile)));
@@ -382,7 +258,7 @@ public sealed class GameApp : IDisposable {
         Glfw.WindowHint(GlfwWindowHint.Resizable, Glfw.Constants.GLFW_TRUE);
 
         // Scripted runs render to a hidden window so captures never take over the desktop.
-        if (options.SmokeFrames > 0) {
+        if (options.Frames > 0) {
 
             Glfw.WindowHint(GlfwWindowHint.Visible, Glfw.Constants.GLFW_FALSE);
             Glfw.WindowHint(GlfwWindowHint.FocusOnShow, Glfw.Constants.GLFW_FALSE);
@@ -394,8 +270,7 @@ public sealed class GameApp : IDisposable {
         _actions = new ActionMap(_input);
 
         // Scripted runs repeat exactly, whatever the player has set.
-        _settings = options.SmokeFrames > 0 ? new GameSettings { Scripted = true, Failures = FailureRate.Off } : GameSettings.Load();
-        _settings.Failures = options.Failures ?? _settings.Failures;
+        _settings = options.Frames > 0 ? new GameSettings { Scripted = true, Failures = FailureRate.Off } : GameSettings.Load();
         _settings.Apply(_actions);
 
         _vulkan = new VulkanContext(_window, options.Validation);
@@ -406,22 +281,10 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        if (options.Moon?.Split(',') is [var moonAzimuth, var moonElevation]) {
-
-            _lighting.MoonAzimuthElevation = new float2(float.Parse(moonAzimuth, CultureInfo.InvariantCulture), float.Parse(moonElevation, CultureInfo.InvariantCulture));
-
-        }
-
-        if (!double.IsNaN(options.Ev100)) {
-
-            _lighting.Ev100 = (float)options.Ev100;
-
-        }
-
         VulkanContext.SetRenderScale(options.RenderScale);
-        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.VSync, _lighting, options.RenderScale, options.RenderScale < 1 && !options.NoTaa);
-        _governor = options.GpuTarget > 0 && options.RenderScale < 1 && !options.NoTaa ? new ResolutionGovernor(_renderer, options.GpuTarget) : null;
-        _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain, options.NumberFont) { Visible = options.Overlay };
+        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.Frames == 0, _lighting, options.RenderScale, options.RenderScale < 1);
+        _governor = options.Frames == 0 && options.RenderScale < 1 ? new ResolutionGovernor(_renderer, GpuTarget) : null;
+        _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain, options.NumberFont);
         _uploader = new GpuUploader(_vulkan);
 
         _scene = new BodyScene(_bodies);
@@ -440,24 +303,16 @@ public sealed class GameApp : IDisposable {
         // A scripted run flies from the start; a player begins in the hangar, and the vehicle's plan can wait.
         if (options.Vehicle != "none") {
 
-            var vehicle = options.SmokeFrames > 0 && _hangar.Made.Problems.Count == 0 ? _hangar.Ripen() : VehicleDefinition.Build(_hangar.Made.Data);
+            var vehicle = options.Frames > 0 && _hangar.Made.Problems.Count == 0 ? _hangar.Ripen() : VehicleDefinition.Build(_hangar.Made.Data);
 
             // A flight that has to start at a time of its own counts everything else from there.
-            if (vehicle.Data.Start is { } start && options.StartTime == 0) {
+            if (vehicle.Data.Start is { } start) {
 
-                options.StartTime = start;
-                options.FlyTo += options.FlyTo > 0 ? start : 0;
                 _clock.Set(start);
 
             }
 
             _flight.Spawn(vehicle, _flight.Register(vehicle), _scene.Home, _clock.UniversalTime);
-
-            foreach (var group in options.Deploy) {
-
-                _flight.Simulation.ToggleGroup(_flight.Simulation.Focus!, group);
-
-            }
 
         }
 
@@ -468,13 +323,13 @@ public sealed class GameApp : IDisposable {
         _glide = new CameraGlide(_flight, _bodies);
         _session = new FlightSession(_flight, _hangar, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
 
-        if (options.SmokeFrames == 0 || options.CaptureAudio is not null) {
+        if (options.Frames == 0) {
 
-            _audio = AudioSystem.Start(_session, _bodies, _clock, _warp, options.SmokeFrames > 0 ? options.CaptureAudio : null);
+            _audio = AudioSystem.Start(_session, _bodies, _clock, _warp);
 
         }
 
-        if (options.SmokeFrames == 0) {
+        if (options.Frames == 0) {
 
             _flight.Simulation.Failures.State = (ulong)Random.Shared.NextInt64();
 
@@ -490,14 +345,11 @@ public sealed class GameApp : IDisposable {
             .Add(SystemPhase.LateUpdate, new SurfaceAnchorSystem(_bodies))
             .Add(SystemPhase.LateUpdate, _flight.LateSystem);
 
-        _lines = new DebugLines(_origin);
-        _orbitDraw = new OrbitDebugDraw(_bodies, _lines);
-
         // A player begins in the hangar.
-        var hangar = options.SmokeFrames == 0 && options.Vehicle != "none" && options.FlyTo <= 0 && options.FlyAt is null && _site is null;
+        var hangar = options.Frames == 0 && options.Vehicle != "none" && options.FlyAt is null && _site is null;
 
         _session.Grounded = Grounded;
-        _showsLoading = hangar || string.Equals(options.Screen, nameof(GameScreen.Loading), StringComparison.OrdinalIgnoreCase);
+        _showsLoading = hangar;
         _modelLibrary = new ModelLibrary(_vulkan, _uploader, _models, Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory));
 
         using (var shaders = new ShaderLibrary(_vulkan, Path.Combine(AppContext.BaseDirectory, "Shaders"))) {
@@ -515,9 +367,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        _debugUi.AddPanel(new FrameTimingPanel(_stats, _profile, _renderer));
-        _debugUi.AddPanel(new WorldPanel(_orbitDraw, _camera, _warp, _clock, _weather!));
-        _debugUi.AddPanel(new FlightPanel(_flight, _bodies, _scene.Home, _clock));
+        _debugUi.Panel = new DebugPanel(_stats, _renderer, _flight, _scene.Home, _clock);
 
         _origin.ShiftTo(_camera.Camera.Position);
 
@@ -581,7 +431,7 @@ public sealed class GameApp : IDisposable {
 
         PlaceFlyCamera();
 
-        _camera.Focus(_options.Focus >= 0 ? _options.Focus : _site is not null || _options.SmokeFrames > 0 ? _camera.TargetCount - 1 : _vesselTarget);
+        _camera.Focus(_options.CameraSite?.Split(',') is [_, _, _, var name] ? _bodies.Find(name)!.Index : _site is not null || _options.Vehicle == "none" ? _camera.TargetCount - 1 : _vesselTarget);
 
         if (_options.CameraDistance > 0) {
 
@@ -622,7 +472,7 @@ public sealed class GameApp : IDisposable {
         var local = new LocalIllumination(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _lighting);
         var scattering = new LightScattering(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames);
 
-        LightingPresets.Apply(LightingPresets.Parse(_options.LightingQuality), _renderer.Shadows, local, scattering);
+        LightingPresets.Apply(LightingPresets.Parse(_options.Quality), _renderer.Shadows, local, scattering);
 
         Add(new HierarchicalDepth(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
         Add(new SurfaceHaze(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames));
@@ -634,11 +484,11 @@ public sealed class GameApp : IDisposable {
 
     private void CreatePasses(ShaderLibrary shaders) {
 
-        var shapes = new DebugShapePass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin);
+        // Making ground takes half the cores and leaves the rest to the frame; a scripted run has nothing else to do.
+        var threads = _options.Frames > 0 ? Math.Max(Environment.ProcessorCount - 2, 1) : Math.Clamp(Environment.ProcessorCount / 2 - 1, 1, 8);
 
-        _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.Hdr, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _options.RenderScale < 1 ? Math.Min(_vulkan.SamplerAnisotropy, 4) : _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"));
+        _terrain = new TerrainRenderer(_vulkan.Device, _uploader, _renderer.Hdr, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _bodies, _origin, _options.RenderScale < 1 ? Math.Min(_vulkan.SamplerAnisotropy, 4) : _vulkan.SamplerAnisotropy, Path.Combine(AppContext.BaseDirectory, "data", "textures", "terrain"), threads);
 
-        _terrain.ShowLevels = _options.DebugView == "levels";
         Add(_terrain);
         _meshPass = new MeshPass(_vulkan.Device, _renderer.SceneRenderPass, _renderer.DepthRenderPass, _renderer.ShadowRenderPass, _renderer.Frames.SetLayout, shaders, _world, _origin, _modelLibrary, _flight.Heat, _camera.Camera, _renderer.AdaptiveShading);
 
@@ -646,10 +496,10 @@ public sealed class GameApp : IDisposable {
 
         var scatterCatalog = ScatterRenderer.LoadCatalog(_terrain, Path.Combine(AppContext.BaseDirectory, "data", "scatter"));
 
-        if (_options.Scatter && scatterCatalog.Bodies.Count > 0) {
+        if (scatterCatalog.Bodies.Count > 0) {
 
             _scatter = new ScatterRenderer(_vulkan, _uploader, shaders, _renderer, _terrain, scatterCatalog, _origin, _camera.Camera, Path.Combine(AppContext.BaseDirectory, _options.ModelsDirectory));
-            ScatterPresets.Apply(ScatterPresets.Parse(_options.ScatterQuality), _scatter);
+            ScatterPresets.Apply(ScatterPresets.Parse(_options.Quality), _scatter);
             Add(_scatter);
 
         }
@@ -659,9 +509,9 @@ public sealed class GameApp : IDisposable {
 
         _weather = new WeatherSystem(_bodies, _origin, _options.Weather);
         Add(new OceanWaves(_vulkan.Device, _uploader, shaders, _renderer.Frames, _vulkan.SamplerAnisotropy, _terrain, _weather));
-        Add(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.WaterQuality, true, out var water) ? water : WaterQuality.High));
+        Add(new OceanSurface(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _terrain, Enum.TryParse<WaterQuality>(_options.Quality, true, out var water) ? water : WaterQuality.High));
 
-        var cloudQuality = CloudQuality.For(_options.CloudQuality);
+        var cloudQuality = CloudQuality.For(_options.Quality);
 
         _clouds = new CloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _weather, _lighting, cloudQuality);
         Add(_clouds);
@@ -674,25 +524,12 @@ public sealed class GameApp : IDisposable {
 
         _exhaust = new ExhaustSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _gasMotions, exhaustCatalog, _flight, _modelLibrary) { Lighting = _lighting };
 
-        if (!string.IsNullOrWhiteSpace(_options.PlumeEffectOverride)) {
-
-            _exhaust.Debug.EffectOverride = _options.PlumeEffectOverride;
-
-        }
-
-        if (!double.IsNaN(_options.PlumeThinningOverride)) {
-
-            _exhaust.Debug.OverrideAtmosphere = true;
-            _exhaust.Debug.AtmosphereThinning = (float)Math.Clamp(_options.PlumeThinningOverride, 0.0, 1.0);
-
-        }
-
         _plumeRenderer = new PlumeRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _exhaust);
 
-        PlumePresets.Apply(PlumePresets.Parse(_options.PlumeQuality), _exhaust);
+        PlumePresets.Apply(PlumePresets.Parse(_options.Quality), _exhaust);
 
         _aero = new AeroSystem(_flight.Simulation, _origin, _gasMotions);
-        Add(new AeroRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _aero, PlumePresets.Parse(_options.PlumeQuality)));
+        Add(new AeroRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _aero, PlumePresets.Parse(_options.Quality)));
 
         _puffs = new PuffSystem(_flight.Simulation, _bodies, _origin, _exhaust);
         _session.Started += _puffs.Clear;
@@ -705,11 +542,11 @@ public sealed class GameApp : IDisposable {
 
         var puffRenderer = new PuffRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _puffs);
 
-        var padCloud = new PadCloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _padCloud, PlumePresets.Parse(_options.PlumeQuality));
+        var padCloud = new PadCloudRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _padCloud, PlumePresets.Parse(_options.Quality));
 
         var smokeTrails = new SmokeTrailRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _smoke);
 
-        var effectQuality = PlumePresets.Parse(_options.PlumeQuality);
+        var effectQuality = PlumePresets.Parse(_options.Quality);
 
         _blast = new BlastCloud(_flight.Simulation, _bodies, _origin, _lighting.SiteLights) { Cells = BlastRenderer.CellsFor(effectQuality) };
         _session.Started += _blast.Clear;
@@ -739,7 +576,7 @@ public sealed class GameApp : IDisposable {
         _plasma = new PlasmaSystem(_flight.Simulation, _origin, _flight, _modelLibrary, _lighting.SiteLights, _gasMotions);
 
         var windMaps = new WindMaps(_vulkan.Device, shaders, _renderer.Frames, _renderer.ShadowRenderPass, _plasma);
-        var plasmaRenderer = new PlasmaRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _plasma, windMaps, PlumePresets.Parse(_options.PlumeQuality));
+        var plasmaRenderer = new PlasmaRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _plasma, windMaps, PlumePresets.Parse(_options.Quality));
 
         windMaps.AddCaster(_meshPass);
         Add(windMaps);
@@ -765,17 +602,16 @@ public sealed class GameApp : IDisposable {
         _atmosphere = new AtmosphereRenderer(_vulkan.Device, shaders, _renderer.Frames, _bodies, _origin);
         Add(_atmosphere);
 
-        _occlusion = new AmbientOcclusion(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { ShowOcclusion = _options.DebugView == "ao" };
+        _occlusion = new AmbientOcclusion(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames);
 
         // Upscaling blends frames enough to hide the coarser search.
-        if (_options.RenderScale < 1 && !_options.NoTaa) {
+        if (_options.RenderScale < 1) {
 
             _occlusion.Directions = 2;
             _occlusion.Steps = 5;
 
         }
 
-        _renderer.Shadows.ShowCascades = _options.DebugView == "cascades";
         AddLightingPasses(shaders);
         Add(_occlusion);
 
@@ -798,17 +634,16 @@ public sealed class GameApp : IDisposable {
         }
 
         _renderer.LightShadows.AddCaster(_meshPass);
-        Add(shapes);
-        Add(new DebugLinePass(_vulkan.Device, _renderer.SceneRenderPass, shaders, _lines));
+
         // Post effects chain in this order, each reading the one before; exposure, bloom and tonemapping read the last.
-        _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames) { Active = !_options.NoTaa };
+        _antiAliasing = new TemporalAntiAliasing(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames);
         _renderer.Jitter = _antiAliasing;
         Add(_antiAliasing);
 
         _postEffects = new PostEffects(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _antiAliasing);
         Add(_postEffects);
 
-        _exposure = new ExposureController(_vulkan.Device, shaders, _renderer.Hdr, _lighting) { Automatic = double.IsNaN(_options.Ev100) };
+        _exposure = new ExposureController(_vulkan.Device, shaders, _renderer.Hdr, _lighting);
         _bloom = new BloomPass(_vulkan.Device, shaders, _renderer.Hdr);
 
         var local = new LocalToneMapping(_vulkan.Device, shaders, _renderer.Hdr, _exposure);
@@ -816,7 +651,7 @@ public sealed class GameApp : IDisposable {
         Add(_exposure);
         Add(_bloom);
         Add(local);
-        _tonemap = new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom, local) { WhiteBalance = Daylight.WhiteBalance(_bodies), EdgeFilter = _options.NoTaa };
+        _tonemap = new TonemapPass(_vulkan.Device, _renderer.Swapchain.RenderPass, shaders, _renderer.Hdr, _lighting, _bloom, local) { WhiteBalance = Daylight.WhiteBalance(_bodies) };
         Add(_tonemap);
         if (_ui is not null) {
 
@@ -941,343 +776,9 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    // Brings a scripted flight to the moment it is to be seen at.
-    private void FlyAhead() {
-
-        var simulation = _flight.Simulation;
-
-        if (simulation.Focus is not { } vessel) {
-
-            return;
-
-        }
-
-        if (_options.Assist || _options.FlyTo > 0 || _options.FlyAt is not null) {
-
-            simulation.Engage(vessel, true);
-
-        }
-
-        if (_options.FlyAt is { } place) {
-
-            FlyInto(simulation, vessel.Vehicle, place);
-
-        }
-
-        while (_clock.UniversalTime < _options.FlyTo) {
-
-            var reached = simulation.FlyTo(Math.Min(_clock.UniversalTime + 1, _options.FlyTo), _clock.FixedDeltaTime);
-
-            if (reached <= _clock.UniversalTime) {
-
-                break;
-
-            }
-
-            _clock.Set(reached);
-
-            foreach (var other in simulation.Vessels) {
-
-                if (_options.FlyWith is { } stage && !other.IsDebris && other.LowestStage == other.HighestStage && other.Vehicle.Stages[other.LowestStage].Data.Id == stage) {
-
-                    simulation.Focus = other;
-
-                }
-
-            }
-
-            if (_options.FlyCatch && simulation.Focus is { } flown && simulation.CanChoose(flown) && simulation.Checks(flown).All) {
-
-                simulation.Choose(flown, CatchChoice.Catch);
-
-            }
-
-        }
-
-        simulation.Blasts.Clear();
-        _session.Settle();
-
-        if (_options.HandsOff && simulation.Focus is { } flying) {
-
-            simulation.Engage(flying, false);
-
-        }
-
-        if (Enum.TryParse<FlightView>(_options.View, true, out var view)) {
-
-            for (var i = 0; i < 3 && _session.Views.View != view; i++) {
-
-                _session.Views.Cycle();
-
-            }
-
-        }
-
-    }
-
-    // Lets the plan fly itself, in long leaps where nothing happens, until a phase begins and so many seconds more.
-    private void FlyInto(FlightSimulation simulation, VehicleDefinition vehicle, string place) {
-
-        const double Step = 0.04;
-        const double Margin = 15;
-        const double Longest = 30 * 86_400;
-        const double Patience = 180;
-
-        // Seconds a leap takes at most, as the trail on the map is drawn from one to the next.
-        const double Leap = 1_800;
-
-        var parts = place.Split('+');
-        var phase = vehicle.PhaseIndex(parts[0]);
-        var more = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 0;
-
-        if (phase < 0) {
-
-            throw new ArgumentException($"{vehicle.Id} has no phase '{parts[0]}'. It has {string.Join(", ", vehicle.Data.Phases.Select(p => p.Id))}.");
-
-        }
-
-        var watch = Stopwatch.StartNew();
-        var until = double.PositiveInfinity;
-        var last = simulation.Time + Longest;
-        var told = new Dictionary<int, int>();
-
-        while (simulation.Time < Math.Min(until, last) && watch.Elapsed.TotalSeconds < Patience && simulation.Vessels.Any(v => v.Fate == VesselFate.Flying && v.Phase is not null)) {
-
-            var limit = Math.Min(simulation.WarpLimit - Margin, until);
-
-            if (limit - simulation.Time > Margin && double.IsFinite(simulation.WarpLimit) && simulation.Allows(TimeWarpMode.Rails, 100, out _)) {
-
-                simulation.Coast(Math.Min(simulation.Time + Math.Clamp((limit - simulation.Time) * 0.5, 10, Leap), limit));
-
-            } else {
-
-                simulation.Step(Step, simulation.Time + Step);
-
-            }
-
-            foreach (var flying in simulation.Vessels) {
-
-                if (flying.Phase is { } entered && told.GetValueOrDefault(flying.Id, -1) != flying.Guide.Phase) {
-
-                    told[flying.Id] = flying.Guide.Phase;
-                    Log.Info($"T{simulation.Time - (vehicle.Data.Start ?? 0):+0;-0} s ({watch.Elapsed.TotalSeconds:F1} s): {entered.Id}");
-
-                }
-
-            }
-
-            if (double.IsPositiveInfinity(until) && simulation.Vessels.FirstOrDefault(v => v.Guide.Phase == phase && v.Fate == VesselFate.Flying) is { } there) {
-
-                simulation.Focus = there;
-                until = simulation.Time + more;
-
-            }
-
-        }
-
-        _clock.Set(simulation.Time);
-        Log.Info($"{(double.IsPositiveInfinity(until) ? "Never got to" : "At")} {parts[0]} after {watch.Elapsed.TotalSeconds:F1} s: T{simulation.Time - (vehicle.Data.Start ?? 0):+0;-0} s.");
-
-        foreach (var line in simulation.Log) {
-
-            Log.Info($"Flight: {line}");
-
-        }
-
-    }
-
     private void CaptureNow() {
 
         _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"capture-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png"));
-
-    }
-
-    public void Run() {
-
-        var smoke = _options.SmokeFrames > 0;
-
-        var start = Stopwatch.GetTimestamp();
-
-        Log.Info($"Started in {(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds:F1} s");
-
-        Task.Run(DerivedCache.Sweep);
-
-        var last = start;
-
-        var warmupFrames = -1L;
-        var allocatedAfterWarmup = 0L;
-        var captureFrames = 0;
-        var afterCapture = false;
-        var pose = 0;
-        var held = 0;
-
-        while (!_window.ShouldClose) {
-
-            if (_tour is not null && smoke && warmupFrames >= 0) {
-
-                RunTour();
-
-                continue;
-
-            }
-
-            Glfw.PollEvents();
-
-            var now = Stopwatch.GetTimestamp();
-            var frameSeconds = Math.Min(Stopwatch.GetElapsedTime(last, now).TotalSeconds, 0.25);
-
-            last = now;
-
-            var capturing = false;
-
-            if (smoke && warmupFrames >= 0) {
-
-                capturing = _renderer.Capture.IsPending;
-
-            }
-
-            // A scripted run counts poses: a captured pose is held for CameraHold frames, the last of them the capture.
-            var scripted = smoke && warmupFrames >= 0;
-            var wanted = pose == _options.SmokeFrames - 1 || pose >= _options.SmokeFrames - _options.CaptureTail || (!_options.CaptureLast && _options.CaptureEvery > 0 && pose % _options.CaptureEvery == 0);
-            var captured = scripted && wanted && (_options.CaptureEvery > 0 || _options.CaptureLast || _options.CaptureTail > 0);
-            var settled = held + 1 >= (captured ? Math.Max(_options.CameraHold, 1) : 1);
-
-            if (scripted) {
-
-                _scriptSeconds = pose * _options.CaptureFrameSeconds;
-
-            }
-
-            if (captured && settled) {
-
-                _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"view-{pose:D6}.png"));
-                capturing = true;
-
-            }
-
-            _stats.BeginFrame();
-
-            Frame(smoke && warmupFrames >= 0 && _options.CaptureFrameSeconds > 0 ? _options.CaptureFrameSeconds : frameSeconds);
-
-            _stats.EndFrame(frameSeconds);
-
-            if (!smoke) {
-
-                continue;
-
-            }
-
-            // Tier-0 JIT code boxes enum HasFlag calls, so only measure once tiering has settled.
-            if (warmupFrames < 0) {
-
-                if (_options.WarmupFrames > 0 ? _stats.FrameCount >= _options.WarmupFrames : Stopwatch.GetElapsedTime(start).TotalSeconds >= SmokeWarmupSeconds) {
-
-                    warmupFrames = _stats.FrameCount;
-                    _stats.ResetAllocationCounter();
-                    _renderer.Profiler.ResetAverages();
-                    _profile.ResetAllocations();
-
-                    BeginSmokeScript();
-
-                }
-
-                continue;
-
-            }
-
-            held = settled ? 0 : held + 1;
-            pose += settled ? 1 : 0;
-
-            // Captures copy pixels to managed memory on purpose (and spill into the next frame); keep them out of the total.
-            var excluded = capturing || afterCapture;
-
-            afterCapture = capturing;
-
-            if (excluded) {
-
-                captureFrames++;
-
-            } else {
-
-                allocatedAfterWarmup += _stats.AllocatedBytesLastFrame;
-
-            }
-
-            if (pose >= _options.SmokeFrames) {
-
-                LogSmokeSummary(warmupFrames, allocatedAfterWarmup, captureFrames);
-                _window.ShouldClose = true;
-
-            }
-
-        }
-
-    }
-
-    private void RunTour() {
-
-        if (_tour!.Done) {
-
-            // The last picture is written while a few more frames are drawn.
-            if (!_renderer.Capture.IsPending) {
-
-                _window.ShouldClose = true;
-
-            }
-
-        } else {
-
-            var stop = _tour.Current;
-
-            _site = stop.Site;
-            _options.CameraPitch = stop.Pitch;
-            _options.CameraYaw = stop.Yaw;
-            _lighting.SunAzimuthElevation = stop.Sun;
-            _camera.Focus(_bodies.Find(stop.Body)!.Index);
-
-            if (_tour.Settle(_terrain is { JobsInFlight: > 0 })) {
-
-                _renderer.Capture.Request(Path.Combine(_options.CaptureDirectory, $"{stop.Name}.png"));
-                _tour.Next();
-
-            }
-
-        }
-
-        Glfw.PollEvents();
-        Frame(1 / 60.0);
-
-        // The place changes only once the picture of the last one is taken.
-        while (_renderer.Capture.IsPending) {
-
-            Frame(1 / 60.0);
-
-        }
-
-    }
-
-    private void BeginSmokeScript() {
-
-        _profile.ResetAllocations();
-
-        if (Enum.TryParse<HangarPage>(_options.Screen, true, out var page)) {
-
-            _session.Page = page;
-            _session.EnterHangar();
-
-        } else if (Enum.TryParse<GameScreen>(_options.Screen, true, out var screen)) {
-
-            if (screen == GameScreen.Hangar) {
-
-                _session.EnterHangar();
-
-            }
-
-            _session.Screen = screen;
-
-        }
-
-        _warp.Ask(_options.SmokeWarpRate);
 
     }
 
@@ -1287,15 +788,13 @@ public sealed class GameApp : IDisposable {
         _input.UiWantsKeyboard = _debugUi.Visible && _debugUi.WantsKeyboard;
         _input.BeginFrame();
 
-        TapKeys(realDeltaTime);
+        TapKeys();
         HandleShortcuts();
         _session.HandleKeys(_input, realDeltaTime);
 
-        RunFlightScript();
         RunMishaps();
 
         var t0 = Stopwatch.GetTimestamp();
-        var a0 = GC.GetAllocatedBytesForCurrentThread();
 
         _warp.Update(_clock.UniversalTime, realDeltaTime);
 
@@ -1327,28 +826,9 @@ public sealed class GameApp : IDisposable {
 
         _origin.Update(apart ? _camera.Camera.Position : _camera.TargetPosition);
 
-        _lines.Clear();
-
-        if (_debugUi.Visible) {
-
-            _orbitDraw.Draw();
-
-        }
-
-        var t1 = Stopwatch.GetTimestamp();
-        var a1 = GC.GetAllocatedBytesForCurrentThread();
-
         DrawInterface(_window.FramebufferSize);
         _debugUi.BuildFrame();
         _window.ShouldClose |= _session.Quit;
-
-        var t2 = Stopwatch.GetTimestamp();
-        var a2 = GC.GetAllocatedBytesForCurrentThread();
-
-        var capturing = _renderer.Capture.IsPending;
-        var excluded = capturing || _profileAfterCapture;
-
-        _profileAfterCapture = capturing;
 
         var size = _window.FramebufferSize;
         var aspect = size.Y > 0 ? (float)size.X / size.Y : 1.0f;
@@ -1420,7 +900,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        if (_audio is not null && (_options.SmokeFrames == 0 || !double.IsNaN(_scriptSeconds))) {
+        if (_audio is not null) {
 
             _audio.Weather = _weather;
             _audio.Follows = _camera.TargetIndex == _vesselTarget && !_session.Filming;
@@ -1454,12 +934,6 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        if (_exhaust is not null && _exhaust.Debug.ShowDebugBounds) {
-
-            DrawExhaustDebugBounds();
-
-        }
-
         if (_plumeRenderer is not null) {
 
             _plumeRenderer.Seconds = _clock.UniversalTime;
@@ -1490,24 +964,10 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        _exposure!.Settling = _session.Filming && _session.Hidden;
+        _exposure!.Settling = _settling || _session.Filming && _session.Hidden;
         _governor?.Update(realDeltaTime);
         _renderer.Render(size, _camera.Camera.ViewMatrix(_origin), _camera.Camera.ProjectionMatrix(aspect));
         _debugUi.EndFrame();
-
-        var t3 = Stopwatch.GetTimestamp();
-        var a3 = GC.GetAllocatedBytesForCurrentThread();
-
-        _profile.SimulationMs = (float)Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
-        _profile.UiMs = (float)Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
-        _profile.RenderMs = (float)Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
-
-        if (!excluded) {
-
-            _profile.Accumulate(a1 - a0, a2 - a1, a3 - a2);
-            _profile.Measure(_renderer.WaitMs, _renderer.PresentMs);
-
-        }
 
         _input.EndFrame();
 
@@ -1565,25 +1025,9 @@ public sealed class GameApp : IDisposable {
             var yaw = double.IsNaN(_options.CameraYaw) ? 0 : _options.CameraYaw * Math.PI / 180;
             var pitch = double.IsNaN(_options.CameraPitch) ? 0 : _options.CameraPitch * Math.PI / 180;
 
-            // Scripted runs move by captured frames, so a run repeats exactly whatever the machine's speed.
-            var seconds = double.IsNaN(_scriptSeconds) || _options.CaptureFrameSeconds <= 0 ? time - _options.StartTime : _scriptSeconds;
-            var height = site.Z * Math.Pow(_options.CameraClimb, seconds);
-
-            yaw += _options.CameraTurn * seconds * Math.PI / 180;
-
-            if (_options.CameraSpeed != 0) {
-
-                var siteEast = double3.Normalize(double3.Cross(double3.UnitY, direction));
-                var heading = double3.Cross(direction, siteEast) * Math.Cos(yaw) + siteEast * Math.Sin(yaw);
-                var arc = _options.CameraSpeed * seconds / body.Radius;
-
-                direction = direction * Math.Cos(arc) + heading * Math.Sin(arc);
-
-            }
-
             var ground = body.Terrain?.GroundHeight(direction) ?? 0;
 
-            camera.Position = _bodies.BodyFixedToWorld(body.Index, direction * (body.Radius + ground + height), time).Position;
+            camera.Position = _bodies.BodyFixedToWorld(body.Index, direction * (body.Radius + ground + site.Z), time).Position;
 
             var up = double3.Normalize(camera.Position - center);
             var axis = body.RotationAt(time) * double3.UnitY;
@@ -1608,8 +1052,6 @@ public sealed class GameApp : IDisposable {
             return false;
 
         }
-
-        _camera.Rig.Yaw += _options.CameraTurn * _options.CaptureFrameSeconds * Math.PI / 180;
 
         // Beside the hangar's drawings rather than behind them.
         if (_session.InHangar) {
@@ -1636,30 +1078,10 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    // Fires the vehicle's sequence at the times given by --stage-at, so a launch can be captured without a pilot.
-    private void RunFlightScript() {
-
-        if (_scriptedStage >= _options.StageTimes.Length || _flight.Simulation.Focus is not { } vessel) {
-
-            return;
-
-        }
-
-        vessel.Controls.Throttle = 1;
-
-        if (_clock.UniversalTime - _options.StartTime >= _options.StageTimes[_scriptedStage]) {
-
-            _flight.Simulation.Stage(vessel);
-            _scriptedStage++;
-
-        }
-
-    }
-
     private void RunMishaps() {
 
         // Not before the pictures start.
-        if (_options.SmokeFrames > 0 && double.IsNaN(_scriptSeconds)) {
+        if (_options.Frames > 0 && double.IsNaN(_scriptSeconds)) {
 
             return;
 
@@ -1672,36 +1094,6 @@ public sealed class GameApp : IDisposable {
         while (_mishaps < _options.Mishaps.Length && _flight.Simulation.Focus is { } vessel && seconds >= _options.Mishaps[_mishaps].Seconds) {
 
             _flight.Simulation.Cause(vessel, _options.Mishaps[_mishaps++].Mishap);
-
-        }
-
-    }
-
-    // Taps the keys given by --press, counting captured seconds from the start of the scripted run.
-    private void TapKeys(double realSeconds) {
-
-        if (double.IsNaN(_scriptSeconds)) {
-
-            return;
-
-        }
-
-        _tapSeconds += realSeconds;
-        _input.Release();
-
-        while (_tapped < _options.Presses.Length && _tapSeconds >= _options.Presses[_tapped].Seconds) {
-
-            var press = _options.Presses[_tapped++];
-
-            if (press.Point is { } point) {
-
-                _input.Point(point, press.Click);
-
-                continue;
-
-            }
-
-            _input.Tap(press.Key);
 
         }
 
@@ -1723,121 +1115,35 @@ public sealed class GameApp : IDisposable {
 
     }
 
-    private void DrawExhaustDebugBounds() {
+    public void Run() {
 
-        if (_exhaust is null) {
+        Log.Info($"Started in {(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds:F1} s");
+
+        Task.Run(DerivedCache.Sweep);
+
+        if (_options.Frames > 0) {
+
+            RunCapture();
 
             return;
 
         }
 
-        var origin = _origin.Origin;
-        var volumes = _exhaust.Volumes;
+        var last = Stopwatch.GetTimestamp();
 
-        for (var i = 0; i < volumes.Length; i++) {
+        while (!_window.ShouldClose) {
 
-            ref readonly var v = ref volumes[i];
-            var start = origin + new double3(v.OriginRadius.X, v.OriginRadius.Y, v.OriginRadius.Z);
-            var axis = new double3(v.AxisLength.X, v.AxisLength.Y, v.AxisLength.Z);
-            var end = start + axis * v.AxisLength.W;
-            var scope = (PlumeVolumeScope)v.LayerRange.Z;
-            var color = scope switch {
+            Glfw.PollEvents();
 
-                PlumeVolumeScope.Engine => new float4(0.3f, 0.85f, 1.0f, 1.0f),
-                PlumeVolumeScope.WallJet => new float4(1.0f, 0.55f, 0.15f, 1.0f),
-                _ => new float4(1.0f, 0.9f, 0.2f, 1.0f),
+            var now = Stopwatch.GetTimestamp();
+            var frameSeconds = Math.Min(Stopwatch.GetElapsedTime(last, now).TotalSeconds, 0.25);
 
-            };
+            last = now;
 
-            _lines.Line(start, end, color);
-            _lines.Circle(start, axis, v.Bounds.X, color, 24);
-            _lines.Circle(end, axis, v.Bounds.X + v.Bounds.Y * v.AxisLength.W, color, 24);
+            Frame(frameSeconds);
+            _stats.EndFrame(frameSeconds);
 
         }
-
-        var hulls = _exhaust.Hulls;
-        var coneColor = new float4(0.25f, 1.0f, 0.45f, 1.0f);
-        var boxColor = new float4(0.35f, 0.85f, 1.0f, 1.0f);
-
-        for (var i = 0; i < hulls.Length; i++) {
-
-            ref readonly var h = ref hulls[i];
-
-            if (h.Meta.Z > 0.5f) {
-
-                var center = origin + new double3(h.Aft.X, h.Aft.Y, h.Aft.Z);
-                var ax = new double3(h.Fore.X, h.Fore.Y, h.Fore.Z);
-                var ay = new double3(h.Extra.X, h.Extra.Y, h.Extra.Z);
-                var az = double3.Cross(ax, ay);
-                var hx = ax * (h.Aft.W + h.Meta.W);
-                var hy = ay * (h.Fore.W + h.Meta.W);
-                var hz = az * (h.Extra.W + h.Meta.W);
-
-                _lines.Line(center - hx - hy - hz, center + hx - hy - hz, boxColor);
-                _lines.Line(center - hx + hy - hz, center + hx + hy - hz, boxColor);
-                _lines.Line(center - hx - hy + hz, center + hx - hy + hz, boxColor);
-                _lines.Line(center - hx + hy + hz, center + hx + hy + hz, boxColor);
-                _lines.Line(center - hx - hy - hz, center - hx + hy - hz, boxColor);
-                _lines.Line(center + hx - hy - hz, center + hx + hy - hz, boxColor);
-                _lines.Line(center - hx - hy + hz, center - hx + hy + hz, boxColor);
-                _lines.Line(center + hx - hy + hz, center + hx + hy + hz, boxColor);
-                _lines.Line(center - hx - hy - hz, center - hx - hy + hz, boxColor);
-                _lines.Line(center + hx - hy - hz, center + hx - hy + hz, boxColor);
-                _lines.Line(center - hx + hy - hz, center - hx + hy + hz, boxColor);
-                _lines.Line(center + hx + hy - hz, center + hx + hy + hz, boxColor);
-
-            } else {
-
-                var aft = origin + new double3(h.Aft.X, h.Aft.Y, h.Aft.Z);
-                var fore = origin + new double3(h.Fore.X, h.Fore.Y, h.Fore.Z);
-                var axis = double3.Normalize(fore - aft);
-
-                _lines.Circle(aft, axis, h.Aft.W + h.Extra.X, coneColor, 24);
-                _lines.Circle(fore, axis, h.Fore.W + h.Extra.X, coneColor, 24);
-                _lines.Line(aft, fore, coneColor);
-
-            }
-
-        }
-
-    }
-
-    private void LogSmokeSummary(long warmupFrames, long allocatedAfterWarmup, int captureFrames) {
-
-        Log.Info($"Smoke: {_stats.FrameCount} frames, avg {_stats.AverageMs:F2} ms ({_stats.Fps:F0} FPS), max {_stats.MaxMs:F2} ms");
-        Log.Info($"Smoke: after {warmupFrames} warmup frames ({SmokeWarmupSeconds} s), {_options.SmokeFrames - captureFrames} measured frames allocated {allocatedAfterWarmup} B on the main thread ({captureFrames} capture and post-capture frames excluded)");
-        Log.Info($"Smoke: allocations by section: sim {_profile.SimulationBytes} B, ui {_profile.UiBytes} B, render {_profile.RenderBytes} B");
-
-        var measured = Math.Max(_profile.Measured, 1);
-
-        Log.Info($"Smoke: CPU sim {_profile.SimulationSum / measured:F2} ms, ui {_profile.UiSum / measured:F2} ms, render {_profile.RecordSum / measured:F2} ms, GPU wait {_profile.WaitSum / measured:F2} ms, present {_profile.PresentSum / measured:F2} ms, GC {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}");
-        Log.Info($"Smoke: UT {_clock.UniversalTime / 86400:F3} d, warp x{_warp.Rate:F0} ({_warp.Mode}), time scale x{_clock.TimeScale:F1}, origin shifts {_origin.ShiftCount}");
-        Log.Info($"Smoke: terrain chunks built {_terrain?.ChunksBuilt}");
-
-        foreach (var vessel in _flight.Simulation.Vessels) {
-
-            Log.Info($"Smoke: vessel {vessel.Name}: {vessel.Situation}, altitude {vessel.Environment.GroundAltitude:F0} m, speed {vessel.Environment.AirSpeed:F1} m/s, mass {vessel.Mass.Mass / 1000:F1} t, thrust {vessel.Thrust / 1000:F0} kN, tilt {Math.Acos(Math.Clamp(Brutal.Numerics.double3.Dot(vessel.Rotation * Brutal.Numerics.double3.UnitY, Brutal.Numerics.double3.Normalize(vessel.CenterOfMass - _bodies.Position(vessel.Environment.Body))), -1, 1)) * 180 / Math.PI:F1} deg");
-
-        }
-
-        var profiler = _renderer.Profiler;
-        var extent = _renderer.Swapchain.Extent;
-
-        Log.Info($"Smoke: GPU {extent.Width}x{extent.Height}, frame {profiler.AverageFrameMs:F2} ms, scene {_renderer.Hdr.Extent.Width}x{_renderer.Hdr.Extent.Height}");
-        Log.Info($"Smoke: weather {_weather?.Temperature:F1} C, humidity {_weather?.Humidity:P0}, wind {_weather?.Wind.Length():F1} m/s, cloud {_weather?.Probe.Overhead.X:P0}, rain {_weather?.Rain:F2}, base {_weather?.Probe.Overhead.Z:F0} m, top {_weather?.Probe.Overhead.W:F0} m, hurricanes {_weather?.Storms.Count(s => s.Centre.W > 0.2f)}");
-
-        for (var i = 0; i < _renderer.Passes.Count && i < GpuProfiler.MaxScopes; i++) {
-
-            if (profiler.AverageScopeMs(i) >= 0.01) {
-
-                Log.Info($"Smoke: GPU   {_renderer.Passes[i].Name}: {profiler.AverageScopeMs(i):F3} ms");
-
-            }
-
-        }
-
-        Log.Info($"Smoke: exposure EV100 {_lighting.Ev100:F2}, measured {_exposure?.MeasuredLuminance:G3} cd/m2");
-        Log.Info($"Smoke: {_renderer.FramesRendered} frames presented, {_renderer.Capture.CapturesWritten} captures, {_lines.Count} line vertices ({_lines.Dropped} dropped)");
 
     }
 

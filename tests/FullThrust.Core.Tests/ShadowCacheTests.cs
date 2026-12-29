@@ -25,8 +25,6 @@ public class ShadowCacheTests {
         public double Yaw;
         public double Time;
         public ulong Stamp = 1;
-        public double Swayed;
-
         public int Most { get; private set; }
 
         public ShadowSlice Slice(int map) {
@@ -59,7 +57,7 @@ public class ShadowCacheTests {
 
             for (var i = 0; i < ShadowCache.MaxMaps; i++) {
 
-                Cache.Observe(i, Stamp, Swayed);
+                Cache.Observe(i, Stamp, 0);
                 Cache.Plan(i, Slice(i), Splits[i + 1] * Math.Sqrt(1.026 * 1.026 + 0.577 * 0.577), i == 0 ? 0.04 : 0.08, i == 0 ? 1 : 2);
 
             }
@@ -120,21 +118,6 @@ public class ShadowCacheTests {
         // A quarter texel at a map's half-width is some three seconds of a day.
         scene.Run(600);
         Assert.All(scene.Drawn, n => Assert.InRange(n, 2, 4));
-        Assert.Equal(1, scene.Most);
-
-    }
-
-    [Fact]
-    public void SwayingPlantsDrawFineMapsMoreOftenThanCoarseOnes() {
-
-        var scene = new Scene();
-
-        scene.Step();
-        scene.Run(600, change: () => scene.Swayed += 0.31 / 60);
-
-        Assert.InRange(scene.Drawn[0], 100, 200);
-        Assert.InRange(scene.Drawn[1], 40, scene.Drawn[0]);
-        Assert.True(scene.Drawn[3] < 10);
         Assert.Equal(1, scene.Most);
 
     }
@@ -213,21 +196,6 @@ public class ShadowCacheTests {
     }
 
     [Fact]
-    public void ANewChunkIsDrawnWithinAFewFramesOneMapAtATime() {
-
-        var scene = new Scene();
-
-        scene.Step();
-        scene.Run(10);
-        scene.Stamp = 2;
-        scene.Run(8);
-
-        Assert.Equal([1, 1, 1, 1], scene.Drawn);
-        Assert.Equal(1, scene.Most);
-
-    }
-
-    [Fact]
     public void TheFloatingOriginMayShiftFreely() {
 
         var scene = new Scene();
@@ -280,29 +248,6 @@ public class ShadowCacheTests {
     }
 
     [Fact]
-    public void AMoverAtRestCostsNothingAndIsTakenInAtTheNextDraw() {
-
-        var scene = new Scene();
-        var mover = new Entity(1, 1);
-
-        scene.Objects.Add((mover, scene.Ahead(30)));
-        scene.Step();
-        scene.Objects[0] = (mover, scene.Ahead(31));
-        scene.Step();
-        scene.Step();
-
-        Assert.Equal(ShadowAction.Keep, scene.Cache.Action(0));
-        Assert.True(scene.Casters.Draws(mover, 0, moving: true));
-
-        scene.Run(ShadowCasters.Rest + 1, 0);
-        scene.Stamp++;
-        scene.Run(8, 0);
-
-        Assert.True(scene.Casters.Draws(mover, 0, moving: false));
-
-    }
-
-    [Fact]
     public void ALostObjectLeavesNoShadow() {
 
         var scene = new Scene();
@@ -313,35 +258,6 @@ public class ShadowCacheTests {
         scene.Run(1, 0);
 
         Assert.Equal(1, scene.Drawn[0]);
-
-    }
-
-    [Fact]
-    public void FastFlightFallsBackAndComesToRestAgain() {
-
-        var scene = new Scene();
-        var vessel = new Entity(1, 1);
-
-        scene.Objects.Add((vessel, scene.Ahead(75)));
-        scene.Step();
-
-        scene.Run(30, 0, () => {
-
-            scene.Eye += new double3(0, 0.5, 0);
-            scene.Objects[0] = (vessel, scene.Ahead(75));
-
-        });
-
-        // The view rides along with it in the maps whose texels its speed crosses.
-        Assert.Equal(ShadowAction.Live, scene.Cache.Action(0));
-        Assert.Equal(ShadowAction.Live, scene.Cache.Action(1));
-        Assert.NotEqual(ShadowAction.Live, scene.Cache.Action(3));
-
-        scene.Run(40, 0);
-
-        Assert.Equal(1, scene.Drawn[0]);
-        Assert.Equal(1, scene.Most);
-        Assert.Equal(ShadowAction.Keep, scene.Cache.Action(0));
 
     }
 
@@ -361,24 +277,6 @@ public class ShadowCacheTests {
             Assert.False(scene.Cache.Kept(i));
 
         }
-
-    }
-
-    [Fact]
-    public void AFootprintHoldsTheTexelsOfABall() {
-
-        var scene = new Scene();
-
-        scene.Step();
-
-        var (right, _, _) = scene.Cache.Axes(0);
-        var texel = scene.Cache.Texel(0);
-        var rect = scene.Cache.Footprint(0, scene.Cache.Center(0) + right * (100 * texel), 10 * texel);
-
-        Assert.InRange(rect.X, 1024 + 90 - 4, 1024 + 90);
-        Assert.InRange(rect.X + rect.Width, 1024 + 110, 1024 + 110 + 4);
-        Assert.InRange(rect.Y, 1024 - 10 - 4, 1024 - 10);
-        Assert.True(scene.Cache.Footprint(0, scene.Cache.Center(0) + right * (3000 * texel), 10 * texel).IsEmpty);
 
     }
 

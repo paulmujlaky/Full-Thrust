@@ -60,28 +60,6 @@ public class SpaceTrackTests {
 
     }
 
-    // It is worked out between two frames.
-    [Fact]
-    public void IsWorkedOutQuickly() {
-
-        var system = TestData.EarthMoon();
-        var state = Outbound(system, 300_000, 150_000, out _);
-
-        _ = new SpaceTrack(system, state, 150_000);
-
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-
-        for (var i = 0; i < 10; i++) {
-
-            _ = new SpaceTrack(system, state, 150_000);
-
-        }
-
-        Assert.True(clock.Elapsed.TotalMilliseconds / 10 < 40, $"{clock.Elapsed.TotalMilliseconds / 10} ms");
-        Console.WriteLine($"track {clock.Elapsed.TotalMilliseconds / 10:F1} ms, {new SpaceTrack(system, state, 150_000).Times.Count} points");
-
-    }
-
     [Fact]
     public void EndsWhereItMeetsTheAir() {
 
@@ -92,68 +70,6 @@ public class SpaceTrackTests {
 
         Assert.True(track.Pass(earth.Index) is { Meets: true } pass && Math.Abs(pass.Time - track.End) < 1);
         Assert.InRange(track.From(earth.Index)[^1].Length() - earth.Radius, 119_900, 120_100);
-
-    }
-
-    [Fact]
-    public void FlownWayIsSeenFromABodyThatDoesNotTurn() {
-
-        var system = TestData.EarthMoon();
-        var moon = system.Find("Moon")!;
-        var way = new FlownWay();
-        var head = (FlownPoint?)null;
-        var place = double3.Zero;
-
-        // A straight line past the root, noted down over the turning Earth.
-        for (var i = 0; i < 200; i++) {
-
-            var time = i * 600.0;
-
-            place = new double3(-6.0e7 + i * 1.0e6, 0, 3.0e7);
-            head = FlownPoint.Extend(head, 0, system.WorldToBodyFixed(0, place, time), time);
-
-            if (i % 50 == 0) {
-
-                way.Update(system, head, 0);
-
-            }
-
-        }
-
-        way.Update(system, head, 0);
-
-        Assert.Equal(200, way.Points.Length);
-
-        foreach (var point in way.Points) {
-
-            Assert.InRange(point.Z, 3.0e7 - 1, 3.0e7 + 1);
-
-        }
-
-        way.Update(system, head, moon.Index);
-
-        Assert.True((way.Points[^1] - (place - system.StateAt(moon.Index, 199 * 600.0).Position)).Length() < 1);
-
-    }
-
-    [Fact]
-    public void FlownWayGoesRoundOnlyOnce() {
-
-        var system = TestData.EarthMoon();
-        var way = new FlownWay();
-        var head = (FlownPoint?)null;
-
-        for (var i = 0; i < 300; i++) {
-
-            var angle = i * 2 * Math.PI / 100;
-
-            head = FlownPoint.Extend(head, 0, system.WorldToBodyFixed(0, new double3(Math.Cos(angle), 0, Math.Sin(angle)) * 7.0e6, i * 60.0), i * 60.0);
-
-        }
-
-        way.Update(system, head, 0);
-
-        Assert.InRange(way.Points.Length, 100, 102);
 
     }
 

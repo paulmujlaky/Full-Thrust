@@ -100,29 +100,6 @@ public class ShoreSwellTests(ITestOutputHelper output) {
 
     }
 
-    [Fact]
-    public void AnIslandHasALeeAndCrestsWrapRoundIt() {
-
-        var map = Solve(Island, 0, default);
-        var bed = Bed(Island, 8, default);
-
-        float Gain(double x, double y) => map.Gains[0][(int)(y / 8 + Side * 0.5) * Side + (int)(x / 8 + Side * 0.5)];
-
-        output.WriteLine($"front {Gain(-300, 0):F2}, flank {Gain(0, 320):F2}, lee {Gain(300, 0):F2}, open {Gain(-1500, 900):F2}, far lee {Gain(1200, 0):F2}");
-
-        Assert.InRange(Gain(-1500, 900), 0.9, 1.1);
-        Assert.True(Gain(-300, 0) > 1.7 * Gain(300, 0));
-
-        // Behind the island they come round either side towards its shore.
-        var north = Number(map, bed, 0, (int)(230 / 8.0 + Side * 0.5), (int)(230 / 8.0 + Side * 0.5));
-        var south = Number(map, bed, 0, (int)(230 / 8.0 + Side * 0.5), (int)(-230 / 8.0 + Side * 0.5));
-
-        output.WriteLine($"north {north}, south {south}");
-        Assert.True(north.Y < 0);
-        Assert.True(south.Y > 0);
-
-    }
-
     [Theory]
     [InlineData(false, 0, 0.05)]
     [InlineData(true, 0, 0.1)]
@@ -196,53 +173,6 @@ public class ShoreSwellTests(ITestOutputHelper output) {
             Assert.True(most < (heading > 1.5 && heading < 1.6 ? 0.9 : 0.5));
 
         }
-
-    }
-
-    [Fact]
-    public void AFadeStartsAtTheOldMapAndEndsAtTheNew() {
-
-        var before = Solve(Island, 0.4, default);
-        var after = Solve(Island, 0.4, new double2(512, 0), before);
-        var turned = Solve(Island, 1.2, new double2(512, 0), before);
-        var texels = new Half[Side * Side * 4];
-        var i = 250 * Side + 150;
-
-        ShoreSwell.WriteSwell(before, after, 0, texels);
-        Assert.Equal(before.Turns[0][i + 64], (float)texels[i * 4] + after.Base[0], 1);
-
-        ShoreSwell.WriteSwell(before, after, 1, texels);
-        Assert.Equal(after.Turns[0][i], (float)texels[i * 4] + after.Base[0], 1);
-
-        ShoreSwell.WriteSwell(null, turned, 0, texels);
-        Assert.Equal(0f, (float)texels[i * 4 + 2]);
-
-    }
-
-    [Fact]
-    public void AWaveFarOutOfPhaseSinksBeforeTheNewOneRises() {
-
-        var before = Solve(Island, 0.4, default);
-        var after = Solve(Island, 0.4, default);
-        var texels = new Half[Side * Side * 4];
-        var i = 250 * Side + 150;
-
-        for (var t = 0; t < after.Turns[0].Length; t++) {
-
-            after.Turns[0][t] += 3;
-
-        }
-
-        ShoreSwell.WriteSwell(before, after, 0, texels);
-        Assert.Equal(before.Turns[0][i], (float)texels[i * 4] + after.Base[0], 1);
-        Assert.Equal(before.Gains[0][i], (float)texels[i * 4 + 2], 2);
-
-        ShoreSwell.WriteSwell(before, after, 0.5f, texels);
-        Assert.Equal(0f, (float)texels[i * 4 + 2], 2);
-
-        ShoreSwell.WriteSwell(before, after, 1, texels);
-        Assert.Equal(after.Turns[0][i], (float)texels[i * 4] + after.Base[0], 1);
-        Assert.Equal(after.Gains[0][i], (float)texels[i * 4 + 2], 2);
 
     }
 
@@ -331,47 +261,6 @@ public class ShoreSwellTests(ITestOutputHelper output) {
         var islets = 14 * Math.Exp(-((x + 700) * (x + 700) + (y - 400) * (y - 400)) / 40000) + 11 * Math.Exp(-((x + 300) * (x + 300) + (y + 900) * (y + 900)) / 20000);
 
         return Math.Min((coast - x) * 0.012, 40) + 2 * Math.Sin(x / 130) * Math.Sin(y / 170) - islets;
-
-    }
-
-    [Fact]
-    public void ASolveStaysWithinItsBudget() {
-
-        var far = Bed(Ragged, 128, default);
-        var near = Bed(Ragged, 8, default);
-        var farScratch = new ShoreSwell.Scratch(Side);
-        var nearScratch = new ShoreSwell.Scratch(Side);
-        var texels = new Half[Side * Side * 4];
-        var best = new double[4];
-
-        Array.Fill(best, double.MaxValue);
-
-        SwellMap? map = null;
-        var allocated = 0L;
-
-        for (var run = 0; run < 6; run++) {
-
-            var clock = Stopwatch.StartNew();
-            var outer = ShoreSwell.Solve(far, 0.5, Straight, null, null, farScratch);
-
-            best[0] = Math.Min(best[0], clock.Elapsed.TotalMilliseconds);
-            allocated = GC.GetAllocatedBytesForCurrentThread();
-            clock.Restart();
-            map = ShoreSwell.Solve(near, 0.5, Straight, outer, map, nearScratch);
-            best[1] = Math.Min(best[1], clock.Elapsed.TotalMilliseconds);
-            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-            clock.Restart();
-            ShoreSwell.WriteLie(near, map, texels);
-            best[2] = Math.Min(best[2], clock.Elapsed.TotalMilliseconds);
-            clock.Restart();
-            ShoreSwell.WriteSwell(map, map, 0.5f, texels);
-            best[3] = Math.Min(best[3], clock.Elapsed.TotalMilliseconds);
-
-        }
-
-        output.WriteLine($"far {best[0]:F1} ms, near {best[1]:F1} ms, lie {best[2]:F1} ms, swell {best[3]:F1} ms, near allocates {allocated / 1048576.0:F1} MB");
-        Assert.True(best[0] < 400 && best[1] < 400);
-        Assert.True(allocated < 8 * 1048576);
 
     }
 

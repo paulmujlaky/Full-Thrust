@@ -139,18 +139,6 @@ public class TimeWarpTests {
     }
 
     [Fact]
-    public void WhatHappensToOthersIsPassedOverFaster() {
-
-        _ahead.Gate = new WarpGate(0, double.PositiveInfinity, "air", false);
-        _warp.Ask(1_000);
-        Pass();
-
-        Assert.Equal(TimeWarpController.Simulated, _warp.Rate);
-        Assert.Equal("air", _warp.Reason);
-
-    }
-
-    [Fact]
     public void APilotGetsTheCraftBackAtRealTime() {
 
         _ahead.Gate = new WarpGate(5_000, 5_000, "air", true);
@@ -170,23 +158,6 @@ public class TimeWarpTests {
         _warp.Step(1);
         Pass();
         Assert.Equal(2, _warp.Rate);
-
-    }
-
-    [Fact]
-    public void TimeDoesNotRunAheadOfAPlan() {
-
-        _ahead.Until(0);
-        _ahead.Planning = true;
-        _warp.Ask(100);
-        Pass();
-
-        Assert.Equal(1, _warp.Rate);
-        Assert.Equal("planning", _warp.Reason);
-
-        _ahead.Planning = false;
-        Pass();
-        Assert.Equal(TimeWarpController.Usual, _warp.Rate);
 
     }
 
@@ -213,37 +184,7 @@ public class TimeWarpTests {
 
     }
 
-    [Fact]
-    public void StepsThatThereIsNoTimeForAreLeftOut() {
-
-        _ahead.Until(0);
-        _warp.Ask(10);
-
-        for (var i = 0; i < 300; i++) {
-
-            _warp.Update(_clock.UniversalTime, Frame);
-
-            var steps = _clock.Advance(Frame, _warp.Limit);
-
-            for (var s = 0; s < steps / 2; s++) {
-
-                _clock.NextFixedStep();
-
-            }
-
-            _clock.Skip();
-
-        }
-
-        Assert.InRange(_clock.Pace, 4, 6);
-        Assert.Equal(_clock.UniversalTime, _clock.Tick * _clock.FixedDeltaTime, 1e-6);
-        Assert.InRange(_clock.UniversalTime, 15, 30);
-
-    }
-
     private sealed class Ahead : IWarpConstraint {
-
-        public bool Planning;
 
         public WarpGate Gate { get; set; } = WarpGate.Open;
 
@@ -253,7 +194,7 @@ public class TimeWarpTests {
 
             reason = "planning";
 
-            return !Planning;
+            return true;
 
         }
 

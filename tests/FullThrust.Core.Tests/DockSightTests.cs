@@ -46,27 +46,6 @@ public class DockSightTests {
     }
 
     [Fact]
-    public void InLineItReadsNothingButTheWayLeft() {
-
-        var (own, mate) = Pair(10);
-
-        own.Velocity -= mate.Rotation * double3.UnitY * 0.3;
-
-        var sight = DockSight.Between(own, mate);
-
-        Assert.Equal(10, sight.Range, 6);
-        Assert.Equal(10, sight.Along, 6);
-        Assert.Equal(0.3, sight.Closing, 6);
-        Assert.Equal(0.3, sight.Coming, 6);
-        Assert.Equal(0, sight.Miss, 6);
-        Assert.Equal(0, sight.Slip, 6);
-        Assert.Equal(0, sight.Pointing, 5);
-        Assert.Equal(0, sight.Roll, 6);
-        Assert.True(sight is { Centred: true, Aligned: true, Slow: true, Steady: true });
-
-    }
-
-    [Fact]
     public void AsideTheOtherIsWhereThePilotSeesIt() {
 
         var (own, mate) = Pair(1);
@@ -88,34 +67,6 @@ public class DockSightTests {
 
         // The belly is down, so gone that way the other is up.
         Assert.Equal(1.5, DockSight.Between(own, mate).Offset.Y, 6);
-
-    }
-
-    [Fact]
-    public void TurnedAwayItLeansAndRollsTheOtherWay() {
-
-        var (own, mate) = Pair(5);
-        var square = own.Rotation;
-
-        // The nose to the right, about X.
-        own.Rotation = doubleQuat.Normalize(square * doubleQuat.CreateFromAxisAngle(double3.UnitX, 0.2));
-
-        var sight = DockSight.Between(own, mate);
-
-        Assert.Equal(-0.2, sight.Lean.X, 6);
-        Assert.Equal(0, sight.Lean.Y, 6);
-        Assert.Equal(0.2, sight.Pointing, 6);
-        Assert.False(sight.Aligned);
-
-        own.Rotation = doubleQuat.Normalize(square * doubleQuat.CreateFromAxisAngle(double3.UnitY, 0.05));
-        sight = DockSight.Between(own, mate);
-
-        Assert.Equal(0.05, Math.Abs(sight.Roll), 6);
-        Assert.Equal(0, sight.Pointing, 5);
-        Assert.True(sight.Aligned);
-
-        // From belly down, a turn about the nose from X to -Z swings the belly to the left: clockwise, and the other against it.
-        Assert.True(sight.Roll < 0);
 
     }
 

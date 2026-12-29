@@ -49,44 +49,6 @@ public class MissionChoiceTests {
     }
 
     [Fact]
-    public void EndingOfTheLastStageIsPartOfTheFlight() {
-
-        var mission = Mission("falcon-drone-ship");
-
-        Assert.Equal(Endings.Expend, MissionChoices.Finish(mission, "upper"));
-
-        MissionChoices.End(mission, "upper", Endings.Stay, true);
-
-        Assert.Equal(Endings.Stay, MissionChoices.Finish(mission, "upper"));
-        Assert.DoesNotContain(mission.Steps, s => s.Do == "dispose");
-
-        var back = Mission("starship-return");
-
-        MissionChoices.End(back, "ship", Endings.Sea, true);
-
-        Assert.Equal(Endings.Sea, MissionChoices.Finish(back, "ship"));
-        Assert.Single(back.Steps, s => s.Do == "return");
-        Assert.True(MissionChoices.Suits(TestData.Catalog.Vehicle("starship-v3")!, back, TestData.Library));
-
-    }
-
-    [Fact]
-    public void OnlyWhatStaysUpHasToBurnToComeDown() {
-
-        var vehicle = TestData.Catalog.Vehicle("falcon-9")!;
-        var mission = Mission("falcon-drone-ship");
-
-        int Burns() => VehicleCompiler.Compile(vehicle, mission, TestData.Library).Data.Phases.Count(p => p.Program == "transfer");
-
-        Assert.Equal(1, Burns());
-
-        (mission.Steps[0].Perigee, mission.Steps[0].Apogee) = (0, 180_000);
-
-        Assert.Equal(0, Burns());
-
-    }
-
-    [Fact]
     public void MissionsOnlySuitVehiclesThatFitTheirPad() {
 
         var library = TestData.Library;

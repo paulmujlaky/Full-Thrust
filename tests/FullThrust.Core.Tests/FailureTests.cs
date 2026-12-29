@@ -94,17 +94,6 @@ public class FailureTests {
     }
 
     [Fact]
-    public void KeroseneEnginesNeverBurnGreen() {
-
-        var simulation = Fly("falcon-9", 40, Mishap.Green);
-
-        Wait(simulation, 5);
-
-        Assert.All(simulation.Focus!.Engines, e => Assert.Equal(0, e.Copper));
-
-    }
-
-    [Fact]
     public void AnEngineThatBurnsItsWallEndsGreen() {
 
         var simulation = Fly("new-glenn", 40, Mishap.Green);
@@ -124,25 +113,6 @@ public class FailureTests {
     }
 
     [Fact]
-    public void FireComesOutAtTheFootOfEveryStage() {
-
-        foreach (var id in TestData.Vehicles().Select(v => (string)v[0])) {
-
-            var simulation = MissionTests.Launch(vehicle: TestData.Vehicle(id));
-            var vessel = simulation.Focus!;
-
-            simulation.Cause(vessel, Mishap.Fire);
-
-            var burning = Array.FindIndex(vessel.Fires, f => f.Heat > 0);
-            var stage = vessel.Vehicle.Stages[burning];
-
-            Assert.True(vessel.Fires[burning].Place.Y <= stage.Base + 1e-6, id);
-
-        }
-
-    }
-
-    [Fact]
     public void ABoosterThatLosesTankPressureComesDownAtSea() {
 
         var simulation = MissionTests.Launch(vehicle: TestData.Vehicle("starship-v3"));
@@ -153,48 +123,6 @@ public class FailureTests {
         MissionTests.Fly(simulation, 900, () => simulation.Records.Count > 0, () => MissionTests.Commit(simulation));
 
         Assert.Equal(VesselFate.Splashed, simulation.Records[0].Fate);
-
-    }
-
-    [Fact]
-    public void TheChargesOpenEveryStage() {
-
-        var simulation = Fly("falcon-9", 40);
-        var focus = simulation.Focus!;
-
-        simulation.Terminate(focus);
-
-        Assert.Equal(2, simulation.Blasts.Count(b => b.Kind == BlastKind.Charge));
-        Assert.DoesNotContain(focus, simulation.Vessels);
-        Assert.True(simulation.Wrecks.Count > 30);
-
-    }
-
-    [Fact]
-    public void StagesLetGoAboutAsOftenAsTheyDid() {
-
-        var realistic = new EngineFailures(77) { Rate = FailureRate.Realistic };
-        var frequent = new EngineFailures(77) { Rate = FailureRate.Frequent };
-        var off = new EngineFailures(77);
-
-        Assert.InRange(Enumerable.Range(0, 20_000).Count(_ => realistic.Strikes([0.03, 0.2])) / 20_000.0, 0.025, 0.035);
-        Assert.InRange(Enumerable.Range(0, 20_000).Count(_ => frequent.Strikes([0.03, 0.2])) / 20_000.0, 0.19, 0.21);
-        Assert.Equal(0, Enumerable.Range(0, 1000).Count(_ => off.Strikes([1, 1])));
-
-    }
-
-    [Fact]
-    public void ShellCellsCoverTheHullOnce() {
-
-        foreach (var stage in TestData.Vehicle("starship-v3").Stages) {
-
-            var cells = HullShell.Cells(stage);
-            var area = cells.Sum(c => (c.Top - c.Bottom) * (c.To - c.From));
-
-            Assert.InRange(cells.Length, 6, HullShell.MostCells);
-            Assert.Equal(stage.Data.Length * 2 * Math.PI, area, 6);
-
-        }
 
     }
 

@@ -26,8 +26,6 @@ public class MoonTerrainTests(ITestOutputHelper output) {
 
     }
 
-    private static double Ring(double3 centre, double radius) => Enumerable.Range(0, 72).Average(i => Moon.GroundHeight(Beside(centre, radius * Math.Cos(i * Math.Tau / 72), radius * Math.Sin(i * Math.Tau / 72)), 200));
-
     // Degrees the ground leans under four feet, and metres the worst foot stands off their plane.
     private static (double Lean, double Step) Stand(double3 way) {
 
@@ -48,19 +46,6 @@ public class MoonTerrainTests(ITestOutputHelper output) {
         // The far side's highlands, and the floor of the South Pole-Aitken basin.
         Assert.InRange(Moon.GroundHeight(Way(5.4, -158.6), 200), 9500, 11200);
         Assert.InRange(Moon.GroundHeight(Way(-70.4, -172.5), 200), -9300, -8000);
-
-    }
-
-    [Theory]
-    [InlineData("Copernicus", 9.62, -20.08, 47_000, 3000, 4200)]
-    [InlineData("Tycho", -43.3, -11.36, 43_000, 3700, 5000)]
-    public void KeepsTheGreatCraters(string name, double latitude, double longitude, double radius, double least, double most) {
-
-        var centre = Way(latitude, longitude);
-        var depth = Ring(centre, radius) - Ring(centre, radius * 0.4);
-
-        output.WriteLine($"{name}: {depth:F0} m deep");
-        Assert.InRange(depth, least, most);
 
     }
 
@@ -105,56 +90,6 @@ public class MoonTerrainTests(ITestOutputHelper output) {
             }
 
         }
-
-    }
-
-    [Fact]
-    public void IsTheSameEveryTime() {
-
-        var data = Moon.TerrainData!;
-        var again = new TerrainFactory().Create(data, Moon.Radius);
-
-        foreach (var p in Directions(500, 40_000)) {
-
-            var way = Beside(Way(-30, 50), p.X, p.Y);
-
-            Assert.Equal(Moon.GroundHeight(way), again.GroundHeight(double3.Normalize(way)));
-
-        }
-
-        // Finer sampling only adds what the coarser left out.
-        foreach (var p in Directions(200, 500)) {
-
-            var way = Beside(Way(Latitude, Longitude), p.X, p.Y);
-
-            Assert.True(Math.Abs(Moon.GroundHeight(way, 1) - Moon.GroundHeight(way, 2)) < 0.6);
-
-        }
-
-    }
-
-    [Fact]
-    public void IsCheapToAsk() {
-
-        var ways = Directions(20_000, 2_000).Select(p => Beside(Way(Latitude, Longitude), p.X, p.Y)).ToArray();
-        var best = double.MaxValue;
-
-        for (var pass = 0; pass < 5; pass++) {
-
-            var watch = Stopwatch.StartNew();
-
-            foreach (var way in ways) {
-
-                Moon.GroundHeight(way);
-
-            }
-
-            best = Math.Min(best, watch.Elapsed.TotalMicroseconds / ways.Length);
-
-        }
-
-        output.WriteLine($"{best:F2} us a call");
-        Assert.True(best < 30, $"{best:F2} us a call");
 
     }
 

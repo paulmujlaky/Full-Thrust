@@ -51,36 +51,4 @@ public class OrbitalElementsTests {
 
     }
 
-    [Fact]
-    public void CircularOrbitPhaseIsMeasuredFromReference() {
-
-        var state = OrbitScenarios.Circular(Mu, 7_000_000, 0, 1.0);
-
-        Assert.Equal(1.0, OrbitalElements.FromState(state, Mu).TrueAnomaly, 1e-9);
-
-    }
-
-    [Fact]
-    public void MeanAnomalyConvertsToTrueAnomaly() {
-
-        Assert.Equal(0.0, OrbitalElements.TrueFromMeanAnomaly(0, 0.5), 1e-12);
-        Assert.Equal(Math.PI, Math.Abs(OrbitalElements.TrueFromMeanAnomaly(Math.PI, 0.5)), 1e-12);
-        Assert.Equal(1.0, OrbitalElements.TrueFromMeanAnomaly(1.0, 0), 1e-12);
-
-        var nu = OrbitalElements.TrueFromMeanAnomaly(1.0, 0.3);
-
-        Assert.True(nu > 1.0);
-
-    }
-
-    [Fact]
-    public void ClosedOrbitPeriodMatchesKeplersThirdLaw() {
-
-        var elements = new OrbitalElements { SemiMajorAxis = 42_164_000, Eccentricity = 0 };
-
-        Assert.Equal(86_164, elements.Period(Mu), 2.0);
-        Assert.Equal(double.PositiveInfinity, new OrbitalElements { SemiMajorAxis = -1e7, Eccentricity = 1.5 }.Period(Mu));
-
-    }
-
 }

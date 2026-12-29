@@ -68,20 +68,10 @@ public sealed partial class AudioSystem {
 
         _player.Volume = settings.Volume * settings.MusicVolume * Acoustics.Ratio(_musicLevel) * (paused && !_session.InHangar ? PausedVolume : 1);
         _player.Treble = paused && !_session.InHangar ? PausedTreble : 1;
-        _player.Update(seconds);
 
     }
 
-    // A scripted run leaves the player's file alone.
-    private void Remember() {
-
-        if (!_session.Settings.Scripted) {
-
-            _heard.SaveFile(HeardPath);
-
-        }
-
-    }
+    private void Remember() => _heard.SaveFile(HeardPath);
 
     // What kind of moment it is, and the seconds to what it leads up to.
     private (string Moment, double Until) Now() {

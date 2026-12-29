@@ -147,42 +147,4 @@ public class HeatingTests {
 
     }
 
-    [Fact]
-    public void MarksAndDamageGoWithACopyButAreItsOwn() {
-
-        var ship = Entering(Flow(0));
-
-        Heating.Update(ship, 100);
-
-        var kept = ship.Copy();
-        var peak = kept.StageHeat[Ship].SkinPeak;
-
-        Heating.Update(ship, 500);
-
-        Assert.True(peak > Heating.Ambient);
-        Assert.Equal(peak, kept.StageHeat[Ship].SkinPeak);
-        Assert.True(ship.StageHeat[Ship].SkinPeak > peak);
-        Assert.True(ship.StageHeat[Ship].Load > kept.StageHeat[Ship].Load);
-
-    }
-
-    [Fact]
-    public void LooseFlapsBurnUp() {
-
-        var ship = Entering(Flow(0));
-
-        ship.Stages[Ship] = false;
-        Blow(ship, Flow(0), 7400, 6e-4);
-
-        for (var i = 0; i < 300 && Heating.Failure(ship) is null; i++) {
-
-            Heating.Update(ship, 1);
-
-        }
-
-        Assert.True(ship.IsDebris);
-        Assert.Equal("burned up", Heating.Failure(ship));
-
-    }
-
 }

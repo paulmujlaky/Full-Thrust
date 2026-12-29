@@ -100,9 +100,6 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
     public bool Enabled { get; set; } = true;
 
-    // Off pins SceneLighting.Ev100 where it is.
-    public bool Automatic { get; set; } = true;
-
     // Positive brightens the image, in stops.
     public float Compensation { get; set; }
 
@@ -188,14 +185,6 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
         }
 
         MeasuredLuminance = (float)luminance;
-
-        if (!Automatic) {
-
-            Key = (float)Math.Log2(ExposureMeter.MeterConstant / 120);
-
-            return;
-
-        }
 
         var target = Math.Clamp(Meter.TargetEv(luminance) - Compensation, MinimumEv, MaximumEv);
 

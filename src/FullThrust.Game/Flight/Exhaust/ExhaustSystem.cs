@@ -8,43 +8,6 @@ using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Flight.Exhaust;
 
-// Live tuning and environment overrides, set by launch options.
-public sealed class ExhaustDebugSettings {
-
-    public bool OverrideAtmosphere;
-
-    // 0 at sea level (~101 kPa) .. 1 in deep vacuum (~0.001 Pa), mapped logarithmically.
-    public float AtmosphereThinning;
-
-    // Optional effect id override applied to every active engine (null keeps each engine's own profile).
-    public string? EffectOverride;
-
-    public float RadianceScale = 1.0f;
-
-    public float DiamondBoost = 1.0f;
-
-    public float TurbulenceBoost = 1.0f;
-
-    public float MergeDistanceScale = 1.0f;
-
-    public bool ShowEngineLayer = true;
-
-    public bool ShowClusterLayer = true;
-
-    public bool ShowDiamondsLayer = true;
-
-    public bool ShowSheathLayer = true;
-
-    public bool ShowVacuumLayer = true;
-
-    public bool ShowImpingementLayer = true;
-
-    public bool ShowTransients = true;
-
-    public bool ShowDebugBounds;
-
-}
-
 // Collects every burning engine across all vessels, dynamically clusters neighbouring bells, evaluates Waterfall
 // controller curves into GPU-ready layers, builds vessel hull SDFs for inter-vessel deflection, traces surface
 // strikes for luminous wall-jets and persistent volumetric smoke, and feeds dynamic point lights.
@@ -424,8 +387,6 @@ public sealed partial class ExhaustSystem {
 
     public ExhaustEffectCatalog Catalog => _catalog;
 
-    public ExhaustDebugSettings Debug { get; } = new();
-
     public int EngineStepCount { get; set; } = 12;
 
     public int ClusterStepCount { get; set; } = 28;
@@ -472,10 +433,8 @@ public sealed partial class ExhaustSystem {
         _trenched = null;
         _strikes.Clear();
 
-        var overrideEffect = Debug.EffectOverride is { Length: > 0 } id ? _catalog.TryFind(id) : null;
-
         CollectVesselHulls();
-        CollectActiveEngines(overrideEffect);
+        CollectActiveEngines();
 
         if (_activeEngineCount == 0) {
 
@@ -649,7 +608,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    private void CollectActiveEngines(ExhaustEffectDefinition? overrideEffect) {
+    private void CollectActiveEngines() {
 
         var vessels = _simulation.Vessels;
 
@@ -658,8 +617,8 @@ public sealed partial class ExhaustSystem {
             var vessel = vessels[v];
             var vehicle = vessel.Vehicle;
 
-            CollectMotor(vessel, overrideEffect);
-            CollectSeparationMotors(vessel, overrideEffect);
+            CollectMotor(vessel);
+            CollectSeparationMotors(vessel);
 
             for (var s = 0; s < vessel.Stages.Length; s++) {
 
@@ -675,7 +634,7 @@ public sealed partial class ExhaustSystem {
 
                     var state = vessel.Engines[e];
                     var slot = vehicle.Engines[e];
-                    var effect = overrideEffect ?? _engineEffects[slot.Engine.Data];
+                    var effect = _engineEffects[slot.Engine.Data];
                     var level = (float)(state.Level * state.Throttle);
                     var cycle = CycleOf(state, slot, effect);
 
@@ -724,7 +683,7 @@ public sealed partial class ExhaustSystem {
     }
 
     // The small solid motors that push a stage clear of the rest as they part.
-    private void CollectSeparationMotors(Vessel vessel, ExhaustEffectDefinition? overrideEffect) {
+    private void CollectSeparationMotors(Vessel vessel) {
 
         const double Rise = 0.05;
         const double Fall = 0.22;
@@ -771,7 +730,7 @@ public sealed partial class ExhaustSystem {
                     EngineIndex = index,
                     StageIndex = vessel.HighestStage,
                     Slot = slot,
-                    Effect = overrideEffect ?? _catalog.Find(slot.Engine.Data.Exhaust),
+                    Effect = _catalog.Find(slot.Engine.Data.Exhaust),
                     WorldExit = vessel.Position + vessel.Rotation * (stage.Origin + new double3(0, height, 0) + side * motors.Radius),
                     WorldAxis = axis,
                     WorldRight = double3.Normalize(double3.Cross(axis, vessel.Rotation * new double3(-side.Z, 0, side.X))),
@@ -791,7 +750,7 @@ public sealed partial class ExhaustSystem {
     }
 
     // The nozzles of a part that flies off on its own motor.
-    private void CollectMotor(Vessel vessel, ExhaustEffectDefinition? overrideEffect) {
+    private void CollectMotor(Vessel vessel) {
 
         if (vessel.Motor is not { } motor || motor.Level(vessel.MotorClock) is not (> 0.005 and var level)) {
 
@@ -809,7 +768,7 @@ public sealed partial class ExhaustSystem {
                 EngineIndex = n,
                 StageIndex = motor.Slot.Stage,
                 Slot = motor.Slot,
-                Effect = overrideEffect ?? _engineEffects[motor.Slot.Engine.Data],
+                Effect = _engineEffects[motor.Slot.Engine.Data],
                 WorldExit = vessel.Position + vessel.Rotation * motor.Nozzles[n].Exit,
                 WorldAxis = axis,
                 WorldRight = double3.Normalize(double3.Cross(axis, vessel.Rotation * double3.UnitZ)),
@@ -915,7 +874,7 @@ public sealed partial class ExhaustSystem {
 
                 }
 
-                if (Debug.ShowImpingementLayer && _volumeCount < MaxVolumes) {
+                if (_volumeCount < MaxVolumes) {
 
                     EmitContact(a, b, point, pressure);
 
@@ -957,7 +916,7 @@ public sealed partial class ExhaustSystem {
         var normal = double3.Normalize(flow - against);
         var right = SideOf((_currents[a].Vessel, _currents[a].Stage, -1 - _currents[b].Vessel), normal, doubleQuat.Identity);
         var reach = width * 2.4f;
-        var luminance = ContactRadiance * brightness * Debug.RadianceScale;
+        var luminance = ContactRadiance * brightness;
 
         _volumes[_volumeCount++] = new GpuPlumeVolume {
 
@@ -979,12 +938,6 @@ public sealed partial class ExhaustSystem {
 
     // The same sheets where an exhaust is stopped by the hull of another vessel, standing off it like the shock ahead of a blunt body.
     private void EmitHullContacts() {
-
-        if (!Debug.ShowImpingementLayer) {
-
-            return;
-
-        }
 
         for (var a = 0; a < _currentCount; a++) {
 
@@ -1119,7 +1072,7 @@ public sealed partial class ExhaustSystem {
 
         // In thick air the flame that wraps the hull hides it.
         var effect = _engines[lit].Effect;
-        var thinning = Debug.OverrideAtmosphere ? Debug.AtmosphereThinning : (float)_engines[lit].Slot.Engine.Thinning(ResolveAmbientPressure(target), 1);
+        var thinning = (float)_engines[lit].Slot.Engine.Thinning(ResolveAmbientPressure(target), 1);
         var brightness = Math.Min(Math.Pow(pressure / ContactPressure, 0.6), MostContact) * Math.Clamp(pressure / FaintestContact - 1, 0, 1) * Smooth((thinning - 0.35f) / 0.4f);
 
         if (brightness <= 0.02) {
@@ -1169,7 +1122,7 @@ public sealed partial class ExhaustSystem {
             RightSpread = new float4(SpaceMath.ToFloat(right), 0.0f),
             Shape = new float4(width, (float)Math.Log(pressure), (float)ContactSheet, 0.0f),
             Flow = new float4(1.0f, 1.0f, (a * 13 + target.Id % 16 * 5) * 0.31f, 0.0f),
-            Surface = new float4(tint, (float)(ContactRadiance * brightness * Debug.RadianceScale / (2 * ContactSheet * width))),
+            Surface = new float4(tint, (float)(ContactRadiance * brightness / (2 * ContactSheet * width))),
             LayerRange = new int4(0, 0, (int)PlumeVolumeScope.Contact, ContactStepCount),
             Bounds = new float4((float)hold.Across, 0.0f, SharpContacts ? 0.0f : 1.0f, 0.0f),
             WakeNear = new float4(_origin.ToLocal(struck.Fore), radius),
@@ -1495,13 +1448,9 @@ public sealed partial class ExhaustSystem {
         var dominantDef = dominant.Slot.Engine;
         var clusterEffect = dominant.Effect;
 
-        var thinning = Debug.OverrideAtmosphere
-            ? Debug.AtmosphereThinning
-            : (float)dominantDef.Thinning(ambientPressure, bundle.Throttle);
+        var thinning = (float)dominantDef.Thinning(ambientPressure, bundle.Throttle);
 
-        var expansionRatio = Debug.OverrideAtmosphere
-            ? MathF.Pow(10.0f, Debug.AtmosphereThinning * 4.0f)
-            : (float)dominantDef.ExpansionRatio(ambientPressure, bundle.Throttle);
+        var expansionRatio = (float)dominantDef.ExpansionRatio(ambientPressure, bundle.Throttle);
 
         // Sea-level jets stay tightly collimated (~0.02..0.036 slope); as ambient pressure drops through mid-ascent
         // and toward MECO/vacuum, the entire plume expands smoothly and substantially into a curved Prandtl-Meyer bell.
@@ -1527,7 +1476,7 @@ public sealed partial class ExhaustSystem {
         var pixelScale = Math.Max(cameraDist * Math.Tan(cameraFovYRad * 0.5) * 2.0 / ReferenceHeight, 1e-4);
         var approxNozzlePixels = dominant.ExitRadius * 2.0 / pixelScale;
         var approxPlumePixels = baseLength / pixelScale;
-        var bells = Debug.ShowEngineLayer && approxNozzlePixels >= FewestBellPixels;
+        var bells = approxNozzlePixels >= FewestBellPixels;
 
         // How far the jets can still be told apart; the column takes over from them as they shrink.
         var apart = bells ? Smooth((float)(approxNozzlePixels / FewestBellPixels - 1) / 2.0f) : 0.0f;
@@ -1536,7 +1485,7 @@ public sealed partial class ExhaustSystem {
         var joined = float.Lerp(1.0f, together, apart);
         var crowd = Smooth((column.Lit - 5.0f) / 8.0f);
         var neighbour = ComputeMeanNearestNeighbor(members, clusterAxis);
-        var mergeStart = MathF.Max(neighbour * 0.55f / (baseSpread + 0.16f), dominant.ExitRadius * 1.6f) * float.Lerp(1.7f, 1.3f, crowd) * Debug.MergeDistanceScale;
+        var mergeStart = MathF.Max(neighbour * 0.55f / (baseSpread + 0.16f), dominant.ExitRadius * 1.6f) * float.Lerp(1.7f, 1.3f, crowd);
         var mergeEnd = mergeStart * 1.8f;
 
         // Gather vessel hull SDFs that this cluster's exhaust can actually strike (other vessels + lower stages on same vessel).
@@ -1561,67 +1510,63 @@ public sealed partial class ExhaustSystem {
             out var trench);
 
         // Tier 2: columns, one for all jets as far as they burn together and one for each as far as they do not.
-        if (Debug.ShowClusterLayer) {
+        var around = new Surroundings(
+            ambientPressure,
+            thinning,
+            freestreamMach,
+            baseSpread,
+            baseLength,
+            mergeStart,
+            mergeEnd,
+            (float)(dominantDef.ShockCellSpacing(ambientPressure, bundle.Throttle) / dominantDef.ShockCellSpacing(EngineDefinition.SeaLevelPressure, 1)),
+            (float)Math.Clamp(Math.Abs(Math.Log(Math.Max(expansionRatio, 1e-4))) / 0.22, 0.25, 1.0),
+            torn,
+            apart,
+            Math.Max((int)MathF.Round(ClusterStepCount * (float)Math.Clamp(approxPlumePixels / 260.0, 0.80, 1.0)), 18)) {
 
-            var around = new Surroundings(
-                ambientPressure,
-                thinning,
-                freestreamMach,
-                baseSpread,
-                baseLength,
-                mergeStart,
-                mergeEnd,
-                (float)(dominantDef.ShockCellSpacing(ambientPressure, bundle.Throttle) / dominantDef.ShockCellSpacing(EngineDefinition.SeaLevelPressure, 1)),
-                (float)Math.Clamp(Math.Abs(Math.Log(Math.Max(expansionRatio, 1e-4))) / 0.22, 0.25, 1.0),
-                torn,
-                apart,
-                Math.Max((int)MathF.Round(ClusterStepCount * (float)Math.Clamp(approxPlumePixels / 260.0, 0.80, 1.0)), 18)) {
+            Strike = hasStrike ? new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance) : float4.Zero,
+            Hulls = (firstHullIdx, hullIdxCount),
+            WakeNear = wakeNear,
+            WakeFar = wakeFar,
+            Rival = rival,
 
-                Strike = hasStrike ? new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance) : float4.Zero,
-                Hulls = (firstHullIdx, hullIdxCount),
-                WakeNear = wakeNear,
-                WakeFar = wakeFar,
-                Rival = rival,
+        };
 
-            };
+        var held = float2.Zero;
+        var reach = 0.0f;
 
-            var held = float2.Zero;
-            var reach = 0.0f;
+        if (together > LeastShare) {
 
-            if (together > LeastShare) {
+            EmitColumn(members, bundle, column, opposed, around, together, 1.0f, ref held, ref reach);
 
-                EmitColumn(members, bundle, column, opposed, around, together, 1.0f, ref held, ref reach);
+        }
 
-            }
+        if (together < 1.0f - LeastShare) {
 
-            if (together < 1.0f - LeastShare) {
+            for (var i = 0; i < members.Length; i++) {
 
-                for (var i = 0; i < members.Length; i++) {
+                var own = Measure(members.Slice(i, 1));
+                ref readonly var eng = ref _engines[members[i]];
+                var flow = FlowOf(vessel, eng.Slot.Engine, own.Throttle, ambientPressure, own.Axis, own.Radius, own.Thrust);
+                var bounds = float2.Zero;
 
-                    var own = Measure(members.Slice(i, 1));
-                    ref readonly var eng = ref _engines[members[i]];
-                    var flow = FlowOf(vessel, eng.Slot.Engine, own.Throttle, ambientPressure, own.Axis, own.Radius, own.Thrust);
-                    var bounds = float2.Zero;
+                EmitColumn(members.Slice(i, 1), own, own, flow, around, 1.0f - together, 1.0f - apart, ref bounds, ref reach);
 
-                    EmitColumn(members.Slice(i, 1), own, own, flow, around, 1.0f - together, 1.0f - apart, ref bounds, ref reach);
+                if (bounds.X > 0.0f) {
 
-                    if (bounds.X > 0.0f) {
-
-                        held = float2.Max(held, new float2(bounds.X + (float)Transverse(own.Exit - clusterExit, clusterAxis).Length(), bounds.Y));
-
-                    }
+                    held = float2.Max(held, new float2(bounds.X + (float)Transverse(own.Exit - clusterExit, clusterAxis).Length(), bounds.Y));
 
                 }
 
             }
 
-            if (reach > 0.0f) {
+        }
 
-                var eddies = double.IsInfinity(opposed.Halt) ? float.Lerp(dominant.ExitRadius, clusterRadius, together) * EddyRun * _step : 0.0f;
+        if (reach > 0.0f) {
 
-                Motions.Track(vessel.Id, first.Slot.Index < 0 ? -1 - first.EngineIndex : first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), _origin.ToLocal(clusterExit), SpaceMath.ToFloat(clusterAxis), held.X, held.Y, reach, eddies * (1.0f - Smooth((thinning - 0.40f) / 0.35f)));
+            var eddies = double.IsInfinity(opposed.Halt) ? float.Lerp(dominant.ExitRadius, clusterRadius, together) * EddyRun * _step : 0.0f;
 
-            }
+            Motions.Track(vessel.Id, first.Slot.Index < 0 ? -1 - first.EngineIndex : first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), _origin.ToLocal(clusterExit), SpaceMath.ToFloat(clusterAxis), held.X, held.Y, reach, eddies * (1.0f - Smooth((thinning - 0.40f) / 0.35f)));
 
         }
 
@@ -1663,7 +1608,7 @@ public sealed partial class ExhaustSystem {
         }
 
         // Tier 3: Luminous radial wall-jet crown hugging the struck pad / terrain / ocean surface (fades cleanly as the booster climbs clear).
-        if (hasStrike && trench is null && primary && Debug.ShowImpingementLayer && _volumeCount < MaxVolumes) {
+        if (hasStrike && trench is null && primary && _volumeCount < MaxVolumes) {
 
             var wallFade = MathF.Pow(Math.Clamp(1.0f - strikeDistance / MathF.Max(baseLength * 0.48f, 18.0f), 0.0f, 1.0f), 1.6f);
 
@@ -1729,7 +1674,7 @@ public sealed partial class ExhaustSystem {
 
             // Scale per-engine near-field radiance gently with cluster overlap so 33 overlapping bells preserve
             // crisp individual Mach diamond contrast instead of saturating to solid white.
-            var glowing = BaseRadiance * BellGlow * InDark() * Debug.RadianceScale;
+            var glowing = BaseRadiance * BellGlow * InDark();
             var ownBells = approxNozzlePixels >= OwnBellPixels;
             var overlapScale = apart / MathF.Pow(float.Lerp(1.0f, column.Lit, together), 0.50f);
 
@@ -1748,13 +1693,9 @@ public sealed partial class ExhaustSystem {
 
                 ref readonly var eng = ref _engines[members[i]];
                 var def = eng.Slot.Engine;
-                var engThinning = Debug.OverrideAtmosphere
-                    ? Debug.AtmosphereThinning
-                    : (float)def.Thinning(ambientPressure, eng.Throttle);
+                var engThinning = (float)def.Thinning(ambientPressure, eng.Throttle);
 
-                var engRatio = Debug.OverrideAtmosphere
-                    ? MathF.Pow(10.0f, Debug.AtmosphereThinning * 4.0f)
-                    : (float)def.ExpansionRatio(ambientPressure, eng.Throttle);
+                var engRatio = (float)def.ExpansionRatio(ambientPressure, eng.Throttle);
 
                 var engSpread = engRatio < 1.0f
                     ? float.Lerp(0.01f, 0.035f, engRatio)
@@ -2048,7 +1989,7 @@ public sealed partial class ExhaustSystem {
         // The slower it falls the more the air parts ahead of it instead of throwing it back.
         strength *= Smooth((float)((vessel.Environment.Mach - 0.8) / 1.4));
 
-        if (double.IsInfinity(flow.Halt) || strength < 0.01f || !Debug.ShowImpingementLayer || _volumeCount >= MaxVolumes) {
+        if (double.IsInfinity(flow.Halt) || strength < 0.01f || _volumeCount >= MaxVolumes) {
 
             return;
 
@@ -2130,7 +2071,7 @@ public sealed partial class ExhaustSystem {
 
             _lights.Add(_origin.ToLocal(center + rotation * new double3(0, trench.Rim, side * trench.Cover * 1.9)), 7.0f, new float3(1.0f, 0.58f, 0.28f) * (BaseRadiance * strength * flicker * radius * radius * 2.4f), shadowless: true);
 
-            if (!Debug.ShowImpingementLayer || _volumeCount >= MaxVolumes) {
+            if (_volumeCount >= MaxVolumes) {
 
                 continue;
 
@@ -2211,7 +2152,7 @@ public sealed partial class ExhaustSystem {
             var layer = layers[i];
 
             // The fan is a volume of its own: see ExhaustSystem.Fan.cs.
-            if (layer.Scope != scope || layer.Kind == ExhaustLayerKind.VacuumFan || !IsLayerVisible(layer)) {
+            if (layer.Scope != scope || layer.Kind == ExhaustLayerKind.VacuumFan) {
 
                 continue;
 
@@ -2220,7 +2161,6 @@ public sealed partial class ExhaustSystem {
             var intensity = layer.Intensity
                 * layer.ThrottleIntensity.Evaluate(throttle)
                 * layer.AtmosphereIntensity.Evaluate(thinning)
-                * Debug.RadianceScale
                 * overlapScale
                 * share;
 
@@ -2239,12 +2179,6 @@ public sealed partial class ExhaustSystem {
             if (layer.Kind == ExhaustLayerKind.Core) {
 
                 intensity *= coreShare;
-
-            }
-
-            if (layer.Kind == ExhaustLayerKind.Diamonds) {
-
-                intensity *= Debug.DiamondBoost;
 
             }
 
@@ -2312,7 +2246,7 @@ public sealed partial class ExhaustSystem {
                 TailColorFalloff = new float4(float3.Lerp(tail, rich < 0 ? CopperTail : tint, orange), layer.AxialFalloff),
                 AlbedoHollow = new float4(layer.Albedo, layer.Hollowness),
                 Geometry = new float4(MathF.Max(length, 0.2f), MathF.Max(radius, 0.05f), spread, layer.RadialPower),
-                Detail = new float4(layer.DiamondSharpness, layer.DiamondCount, layer.NoiseAmplitude * Debug.TurbulenceBoost, layer.NoiseFrequency),
+                Detail = new float4(layer.DiamondSharpness, layer.DiamondCount, layer.NoiseAmplitude, layer.NoiseFrequency),
                 Motion = new float4(layer.ScrollSpeed, layer.TurbulenceStart, (float)layer.Kind, layer.Onset),
 
             };
@@ -2383,7 +2317,7 @@ public sealed partial class ExhaustSystem {
 
     private PlumeFlow FlowOf(Vessel vessel, EngineDefinition engine, double throttle, double pressure, double3 axis, double exit, double thrust) {
 
-        var density = Debug.OverrideAtmosphere ? pressure * 1.2e-5 : vessel.Environment.Air.Density;
+        var density = vessel.Environment.Air.Density;
 
         return PlumeFlow.Of(engine, throttle, pressure, density * AirHold(vessel), -vessel.Environment.AirVelocity, axis, exit, thrust);
 
@@ -2433,20 +2367,6 @@ public sealed partial class ExhaustSystem {
         bounds.Y += (float)(drift * held * 0.65 / length);
 
         return new float4(SpaceMath.ToFloat(flow.Bend * held), (float)flow.Follow);
-
-    }
-
-    private bool IsLayerVisible(ExhaustLayerDefinition layer) {
-
-        return layer.Kind switch {
-
-            ExhaustLayerKind.Diamonds => Debug.ShowDiamondsLayer,
-            ExhaustLayerKind.Sheath => Debug.ShowSheathLayer,
-            ExhaustLayerKind.VacuumFan => Debug.ShowVacuumLayer,
-            ExhaustLayerKind.Transient => Debug.ShowTransients,
-            _ => true,
-
-        };
 
     }
 
@@ -2517,12 +2437,6 @@ public sealed partial class ExhaustSystem {
     // Glowing sheets where exhaust is stopped by the end of a stage, brightest at contact and gone once it has thinned out.
     private void EmitSplashes() {
 
-        if (!Debug.ShowImpingementLayer) {
-
-            return;
-
-        }
-
         foreach (var vessel in _simulation.Vessels) {
 
             for (var s = 0; s < vessel.Stages.Length; s++) {
@@ -2584,9 +2498,7 @@ public sealed partial class ExhaustSystem {
         ref readonly var engine = ref _engines[source];
 
         var radius = (float)vessel.Vehicle.Stages[stageIndex].Radius;
-        var thinning = Debug.OverrideAtmosphere
-            ? Debug.AtmosphereThinning
-            : (float)engine.Slot.Engine.Thinning(ResolveAmbientPressure(vessel), Math.Max(engine.Level, 0.15f));
+        var thinning = (float)engine.Slot.Engine.Thinning(ResolveAmbientPressure(vessel), Math.Max(engine.Level, 0.15f));
 
         // The sheet thins out well before the push does.
         var sheet = strength * MathF.Sqrt(strength) * MathF.Min((strength - 0.04f) * 5.0f, 1.0f);
@@ -2778,18 +2690,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    private double ResolveAmbientPressure(Vessel vessel) {
-
-        if (!Debug.OverrideAtmosphere) {
-
-            return Math.Max(vessel.Environment.Air.Pressure, 1e-3);
-
-        }
-
-        // Logarithmic sweep from sea-level (101,325 Pa) down to hard vacuum (1e-3 Pa).
-        return 101325.0 * Math.Pow(10.0, -Debug.AtmosphereThinning * 7.5);
-
-    }
+    private static double ResolveAmbientPressure(Vessel vessel) => Math.Max(vessel.Environment.Air.Pressure, 1e-3);
 
     private float ComputeMeanNearestNeighbor(ReadOnlySpan<int> members, double3 axis) {
 

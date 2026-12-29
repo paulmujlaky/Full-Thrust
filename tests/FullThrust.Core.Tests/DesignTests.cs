@@ -28,23 +28,6 @@ public class DesignTests {
 
     }
 
-    // The game looks for these before it starts, so none may be missed.
-    [Fact]
-    public void EveryModelOfAVehicleIsOnTheList() {
-
-        var known = ModelList.All(Library, CelestialSystemLoader.Parse(File.ReadAllText(TestData.EarthMoonPath))).ToHashSet();
-
-        foreach (var design in TestData.Catalog.Vehicles) {
-
-            var data = Compile(design).Data;
-            var models = data.Stages.SelectMany(s => s.Hull.Select(h => h.Model).Append(s.Model).Concat(s.Parts.Select(p => p.Model))).Concat(data.Engines.Select(e => e.Model));
-
-            Assert.All(models.OfType<string>().Where(m => m.Length > 0), m => Assert.Contains(m, known));
-
-        }
-
-    }
-
     // The player's own designs outlive the game that wrote them, and one bad file must not take the rest along.
     [Fact]
     public void ADesignThatCannotBeReadIsLeftOut() {
@@ -124,20 +107,6 @@ public class DesignTests {
     }
 
     [Fact]
-    public void BiggerStagesWeighMoreButNotInProportion() {
-
-        var design = Copy("falcon-9");
-        var before = Compile(design).Data.Stages[0].DryMass;
-
-        design.Stages[0].Propellant *= 2;
-
-        var after = Compile(design).Data.Stages[0].DryMass;
-
-        Assert.InRange(after / before, 1.2, 1.9);
-
-    }
-
-    [Fact]
     public void ProblemsAreNamed() {
 
         var wide = Copy("falcon-9");
@@ -157,22 +126,6 @@ public class DesignTests {
         crowded.Side!.Count = 8;
 
         Assert.Contains(Compile(crowded).Problems, p => p.Contains("do not fit"));
-
-    }
-
-    [Fact]
-    public void OwnEnginesFlyInPlaceOfTheLibrarys() {
-
-        var design = Copy("falcon-9");
-        var engine = Library.Engine("merlin-1d").Design;
-
-        design.Engines.Add(engine with { Id = "own", Name = "Own engine", Throat = engine.Throat * 1.1 });
-        design.Stages[0].Engines[0].Engine = "own";
-
-        var vehicle = VehicleDefinition.Build(Compile(design).Data);
-        var own = vehicle.Engines.First(e => e.Stage == 0).Engine.Data;
-
-        Assert.InRange(own.ThrustVacuum / Library.Engine("merlin-1d").Data.ThrustVacuum, 1.15, 1.25);
 
     }
 

@@ -834,7 +834,7 @@ void main() {
     s.albedo *= vTone;
 
     // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach. Close by it stays litter, while undergrowth is still drawn on it.
-    float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
+    float canopyReach = body.canopy.w > 0.0 ? -pc.detail.w : 0.0;
     float canopyDistance = length(frame.cameraPosition.xyz - vWorldPosition);
     float beyond = canopyReach > 0.0 ? max(smoothstep(0.3 * canopyReach, canopyReach, canopyDistance), 0.75 * smoothstep(UndergrowthReach.x, UndergrowthReach.y, canopyDistance)) : 1.0;
 
@@ -903,14 +903,6 @@ void main() {
 
     }
 
-    if (pc.detail.w > 0.0) {
-
-        float level = pc.detail.w - 1.0;
-
-        s.albedo = 0.5 + 0.5 * cos(6.2831 * (level / 7.0 + vec3(0.0, 0.33, 0.67)));
-
-    }
-
     // From far off ground holds no mirror: leaves, grains and stones scatter every glint a smooth distant surface would throw.
     s.roughness = mix(s.roughness, max(s.roughness, 0.92), smoothstep(0.5, 6.0, metresPerPixel));
 
@@ -923,7 +915,6 @@ void main() {
     float lawn = weathered ? smoothstep(0.4, 0.7, weights[0]) * (1.0 - forestShare) : 0.0;
 
     s.occlusion *= vOpenSky * mix(ScreenOcclusion(shadedAt, s.albedo), 1.0, 0.6 * lawn);
-    s.albedo *= CascadeTint(vWorldPosition);
 
     vec3 shadeView = normalize(frame.cameraPosition.xyz - shadePos);
     float shadow = lawn > 0.5 && distance(vWorldPosition, frame.cameraPosition.xyz) < TurfShadeReach ? CascadeSunShadow(shadePos, normalize(vNormal)) : SunShadow(shadePos, normalize(vNormal));

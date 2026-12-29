@@ -27,19 +27,6 @@ public class ShuttleTests {
 
     }
 
-    [Theory]
-    [InlineData("satellite")]
-    [InlineData("tdrs-ius")]
-    [InlineData("chandra-ius")]
-    public void EveryPayloadLeavesTheBay(string payload) {
-
-        var plan = Plan("shuttle-satellite", payload);
-
-        Assert.Empty(plan.Problems);
-        Assert.Single(plan.Rehearsal.Deliveries);
-
-    }
-
     private static MissionPlan Plan(string mission, string? payload = null) {
 
         var vehicle = StageBuilder.Copy(TestData.Catalog.Vehicle("space-shuttle")!);

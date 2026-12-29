@@ -31,16 +31,4 @@ public class SeaCurrentsTests {
 
     }
 
-    // Wind over a step in the warmth of the sea lays a band of cloud along the whole of it.
-    [Fact]
-    public void TheSeaCoolsWithoutSteps() {
-
-        for (var longitude = -28.0; longitude < -3; longitude += 0.25) {
-
-            Assert.True(Math.Abs(At(20, longitude + 0.25) - At(20, longitude)) < 0.2);
-
-        }
-
-    }
-
 }

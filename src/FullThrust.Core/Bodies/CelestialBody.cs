@@ -52,8 +52,6 @@ public sealed class CelestialBody {
 
     public TerrainData? TerrainData { get; init; }
 
-    public float3 DebugColor { get; init; }
-
     public IReadOnlyList<CelestialBody> Children => ChildList;
 
     public bool IsRoot => Parent is null;

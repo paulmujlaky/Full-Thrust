@@ -53,9 +53,6 @@ public sealed class SceneLighting {
     // Degrees of azimuth from north and elevation above the camera's local horizon; for inspecting lighting.
     public float2? SunAzimuthElevation { get; set; }
 
-    // The same for the brightest moon, whose phase then follows from where it stands against the sun.
-    public float2? MoonAzimuthElevation { get; set; }
-
     // Towards the sun, in place of where it stands at this time.
     public double3? SunOverride { get; set; }
 
@@ -198,7 +195,7 @@ public sealed class SceneLighting {
 
             }
 
-            var toBody = MoonAzimuthElevation is { } azel ? LocalDirection(up, azel) : offset / distance;
+            var toBody = offset / distance;
             var ratio = body.Radius / distance;
             var lux = ReflectedLux(system.Sun.Illuminance, body.HasAtmosphere ? AtmosphereAlbedo : AirlessAlbedo, ratio, sunDirection, toBody);
 

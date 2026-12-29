@@ -51,7 +51,7 @@ public sealed class MusicPlayer : IDisposable {
     private readonly AlBuffer[] _one = new AlBuffer[1];
 
     private readonly ConcurrentQueue<Cue> _cues = new();
-    private readonly Thread? _thread;
+    private readonly Thread _thread;
     private volatile bool _stops;
 
     private double _volume;
@@ -70,13 +70,8 @@ public sealed class MusicPlayer : IDisposable {
 
         }
 
-        // A captured run plays by its own clock, so that every one comes out the same.
-        if (!device.Captures) {
-
-            _thread = new Thread(Run) { IsBackground = true, Name = "Music" };
-            _thread.Start();
-
-        }
+        _thread = new Thread(Run) { IsBackground = true, Name = "Music" };
+        _thread.Start();
 
     }
 
@@ -90,16 +85,6 @@ public sealed class MusicPlayer : IDisposable {
     private string PathOf(string track) => Path.Combine(_folder, track + ".ogg");
 
     public void Take(in Cue cue) => _cues.Enqueue(cue);
-
-    public void Update(double seconds) {
-
-        if (_thread is null) {
-
-            Step(seconds);
-
-        }
-
-    }
 
     private void Run() {
 
@@ -264,7 +249,7 @@ public sealed class MusicPlayer : IDisposable {
     public void Dispose() {
 
         _stops = true;
-        _thread?.Join();
+        _thread.Join();
 
         foreach (var deck in _decks) {
 

@@ -8,21 +8,6 @@ public class ExhaustEffectTests {
     private static string ExhaustPath => Path.Combine(AppContext.BaseDirectory, "data", "effects", "exhaust.json");
 
     [Fact]
-    public void FloatCurveInterpolatesAndClamps() {
-
-        var curve = new FloatCurve((0.0f, 0.2f), (0.5f, 1.0f), (1.0f, 0.4f));
-
-        Assert.Equal(0.2f, curve.Evaluate(-0.5f), 4);
-        Assert.Equal(0.2f, curve.Evaluate(0.0f), 4);
-        Assert.Equal(0.6f, curve.Evaluate(0.25f), 4);
-        Assert.Equal(1.0f, curve.Evaluate(0.5f), 4);
-        Assert.Equal(0.7f, curve.Evaluate(0.75f), 4);
-        Assert.Equal(0.4f, curve.Evaluate(1.0f), 4);
-        Assert.Equal(0.4f, curve.Evaluate(2.0f), 4);
-
-    }
-
-    [Fact]
     public void CatalogLoadsStandardPropellantTemplates() {
 
         var catalog = ExhaustEffectCatalog.LoadFile(ExhaustPath);

@@ -357,7 +357,6 @@ void main() {
     s.probe = 1.0;
 
     s.occlusion *= ScreenOcclusion(gl_FragCoord.xy, s.albedo);
-    s.albedo *= CascadeTint(vWorldPosition);
 
     outColor = SceneOutput(ShadeSurfaceLayered(s, layers, vWorldPosition, n, v, SunShadow(vWorldPosition, geometric)), vWorldPosition, gl_FragCoord.xy);
 

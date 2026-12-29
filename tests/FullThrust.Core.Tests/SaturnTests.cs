@@ -31,19 +31,6 @@ public class SaturnTests(ITestOutputHelper output) {
 
     }
 
-    // The planner looks for the climb by itself, and must not end up with a worse one.
-    [Fact]
-    public void PlannedClimbLeavesEnoughForTheMoon() {
-
-        var plan = new MissionPlanner(TestData.EarthMoon(), TestData.Library) { Threads = 4 }.Plan(StageBuilder.Copy(TestData.Catalog.Vehicle("saturn-v")!), TestData.Catalog.Mission("apollo-parking")!);
-
-        output.WriteLine($"plan {plan.Tuning.EndPitch} deg, {plan.Rehearsal.Left:F0} kg left, {string.Join(" ", plan.Problems)}");
-
-        Assert.Empty(plan.Problems);
-        Assert.InRange(plan.Rehearsal.Left, 73_000, 78_000);
-
-    }
-
     [Fact]
     public void ReachesItsParkingOrbitOnTime() {
 

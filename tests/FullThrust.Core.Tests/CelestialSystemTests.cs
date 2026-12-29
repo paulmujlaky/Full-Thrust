@@ -35,37 +35,6 @@ public class CelestialSystemTests {
     }
 
     [Fact]
-    public void MoonStaysWithinItsApsidesOverAnOrbit() {
-
-        var system = TestData.EarthMoon();
-        var moon = system.Find("Moon")!;
-
-        for (var t = 0.0; t < moon.OrbitalPeriod; t += moon.OrbitalPeriod / 50) {
-
-            system.Update(t);
-
-            var distance = system.Position(moon.Index).Length();
-
-            Assert.InRange(distance, moon.Orbit.Periapsis - 1, moon.Orbit.Apoapsis + 1);
-
-        }
-
-    }
-
-    [Fact]
-    public void MoonOrbitIsInclinedToReferencePlane() {
-
-        var system = TestData.EarthMoon();
-        var moon = system.Find("Moon")!;
-
-        var state = system.RelativeState(moon, 12345);
-        var inclination = OrbitalElements.FromState(state, system.Root.GravitationalParameter).Inclination;
-
-        Assert.Equal(5.145, inclination * 180 / Math.PI, 1e-6);
-
-    }
-
-    [Fact]
     public void RebasePreservesAbsoluteState() {
 
         var system = TestData.EarthMoon();

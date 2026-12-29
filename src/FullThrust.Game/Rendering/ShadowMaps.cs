@@ -274,13 +274,8 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
     public int ContactShadowSteps { get; set; } = 12;
 
-    public bool ShowCascades { get; set; }
-
     // Cascades from this one on are drawn every other frame in turn and kept in between.
     public int FirstCachedCascade { get; set; } = 2;
-
-    // Draws a cascade again only once something in it has changed, and what moves over what stands still; off draws them as often as FirstCachedCascade and CachedCascadePeriod say.
-    public bool KeepStill { get; set; } = true;
 
     // A kept map is drawn this much wider than its slice, so it still covers the slice after the camera has moved a little.
     public float CacheMargin { get; set; } = 0.08f;
@@ -572,7 +567,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
     // The anchor is relative to the camera.
     public void Update(in float4x4 view, in float4x4 projection, float3 sunDirection, float lightAngularRadius, float4 nearestBody, float3 anchor, in GroundFrame ground) {
 
-        var keep = KeepStill && CastShadows && Enabled;
+        var keep = CastShadows && Enabled;
 
         // Reads the maps of the last frame, so it comes before anything of this one.
         BeginCache(keep, ground, sunDirection);
@@ -702,7 +697,7 @@ public sealed class ShadowMaps : IRenderPass, IFrameUniformsWriter, ILightingUni
 
         uniforms.ShadowSplits = new float4(_splits[0], _splits[1], _splits[2], _splits[3]);
         uniforms.ShadowTexel = new float4(_texel[0], _texel[1], _texel[2], _texel[3]);
-        uniforms.ShadowParams = new float4(CastShadows ? Math.Clamp(Cascades, 1, MaxCascades) : 0, NormalOffset, FilterRadius, ShowCascades ? 1 : 0);
+        uniforms.ShadowParams = new float4(CastShadows ? Math.Clamp(Cascades, 1, MaxCascades) : 0, NormalOffset, FilterRadius, 0);
 
         uniforms.ShadowViewProjection[HorizonIndex] = _horizonViewProjection;
         uniforms.HorizonShadow = new float4(_horizonTexel, _horizonValid ? 1 : 0, 1.0f / HorizonResolution, 0);
