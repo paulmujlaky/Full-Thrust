@@ -75,10 +75,10 @@ struct HexTaps {
 
 };
 
-// Hex-tiling (Mikkelsen 2022): each vertex of a near-equilateral lattice owns a randomly turned and shifted copy of the texture. Power-of-two spacing closes the lattice across NearDetailPeriod.
+// Hex-tiling (Mikkelsen 2022): each vertex of a near-equilateral lattice owns a randomly turned and shifted copy of the texture. Power-of-two spacing closes the lattice across NearDetailPeriod, and none wider than a tile, or the texture repeats within a copy.
 HexTaps HexLattice(int layer, vec2 metres, float scale) {
 
-    float spacing = clamp(exp2(ceil(log2(1.0 / scale))), 1.0, NearDetailPeriod);
+    float spacing = clamp(exp2(floor(log2(1.0 / scale))), 1.0, NearDetailPeriod);
     float period = NearDetailPeriod / spacing;
     vec2 p = metres / spacing;
     vec2 skewed = vec2(p.x - 0.5 * p.y, p.y);
