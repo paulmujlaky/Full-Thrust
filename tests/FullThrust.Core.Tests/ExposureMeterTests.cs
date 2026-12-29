@@ -168,4 +168,20 @@ public class ExposureMeterTests {
 
     }
 
+    [Fact]
+    public void DaylightDoesNotLiftCloudsOverTheirAllowance() {
+
+        var weighted = new uint[ExposureMeter.Bins];
+        var counts = new uint[ExposureMeter.Bins];
+
+        Add(weighted, counts, 1500, 700);
+        Add(weighted, counts, 25000, 300);
+
+        var luminance = Meter.Meter(weighted, counts);
+        var grey = Math.Log2(luminance * 100 / ExposureMeter.MeterConstant) - Meter.TargetEv(luminance);
+
+        Assert.InRange(Math.Log2(25000 / luminance) + grey, 0, Meter.HighlightStops + 0.2);
+
+    }
+
 }

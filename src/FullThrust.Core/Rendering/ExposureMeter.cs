@@ -131,7 +131,10 @@ public sealed class ExposureMeter {
 
         var level = share > 0 ? sum / share : BinLog(Percentile(weighted, subject, 0.5));
 
-        return Math.Pow(2, Math.Max(level, HighlightLevel(counts, subject, all)));
+        var highlight = HighlightLevel(counts, subject, all);
+
+        // Daylight's extra stops may not lift highlights over their allowance.
+        return Math.Pow(2, Math.Max(level, highlight + DayOffset(Math.Pow(2, highlight))));
 
     }
 
