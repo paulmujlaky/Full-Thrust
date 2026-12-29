@@ -89,7 +89,9 @@ public sealed class AtmosphereRenderer : IRenderPass, IFrameUniformsWriter {
         _pool = Descriptors.CreatePool(device, MaxTables, [new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = MaxOutputs }]);
 
         _transmittance = new Table(this, shaders, frames, "transmittance_lut.comp", new Output("TransmittanceLut", 256, 64, 1, GlobalBindings.TransmittanceLut));
-        _multiScatter = new Table(this, shaders, frames, "multiscatter_lut.comp", new Output("MultiScatterLut", 32, 32, 1, GlobalBindings.MultiScatterLut));
+
+        // Twice as tall as MultiScatterLutSize in atmosphere.glsl, for the ground's share.
+        _multiScatter = new Table(this, shaders, frames, "multiscatter_lut.comp", new Output("MultiScatterLut", 32, 64, 1, GlobalBindings.MultiScatterLut));
 
         // Twice as tall as IrradianceLutSize in atmosphere.glsl, for SkyTilt.
         _irradiance = new Table(this, shaders, frames, "irradiance_lut.comp", new Output("IrradianceLut", 64, 32, 1, GlobalBindings.IrradianceLut));

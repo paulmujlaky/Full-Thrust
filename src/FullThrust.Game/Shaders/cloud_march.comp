@@ -287,6 +287,10 @@ void Refresh(inout Air air, Ray ray, vec3 p, float t, float height) {
     float shut = cover.amount * (1.0 - cover.diffuse);
 
     air.ground = AtmosphereIrradianceFrom(world, -overhead, ray.key, key) * (1.0 - 0.8 * shut * (1.0 - under)) / (1.0 - 0.8 * shut * under * frame.groundAlbedo.rgb);
+
+    // From high above, thin cloud lit from below as if over land would look as white as the thick of it.
+    air.ground *= mix(vec3(1.0), min(SeaAlbedo / max(frame.groundAlbedo.rgb, vec3(1e-3)), vec3(1.0)), SeaShare(world) * under * frame.aerialPerspective.w);
+
     air.at = t;
     air.height = height;
 
