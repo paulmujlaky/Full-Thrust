@@ -18,13 +18,16 @@ public sealed partial class ExhaustSystem {
     private const double ShortestFire = 1.2;
     private const double LongestFire = 2.2;
 
-    private const int FewestFlames = 6;
-    private const int MostFlames = 16;
-    private const int FlameRoom = 24;
+    private const int FewestFlames = 8;
+    private const int MostFlames = 22;
+    private const int FlameRoom = 32;
 
     // Share of its speed next to the air that a pocket loses a second at sea level, and hull radii a second at which its heat lifts it.
     private const double FireDrag = 3;
-    private const double FireRise = 2.8;
+    private const double FireRise = 4.8;
+
+    // Seconds until its heat lifts it in full, so that it is still pushed well clear of the bells.
+    private const double LiftSeconds = 0.5;
 
     // Hull radii from the bells over which fire left behind thins out of sight.
     private const double FireSight = 14;
@@ -217,7 +220,7 @@ public sealed partial class ExhaustSystem {
         var thickness = Math.Clamp(environment.Air.Density / EngineDefinition.SeaLevelDensity, 0.1, 1.2);
 
         flame.Velocity += (air - flame.Velocity) * (1 - Math.Exp(-FireDrag * thickness * _step));
-        flame.Velocity += (sky * (FireRise * FireDrag * hull) - _carriers[vessel].Acceleration) * _step;
+        flame.Velocity += (sky * (FireRise * FireDrag * hull * Smooth((float)(flame.Age / LiftSeconds))) - _carriers[vessel].Acceleration) * _step;
 
         var rising = double3.Dot(flame.Velocity, up);
 
@@ -228,7 +231,7 @@ public sealed partial class ExhaustSystem {
         }
 
         flame.Position += flame.Velocity * _step;
-        flame.Radius *= 1 + 0.55 * _step;
+        flame.Radius *= 1 + 0.75 * _step;
 
         var need = hull + flame.Radius * 0.35 - apart;
 
@@ -376,7 +379,7 @@ public sealed partial class ExhaustSystem {
                 Position = exit - vessel.CenterOfMass + aside * (across * 0.4) + velocity * age,
                 Velocity = velocity,
                 Stray = aside,
-                Radius = Math.Max(hull * (0.14 + 0.16 * size) * Between(0.8, 1.25), across * 0.6),
+                Radius = Math.Max(hull * (0.20 + 0.22 * size) * Between(0.8, 1.25), across * 0.6),
                 Age = age,
                 Life = Between(ShortestFire, LongestFire),
                 Heat = (float)(0.5 + 0.5 * size),
