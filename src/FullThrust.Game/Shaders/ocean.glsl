@@ -659,11 +659,14 @@ vec3 ShadeWater(WaterSurface surface, WaterVolume volume, vec3 p, vec3 up, vec3 
     vec3 extinction = ClearExtinction + TurbidExtinction * volume.turbidity + volume.stain;
     vec3 water = mix(volume.deepColor, volume.shallowColor, volume.turbidity);
 
+    // Open water's colour is what it sends up from below: past the surface that light spreads out, its radiance less by the index squared (Mobley 1994). Silt's is as seen from above.
+    vec3 body = mix(volume.deepColor / (WaterIor * WaterIor), volume.shallowColor, volume.turbidity);
+
     // The bed, dimmed by the water above it and along the view; the column glows by its scattering where the bed has faded.
     vec3 column = exp(-extinction * volume.path);
     vec3 lit = volume.bed + volume.bedAlbedo / PI * (overhead + irradiance);
     vec3 bed = lit * column * exp(-extinction * volume.depth * sunSlant);
-    vec3 scattered = water / PI * entering * (1.0 - column);
+    vec3 scattered = body / PI * entering * (1.0 - column);
 
     // Light entering the sunward back of a steep crest leaves its face as a green glow, thinned through a metre or so of water; a low sun lights those backs squarely, so the glow peaks looking towards it.
     vec3 back = normalize(2.0 * dot(n, up) * up - n);

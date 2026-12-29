@@ -43,6 +43,13 @@ public sealed class ExposureMeter {
 
     public double DimStops { get; init; } = 1.25;
 
+    // The tone curve shows the meter's grey darker than photographs do: by daylight the image is this many stops brighter, coming in between these luminances so dusk and night stay as they are.
+    public double DayStops { get; init; } = 0.6;
+
+    public double DuskLuminance { get; init; } = 30;
+
+    public double DayLuminance { get; init; } = 1000;
+
     // A frame metered above sunlit grey is full of something white, such as steam or cloud: each stop over leaves the image this share of a stop brighter, so it stays white.
     public double WhiteFrameLuminance { get; init; } = 6e3;
 
@@ -124,7 +131,10 @@ public sealed class ExposureMeter {
 
         var level = share > 0 ? sum / share : BinLog(Percentile(weighted, subject, 0.5));
 
-        return Math.Pow(2, Math.Max(level, HighlightLevel(counts, subject, all)));
+        var highlight = HighlightLevel(counts, subject, all);
+
+        // Daylight's extra stops may not lift highlights over their allowance.
+        return Math.Pow(2, Math.Max(level, highlight + DayOffset(Math.Pow(2, highlight))));
 
     }
 
@@ -155,16 +165,24 @@ public sealed class ExposureMeter {
 
     }
 
-    // EV100 that renders the metered luminance at the meter's grey, less the stops the eye does not adapt in dim light or before a white scene.
+    // EV100 that renders the metered luminance at the meter's grey, less the stops the eye does not adapt in dim light or before a white scene and those that daylight is brightened by.
     public double TargetEv(double luminance) {
 
-        return Math.Log2(luminance * 100 / MeterConstant) + DimOffset(luminance) - WhiteOffset(luminance);
+        return Math.Log2(luminance * 100 / MeterConstant) + DimOffset(luminance) - WhiteOffset(luminance) - DayOffset(luminance);
 
     }
 
     private double DimOffset(double luminance) => Math.Min(DimShare * Math.Max(Math.Log2(DimLuminance / luminance), 0), DimStops);
 
     private double WhiteOffset(double luminance) => WhiteFrameShare * Math.Max(Math.Log2(luminance / WhiteFrameLuminance), 0);
+
+    private double DayOffset(double luminance) {
+
+        var t = Math.Clamp(Math.Log2(luminance / DuskLuminance) / Math.Log2(DayLuminance / DuskLuminance), 0, 1);
+
+        return DayStops * t * t * (3 - 2 * t);
+
+    }
 
     private static int Percentile(ReadOnlySpan<uint> histogram, int first, double percentile) {
 
