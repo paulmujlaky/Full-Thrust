@@ -54,9 +54,13 @@ void main() {
 
     }
 
+    float sward = Sward(uint(vShading.w), vShading.x);
+
+    n = normalize(mix(n, vUp, 0.85 * sward));
+
     Surface s;
 
-    s.albedo = Charred(ScatterAlbedo(base.rgb, material), ScarSinge(vWorldPosition));
+    s.albedo = Charred(ScatterAlbedo(base.rgb, material, distance(vWorldPosition, frame.cameraPosition.xyz)), ScarSinge(vWorldPosition));
     s.metallic = material.params.x;
     s.roughness = material.params.y;
 
@@ -69,7 +73,7 @@ void main() {
 
     }
 
-    s.occlusion = vOcclusion * ScreenOcclusion(gl_FragCoord.xy, s.albedo);
+    s.occlusion = mix(vOcclusion * ScreenOcclusion(gl_FragCoord.xy, s.albedo), 1.0, 0.6 * sward);
     s.emissive = vec3(0.0);
     // Rounded crown normals turn grazing at silhouettes; leaves there scatter light rather than mirror the sky.
     bool leaves = (material.textures.w & 2) != 0;
@@ -86,7 +90,7 @@ void main() {
 
     vec3 v = normalize(frame.cameraPosition.xyz - vWorldPosition);
 
-    if (leaves) {
+    if (leaves && sward == 0.0) {
 
         n = LeafNormal(n, v);
 
@@ -94,7 +98,9 @@ void main() {
 
     // Cards light from whichever side faces the sun, so the shadow test uses the lit side too.
     vec3 shadowNormal = (material.textures.w & 2) != 0 && dot(geometric, frame.sunDirection.xyz) < 0.0 ? -geometric : geometric;
-    float shadow = SunShadow(vWorldPosition, shadowNormal);
+    
+    // Contact shadows of blade on blade would turn a lawn black.
+    float shadow = sward > 0.4 ? CascadeSunShadow(vWorldPosition, vUp) : SunShadow(vWorldPosition, shadowNormal);
     vec3 radiance = ShadeSurface(s, vWorldPosition, n, v, shadow);
 
     if ((material.textures.w & 2) != 0) {

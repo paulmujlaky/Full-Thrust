@@ -144,6 +144,9 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
 const int Picks = 3;
 
+// Metres past which no blade's screen-space shadow reaches the ground.
+const float TurfShadeReach = 80.0;
+
 // Metres over which the undergrowth scattered under trees gives out.
 const vec2 UndergrowthReach = vec2(100.0, 400.0);
 
@@ -916,11 +919,16 @@ void main() {
 
     s.roughness = sqrt(clamp(s.roughness * s.roughness + min(dot(normalChange, normalChange) * 2.0, 0.4), 0.0, 1.0));
 
-    s.occlusion *= vOpenSky * ScreenOcclusion(shadedAt, s.albedo);
+    // Turf on level ground is one surface with its tufts, which shade it only by the maps: screen-space shadows of every blade would blacken it.
+    float lawn = weathered ? smoothstep(0.4, 0.7, weights[0]) * (1.0 - forestShare) : 0.0;
+
+    s.occlusion *= vOpenSky * mix(ScreenOcclusion(shadedAt, s.albedo), 1.0, 0.6 * lawn);
     s.albedo *= CascadeTint(vWorldPosition);
 
     vec3 shadeView = normalize(frame.cameraPosition.xyz - shadePos);
-    float shadow = SunShadow(shadePos, normalize(vNormal)) * parallaxShadow;
+    float shadow = lawn > 0.5 && distance(vWorldPosition, frame.cameraPosition.xyz) < TurfShadeReach ? CascadeSunShadow(shadePos, normalize(vNormal)) : SunShadow(shadePos, normalize(vNormal));
+
+    shadow *= parallaxShadow;
     vec3 radiance = ShadeSurface(s, shadePos, n, shadeView, shadow);
 
     outColor = SceneOutput(radiance, shadePos, shadedAt);

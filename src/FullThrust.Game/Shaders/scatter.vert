@@ -98,7 +98,7 @@ void main() {
 
         vec3 crown = inPosition - vec3(0.0, height * (kind == KindGrass ? -1.5 : CrownCentre(kind)), 0.0);
 
-        normal = normalize(mix(normal, normalize(crown), kind == KindGrass ? 0.55 : 0.35));
+        normal = normalize(mix(normal, normalize(crown), kind == KindGrass ? 0.85 : 0.35));
 
     }
 

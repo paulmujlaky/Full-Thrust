@@ -46,9 +46,9 @@
 
     { "name": "sawgrass", "kind": "grass", "lodDistances": [80], "castShadows": false, "groundTint": 0.15, "translucency": 0.5, "flexibility": 0.8, "conform": 0.4, "leanDeg": 8, "colorJitter": 0.25,
       "variants": [["scatter/sawgrass-a.glb"], ["scatter/sawgrass-b.glb"], ["scatter/sawgrass-c.glb"]] },
-    { "name": "bunch_grass", "kind": "grass", "lodDistances": [18, 90], "castShadows": false, "groundTint": 0.5, "translucency": 0.5, "flexibility": 1.0, "conform": 0.6, "leanDeg": 10, "colorJitter": 0.25,
+    { "name": "bunch_grass", "kind": "grass", "lodDistances": [18, 90], "castShadows": false, "groundTint": 0.6, "translucency": 0.5, "flexibility": 1.0, "conform": 0.6, "leanDeg": 10, "colorJitter": 0.1,
       "variants": [["scatter/wiregrass-a.glb", "scatter/wiregrass-a-low.glb"], ["scatter/wiregrass-b.glb", "scatter/wiregrass-b-low.glb"], ["scatter/wiregrass-c.glb", "scatter/wiregrass-c-low.glb"], ["scatter/wiregrass-d.glb", "scatter/wiregrass-d-low.glb"], ["scatter/wiregrass-e.glb", "scatter/wiregrass-e-low.glb"]] },
-    { "name": "meadow_grass", "kind": "grass", "lodDistances": [18, 90], "castShadows": false, "groundTint": 0.5, "translucency": 0.5, "flexibility": 1.0, "conform": 0.7, "leanDeg": 12, "colorJitter": 0.25,
+    { "name": "meadow_grass", "kind": "grass", "lodDistances": [18, 90], "castShadows": false, "groundTint": 0.9, "translucency": 0.5, "flexibility": 1.0, "conform": 0.7, "leanDeg": 12, "colorJitter": 0.1,
       "variants": [["scatter/meadow-grass-a.glb", "scatter/meadow-grass-a-low.glb"], ["scatter/meadow-grass-b.glb", "scatter/meadow-grass-b-low.glb"], ["scatter/meadow-grass-c.glb", "scatter/meadow-grass-c-low.glb"], ["scatter/meadow-grass-d.glb", "scatter/meadow-grass-d-low.glb"]] },
     { "name": "dry_grass", "kind": "grass", "lodDistances": [80], "castShadows": false, "groundTint": 0.15, "translucency": 0.4, "flexibility": 0.9, "conform": 0.6, "leanDeg": 12, "colorJitter": 0.25,
       "variants": [["scatter/dry-grass-a.glb"], ["scatter/dry-grass-b.glb"], ["scatter/dry-grass-c.glb"]] },
