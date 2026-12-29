@@ -11,12 +11,20 @@ const int Samples = 20;
 const float IsotropicPhase = 1.0 / (4.0 * PI);
 
 shared vec3 sharedLuminance[64];
+shared vec3 sharedBounce[64];
 shared vec3 sharedTransfer[64];
 
+// Light scattered more than once, and mirrored above it the share of it that came off the ground.
 void main() {
 
     ivec2 pixel = ivec2(gl_WorkGroupID.xy);
     uint index = gl_LocalInvocationID.z;
+
+    if (pixel.y >= int(MultiScatterLutSize.y)) {
+
+        return;
+
+    }
 
     vec2 uv = vec2(SubUvToUnit((pixel.x + 0.5) / MultiScatterLutSize.x, MultiScatterLutSize.x), SubUvToUnit((pixel.y + 0.5) / MultiScatterLutSize.y, MultiScatterLutSize.y));
     uv = clamp(uv, 0.0, 1.0);
@@ -51,6 +59,7 @@ void main() {
 
     float dt = max(end, 0.0) / float(Samples);
     vec3 luminance = vec3(0.0);
+    vec3 bounce = vec3(0.0);
     vec3 transfer = vec3(0.0);
     vec3 throughput = vec3(1.0);
 
@@ -79,11 +88,12 @@ void main() {
         float r = length(p);
         float groundSunCos = dot(sunDirection, p / r);
 
-        luminance += throughput * Transmittance(r, groundSunCos) * max(groundSunCos, 0.0) * frame.groundAlbedo.rgb / PI;
+        bounce = throughput * Transmittance(r, groundSunCos) * max(groundSunCos, 0.0) * frame.groundAlbedo.rgb / PI;
 
     }
 
-    sharedLuminance[index] = luminance * (4.0 * PI / 64.0);
+    sharedLuminance[index] = (luminance + bounce) * (4.0 * PI / 64.0);
+    sharedBounce[index] = bounce * (4.0 * PI / 64.0);
     sharedTransfer[index] = transfer * (4.0 * PI / 64.0);
 
     barrier();
@@ -93,6 +103,7 @@ void main() {
         if (index < stride) {
 
             sharedLuminance[index] += sharedLuminance[index + stride];
+            sharedBounce[index] += sharedBounce[index + stride];
             sharedTransfer[index] += sharedTransfer[index + stride];
 
         }
@@ -108,6 +119,7 @@ void main() {
 
         // Infinite series of further bounces, each scaled by the transfer ratio.
         imageStore(target, pixel, vec4(secondOrder / (1.0 - transferRatio), 1.0));
+        imageStore(target, ivec2(pixel.x, 2 * int(MultiScatterLutSize.y) - 1 - pixel.y), vec4(sharedBounce[0] / max(sharedLuminance[0], vec3(1e-9)), 1.0));
 
     }
 

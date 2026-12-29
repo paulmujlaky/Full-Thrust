@@ -54,11 +54,14 @@ struct Haze {
     // 1 lets the layer deepen through the day and settle at night; 0 holds the daily mean, for the static tables.
     float diurnal;
 
+    // Share of the boundary layer's aerosol that is there.
+    float load;
+
 };
 
 Haze MeanHaze() {
 
-    return Haze(1.0, 0.0);
+    return Haze(1.0, 0.0, 1.0);
 
 }
 
@@ -88,7 +91,7 @@ Haze HazeAt(vec3 worldPosition) {
     // Scattering grows as (1 - RH)^-gamma with gamma near one half, normalised to one at 70 % humidity.
     float growth = pow((1.0 - Humidity(worldPosition)) / 0.3, -0.5);
 
-    return Haze(growth, 1.0);
+    return Haze(growth, 1.0, 1.0);
 
 }
 
@@ -112,7 +115,7 @@ Medium SampleMedium(float height, float sunCos, Haze haze) {
 
     // Extra boundary-layer aerosol decays smoothly with altitude instead of cutting off at a hard lid.
     float background = exp(-height / frame.mieScattering.w);
-    float boundary = frame.mieExtinction.w * packed * exp(-height / (depth * 0.65));
+    float boundary = haze.load * frame.mieExtinction.w * packed * exp(-height / (depth * 0.65));
     float dry = background + boundary;
 
     // Water taken up by the particles scatters; it does not absorb, and the free troposphere above the layer grows less.
@@ -252,11 +255,48 @@ vec3 Transmittance(float radius, float zenithCos) {
 
 }
 
-vec3 MultipleScattering(float radius, float sunZenithCos) {
+vec2 MultiScatterUv(float radius, float sunZenithCos) {
 
     vec2 uv = clamp(vec2(sunZenithCos * 0.5 + 0.5, (radius - BottomRadius()) / (TopRadius() - BottomRadius())), 0.0, 1.0);
 
-    return texture(multiScatterLut, vec2(UnitToSubUv(uv.x, MultiScatterLutSize.x), UnitToSubUv(uv.y, MultiScatterLutSize.y))).rgb;
+    return vec2(UnitToSubUv(uv.x, MultiScatterLutSize.x), 0.5 * UnitToSubUv(uv.y, MultiScatterLutSize.y));
+
+}
+
+vec3 MultipleScattering(float radius, float sunZenithCos) {
+
+    return texture(multiScatterLut, MultiScatterUv(radius, sunZenithCos)).rgb;
+
+}
+
+// Share of light the open sea sends back, and what fields of cloud do over it.
+const float SeaAlbedo = 0.06;
+const float CloudFieldAlbedo = 0.45;
+
+// Share of the aerosol over land that sea air holds, for an optical depth just under 0.1 (Smirnov et al. 2009).
+const float SeaAerosol = 0.33;
+
+// Share of the ground round a point that is sea.
+float SeaShare(vec3 worldPosition) {
+
+    if (frame.cloudShell.w <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    return 1.0 - textureLod(surfaceClimate, QuaternionRotate(frame.cloudRotation, worldPosition - frame.cloudShell.xyz), 0.0).g;
+
+}
+
+// What is left over the sea of light scattered more than once, a share of which the ground threw up: that share, mirrored above the light itself in the table, hardly changes from one kilometre up to forty.
+vec3 SeaScattering(vec3 worldPosition, float sunZenithCos) {
+
+    vec2 uv = MultiScatterUv(BottomRadius() + 3000.0, sunZenithCos);
+    vec3 bounce = textureLod(multiScatterLut, vec2(uv.x, 1.0 - uv.y), 0.0).rgb;
+    float albedo = mix(SeaAlbedo, CloudFieldAlbedo, CloudCoverAt(worldPosition));
+
+    return 1.0 - bounce * (1.0 - min(albedo / max(frame.groundAlbedo.rgb, vec3(1e-3)), vec3(1.0)));
 
 }
 
@@ -881,7 +921,17 @@ ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
     }
 
     // From high above, the air over the surface below is what hazes it, whatever the weather under the camera.
-    Haze haze = HazeAt(origin + direction * min(distance, far) + frame.atmosphereCenter.xyz);
+    vec3 target = origin + direction * min(distance, far);
+    vec3 world = target + frame.atmosphereCenter.xyz;
+    vec3 up = normalize(target);
+    Haze haze = HazeAt(world);
+
+    // The tables were worked out over land. Not towards the horizon, where the haze has to meet a sky that knows no sea.
+    float sea = SeaShare(world) * smoothstep(0.1, 0.35, -dot(direction, up));
+    vec3 scattered = sea > 0.0 ? mix(vec3(1.0), SeaScattering(world, dot(up, frame.sunDirection.xyz)), sea) : vec3(1.0);
+
+    haze.load = mix(1.0, SeaAerosol, sea);
+
     float cosTheta = dot(direction, frame.sunDirection.xyz);
     float rayleighPhase = RayleighPhase(cosTheta);
     float miePhase = MiePhase(cosTheta, haze);
@@ -901,7 +951,7 @@ ScatteringResult MarchToSurface(vec3 origin, vec3 direction, float distance) {
         vec3 p = origin + direction * (0.5 * (t0 + t1));
         vec3 eclipse = EclipseLight(p + frame.atmosphereCenter.xyz);
 
-        ShadowedScatterStep(p, t1 - t0, origin + direction * middle, lit, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), eclipse + (1.0 - eclipse) * EclipseHorizonGlow, haze, result, lost);
+        ShadowedScatterStep(p, t1 - t0, origin + direction * middle, lit, frame.sunDirection.xyz, rayleighPhase, miePhase, dot(eclipse, vec3(1.0 / 3.0)), (eclipse + (1.0 - eclipse) * EclipseHorizonGlow) * scattered, haze, result, lost);
 
         previous = t;
 
