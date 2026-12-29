@@ -28,9 +28,10 @@ public struct GpuPlumeVolume {
     public float4 RightSpread;
 
     // x merge start distance (m), y merge end distance (m), z Prandtl-Meyer shock cell spacing (m), w shock mismatch strength (0..1).
-    // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground), w how high fire climbs the hull (0 unless it is what stopped engines leave); for that fire x is how far it has come and y how far down it is pushed, with Flow.w its age from 0 to 1 and Surface.x how far from the axis the engines reach.
+    // WallJet: x strike radius, y reach, z rim of the struck stage end (0 on the ground), w 0.
     // Contact: x width of the plumes where they meet, y natural log of the pressure there, z half the thickness of the sheets in widths.
     // Jet: x distance along the axis of the gas's tail, y of where it has faded out.
+    // Fire that has left its engines: z hull radius, w 1, and HullRange counts its pockets in the layers.
     // Fan: x how far the first gas has got and y how far the last of it has (m).
     public float4 Shape;
 

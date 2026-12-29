@@ -728,7 +728,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     }
 
     // The landing pad or ship a point fixed to the body is over, or close to.
-    private LandingSpot? DeckAt(int body, double3 bodyFixed) {
+    public LandingSpot? DeckAt(int body, double3 bodyFixed) {
 
         var nearest = (LandingSpot?)null;
         var least = PadRange;

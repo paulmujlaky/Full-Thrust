@@ -101,17 +101,22 @@ public sealed partial class ExhaustSystem {
     private const double OneColumn = 0.99996;
     private const double OneFanThinning = 0.7;
 
+    // Gap between two bells next to their width up to which they crowd each other, and from which they do not.
+    private const double Crowding = 1.5;
+    private const double Roomy = 2.2;
+
+    // Neighbours crowding each engine up to which jets stay apart, and from which they burn as one.
+    private const double FewNeighbours = 2.0;
+    private const double ManyNeighbours = 2.6;
+
+    // Below this share a column is not worth drawing.
+    private const float LeastShare = 0.03f;
+
     // Length of an ignition or cutoff flash in exit radii, and its light next to a full burn's.
     private const float TransientReach = 16;
 
     // How far eddies run down a column a second, in its radii. Follows the scrolling in plume.frag.
     private const float EddyRun = 51;
-    // How bright the fire about engines that stop is, next to what a pad throws back.
-    private const float AftFire = 1.8f;
-
-    // Hull radii a second it drifts up the sides, and seconds each engine's share of it lasts.
-    private const float FirePace = 3.2f;
-    private const double FireSeconds = 2.7;
 
     private const float FlareLight = 0.9f;
 
@@ -175,6 +180,23 @@ public sealed partial class ExhaustSystem {
         public float4 Gaps { get; init; }
 
         public float2 Empty { get; init; }
+
+        // How closely its bells crowd round each other, 0 where each jet stands on its own to 1 where they can only burn as one.
+        public float Packed { get; init; }
+
+    }
+
+    // What the columns of one stage share.
+    private readonly record struct Surroundings(double Pressure, float Thinning, float Mach, float Spread, float Length, float MergeStart, float MergeEnd, float Stretch, float Mismatch, float Torn, float Apart, int Steps) {
+
+        // Zero where nothing is struck.
+        public float4 Strike { get; init; }
+
+        public (int First, int Count) Hulls { get; init; }
+
+        public float4 WakeNear { get; init; }
+        public float4 WakeFar { get; init; }
+        public float4 Rival { get; init; }
 
     }
 
@@ -470,7 +492,7 @@ public sealed partial class ExhaustSystem {
 
         }
 
-        EmitAftFires();
+        BurnAftFires(deltaTime, universalTime);
 
         EmitEndedFans(deltaTime);
         EmitBleeds(cameraPosition);
@@ -1358,7 +1380,51 @@ public sealed partial class ExhaustSystem {
             (float)(throttle / weight),
             (float)Math.Max(levels * levels / Math.Max(squares, 1e-9), 1),
             (float)(flare / members.Length),
-            dominant);
+            dominant) {
+
+            Packed = PackedOf(members, axis),
+
+        };
+
+    }
+
+    // Three bells in a row leave each other air to draw in; a middle one with a ring about it has none.
+    private float PackedOf(ReadOnlySpan<int> members, double3 axis) {
+
+        var most = 1e-6;
+        var total = 0.0;
+        var crowded = 0.0;
+
+        foreach (var member in members) {
+
+            most = Math.Max(most, _engines[member].Level);
+
+        }
+
+        foreach (var member in members) {
+
+            ref readonly var a = ref _engines[member];
+
+            total += a.Level;
+
+            foreach (var other in members) {
+
+                if (other == member) {
+
+                    continue;
+
+                }
+
+                ref readonly var b = ref _engines[other];
+                var gap = Transverse(b.WorldExit - a.WorldExit, axis).Length() / (a.ExitRadius + b.ExitRadius);
+
+                crowded += a.Level * b.Level / most * (1 - Smooth((float)((gap - Crowding) / (Roomy - Crowding))));
+
+            }
+
+        }
+
+        return Smooth((float)((crowded / Math.Max(total, 1e-6) - FewNeighbours) / (ManyNeighbours - FewNeighbours)));
 
     }
 
@@ -1434,8 +1500,11 @@ public sealed partial class ExhaustSystem {
             ? float.Lerp(0.018f, 0.036f, expansionRatio)
             : float.Lerp(0.036f, 0.52f, MathF.Pow(thinning, 0.72f));
 
+        // Jets with room between them burn side by side, until thin air lets them open into each other.
+        var together = Smooth((column.Lit - 1.0f) / 1.5f) * MathF.Max(column.Packed, Smooth((thinning - 0.12f) / 0.30f));
+
         // Base visible plume length; per-layer Mach stretch curves in exhaust.json handle supersonic elongation without double-scaling.
-        var baseLength = dominant.ExitRadius * MathF.Pow(column.Lit, LengthGrowth) * float.Lerp(clusterEffect.LengthSeaLevel, clusterEffect.LengthVacuum, thinning) * MathF.Pow(MathF.Max(meanLevel, 0.05f), 0.25f);
+        var baseLength = dominant.ExitRadius * MathF.Pow(float.Lerp(1.0f, column.Lit, together), LengthGrowth) * float.Lerp(clusterEffect.LengthSeaLevel, clusterEffect.LengthVacuum, thinning) * MathF.Pow(MathF.Max(meanLevel, 0.05f), 0.25f);
 
         var opposed = FlowOf(vessel, dominantDef, bundle.Throttle, ambientPressure, clusterAxis, clusterRadius, column.Thrust);
 
@@ -1454,8 +1523,8 @@ public sealed partial class ExhaustSystem {
         // How far the jets can still be told apart; the column takes over from them as they shrink.
         var apart = bells ? Smooth((float)(approxNozzlePixels / FewestBellPixels - 1) / 2.0f) : 0.0f;
 
-        // A lone engine is its own plume to the end. A few stay apart for longer than a crowd does, and too far off to tell bells apart there is only the column.
-        var joined = float.Lerp(1.0f, Smooth((column.Lit - 1.0f) / 1.5f), apart);
+        // Too far off to tell bells apart there are only columns.
+        var joined = float.Lerp(1.0f, together, apart);
         var crowd = Smooth((column.Lit - 5.0f) / 8.0f);
         var neighbour = ComputeMeanNearestNeighbor(members, clusterAxis);
         var mergeStart = MathF.Max(neighbour * 0.55f / (baseSpread + 0.16f), dominant.ExitRadius * 1.6f) * float.Lerp(1.7f, 1.3f, crowd) * Debug.MergeDistanceScale;
@@ -1482,105 +1551,66 @@ public sealed partial class ExhaustSystem {
             out var wallThickness,
             out var trench);
 
-        // Shocks right across the merged column, about as far apart as it is wide and stretching as the air thins like those of a single jet; it takes a crowd of engines to make them.
-        var stretch = (float)(dominantDef.ShockCellSpacing(ambientPressure, bundle.Throttle) / dominantDef.ShockCellSpacing(EngineDefinition.SeaLevelPressure, 1));
-        var clusterCellSpacing = column.Radius * CollectiveCell * stretch;
-        var clusterMismatch = (float)Math.Clamp(Math.Abs(Math.Log(Math.Max(expansionRatio, 1e-4))) / 0.22, 0.25, 1.0) * crowd;
-        var clusterFlow = opposed;
+        // Tier 2: columns, one for all jets as far as they burn together and one for each as far as they do not.
+        if (Debug.ShowClusterLayer) {
 
-        // Jets side by side fill each other's hollows, so the air cannot pinch them as one.
-        clusterFlow = Glowing(clusterFlow with { Settled = Math.Max(clusterFlow.Settled, clusterRadius), Turn = Math.Max(clusterFlow.Turn, 0.0) }, thinning, FlareOf(ambientPressure)) with { Cell = Math.Max(clusterCellSpacing, 0.2) };
-
-        var clusterStartLocal = _origin.ToLocal(clusterExit);
-        var clusterAxisF = SpaceMath.ToFloat(clusterAxis);
-        var clusterRightF = SpaceMath.ToFloat(clusterRight);
-
-        // Tier 2: Merged Cluster Volume (afterburning sheath, coalesced core, soot column, vacuum fan, hull deflection).
-        if (Debug.ShowClusterLayer && _volumeCount < MaxVolumes) {
-
-            var firstLayer = _layerCount;
-            var maxLayerLength = baseLength;
-            var maxLayerSpread = baseSpread;
-            var maxLayerRadius = clusterRadius;
-            var clusterBounds = float2.Zero;
-            var clusterHasExtinction = false;
-
-            PushEffectLayers(
-                clusterEffect,
-                ExhaustLayerScope.Cluster,
-                meanLevel,
+            var around = new Surroundings(
+                ambientPressure,
                 thinning,
                 freestreamMach,
-                1.0f,
-                clusterRadius,
-                baseLength,
                 baseSpread,
-                bundle.Thrust / MathF.Max(column.Thrust, 1.0f),
-                ref maxLayerLength,
-                ref maxLayerSpread,
-                ref maxLayerRadius,
-                ref clusterBounds,
-                ref clusterHasExtinction,
-                clusterFlow,
-                coreShare: joined);
+                baseLength,
+                mergeStart,
+                mergeEnd,
+                (float)(dominantDef.ShockCellSpacing(ambientPressure, bundle.Throttle) / dominantDef.ShockCellSpacing(EngineDefinition.SeaLevelPressure, 1)),
+                (float)Math.Clamp(Math.Abs(Math.Log(Math.Max(expansionRatio, 1e-4))) / 0.22, 0.25, 1.0),
+                torn,
+                apart,
+                Math.Max((int)MathF.Round(ClusterStepCount * (float)Math.Clamp(approxPlumePixels / 260.0, 0.80, 1.0)), 18)) {
 
-            // The cone has to hold the footprint's long side.
-            clusterBounds *= 1.0f / MathF.Sqrt(column.Aspect);
+                Strike = hasStrike ? new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance) : float4.Zero,
+                Hulls = (firstHullIdx, hullIdxCount),
+                WakeNear = wakeNear,
+                WakeFar = wakeFar,
+                Rival = rival,
 
-            var layerCount = _layerCount - firstLayer;
+            };
 
-            if (layerCount > 0) {
+            var held = float2.Zero;
+            var reach = 0.0f;
 
-                // Trim bounding length tightly past the ground strike so we don't raymarch underground.
-                var boundLength = hasStrike ? MathF.Min(maxLayerLength, strikeDistance + clusterRadius * 0.5f) : maxLayerLength;
-                var effectiveSpread = maxLayerSpread + 0.03f;
-                var clusterBend = BendOver(clusterFlow, boundLength, ref clusterBounds);
+            if (together > LeastShare) {
 
-                // Scale cluster raymarch steps smoothly with screen footprint: full quality up close, leaner far away.
-                var screenFactor = (float)Math.Clamp(approxPlumePixels / 260.0, 0.80, 1.0);
+                EmitColumn(members, bundle, column, opposed, around, together, 1.0f, ref held, ref reach);
 
-                var rich = float4.Zero;
+            }
 
-                foreach (var member in members) {
+            if (together < 1.0f - LeastShare) {
 
-                    ref readonly var eng = ref _engines[member];
+                for (var i = 0; i < members.Length; i++) {
 
-                    if (eng.Rich * eng.Level > rich.W) {
+                    var own = Measure(members.Slice(i, 1));
+                    ref readonly var eng = ref _engines[members[i]];
+                    var flow = FlowOf(vessel, eng.Slot.Engine, own.Throttle, ambientPressure, own.Axis, own.Radius, own.Thrust);
+                    var bounds = float2.Zero;
 
-                        var off = eng.WorldExit - clusterExit;
+                    EmitColumn(members.Slice(i, 1), own, own, flow, around, 1.0f - together, 1.0f - apart, ref bounds, ref reach);
 
-                        rich = new float4((float)double3.Dot(off, clusterRight), (float)double3.Dot(off, double3.Cross(clusterAxis, clusterRight)), eng.ExitRadius, eng.Rich * eng.Level);
+                    if (bounds.X > 0.0f) {
+
+                        held = float2.Max(held, new float2(bounds.X + (float)Transverse(own.Exit - clusterExit, clusterAxis).Length(), bounds.Y));
 
                     }
 
                 }
 
-                var clusterSteps = Math.Max((int)MathF.Round(ClusterStepCount * screenFactor), 18);
+            }
 
-                Motions.Track(vessel.Id, first.Slot.Index < 0 ? -1 - first.EngineIndex : first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), clusterStartLocal, clusterAxisF, clusterBounds.X, clusterBounds.Y, boundLength, (double.IsInfinity(opposed.Halt) ? clusterRadius * EddyRun * _step : 0.0f) * (1.0f - Smooth((thinning - 0.40f) / 0.35f)));
+            if (reach > 0.0f) {
 
-                _volumes[_volumeCount++] = new GpuPlumeVolume {
+                var eddies = double.IsInfinity(opposed.Halt) ? float.Lerp(dominant.ExitRadius, clusterRadius, together) * EddyRun * _step : 0.0f;
 
-                    OriginRadius = new float4(clusterStartLocal, maxLayerRadius),
-                    AxisLength = new float4(clusterAxisF, MathF.Max(boundLength, 0.5f)),
-                    RightSpread = new float4(clusterRightF, effectiveSpread),
-                    Shape = new float4(mergeStart, mergeEnd, clusterCellSpacing, clusterMismatch * (1.0f - thinning)),
-                    Flow = new float4(meanLevel, thinning, (vessel.Id * 17 + first.StageIndex * 7) * 0.37f, torn),
-                    Strike = hasStrike ? new float4(SpaceMath.ToFloat(strikeNormal), strikeDistance) : float4.Zero,
-                    Surface = column.Gaps,
-                    Footprint = new float4(column.Long * (1.0f - column.Aspect), column.Empty.X, column.Empty.Y),
-                    LayerRange = new int4(firstLayer, layerCount, (int)PlumeVolumeScope.Cluster, clusterSteps),
-                    HullRange = new int4(firstHullIdx, hullIdxCount, bells ? members.Length : 1, clusterHasExtinction ? 1 : 0),
-                    Bounds = new float4(clusterBounds.X, clusterBounds.Y, 0.0f, 1.0f - apart),
-                    WakeNear = wakeNear,
-                    WakeFar = wakeFar,
-                    Rival = rival,
-                    Edge = EdgeOf(clusterFlow),
-                    Shocks = ShocksOf(clusterFlow),
-                    Bend = clusterBend,
-                    Bell = rich,
-
-                };
+                Motions.Track(vessel.Id, first.Slot.Index < 0 ? -1 - first.EngineIndex : first.StageIndex * 2 + (first.Slot.Gimbal ? 1 : 0), _origin.ToLocal(clusterExit), SpaceMath.ToFloat(clusterAxis), held.X, held.Y, reach, eddies * (1.0f - Smooth((thinning - 0.40f) / 0.35f)));
 
             }
 
@@ -1692,7 +1722,7 @@ public sealed partial class ExhaustSystem {
             // crisp individual Mach diamond contrast instead of saturating to solid white.
             var glowing = BaseRadiance * BellGlow * InDark() * Debug.RadianceScale;
             var ownBells = approxNozzlePixels >= OwnBellPixels;
-            var overlapScale = apart / MathF.Pow(column.Lit, 0.50f);
+            var overlapScale = apart / MathF.Pow(float.Lerp(1.0f, column.Lit, together), 0.50f);
 
             // Few pixels are cheap, and show grain the most.
             var engineStepFactor = float.Lerp(1.0f, 0.5f, crowd * Smooth((float)(approxNozzlePixels / 24.0)));
@@ -1890,6 +1920,112 @@ public sealed partial class ExhaustSystem {
     private float InDark() =>
         1.0f + DarkGlow * Smooth((float)(Math.Log2(Math.Max((Lighting?.Exposure ?? DayExposure) / DayExposure, 1)) / 6));
 
+    // One jet's own column or that of many, at a share of its strength; `held` and `reach` grow to the cone that holds it.
+    private void EmitColumn(ReadOnlySpan<int> members, in Bundle bundle, in Bundle column, in PlumeFlow blown, in Surroundings around, float share, float coreShare, ref float2 held, ref float reach) {
+
+        if (_volumeCount >= MaxVolumes) {
+
+            return;
+
+        }
+
+        ref readonly var first = ref _engines[members[0]];
+        var thinning = around.Thinning;
+        var struck = around.Strike.W > 0.0f;
+
+        // Shocks right across the merged column, about as far apart as it is wide and stretching as the air thins like those of a single jet; it takes a crowd of engines to make them.
+        var cell = column.Radius * CollectiveCell * around.Stretch;
+        var mismatch = around.Mismatch * Smooth((column.Lit - 5.0f) / 8.0f);
+
+        // Jets side by side fill each other's hollows, so the air cannot pinch them as one.
+        var flow = Glowing(blown with { Settled = Math.Max(blown.Settled, column.Radius), Turn = Math.Max(blown.Turn, 0.0) }, thinning, FlareOf(around.Pressure)) with { Cell = Math.Max(cell, 0.2) };
+
+        var firstLayer = _layerCount;
+        var length = around.Length;
+        var spread = around.Spread;
+        var radius = column.Radius;
+        var bounds = float2.Zero;
+        var hasExtinction = false;
+
+        PushEffectLayers(
+            _engines[bundle.Dominant].Effect,
+            ExhaustLayerScope.Cluster,
+            bundle.Level,
+            thinning,
+            around.Mach,
+            1.0f,
+            column.Radius,
+            around.Length,
+            around.Spread,
+            bundle.Thrust / MathF.Max(column.Thrust, 1.0f),
+            ref length,
+            ref spread,
+            ref radius,
+            ref bounds,
+            ref hasExtinction,
+            flow,
+            coreShare: coreShare,
+            share: share);
+
+        if (_layerCount == firstLayer) {
+
+            return;
+
+        }
+
+        // The cone has to hold the footprint's long side.
+        bounds *= 1.0f / MathF.Sqrt(column.Aspect);
+
+        // Trim bounding length tightly past the ground strike so we don't raymarch underground.
+        var boundLength = struck ? MathF.Min(length, around.Strike.W + column.Radius * 0.5f) : length;
+        var bend = BendOver(flow, boundLength, ref bounds);
+        var rich = float4.Zero;
+
+        foreach (var member in members) {
+
+            ref readonly var eng = ref _engines[member];
+
+            if (eng.Rich * eng.Level > rich.W) {
+
+                var off = eng.WorldExit - column.Exit;
+
+                rich = new float4((float)double3.Dot(off, bundle.Right), (float)double3.Dot(off, double3.Cross(bundle.Axis, bundle.Right)), eng.ExitRadius, eng.Rich * eng.Level);
+
+            }
+
+        }
+
+        held = float2.Max(held, bounds);
+        reach = MathF.Max(reach, boundLength);
+
+        // Jets side by side must not flicker as one.
+        var seed = (first.Vessel.Id * 17 + first.StageIndex * 7) * 0.37f + (members.Length == 1 ? first.EngineIndex * 2.39f : 0.0f);
+
+        _volumes[_volumeCount++] = new GpuPlumeVolume {
+
+            OriginRadius = new float4(_origin.ToLocal(column.Exit), radius),
+            AxisLength = new float4(SpaceMath.ToFloat(bundle.Axis), MathF.Max(boundLength, 0.5f)),
+            RightSpread = new float4(SpaceMath.ToFloat(bundle.Right), spread + 0.03f),
+            Shape = new float4(around.MergeStart, around.MergeEnd, cell, mismatch * (1.0f - thinning)),
+            Flow = new float4(bundle.Level, thinning, seed, around.Torn),
+            Strike = around.Strike,
+            Surface = column.Gaps,
+            Footprint = new float4(column.Long * (1.0f - column.Aspect), column.Empty.X, column.Empty.Y),
+            LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.Cluster, around.Steps),
+            HullRange = new int4(around.Hulls.First, around.Hulls.Count, around.Apart > 0.0f ? members.Length : 1, hasExtinction ? 1 : 0),
+            Bounds = new float4(bounds.X, bounds.Y, 0.0f, 1.0f - around.Apart),
+            WakeNear = around.WakeNear,
+            WakeFar = around.WakeFar,
+            Rival = around.Rival,
+            Edge = EdgeOf(flow),
+            Shocks = ShocksOf(flow),
+            Bend = bend,
+            Bell = rich,
+
+        };
+
+    }
+
     // Exhaust that the air a vessel falls into has stopped and sweeps back past it.
     private void EmitTurnedBack(Vessel vessel, in ActiveEngine engine, in Bundle column, in PlumeFlow flow, float thinning, float plume) {
 
@@ -2048,7 +2184,8 @@ public sealed partial class ExhaustSystem {
         float cut = 0.0f,
         float coreShare = 1.0f,
         float flash = 1.0f,
-        float rich = 0.0f) {
+        float rich = 0.0f,
+        float share = 1.0f) {
 
         var layers = effect.Layers;
         var opened = OpenedOut(thinning);
@@ -2075,7 +2212,8 @@ public sealed partial class ExhaustSystem {
                 * layer.ThrottleIntensity.Evaluate(throttle)
                 * layer.AtmosphereIntensity.Evaluate(thinning)
                 * Debug.RadianceScale
-                * overlapScale;
+                * overlapScale
+                * share;
 
             if (layer.HasIgnitionEnvelope) {
 
@@ -2103,7 +2241,8 @@ public sealed partial class ExhaustSystem {
 
             var extinction = layer.Extinction
                 * layer.ThrottleIntensity.Evaluate(throttle)
-                * layer.AtmosphereIntensity.Evaluate(thinning);
+                * layer.AtmosphereIntensity.Evaluate(thinning)
+                * share;
 
             if (intensity <= 1e-4f && extinction <= 1e-4f) {
 
@@ -2360,137 +2499,6 @@ public sealed partial class ExhaustSystem {
         }
 
         return top;
-
-    }
-
-    // Fuel left in the engines as they stop burns about the end of the stage, and climbs its sides unless the air streams down them.
-    private void EmitAftFires() {
-
-        if (!Debug.ShowImpingementLayer) {
-
-            return;
-
-        }
-
-        foreach (var vessel in _simulation.Vessels) {
-
-            for (var s = 0; s < vessel.Stages.Length; s++) {
-
-                if (vessel.Stages[s]) {
-
-                    EmitAftFire(vessel, s);
-
-                }
-
-            }
-
-        }
-
-    }
-
-    private void EmitAftFire(Vessel vessel, int stageIndex) {
-
-        var stage = vessel.Vehicle.Stages[stageIndex];
-        var up = vessel.Rotation * double3.UnitY;
-        var middle = vessel.Position + vessel.Rotation * stage.Axis;
-        var exits = double3.Zero;
-        var burning = 0.0;
-        var spilled = 0.0;
-        var clocks = 0.0;
-        var bells = 0.0;
-        var source = -1;
-
-        foreach (var e in stage.Engines) {
-
-            ref readonly var state = ref vessel.Engines[e];
-
-            if (state.Phase is EnginePhase.Starting or EnginePhase.Running || state.Cut <= 0 || state.Clock >= FireSeconds) {
-
-                continue;
-
-            }
-
-            var (exit, _) = BellOf(vessel, e);
-            var across = vessel.Vehicle.Engines[e].Engine.Data.ExitDiameter * 0.5;
-            var left = 1 - state.Clock / FireSeconds;
-            var fuel = state.Cut * state.Throttle * across * across * Math.Min(state.Clock * 6, 1);
-
-            // Its size holds to the last, so that it dims away instead of shrinking back.
-            var weight = fuel * Math.Min(left * 6, 1);
-
-            exits += exit * weight;
-            clocks += state.Clock * weight;
-            spilled += weight;
-            burning += fuel * Math.Pow(Smooth((float)left), 2);
-            bells = Math.Max(bells, Transverse(exit - middle, up).Length() + across);
-            source = e;
-
-        }
-
-        if (source < 0 || spilled <= 1e-6 || _volumeCount >= MaxVolumes) {
-
-            return;
-
-        }
-
-        var radius = (float)stage.Radius;
-        var engine = vessel.Vehicle.Engines[source].Engine;
-        var effect = _engineEffects[engine.Data];
-        var clock = (float)(clocks / spilled);
-        var thinning = Debug.OverrideAtmosphere ? Debug.AtmosphereThinning : (float)engine.Thinning(ResolveAmbientPressure(vessel), 1);
-        var size = MathF.Min(MathF.Sqrt((float)spilled * 3) / radius, 1.0f);
-
-        // It needs air to burn in.
-        var strength = MathF.Min(MathF.Sqrt((float)burning * 3) / radius, 1.0f) * (1.0f - Smooth((thinning - 0.12f) / 0.35f));
-
-        if (strength < 0.003f) {
-
-            return;
-
-        }
-
-        var center = middle + up * double3.Dot(exits / spilled - middle, up);
-        var streaming = (float)double3.Dot(vessel.Environment.AirVelocity, up);
-        var climbing = Smooth((40.0f - streaming) / 60.0f);
-        var tall = radius * (0.8f + 5.0f * MathF.Sqrt(size) * climbing);
-
-        // The last of it leaves the bells with less and less behind it, and air rushing up meets it sooner.
-        var push = radius * (1.3f + 1.7f * MathF.Sqrt(size)) * (1.0f - 0.45f * Smooth(clock / 2.0f)) * float.Lerp(1.3f, 1.0f, climbing);
-
-        // Shot out hard, then only drifting up.
-        var reached = radius * (5.5f * (1.0f - MathF.Exp(-clock * 4.0f)) + FirePace * clock);
-        var below = push + radius * 0.7f;
-        var firstLayer = _layerCount;
-        var length = tall;
-        var spread = 0.0f;
-        var layerRadius = radius;
-        var bounds = float2.Zero;
-        var hasExtinction = false;
-
-        PushEffectLayers(effect, ExhaustLayerScope.Impingement, 1.0f, thinning, 0.0f, 1.0f, radius, tall, 0.0f, 1.0f, ref length, ref spread, ref layerRadius, ref bounds, ref hasExtinction, default);
-
-        if (_layerCount == firstLayer) {
-
-            return;
-
-        }
-
-        Motions.Track(vessel.Id, GasMotions.FireSource + stageIndex, _origin.ToLocal(center - up * below), SpaceMath.ToFloat(up), radius * 2.0f, 0, tall + below);
-
-        _volumes[_volumeCount++] = new GpuPlumeVolume {
-
-            OriginRadius = new float4(_origin.ToLocal(center), tall),
-            AxisLength = new float4(SpaceMath.ToFloat(-up), below),
-            RightSpread = new float4(SpaceMath.ToFloat(vessel.Rotation * double3.UnitX), 0.0f),
-            Shape = new float4(reached, push, radius, tall),
-            Flow = new float4(strength, thinning, (vessel.Id * 19 + stageIndex * 3) * 0.31f, clock / (float)FireSeconds),
-            Surface = new float4((float)Math.Min(bells, radius), 0.0f, strength * AftFire, 0.0f),
-            LayerRange = new int4(firstLayer, _layerCount - firstLayer, (int)PlumeVolumeScope.WallJet, WallJetStepCount * 3),
-            HullRange = new int4(0, 0, 0, 0),
-            Bounds = new float4(radius * 2.0f, 0.0f, 0.0f, 0.0f),
-            Rival = NoRival,
-
-        };
 
     }
 

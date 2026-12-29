@@ -319,8 +319,11 @@ void SampleJetLayers(
     int count = v.layerRange.y;
     int scope = v.layerRange.z;
     float spacing = max(v.shape.z, 0.15);
-    float mismatch = v.shape.w;
     float thinning = v.flow.y;
+
+    // A plume that opens into thin air is one smooth bell: its first shock would stand in it as a bright disc.
+    float shocksLeft = 1.0 - smoothstep(0.08, 0.32, thinning);
+    float mismatch = v.shape.w * shocksLeft;
     float seed = v.flow.z;
     float angle = atan(localPos.y, localPos.x);
     // No two engines burn quite alike, or the shocks of a whole ring would line up.
@@ -333,17 +336,18 @@ void SampleJetLayers(
     float cells = ShockCells(x, spacing);
     float edge = PlumeEdge(v, x, cells);
 
-    // Jets side by side blur each other's bulges, so a column only ever widens.
-    if (scope == PlumeScopeCluster) {
+    // Jets side by side blur each other's bulges, so a column only ever widens, and so does a jet without shocks.
+    if (v.edge.y > v.edge.x || scope == PlumeScopeCluster) {
 
         float leaving = max(v.edge.y - v.edge.x, 1e-3);
+        float widened = v.edge.x + leaving * (1.0 - exp(-max(v.edge.z, 0.0) / leaving * x));
 
-        edge = v.edge.x + leaving * (1.0 - exp(-max(v.edge.z, 0.0) / leaving * x));
+        edge = scope == PlumeScopeCluster ? widened : mix(widened, edge, shocksLeft);
 
     }
 
     // Between its shocks a jet opens out and dims; mixing evens that out on the way down.
-    float ordered = v.shocks.z * exp(-cells * 0.22) * (scope == PlumeScopeEngine ? 0.85 : 0.60 * smoothstep(0.0, 0.8, mismatch));
+    float ordered = shocksLeft * v.shocks.z * exp(-cells * 0.22) * (scope == PlumeScopeEngine ? 0.85 : 0.60 * smoothstep(0.0, 0.8, mismatch));
 
     // Eddies as wide as the plume that the air rolls up on its way down, and that tear it to rags by the end.
     float girth = max(v.edge.y, v.edge.x) + 0.028 * x;
@@ -521,7 +525,7 @@ void SampleJetLayers(
             float glow = ShockGlow(v, rn, cells, diamondSharp, blur);
 
             color = mix(layer.outerColorExtinction.rgb, layer.innerColorIntensity.rgb, clamp(glow, 0.0, 1.0));
-            density = glow * v.shocks.z * cellDecay * shimmer * axial;
+            density = glow * shocksLeft * v.shocks.z * cellDecay * shimmer * axial;
 
         } else if (kind == LayerKindSheath) {
 
@@ -746,90 +750,58 @@ void SampleShedSheet(PlumeVolume v, vec3 localPos, float r, float h, float time,
 
 }
 
-// Flame running out over the ground from where the exhaust strikes it.
-// Adds one leg of the way a flame takes, seen from beside the hull: how near a point is to it, and how far along the whole way that is.
-void FlameLeg(vec2 at, vec2 from, vec2 to, float thickFrom, float thickTo, inout float run, inout float near, inout float ran) {
+// Fire that has left its engines: pockets of burning gas, each drifting on its own, that melt together where they touch.
+void SampleFire(PlumeVolume v, vec3 p, float time, inout vec3 totalEmission, inout float totalExtinction, inout vec3 weightedAlbedo) {
 
-    vec2 leg = to - from;
-    float size = max(length(leg), 1e-3);
-    float along = clamp(dot(at - from, leg) / (size * size), 0.0, 1.0);
-    float off = length(at - from - leg * along) / mix(thickFrom, thickTo, along);
-    float share = exp(-off * off);
+    float sum = 0.0;
+    float weights = 0.0;
+    float spent = 0.0;
+    vec3 at = vec3(0.0);
 
-    near = max(near, share);
-    ran += share * share * (run + size * along);
-    run += size;
+    for (int i = 0; i < v.hullRange.y; i++) {
 
-}
+        PlumeLayer flame = plumeLayers.items[v.hullRange.x + i];
+        vec4 ball = flame.innerColorIntensity;
+        vec4 streak = flame.outerColorExtinction;
+        vec3 off = (p - ball.xyz) / ball.w;
 
-// Fire left as engines stop: pushed out of the bells until its push is spent, then carried over and back up round the hull.
-void SampleAftFire(PlumeVolume v, vec3 localPos, float r, float h, float time, inout vec3 totalEmission, inout float totalExtinction, inout vec3 weightedAlbedo) {
+        off -= streak.xyz * (dot(off, streak.xyz) * (1.0 - 1.0 / streak.w));
 
-    float rim = v.shape.z;
-    float push = v.shape.y;
-    float bells = v.surface.x;
-    float seed = v.flow.z;
+        float away = dot(off, off);
 
-    vec2 side = localPos.xy / (r + rim * 0.2);
-    vec4 broad = textureLod(cloudNoise, vec3(side * 0.55, h / rim * 0.14 + time * 0.30) + vec3(seed * 0.13, seed * 0.29, seed * 0.07), 0.0);
+        if (away > 3.24) {
 
-    // Eddies shake it off the smooth way, more the further it has come from the bells.
-    vec2 at = vec2(r, h) + (broad.rb - 0.47) * rim * 1.1 * smoothstep(0.0, 0.8 * rim, abs(h) + max(r - rim, 0.0));
+            continue;
 
-    vec2 mouth = vec2(bells * 0.6, -0.1 * rim);
-    vec2 spent = vec2(min(bells + 0.22 * rim, 0.72 * rim), push);
-    vec2 turned = vec2(1.24 * rim, push * 0.35);
-    vec2 lip = vec2(1.10 * rim, -0.35 * rim);
-    vec2 top = vec2(1.04 * rim, -v.shape.w);
+        }
 
-    float run = 0.0;
-    float near = 0.0;
-    float ran = 0.0;
-    float down = length(spent - mouth);
-    float thin = max(bells * 0.6, 0.14 * rim);
+        // Eased to nothing at its bounds.
+        float share = max(exp(-away) - 0.04, 0.0);
+        float weight = share * share;
 
-    FlameLeg(at, mouth, spent, thin, 0.36 * rim, run, near, ran);
+        sum += share * flame.tailColorFalloff.x;
+        weights += weight;
+        spent += weight * flame.tailColorFalloff.y;
+        at += weight * (off + flame.tailColorFalloff.z * vec3(3.1, 5.3, 1.7));
 
-    float weights = near * near;
-    float before = near;
+    }
 
-    near = 0.0;
-    FlameLeg(at, spent, turned, 0.36 * rim, 0.36 * rim, run, near, ran);
-    weights += near * near;
-    before = max(before, near);
-
-    near = 0.0;
-    FlameLeg(at, turned, lip, 0.36 * rim, 0.28 * rim, run, near, ran);
-    weights += near * near;
-    before = max(before, near);
-
-    float climbs = run;
-
-    near = 0.0;
-    FlameLeg(at, lip, top, 0.28 * rim, 0.16 * rim, run, near, ran);
-    weights += near * near;
-    before = max(before, near);
-
-    if (before < 0.004) {
+    if (weights < 1e-6 || sum < 0.01) {
 
         return;
 
     }
 
-    float way = ran / max(weights, 1e-8);
+    // Eddies belong to the gas, and grow and drift with it.
+    at /= weights;
+    spent /= weights;
 
-    // The gas runs along that way, and so do the flames in it.
-    vec4 fine = textureLod(cloudNoise, vec3(side * 1.7 + (broad.gb - 0.47) * 0.5, way / rim * 0.50 - time * 2.6) + vec3(seed * 0.31, seed * 0.17, seed * 0.11), 0.0);
+    vec4 broad = textureLod(cloudNoise, at * 0.11 + vec3(0.0, -time * 0.10, time * 0.07), 0.0);
+    vec4 fine = textureLod(cloudNoise, at * 0.32 + (broad.gbr - 0.47) * 0.35 + vec3(time * 0.16, -time * 0.24, 0.0), 0.0);
     float crest = smoothstep(0.34, 0.60, fine.g * 0.60 + broad.a * 0.40);
-
-    // Its front is still on the way at first, and once the engines are empty its foot follows; each tongue climbs as far as it gets.
-    float front = v.shape.x * mix(0.75, 1.25, broad.g);
-    float foot = down * 1.3 * smoothstep(0.12, 0.60, v.flow.w);
-    float ragged = clamp(max(way - climbs, 0.0) / max((run - climbs) * mix(0.25, 1.0, smoothstep(0.34, 0.60, broad.g)), 0.1), 0.0, 1.0);
-    float field = before * (1.0 - smoothstep(front - 0.8 * rim, front, way)) * smoothstep(foot - 0.7 * rim, foot + 0.1 * rim, way);
-
-    field *= (0.14 + 1.75 * crest * crest) * pow(1.0 - ragged, 1.2) * v.surface.z;
-    field *= 1.0 - smoothstep(1.8 * rim, 2.0 * rim, r);
+    float ragged = (broad.g - 0.47) * 2.0 + (fine.b - 0.47) * 1.2;
+    float body = smoothstep(0.12, 0.75, sum + ragged * mix(0.6, 1.1, spent)) * smoothstep(0.01, 0.18, sum);
+    float field = body * (0.14 + 1.75 * crest * crest) * min(sum * 1.6, 1.0) * v.surface.z;
 
     if (field <= 1e-4) {
 
@@ -841,7 +813,7 @@ void SampleAftFire(PlumeVolume v, vec3 localPos, float r, float h, float time, i
 
     // Fuel burning slowly in air: yellow at its hottest, red where it dies, and clear, as smoke in it would shine white in the sun.
     const vec3 bright = vec3(0.3, 0.6, 0.1);
-    vec3 flame = mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.52, 0.14), smoothstep(0.10, 0.90, crest * (1.0 - 0.7 * ragged)));
+    vec3 flame = mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.52, 0.14), smoothstep(0.10, 0.90, crest * (1.0 - 0.7 * spent)));
 
     totalEmission = flame * (dot(totalEmission, bright) / dot(flame, bright));
     totalExtinction = 0.0;
@@ -849,6 +821,7 @@ void SampleAftFire(PlumeVolume v, vec3 localPos, float r, float h, float time, i
 
 }
 
+// Flame running out over the ground from where the exhaust strikes it.
 void SampleWallJet(
     PlumeVolume v,
     vec3 localPos,
@@ -869,14 +842,6 @@ void SampleWallJet(
     float wallStrength = v.surface.z;
 
     float rim = v.shape.z;
-
-    if (v.shape.w > 0.0) {
-
-        SampleAftFire(v, localPos, r, h, time, totalEmission, totalExtinction, weightedAlbedo);
-
-        return;
-
-    }
 
     if (h < (rim > 0.0 ? -reach : -0.05 * thickness) || h > thickness * 1.25 || r > reach * 1.05 || wallStrength <= 1e-4) {
 
@@ -1214,7 +1179,11 @@ void main() {
         float extinction = 0.0;
         vec3 albedoSum = vec3(0.0);
 
-        if (scope == PlumeScopeWallJet) {
+        if (scope == PlumeScopeWallJet && v.shape.w > 0.0) {
+
+            SampleFire(v, p, time, emission, extinction, albedoSum);
+
+        } else if (scope == PlumeScopeWallJet) {
 
             SampleWallJet(v, localPos, r, x, time, emission, extinction, albedoSum);
 

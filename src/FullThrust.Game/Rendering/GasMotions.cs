@@ -34,8 +34,8 @@ public sealed class GasMotions {
 
     }
 
-    // Render-local cone that holds the gas; what lies outside every cone moves with the scene behind it. `source` tells the columns of one vessel apart.
-    public void Track(int vessel, int source, float3 origin, float3 axis, float radius, float slope, float length, float ran = 0) {
+    // Render-local cone that holds the gas; what lies outside every cone moves with the scene behind it. `source` tells the columns of one vessel apart; `from` is where it was last frame, for gas that is not fixed to one place.
+    public void Track(int vessel, int source, float3 origin, float3 axis, float radius, float slope, float length, float ran = 0, float3? from = null) {
 
         _now[(vessel, source)] = (origin, axis);
 
@@ -46,6 +46,9 @@ public sealed class GasMotions {
         }
 
         var (previousOrigin, previousAxis) = _before.TryGetValue((vessel, source), out var before) ? before : (origin, axis);
+
+        previousOrigin = from ?? previousOrigin;
+
         var slot = Count++ * 4;
 
         _columns[slot] = new float4(origin, radius);
