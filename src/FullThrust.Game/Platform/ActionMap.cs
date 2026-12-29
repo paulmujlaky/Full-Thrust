@@ -35,6 +35,7 @@ public enum GameAction {
     SlowerTime,
     WarpToEvent,
     HideHud,
+    Terminate,
 
 }
 
@@ -47,7 +48,7 @@ public sealed class ActionMap {
         GlfwKey.LeftShift, GlfwKey.LeftControl, GlfwKey.Z, GlfwKey.X,
         GlfwKey.Space, GlfwKey.F, GlfwKey.Enter, GlfwKey.Backspace, GlfwKey.Tab,
         GlfwKey.Minus, GlfwKey.Equal, GlfwKey.G, GlfwKey.T, GlfwKey.R, GlfwKey.V,
-        GlfwKey.C, GlfwKey.M, GlfwKey.Period, GlfwKey.Comma, GlfwKey.Slash, GlfwKey.H,
+        GlfwKey.C, GlfwKey.M, GlfwKey.Period, GlfwKey.Comma, GlfwKey.Slash, GlfwKey.H, GlfwKey.K,
 
     ];
 
@@ -57,7 +58,7 @@ public sealed class ActionMap {
         "Throttle up", "Throttle down", "Full throttle", "Cut throttle",
         "Next step", "Autopilot", "Catch", "Divert or abort", "Switch vehicle",
         "Fewer engines", "More engines", "Flaps and fins", "Hold attitude", "Thrusters", "Vent",
-        "Camera", "Map", "Faster time", "Slower time", "Warp to event", "Hide HUD",
+        "Camera", "Map", "Faster time", "Slower time", "Warp to event", "Hide HUD", "Destroy (twice)",
 
     ];
 

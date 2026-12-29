@@ -38,10 +38,12 @@
     ],
     // None of 65 failed in flight; odds EST.
     "trouble": {
-      "center": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 1 },
-      "outer": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 1 }
+      "center": { "burn": [0.0003, 0.003], "peak": 80, "spread": 60, "relight": [1, 1] },
+      "outer": { "burn": [0.0003, 0.003], "peak": 80, "spread": 60, "relight": [1, 1] }
     },
     "camera": { "position": [5.7, 37, -2.2], "target": [7.4, 0, -3.1], "up": [0.92, 0, -0.38], "fovDeg": 80 },
+    // None lost in thirteen flights; odds EST.
+    "hazard": { "pad": [0.001, 0.008], "tank": [0.001, 0.01], "leak": [0.001, 0.01] },
     "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
     // Bare and painted aluminium; figures EST.
     "thermal": {

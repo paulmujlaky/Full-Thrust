@@ -13,9 +13,6 @@ public enum FailureRate {
 // Engines that give out at random, each burn its own roll of the dice.
 public sealed class EngineFailures {
 
-    // How much worse than in life the odds are when failures are frequent.
-    private const double FrequentScale = 5;
-
     // Most relights that go wrong do so as the engine starts; the rest within this many seconds.
     private const double StartShare = 0.7;
     private const double StartFuse = 0.3;
@@ -24,10 +21,24 @@ public sealed class EngineFailures {
     // Seconds a nozzle lasts with the flow tearing off its wall.
     private const double TornFuse = 2;
 
+    // Of the engines that give out: those whose chamber wall burns through first, and those that come apart at once.
+    private const double EatenShare = 0.25;
+    private const double BurstShare = 0.17;
+
+    // How much rarer both are on a relight, which mostly just fails to start.
+    private const double RelitHarm = 0.15;
+
+    // Seconds copper burns before an eaten engine is done, and how often it ends with a bang.
+    private const double EatenLeast = 2;
+    private const double EatenMost = 7;
+    private const double EatenBursts = 0.35;
+
     // Share of burns that run rich in fuel.
     private const double RichShare = 0.025;
 
     private ulong _state;
+
+    private readonly List<int> _torn = [];
 
     public EngineFailures(ulong seed) {
 
@@ -45,18 +56,28 @@ public sealed class EngineFailures {
 
     }
 
+    // Engines that came apart in the last update.
+    public IReadOnlyList<int> Torn => _torn;
+
+    // Whether something this likely in one flight happens in this one.
+    public bool Strikes(double[] odds) => Of(odds) is > 0 and var share && Next() < share;
+
+    private double Of(double[] odds) => Rate switch {
+
+        FailureRate.Realistic => odds[0],
+        FailureRate.Frequent => odds[1],
+        _ => 0,
+
+    };
+
+    public double Roll(double from, double to) => from + (to - from) * Next();
+
     // Counts down the engines' fuses and returns how many gave out in this step.
     public int Update(Vessel vessel, double deltaTime) {
 
-        var scale = Rate switch {
-
-            FailureRate.Realistic => 1,
-            FailureRate.Frequent => FrequentScale,
-            _ => 0,
-
-        };
-
         var failed = 0;
+
+        _torn.Clear();
 
         for (var e = 0; e < vessel.Engines.Length; e++) {
 
@@ -76,7 +97,7 @@ public sealed class EngineFailures {
                 engine.Rolled = true;
                 engine.Burns++;
                 engine.Rich = Rich(e, engine.Burns);
-                engine.Fuse = Fuse(vessel.Vehicle.Engines[e], engine.Burns > 1, scale);
+                engine.Fuse = Fuse(vessel.Vehicle.Engines[e], engine.Burns > 1);
 
             }
 
@@ -100,11 +121,36 @@ public sealed class EngineFailures {
             }
 
             engine.Fuse -= deltaTime;
+            engine.Copper = Math.Min(engine.Copper + engine.Eating * deltaTime, 1);
 
-            if (engine.Fuse <= 0) {
+            if (engine.Fuse > 0) {
 
-                Fail(vessel, e);
-                failed++;
+                continue;
+
+            }
+
+            if (Rate != FailureRate.Off && engine.Eating <= 0) {
+
+                var draw = Next() / (engine.Burns > 1 ? RelitHarm : 1);
+
+                if (draw < EatenShare && vessel.Vehicle.Engines[e].Engine.Data.Copper) {
+
+                    Eat(ref engine, Roll(EatenLeast, EatenMost), Next() < EatenBursts);
+
+                    continue;
+
+                }
+
+                engine.Bursts = draw is >= EatenShare and < EatenShare + BurstShare;
+
+            }
+
+            Fail(vessel, e);
+            failed++;
+
+            if (engine.Bursts) {
+
+                _torn.Add(e);
 
             }
 
@@ -126,9 +172,9 @@ public sealed class EngineFailures {
     }
 
     // Seconds a burn lasts before the engine gives out, or 0 if it is not going to.
-    private double Fuse(in EngineSlot slot, bool relit, double scale) {
+    private double Fuse(in EngineSlot slot, bool relit) {
 
-        if (slot.Trouble is not { } trouble || Next() >= (relit ? trouble.Relight : trouble.Burn) * scale) {
+        if (slot.Trouble is not { } trouble || Next() >= Of(relit ? trouble.Relight : trouble.Burn)) {
 
             return 0;
 
@@ -144,6 +190,15 @@ public sealed class EngineFailures {
         var spread = (Next() + Next() + Next()) / 1.5 - 1;
 
         return Math.Max(trouble.Peak + spread * trouble.Spread, StartFuse);
+
+    }
+
+    // Sets an engine burning its own chamber wall for so many seconds.
+    public static void Eat(ref EngineState engine, double seconds, bool bursts) {
+
+        engine.Eating = 1 / seconds;
+        engine.Fuse = seconds;
+        engine.Bursts = bursts;
 
     }
 

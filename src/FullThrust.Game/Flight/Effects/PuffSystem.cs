@@ -62,6 +62,7 @@ public sealed partial class PuffSystem {
     // Light of burning gas, and how fast it dies away with the age of a puff.
     private static readonly float3 Fire = new float3(1.0f, 0.40f, 0.10f) * 1.7e5f;
     private const float FireFade = 1.25f;
+    private const float SlowFade = 0.14f;
 
     private static readonly float3 Steam = new(0.88f, 0.89f, 0.91f);
     private static readonly float3 Dust = new(0.50f, 0.42f, 0.33f);
@@ -101,6 +102,9 @@ public sealed partial class PuffSystem {
         // How brightly it burns when thrown, 0 to 1.
         public float Heat;
 
+        // Goes on burning rather than cooling as it flies.
+        public bool Slow;
+
         // Share of the sun's and the sky's light that reaches it through the others; 0 until first worked out.
         public float Sun;
         public float Sky;
@@ -139,6 +143,9 @@ public sealed partial class PuffSystem {
     private int _dustCount;
     private double _bearing;
 
+    // Where a great explosion is, whose own smoke stands in for what is kicked up inside it.
+    public BlastCloud? Cloud { get; set; }
+
     public PuffSystem(FlightSimulation simulation, CelestialSystem bodies, FloatingOrigin origin, ExhaustSystem exhaust) {
 
         _simulation = simulation;
@@ -166,7 +173,7 @@ public sealed partial class PuffSystem {
         _count = 0;
         _dustCount = 0;
         _motions.Clear();
-        _simulation.Bursts.Clear();
+        _simulation.Blasts.Clear();
 
     }
 
@@ -185,6 +192,8 @@ public sealed partial class PuffSystem {
             Burst(time);
             VentLines(deltaTime, time, camera);
             ShedSparks(deltaTime);
+            ShedEngines(deltaTime);
+            Land(deltaTime, time);
             ReleaseGas(deltaTime);
             BurnTyres(deltaTime);
 
@@ -597,7 +606,7 @@ public sealed partial class PuffSystem {
                 AlbedoOpacity = new float4(puff.Albedo, opacity),
                 Look = new float4(puff.Seed, age, puff.Solid ? 1 : 0, ground ? 1 : 0),
                 Drift = ground ? new float4(SpaceMath.ToFloat(turn * puff.Heading), (float)Math.Min(puff.Velocity.Length() / 70, 1)) : Drawn(puff),
-                Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * FireFade)), 0),
+                Glow = new float4(Fire * (puff.Heat * MathF.Exp(-puff.Age * (puff.Slow ? SlowFade : FireFade))), 0),
                 Light = ground ? new float4(puff.Sun, puff.Sky, 0, 0) : float4.One,
 
             };
@@ -605,6 +614,12 @@ public sealed partial class PuffSystem {
             if (IsSpark(puff)) {
 
                 gpu.Drift = Streak(puff);
+
+            }
+
+            if (ground && puff.Solid && puff.Heat > 0) {
+
+                gpu.Drift = new float4(SpaceMath.ToFloat(turn * double3.NormalizeOrZero(puff.Velocity)), (float)(puff.Velocity.Length() * Shutter * 0.5 / puff.Radius));
 
             }
 

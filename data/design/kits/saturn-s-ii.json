@@ -39,10 +39,12 @@
     ],
     // Two gave out early on Apollo 6 and one on Apollo 13 (REP); odds EST.
     "trouble": {
-      "center": { "burn": 0.0008, "peak": 250, "spread": 200, "relight": 1 },
-      "outer": { "burn": 0.0006, "peak": 250, "spread": 200, "relight": 1 }
+      "center": { "burn": [0.002, 0.01], "peak": 250, "spread": 200, "relight": [1, 1] },
+      "outer": { "burn": [0.0015, 0.008], "peak": 250, "spread": 200, "relight": [1, 1] }
     },
     "camera": { "position": [5.7, 21, -2.2], "target": [7.4, -12, -3.1], "up": [0.92, 0, -0.38], "fovDeg": 80 },
+    // None lost in thirteen flights; odds EST.
+    "hazard": { "tank": [0.001, 0.008], "from": 60, "until": 150 },
     "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
     "thermal": {
       "skin": { "radius": 5.03, "capacity": 9000, "emissivity": 0.85, "limit": 620 },

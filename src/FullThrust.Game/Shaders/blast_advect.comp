@@ -1,0 +1,136 @@
+#version 450
+
+#include "common.glsl"
+#include "blast_common.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+// Metres a second; amounts of smoke, fire, dust and lift; and how far the air here has lately run ahead of the folds.
+layout(set = 1, binding = 1) uniform sampler3D velocityIn;
+layout(set = 1, binding = 2) uniform sampler3D smokeIn;
+layout(set = 1, binding = 3) uniform sampler3D foldsIn;
+
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image3D velocityOut;
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image3D smokeOut;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D foldsOut;
+
+// Seconds for which folds follow the air before they would be drawn out to threads.
+const float FoldsFollow = 1.1;
+
+void main() {
+
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    ivec3 cells = textureSize(smokeIn, 0);
+
+    if (any(greaterThanEqual(cell, cells))) {
+
+        return;
+
+    }
+
+    if (blast.step.y > 0.5 || BlastSolid(cell)) {
+
+        imageStore(velocityOut, cell, vec4(blast.step.y > 0.5 ? blast.wind.xyz : vec3(0.0), 0.0));
+        imageStore(smokeOut, cell, vec4(0.0));
+        imageStore(foldsOut, cell, vec4(0.0));
+
+        return;
+
+    }
+
+    float dt = blast.step.x;
+    float side = blast.shock.z;
+    vec3 uvw = (vec3(cell) + 0.5) / vec3(cells);
+    vec3 p = BlastCorner() + uvw * side;
+
+    vec3 here = texelFetch(velocityIn, cell, 0).xyz;
+    vec3 from = uvw - dt * textureLod(velocityIn, uvw - 0.5 * dt * here / side, 0.0).xyz / side;
+
+    from.y = max(from.y, (max(blast.step.w, 0.0) / blast.step.z + 0.5) / float(cells.y));
+
+    bool outside = any(lessThan(from, vec3(0.0))) || any(greaterThan(from, vec3(1.0)));
+    vec3 v = outside ? blast.wind.xyz : textureLod(velocityIn, from, 0.0).xyz;
+    vec4 s = outside ? vec4(0.0) : textureLod(smokeIn, from, 0.0);
+    vec3 folds = (textureLod(foldsIn, clamp(from, 0.0, 1.0), 0.0).xyz + (from - uvw) * side + blast.drift.xyz * dt) * exp(-dt / FoldsFollow);
+
+    float lift = clamp(s.a / max(s.r, 1e-3), -1.0, 1.0);
+    float cover = s.r / (s.r + 0.2);
+    float hot = clamp(s.g / max(s.r, 0.05), 0.0, 1.2);
+
+    // Hot smoke climbs and rolls; it calms as it cools, or stirring would soon thin it to nothing.
+    float grain = 0.09 / blast.step.z;
+    float lively = mix(0.1, 1.0, smoothstep(0.05, 0.5, lift));
+    vec3 stir = textureLod(cloudNoise, p * grain + vec3(0.0, -0.05, 0.03) * blast.center.w, 0.0).gba - 0.47;
+    vec3 heave = textureLod(cloudNoise, p * grain * 0.33 + vec3(0.02, -0.01, 0.0) * blast.center.w, 0.0).gba - 0.47;
+
+    v.y += dt * cover * lift * mix(3.0, 13.0, hot);
+    v += (stir * 1.5 + heave * 3.2) * (blast.step.z + 0.5 * length(v - blast.wind.xyz)) * (dt * cover * lively);
+    v = mix(v, blast.wind.xyz, 1.0 - exp(-dt * mix(0.35, mix(0.16, 0.04, lively), cover)));
+
+    // Fire goes out into smoke, warmth and the last of it thin away, and nothing reaches the faces of the cube.
+    vec3 inside = min(uvw, 1.0 - uvw) * vec3(cells);
+    float edge = smoothstep(9.0, 0.0, min(min(inside.x, inside.z), min(1.0 - uvw.y, blast.step.w < 0.0 ? uvw.y : 1.0) * float(cells.y)));
+    float lost = 0.006 + 2.5 * edge * edge;
+
+    // The rim meets the air first and burns out first.
+    s *= exp(-dt * (vec4(lost) + vec4(0.0, blast.fuel.z * mix(1.8, 0.8, cover), 0.12, blast.fuel.z * 0.22)));
+    s.r *= mix(1.0, exp(-dt * 0.35), blast.fuel.y * (1.0 - hot));
+
+    // Carried from cell to cell smoke blurs, so it draws together again.
+    float least = mix(0.34, 0.16, smoothstep(0.1, 0.7, lift));
+    float drawn = s.r * (s.r - least) * max(1.0 - s.r, 0.0);
+
+    s *= max(s.r + dt * (0.7 * smoothstep(0.02, 0.2, lift) * drawn - 0.0015), 0.0) / max(s.r, 1e-4);
+
+    int count = int(blast.shock.w);
+
+    for (int i = 0; i < count; i++) {
+
+        BlastSource source = blast.sources[i];
+        vec3 away = p - source.place.xyz;
+        float most = source.place.w * 1.65 + blast.step.z;
+
+        if (dot(away, away) > most * most) {
+
+            continue;
+
+        }
+
+        // Lumps stand out of it, no two alike.
+        float reach = source.place.w * (0.72 + 1.15 * (textureLod(cloudNoise, p * grain * 0.55 + float(i) * 0.37, 0.0).g - 0.2));
+        float r = length(away);
+        float within = smoothstep(reach + blast.step.z, reach - blast.step.z * 0.8, r);
+
+        if (within < 0.01) {
+
+            continue;
+
+        }
+
+        float strength = within * source.push.w;
+        vec3 outward = away / max(r, 0.1);
+
+        v = mix(v, source.push.xyz + outward * length(source.push.xyz) * 0.25, 1.0 - exp(-dt * 6.0 * strength));
+        s = mix(s, max(s, source.amounts), 1.0 - exp(-dt * 9.0 * strength));
+
+    }
+
+    // Dust jumps off the ground as the shock runs over it, and is drawn after the fire that climbs away.
+    float off = length(p.xz);
+    float low = (p.y - blast.step.w) / blast.step.z;
+    float swept = smoothstep(blast.shock.x - 4.0 * blast.step.z, blast.shock.x - blast.step.z, off) * smoothstep(blast.shock.x + blast.step.z, blast.shock.x, off);
+
+    if (blast.shock.y > 0.0 && low < 2.2 && swept > 0.01) {
+
+        float thrown = swept * blast.shock.y * smoothstep(2.2, 0.6, low);
+
+        v += vec3(p.x, 0.12 * off, p.z) / max(off, 1.0) * (22.0 * thrown);
+        s = max(s, vec4(0.5, 0.0, 0.5, 0.05) * thrown);
+
+    }
+
+    imageStore(foldsOut, cell, vec4(folds, 0.0));
+    imageStore(velocityOut, cell, vec4(v, 0.0));
+    imageStore(smokeOut, cell, s);
+
+}

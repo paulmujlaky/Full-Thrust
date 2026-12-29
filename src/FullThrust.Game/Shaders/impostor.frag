@@ -65,7 +65,7 @@ void main() {
 
     Surface s;
 
-    s.albedo = ImpostorAlbedo(color * color);
+    s.albedo = Charred(ImpostorAlbedo(color * color), ScarSinge(vWorldPosition));
     s.metallic = 0.0;
     s.roughness = 0.85;
     s.occlusion = packed.w * vShading.w * ScreenOcclusion(gl_FragCoord.xy, s.albedo);

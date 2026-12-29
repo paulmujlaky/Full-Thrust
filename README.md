@@ -59,4 +59,7 @@ On the pad, press SPACE to launch. F turns the autopilot on or off, W/A/S/D and 
 When the Shuttle glides, Shift and Ctrl close and open its speedbrake, and G lowers the wheels and then lets out the chute. Fly towards the small diamond.
 
 On the Shuttle's way up, Backspace offers the ways out that are open, one after the other, and Enter takes the one shown: back to the launch site, across the Atlantic, or into a lower orbit. If a main engine fails, the autopilot picks one itself.
+Failures (Esc, Settings) can be off, realistic, as for vehicles long in service, or frequent, as in their early days: a Starship of today, say. Engines burn up or burst, tanks and solid motors give way, pads burn, and
+whatever strays is destroyed from the ground. K, pressed twice, does that by hand. F3 has a panel that makes any of it happen, as does `--fail tank@4`: tank, four seconds in; the
+others are shutdown, green, engine, fire, pad, joint, case and terminate.
 The rest of the keys are under Esc, Settings, Keys.

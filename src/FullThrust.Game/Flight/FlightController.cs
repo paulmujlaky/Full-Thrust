@@ -47,8 +47,16 @@ public sealed partial class FlightController : IDisposable {
     private Vessel? _focused;
     private double3 _focusPoint;
 
+    // Seconds the view stays with a stage that was opened after its splashdown.
+    private const double LingerTime = 16;
+
+    private double _lingering;
+
     private int _lostBody;
     private double3 _lostPoint;
+
+    // Seconds in which the view closes in on the piece it follows.
+    private const double TrailTime = 1.5;
 
     // The countdown runs by itself but gives the controls back at liftoff.
     private bool _launching;
@@ -64,7 +72,7 @@ public sealed partial class FlightController : IDisposable {
         _system = system;
         _catalog = models;
 
-        Simulation = new FlightSimulation(system, _bodies) { Autopilot = true, Background = true };
+        Simulation = new FlightSimulation(system, _bodies) { Autopilot = true, Background = true, Scenic = true };
 
         FocusEntity = world.Create();
         world.Add(FocusEntity, new Name("Vessel"));
@@ -101,6 +109,9 @@ public sealed partial class FlightController : IDisposable {
 
     // The pilot's vehicle, once it is in pieces and until they move on.
     public Vessel? Lost { get; private set; }
+
+    // Whether the view stays with the pieces of a vehicle, also of one that was opened on purpose once it was down.
+    public bool Watching => Lost is not null || _lingering > 0;
 
     // Catalog index for a stage's or part's visual mesh (-1 if none), used to extract accurate hull SDF profiles.
     public int StageModel(VehicleDefinition vehicle, int stage) => vehicle == _vehicle ? _models!.Stages[stage] : -1;
@@ -229,6 +240,7 @@ public sealed partial class FlightController : IDisposable {
         Dress(_vehicle!);
 
         Lost = null;
+        _lingering = 0;
         _launching = false;
         _focused = null;
 
@@ -263,6 +275,8 @@ public sealed partial class FlightController : IDisposable {
     }
 
     private void Undress() {
+
+        DropWrecks();
 
         foreach (var list in (ReadOnlySpan<Entity[]>)[_stages, _engines, _parts, _ships, _canopies, _risers]) {
 
@@ -309,9 +323,32 @@ public sealed partial class FlightController : IDisposable {
         Undress();
 
         Lost = null;
+        _lingering = 0;
         _launching = false;
         _spawn = -1;
         _vehicle = null;
+
+    }
+
+    // After the heaviest piece while it falls, drawn in to it over a moment.
+    private void Trail(double deltaTime) {
+
+        Wreck? heaviest = null;
+
+        foreach (var wreck in Simulation.Wrecks) {
+
+            heaviest = wreck.Body == _lostBody && wreck.Vehicle == _vehicle && wreck.Mass > (heaviest?.Mass ?? 0) ? wreck : heaviest;
+
+        }
+
+        if (heaviest is null || heaviest.Resting || heaviest.Afloat) {
+
+            return;
+
+        }
+
+        _lostPoint += heaviest.Velocity * deltaTime;
+        _lostPoint += (heaviest.Position - _lostPoint) * (1 - Math.Exp(-deltaTime / TrailTime));
 
     }
 
@@ -326,10 +363,11 @@ public sealed partial class FlightController : IDisposable {
 
             }
 
-            // The view stays where the pilot's vehicle was lost.
-            if (lost == _focused && lost.Fate == VesselFate.Lost) {
+            // The view goes along with what is left of the pilot's vehicle.
+            if (lost == _focused && (lost.Fate == VesselFate.Lost || lost.Fate == VesselFate.Splashed && Simulation.Blasts.Count > 0)) {
 
-                Lost = lost;
+                Lost = lost.Fate == VesselFate.Lost ? lost : null;
+                _lingering = Lost is null ? LingerTime : 0;
                 _lostBody = lost.Environment.Body;
                 _lostPoint = _system.WorldToBodyFixed(_lostBody, _focusPoint, Simulation.Time);
 
@@ -340,6 +378,7 @@ public sealed partial class FlightController : IDisposable {
                 if (lost.Stages[s]) {
 
                     Destroy(ref _stages[s]);
+                    DropCells(s);
 
                     foreach (var e in lost.Vehicle.Stages[s].Engines) {
 
@@ -393,11 +432,16 @@ public sealed partial class FlightController : IDisposable {
 
                 Place(transforms, _stages[s], vessel, vehicle.Stages[s].Origin, doubleQuat.Identity);
 
-                if (!_stages[s].IsNull) {
+                var skin = vessel.Torn[s] != 0 ? StageSkin.Pack(vessel, s, Heat.AddStage(vessel, s)) : int3.Zero;
 
-                    models.Get(_stages[s]).Skin = StageSkin.Pack(vessel, s, Heat.AddStage(vessel, s));
+                if (vessel.Torn[s] == 0 && !_stages[s].IsNull) {
+
+                    skin = StageSkin.Pack(vessel, s, Heat.AddStage(vessel, s));
+                    models.Get(_stages[s]).Skin = skin;
 
                 }
+
+                SyncTorn(vessel, s, skin);
 
                 var bells = new int3(0, 0, Heat.AddEngines(vessel, s));
 
@@ -408,6 +452,13 @@ public sealed partial class FlightController : IDisposable {
                     if (!_engines[e].IsNull) {
 
                         models.Get(_engines[e]).Skin = bells;
+
+                        // Nothing is left of one that came apart.
+                        if (vessel.Engines[e] is { Failed: true, Bursts: true }) {
+
+                            Destroy(ref _engines[e]);
+
+                        }
 
                     }
 
@@ -442,8 +493,13 @@ public sealed partial class FlightController : IDisposable {
 
         }
 
-        if (Lost is not null) {
+        SyncWrecks();
 
+        _lingering -= deltaTime;
+
+        if (Watching) {
+
+            Trail(deltaTime);
             transforms.Get(FocusEntity).Position = _system.BodyFixedToWorld(_lostBody, _lostPoint, Simulation.Time).Position;
 
         } else if (Simulation.Focus is { } focus) {

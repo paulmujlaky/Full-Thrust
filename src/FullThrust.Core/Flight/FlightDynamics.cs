@@ -80,6 +80,9 @@ public static class FlightDynamics {
     }
 
     // Starts, throttles and stops the engines, burns propellant and records each engine's thrust.
+    // Share of its thrust an engine loses as it burns through.
+    private const double EatenLoss = 0.3;
+
     public static void UpdateEngines(Vessel vessel, double deltaTime) {
 
         var vehicle = vessel.Vehicle;
@@ -131,7 +134,7 @@ public static class FlightDynamics {
 
             }
 
-            state.Thrust = state.Level * state.Throttle * engine.ThrustAt(pressure);
+            state.Thrust = state.Level * state.Throttle * engine.ThrustAt(pressure) * (1 - EatenLoss * state.Copper);
             total += state.Thrust;
 
         }

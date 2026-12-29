@@ -1,0 +1,124 @@
+#version 450
+
+#include "common.glsl"
+#include "blast_common.glsl"
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+// Keeps air from piling up, but where fire swells it.
+layout(set = 1, binding = 1) uniform sampler3D velocityIn;
+layout(set = 1, binding = 2) uniform sampler3D smokeIn;
+layout(set = 1, binding = 3) uniform sampler3D foldsIn;
+layout(set = 1, binding = 4) uniform sampler3D pressureIn;
+
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image3D velocityOut;
+layout(set = 1, binding = 6, rgba16f) uniform writeonly image3D smokeOut;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D foldsOut;
+
+// Pressure, and how much too fast the air parts here.
+layout(set = 1, binding = 8, rg16f) uniform writeonly image3D pressureOut;
+
+const float Gather = 0.0;
+const float Relax = 1.0;
+
+// Cells a second that nothing outruns.
+const float Fastest = 22.0;
+
+layout(push_constant) uniform Push {
+
+    // x which of the three parts of the work this is.
+    vec4 params;
+
+} pc;
+
+const ivec3 Sides[6] = ivec3[6](ivec3(1, 0, 0), ivec3(-1, 0, 0), ivec3(0, 1, 0), ivec3(0, -1, 0), ivec3(0, 0, 1), ivec3(0, 0, -1));
+
+void main() {
+
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    ivec3 cells = textureSize(smokeIn, 0);
+
+    if (any(greaterThanEqual(cell, cells))) {
+
+        return;
+
+    }
+
+    bool solid = BlastSolid(cell);
+
+    if (pc.params.x == Gather) {
+
+        float parting = 0.0;
+
+        if (!solid) {
+
+            vec3 here = texelFetch(velocityIn, cell, 0).xyz;
+
+            for (int i = 0; i < 6; i++) {
+
+                ivec3 next = cell + Sides[i];
+                bool within = all(greaterThanEqual(next, ivec3(0))) && all(lessThan(next, cells));
+
+                if (!BlastSolid(next)) {
+
+                    parting += 0.5 * dot(within ? texelFetch(velocityIn, next, 0).xyz : here, vec3(Sides[i]));
+
+                }
+
+            }
+
+            vec4 s = texelFetch(smokeIn, cell, 0);
+
+            parting -= min(s.g, 1.2) * blast.fuel.w * blast.step.z;
+
+        }
+
+        // Kept in cells, so that half floats hold it at any size.
+        imageStore(pressureOut, cell, vec4(blast.step.y > 0.5 ? 0.0 : texelFetch(pressureIn, cell, 0).r * 0.9, parting, 0.0, 0.0));
+
+        return;
+
+    }
+
+    vec2 own = texelFetch(pressureIn, cell, 0).rg;
+    float around[6];
+
+    for (int i = 0; i < 6; i++) {
+
+        ivec3 next = cell + Sides[i];
+        bool within = all(greaterThanEqual(next, ivec3(0))) && all(lessThan(next, cells));
+
+        around[i] = BlastSolid(next) ? own.r : within ? texelFetch(pressureIn, next, 0).r : 0.0;
+
+    }
+
+    if (pc.params.x == Relax) {
+
+        float sum = around[0] + around[1] + around[2] + around[3] + around[4] + around[5];
+
+        imageStore(pressureOut, cell, vec4(solid ? 0.0 : (sum - own.g) / 6.0, own.g, 0.0, 0.0));
+
+        return;
+
+    }
+
+    vec3 v = vec3(0.0);
+
+    if (!solid) {
+
+        v = texelFetch(velocityIn, cell, 0).xyz - 0.5 * vec3(around[0] - around[1], around[2] - around[3], around[4] - around[5]);
+        v *= min(1.0, Fastest * blast.step.z / max(length(v), 1e-3));
+
+        if (BlastSolid(cell - ivec3(0, 1, 0))) {
+
+            v.y = max(v.y, 0.0);
+
+        }
+
+    }
+
+    imageStore(velocityOut, cell, vec4(v, 0.0));
+    imageStore(smokeOut, cell, texelFetch(smokeIn, cell, 0));
+    imageStore(foldsOut, cell, texelFetch(foldsIn, cell, 0));
+
+}

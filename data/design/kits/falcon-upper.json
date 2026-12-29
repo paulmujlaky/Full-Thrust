@@ -26,7 +26,7 @@
     // Its nozzle hangs down into the interstage.
     "engines": [ { "engine": "merlin-vac", "group": "main", "count": 1, "ringRadius": 0, "y": -0.995 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
-    "trouble": { "main": { "burn": 0.0005, "peak": 200, "spread": 180, "relight": 0.003 } },
+    "trouble": { "main": { "burn": [0.0003, 0.0015], "peak": 200, "spread": 180, "relight": [0.0005, 0.003] } },
     "rcs": {
       "pressure": 600000, "turnRateDeg": 3,
       "ports": [
@@ -41,6 +41,8 @@
       ]
     },
     "camera": { "position": [2.0, 6.955, -0.73], "target": [2.6, -8, -0.95], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    // AMOS-6 on the pad and CRS-7 at 139 s, both from a helium bottle in the oxygen tank (REP).
+    "hazard": { "pad": [0.0001, 0.001], "tank": [0.0003, 0.002], "from": 100, "until": 150 },
     "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
     "thermal": {
       "skin": { "radius": 1.83, "capacity": 9000, "emissivity": 0.85, "limit": 620 },

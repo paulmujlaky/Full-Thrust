@@ -19,6 +19,10 @@ const uint KindGrass = 3u;
 const uint KindRock = 4u;
 const uint KindDebris = 5u;
 
+#ifndef SCATTER_BAKE
+#include "scars.glsl"
+#endif
+
 struct ScatterInstance {
 
     // Root on the chunk's own surface, chunk-local.
@@ -299,6 +303,9 @@ struct InstanceFrame {
     uint prototype;
     uint chunk;
 
+    // How charred a blast has left it.
+    float burnt;
+
 };
 
 // Most a crown is drawn out tall or squat; bounding spheres grow by this so culling never clips one.
@@ -318,6 +325,67 @@ float CrownStretch(uint kind, uint random) {
     return pow(MaxCrownStretch, spread * (2.0 * fract(float(random) * 0.7548777 + 0.13) - 1.0));
 
 }
+
+#ifndef SCATTER_BAKE
+
+// What a blast does to a plant once it gets there: nearest it leaves nothing, farther out it throws trees down away from itself, and past that they only lean.
+void BlowDown(inout InstanceFrame place, uint kind, float random) {
+
+    place.burnt = ScarSinge(place.root);
+
+    if (kind == KindRock || kind == KindDebris) {
+
+        return;
+
+    }
+
+    for (int i = 0; i < ScarCount(); i++) {
+
+        vec4 look = frame.scars[i * 2 + 1];
+        float ball = frame.scars[i * 2].w * max(look.x, 0.2);
+        vec3 off = place.root - frame.scars[i * 2].xyz;
+        float away = length(off);
+        float r = away / ball;
+
+        if (r > 4.0) {
+
+            continue;
+
+        }
+
+        float since = look.y - away / BlastPace;
+        float gone = smoothstep(0.2, 2.5, since) * (1.0 - look.z);
+
+        if (kind == KindGrass || kind == KindShrub) {
+
+            place.scale *= 1.0 - gone * smoothstep(1.35, 0.85, r + 0.4 * (random - 0.5));
+            continue;
+
+        }
+
+        place.scale *= 1.0 - gone * step(r + 0.25 * random, 0.65);
+
+        // It falls as a mast does, slowly and then all at once.
+        float fell = clamp(since / (1.6 + 1.4 * random), 0.0, 1.0);
+        bool down = random < smoothstep(2.6, 1.1, r);
+        float lean = fell * fell * (down ? 1.40 + 0.12 * random : 0.35 * smoothstep(4.0, 1.6, r) * (0.5 + random));
+        vec3 up = normalize(place.basis[1]);
+        vec3 outward = off - up * dot(off, up);
+        vec3 axis = cross(up, normalize(outward + vec3(1e-3)));
+
+        axis = normalize(axis + up * 0.35 * (random - 0.5));
+
+        float c = cos(lean);
+        float s = sin(lean);
+        mat3 turned = mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0);
+
+        place.basis = (mat3(c) + s * turned + (1.0 - c) * outerProduct(axis, axis)) * place.basis;
+
+    }
+
+}
+
+#endif
 
 // Where an instance stands this frame in render-local space, sliding with its chunk's morph like the ground under it.
 InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 camera) {
@@ -341,6 +409,15 @@ InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 came
     frame.scale = morphZScale.y;
     frame.openSky = float(instance.prototype >> 24u) / 255.0;
     frame.chunk = chunkIndex;
+    frame.burnt = 0.0;
+
+#ifndef SCATTER_BAKE
+    if (ScarCount() > 0) {
+
+        BlowDown(frame, uint(prototypes[frame.prototype].info.w) & 0xFFu, float(instance.tint >> 24u) / 255.0);
+
+    }
+#endif
 
     return frame;
 

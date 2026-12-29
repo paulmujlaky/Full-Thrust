@@ -24,6 +24,16 @@ public sealed class FlightCameras {
     private const double NarrowestFov = 0.004;
     private const double WidestFov = 1.1;
 
+    // Radii of the ball at which one watches it go up.
+    private const double StandOff = 7.5;
+
+    // Seconds for which a ball counts as what took the vessel.
+    private const double Recent = 6;
+
+    private bool _lost;
+    private double _ball;
+    private double _burst = double.NegativeInfinity;
+
     // Metres past which it has lost sight of the vessel, and how far under the horizon that may be.
     private const double GroundSight = 400_000;
     private const double LowestSine = -0.01;
@@ -72,13 +82,32 @@ public sealed class FlightCameras {
 
         Seen = FlightView.Chase;
 
+        foreach (var blast in _simulation.Blasts) {
+
+            _ball = time - _burst < Recent ? Math.Max(_ball, blast.Radius) : blast.Radius;
+            _burst = time;
+
+        }
+
+        if (lost && !_lost && time - _burst < Recent) {
+
+            controller.Rig.Distance = Math.Max(controller.Rig.Distance, _ball * StandOff);
+
+        }
+
+        _lost = lost;
+
         if (_simulation.Focus is not { } vessel) {
 
             return false;
 
         }
 
-        Fit(controller.Rig);
+        if (!lost) {
+
+            Fit(controller.Rig);
+
+        }
 
         if (View == FlightView.Onboard && !lost && Mounted() is { } mount) {
 

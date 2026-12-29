@@ -19,7 +19,7 @@
     ],
     "engines": [ { "engine": "rl10b-2", "group": "main", "count": 1, "ringRadius": 0, "y": -5.112 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
-    "trouble": { "main": { "burn": 0.0008, "peak": 400, "spread": 400, "relight": 0.003 } },
+    "trouble": { "main": { "burn": [0.0006, 0.004], "peak": 400, "spread": 400, "relight": [0.002, 0.015] } },
     // Hydrazine thrusters round the oxygen tank (REP); sizes and places EST.
     "rcs": {
       "pressure": 1200000, "turnRateDeg": 1.5,
@@ -37,6 +37,8 @@
       ]
     },
     "camera": { "position": [2.75, 3.2, -0.9], "target": [3.4, -12, -1.2], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    // EST.
+    "hazard": { "tank": [0.0005, 0.005], "from": 60, "until": 200 },
     "limits": { "sideLoad": 30000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
     "thermal": {
       "skin": { "radius": 2.55, "capacity": 9000, "emissivity": 0.85, "limit": 620 },

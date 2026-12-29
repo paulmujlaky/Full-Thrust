@@ -13,11 +13,11 @@ public static class PadSkin {
     private const double Steps = 8;
     private const double Middle = 4096;
 
-    public static int3 Pack(LaunchPad pad, double3 position) {
+    public static int3 Pack(double scorch, double3 position, bool blasted) {
 
-        var state = Share(pad.Scorch);
+        var state = Share(scorch);
 
-        if (state == 0) {
+        if (state == 0 && !blasted) {
 
             return int3.Zero;
 

@@ -962,6 +962,12 @@ public sealed partial class FlightHud {
 
             }
 
+            if (_session.Flight.Armed) {
+
+                Prompt(actions.KeyName(GameAction.Terminate), "Destroy");
+
+            }
+
             if (_session.Flight.Offered is var offered and not AbortMode.None) {
 
                 Prompt(actions.KeyName(GameAction.Catch), AbortName(offered));

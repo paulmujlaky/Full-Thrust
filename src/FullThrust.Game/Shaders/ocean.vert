@@ -4,6 +4,7 @@
 #include "ocean.glsl"
 #include "ocean_surface.glsl"
 #include "shore.glsl"
+#include "scars.glsl"
 
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec2 vPlane;
@@ -100,6 +101,15 @@ void main() {
 
         shift.y += setup;
         before.y += setup;
+
+    }
+
+    if (ScarCount() > 0) {
+
+        float swell = ScarSwell(world).x * smoothstep(0.5, 3.0, max(bed.x, 0.0));
+
+        shift.y += swell;
+        before.y += swell;
 
     }
 

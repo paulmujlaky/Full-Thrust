@@ -191,7 +191,7 @@ public sealed partial class FlightHud {
         PageTitle("Settings");
         _row = RowsTop;
 
-        if (RowPills("Engine failures", FailureNames, (int)settings.Failures) is { } failures) {
+        if (RowPills("Failures", FailureNames, (int)settings.Failures) is { } failures) {
 
             settings.Failures = (FailureRate)failures;
 

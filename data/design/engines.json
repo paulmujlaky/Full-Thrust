@@ -67,7 +67,7 @@
       "data": {
         "id": "raptor-3", "name": "Raptor 3", "thrustVacuum": 2600000, "thrustSeaLevel": 2452000, "ispVacuum": 350, "ispSeaLevel": 330,
         "minThrottle": 0.3, "gimbalDeg": 15, "gimbalRateDeg": 20, "mass": 1525, "exitDiameter": 1.3, "length": 2.89,
-        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6, "copper": true,
         // About 2 s from the start command to full thrust and 1 s to run down REP; its steps EST.
         "cycle": { "chill": 0.3, "spin": 0.4, "preburn": 0.3, "preburnLevel": 0.05, "rise": 0.7, "overshoot": 0.04, "settle": 0.3, "throttleLag": 0.12, "tailOff": 1.0, "scatter": 0.05 },
         "chamberPressure": 35.0e6, "exhaust": "methalox-staged",
@@ -80,7 +80,7 @@
       "data": {
         "id": "raptor-3-vac", "name": "Raptor 3 Vacuum", "thrustVacuum": 2697000, "ispVacuum": 380, "ispSeaLevel": 300,
         "minThrottle": 0.4, "gimbalDeg": 0, "mass": 1700, "exitDiameter": 2.3, "length": 4.37,
-        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.6, "copper": true,
         "cycle": { "chill": 0.35, "spin": 0.45, "preburn": 0.35, "preburnLevel": 0.05, "rise": 0.9, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.15, "tailOff": 1.2, "scatter": 0.05 },
         "chamberPressure": 35.0e6, "exhaust": "methalox-vacuum",
         "model": "vehicles/starship-v3/raptor-3-vac.glb"
@@ -92,7 +92,7 @@
       "data": {
         "id": "be-4", "name": "BE-4", "thrustVacuum": 3105000, "thrustSeaLevel": 2847000, "ispVacuum": 340, "ispSeaLevel": 312,
         "minThrottle": 0.4, "gimbalDeg": 5, "gimbalRateDeg": 15, "mass": 5400, "exitDiameter": 1.8, "length": 3.286,
-        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.4, "chamberPressure": 1.4e7, "exhaust": "methalox-staged",
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.4, "copper": true, "chamberPressure": 1.4e7, "exhaust": "methalox-staged",
         "cycle": { "chill": 0.4, "spin": 0.5, "preburn": 0.5, "preburnLevel": 0.05, "rise": 1.1, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.2, "tailOff": 1.2, "scatter": 0.05 },
         "model": "kits/new-glenn/be-4.glb"
       }
@@ -103,7 +103,7 @@
       "data": {
         "id": "be-3u", "name": "BE-3U", "thrustVacuum": 889600, "ispVacuum": 445, "ispSeaLevel": 0,
         "minThrottle": 0.75, "gimbalDeg": 4, "gimbalRateDeg": 12, "mass": 1000, "exitDiameter": 2.49, "length": 4.269,
-        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "copper": true, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
         "cycle": { "chill": 1.0, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.2, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0.05 },
         "model": "kits/new-glenn/be-3u.glb"
       }
@@ -114,7 +114,7 @@
       "data": {
         "id": "be-3pm", "name": "BE-3PM", "thrustVacuum": 532000, "thrustSeaLevel": 490000, "ispVacuum": 360, "ispSeaLevel": 332,
         "minThrottle": 0.18, "gimbalDeg": 5, "gimbalRateDeg": 20, "mass": 700, "exitDiameter": 0.73, "length": 0.63,
-        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "copper": true, "chamberPressure": 7.0e6, "exhaust": "hydrolox",
         "cycle": { "chill": 0.5, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.9, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.15, "tailOff": 0.7, "scatter": 0.05 },
         "model": "kits/new-shepard/be-3pm.glb"
       }
@@ -183,7 +183,7 @@
       "data": {
         "id": "rs-25d", "name": "RS-25D", "lip": 1.7, "thrustVacuum": 2278800, "thrustSeaLevel": 1851800, "ispVacuum": 452.3, "ispSeaLevel": 367.5,
         "minThrottle": 0.61, "gimbalDeg": 10.5, "gimbalRateDeg": 10, "mass": 3527, "exitDiameter": 2.3, "length": 3.93,
-        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 6.03, "chamberPressure": 2.064e7, "exhaust": "hydrolox",
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 6.03, "copper": true, "chamberPressure": 2.064e7, "exhaust": "hydrolox",
         "cycle": { "chill": 0.4, "spin": 0.8, "preburn": 0.6, "preburnLevel": 0.05, "rise": 1.6, "overshoot": 0.01, "settle": 0.5, "throttleLag": 0.3, "tailOff": 2.0, "scatter": 0.36 },
         "model": "kits/sls/rs-25.glb"
       }

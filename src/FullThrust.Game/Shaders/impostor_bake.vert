@@ -1,5 +1,6 @@
 #version 450
 
+#define SCATTER_BAKE
 #include "scatter_common.glsl"
 
 layout(location = 0) in vec3 inPosition;

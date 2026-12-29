@@ -12,9 +12,6 @@ public readonly record struct FlightRecord(int Vessel, int Stage, string Name, V
 // A payload let go, and the orbit it was left in.
 public readonly record struct Delivery(int Vessel, string Name, int Body, OrbitalElements Orbit, double Time);
 
-// Something that burst, for whoever draws it: fixed to its body, with the energy left in its tanks as a radius.
-public readonly record struct Burst(int Body, double3 Position, double3 Velocity, double Radius, double Time);
-
 // How flights end: in the tower's arms, on the water, or in pieces.
 public sealed partial class FlightSimulation {
 
@@ -49,12 +46,9 @@ public sealed partial class FlightSimulation {
     private const double AfloatSeconds = 30;
 
     private readonly List<FlightRecord> _records = [];
-    private readonly List<Burst> _bursts = [];
     private readonly List<Delivery> _deliveries = [];
 
     public IReadOnlyList<FlightRecord> Records => _records;
-
-    public List<Burst> Bursts => _bursts;
 
     public IReadOnlyList<Delivery> Deliveries => _deliveries;
 
@@ -92,6 +86,18 @@ public sealed partial class FlightSimulation {
             }
 
         }
+
+        for (var i = _vessels.Count - 1; i >= 0; i--) {
+
+            if (i < _vessels.Count && _vessels[i].Situation is VesselSituation.Held or VesselSituation.Flying && !_vessels[i].IsDebris) {
+
+                Reap(_vessels[i], time);
+
+            }
+
+        }
+
+        MoveWrecks(time, deltaTime);
 
         for (var p = 0; p < _pads.Count; p++) {
 
@@ -191,8 +197,11 @@ public sealed partial class FlightSimulation {
         var frame = _system.StateAt(body.Index, time);
         var after = vessel.Velocity - frame.Velocity - double3.Cross(body.AngularVelocity, vessel.CenterOfMass - frame.Position);
 
+        // Legs crushed and a tank leaking, but on its feet for now.
+        var rough = Failures.Rate != FailureRate.Off && !wet && lowest < 2 && tilt <= UprightTilt && (vessel.FeetDown > 0 || stage.Data.Limits.Stands) && !Parachutes.Hanging(vessel) && environment.AirSpeed > stage.Data.Limits.Touchdown && environment.AirSpeed < stage.Data.Limits.Touchdown * RoughLanding;
+
         // One that hangs from its parachutes meets the ground at what speed they leave it, and may be built for that.
-        if ((environment.AirVelocity + environment.Wind - after).Length() > (Parachutes.Hanging(vessel) ? Math.Max(stage.Data.Limits.Touchdown, KnockSpeed) : KnockSpeed)) {
+        if (!rough && (environment.AirVelocity + environment.Wind - after).Length() > (Parachutes.Hanging(vessel) ? Math.Max(stage.Data.Limits.Touchdown, KnockSpeed) : KnockSpeed)) {
 
             Lose(vessel, wet ? "hit the water" : lowest > FlownHeight ? Struck(vessel, pad, time) : "crashed", time);
 
@@ -228,7 +237,7 @@ public sealed partial class FlightSimulation {
         var limits = stage.Data.Limits;
 
         // The speed it came down at, before the contact took any off.
-        if (environment.AirSpeed > (wet ? limits.Splashdown : limits.Touchdown) || tilt > UprightTilt) {
+        if (!rough && (environment.AirSpeed > (wet ? limits.Splashdown : limits.Touchdown) || tilt > UprightTilt)) {
 
             Lose(vessel, wet ? "hit the water" : "crashed", time);
 
@@ -274,7 +283,15 @@ public sealed partial class FlightSimulation {
 
         }
 
-        End(vessel, wet ? VesselFate.Splashed : VesselFate.Landed, wet ? "splashed down" : "landed", time);
+        End(vessel, wet ? VesselFate.Splashed : VesselFate.Landed, wet ? "splashed down" : rough ? "landed hard" : "landed", time);
+
+        if (rough) {
+
+            vessel.RestRotation = doubleQuat.Normalize(vessel.RestRotation * doubleQuat.CreateFromAxisAngle(double3.Normalize(new double3(1, 0, 0.6)), Failures.Roll(0.02, 0.09)));
+            Ignite(vessel, vessel.LowestStage, 0.2, 0);
+            Doom(vessel, vessel.LowestStage, Failures.Roll(30, 480), "landed hard and blew up on its legs");
+
+        }
 
     }
 
@@ -384,17 +401,7 @@ public sealed partial class FlightSimulation {
 
     private void Lose(Vessel vessel, string reason, double time) {
 
-        var body = _system[vessel.Environment.Body];
-        var fuel = 0.0;
-
-        foreach (var mass in vessel.Tanks) {
-
-            fuel += mass;
-
-        }
-
-        // A fireball's width grows with the cube root of what burns.
-        _bursts.Add(new Burst(body.Index, _system.WorldToBodyFixed(body.Index, vessel.CenterOfMass, time), vessel.Environment.AirVelocity, (vessel.IsDebris ? 2 : 12) + 2.2 * Math.Cbrt(fuel), time));
+        Explode(vessel, time);
         vessel.Fate = VesselFate.Lost;
         FinishPad(vessel);
         Record(vessel, VesselFate.Lost, reason, time);
@@ -435,13 +442,30 @@ public sealed partial class FlightSimulation {
 
             if (vessel.Stages[s]) {
 
-                _records.Add(new FlightRecord(vessel.Id, s, vessel.Vehicle.Stages[s].Data.Name, fate, time, reason, miss, vessel.Environment.AirSpeed, vessel.Spent));
+                Enter(new FlightRecord(vessel.Id, s, vessel.Vehicle.Stages[s].Data.Name, fate, time, reason, miss, vessel.Environment.AirSpeed, vessel.Spent));
 
             }
 
         }
 
         Note($"{vessel.Name} {reason}.");
+
+    }
+
+    // One that had come down in one piece after all is only counted once.
+    private void Enter(FlightRecord record) {
+
+        var at = _records.FindIndex(r => r.Vessel == record.Vessel && r.Stage == record.Stage);
+
+        if (at >= 0) {
+
+            _records[at] = record;
+
+            return;
+
+        }
+
+        _records.Add(record);
 
     }
 
@@ -455,6 +479,26 @@ public sealed partial class FlightSimulation {
         var axis = double3.Normalize(double3.Cross(up, vessel.AnchorRotation * double3.UnitZ));
 
         vessel.AnchorRotation = doubleQuat.Normalize(doubleQuat.CreateFromAxisAngle(axis, lean - before) * vessel.AnchorRotation);
+
+        var ends = vessel.Vehicle.Stages[Math.Max(vessel.LowestStage, 0)].Data.Termination;
+
+        // Its own charges open it once it is down out at sea, and whatever slaps down on its side with fuel left goes up.
+        if (ends?.Afloat is { } wait && since > wait || ends is { Topples: true } && lean >= Math.PI / 2 && before < Math.PI / 2) {
+
+            Note($"{vessel.Name} {(ends.Topples ? "blew up as it fell over" : "was opened by its termination system")}.");
+
+            if (!ends.Topples) {
+
+                Blow(vessel, BlastKind.Charge, vessel.Mass.CenterOfMass, 0, Fuel.Plain, vessel.Vehicle.Stages[vessel.LowestStage].Radius * 1.6, time);
+
+            }
+
+            Explode(vessel, time);
+            Remove(vessel);
+
+            return;
+
+        }
 
         if (since > AfloatSeconds) {
 

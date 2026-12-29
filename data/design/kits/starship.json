@@ -37,8 +37,8 @@
       { "name": "3 vacuum", "groups": ["vac"] }
     ],
     "trouble": {
-      "sea": { "burn": 0.0008, "peak": 150, "spread": 140, "relight": 0.002 },
-      "vac": { "burn": 0.0008, "peak": 150, "spread": 140, "relight": 0.002 }
+      "sea": { "burn": [0.0003, 0.004], "peak": 150, "spread": 140, "relight": [0.0005, 0.03] },
+      "vac": { "burn": [0.0003, 0.004], "peak": 150, "spread": 140, "relight": [0.0005, 0.03] }
     },
     // The redesigned V3 set (REP) at the openings on the model (SEP), throats and feeds EST: roll pairs and a yaw port on the payload bay, doublers down the lee side,
     // side ports, and outlets through the aft flap hinges, which pitch both ways on the longest lever and settle the propellant when all four fire.
@@ -66,6 +66,10 @@
     // The aft flaps have to be below the arms before they close.
     "catch": { "height": 41.5, "closeBelow": 18 },
     "camera": { "position": [-3.7, 38, -4.0], "target": [-1.8, 3, -7], "up": [-0.7, 0, -0.71], "fovDeg": 75 },
+    // Ship 36 went up on its stand from a nitrogen bottle, flights 7 and 8 were lost to fires over the engines (REP); odds EST.
+    "hazard": { "pad": [0.0001, 0.002], "tank": [0.0003, 0.008], "leak": [0.0008, 0.02], "back": [0.0005, 0.03], "from": 60, "until": 480 },
+    // Several burst as they fell over on the water (REP).
+    "termination": { "topples": true },
     "limits": { "sideLoad": 60000 },
     // Tiles reach about 1700 K on an entry and stand some more (REP); radii of the edges, steel limits and the time to burn through EST.
     "thermal": {

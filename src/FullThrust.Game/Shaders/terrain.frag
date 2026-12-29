@@ -10,6 +10,7 @@
 #include "terrain_materials.glsl"
 #include "ocean.glsl"
 #include "swash.glsl"
+#include "scars.glsl"
 
 layout(location = 0) out vec4 outColor;
 
@@ -855,6 +856,17 @@ void main() {
     if (weathered) {
 
         ApplyGroundWeather(s, n, vDetail, normalize(vUp), bodyUp, mat3(pc.model), tilt, d, patchy, shore, forestShare, weights[5], weights[3], weights[4], metresPerPixel);
+
+    }
+
+    if (ScarCount() > 0) {
+
+        float burnt = ScarBurn(vWorldPosition);
+        float dried = ScarSinge(vWorldPosition);
+
+        s.albedo = mix(s.albedo, dot(s.albedo, vec3(0.3, 0.6, 0.1)) * vec3(0.92, 0.66, 0.42), 0.7 * dried);
+        s.albedo = mix(s.albedo, vec3(0.020, 0.018, 0.016) + s.albedo * 0.08, burnt * 0.93);
+        s.roughness = mix(s.roughness, 0.95, burnt);
 
     }
 

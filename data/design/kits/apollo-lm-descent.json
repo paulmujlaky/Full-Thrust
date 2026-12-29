@@ -17,7 +17,7 @@
     ],
     "engines": [ { "engine": "dps", "group": "main", "count": 1, "ringRadius": 0, "y": 0.866 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
-    "trouble": { "main": { "burn": 0.0002, "peak": 300, "spread": 300, "relight": 0.0005 } },
+    "trouble": { "main": { "burn": [0.0002, 0.0015], "peak": 300, "spread": 300, "relight": [0.0005, 0.004] } },
     "camera": { "position": [2.4, 1.9, -0.9], "target": [5.4, -4, -1.9], "up": [0.9, 0, -0.4], "fovDeg": 85 },
     // Built for 10 ft/s down with 4 ft/s sideways (REP).
     "limits": { "sideLoad": 3000, "stackSideLoad": 3000, "touchdown": 3.05, "slide": 1.22, "stands": false },

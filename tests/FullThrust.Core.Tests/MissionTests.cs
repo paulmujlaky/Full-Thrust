@@ -141,16 +141,17 @@ public class EngineTests {
 
         const int Burns = 2000;
 
-        var ascent = Losses(FailureRate.Realistic, false, Burns);
-        var relight = Losses(FailureRate.Realistic, true, Burns);
+        var ascent = Losses(FailureRate.Frequent, false, Burns);
+        var relight = Losses(FailureRate.Frequent, true, Burns);
         var climbing = ascent.Values.Sum(l => l.Count);
         var starting = relight.Values.Sum(l => l.Count);
 
-        Assert.InRange(climbing / (double)Burns, 0.01, 0.06);
-        Assert.InRange(starting / (double)Burns, 0.1, 0.3);
+        Assert.InRange(climbing / (double)Burns, 0.1, 0.2);
+        Assert.InRange(starting / (double)Burns, 1.6, 2.3);
+        Assert.InRange(Losses(FailureRate.Realistic, true, Burns).Values.Sum(l => l.Count) / (double)Burns, 0.01, 0.06);
         Assert.True(relight["outer"].Count > relight["inner"].Count && relight["inner"].Count > relight["center"].Count);
-        Assert.All(ascent.Values.SelectMany(l => l), t => Assert.InRange(t, 20, 120));
-        Assert.All(relight.Values.SelectMany(l => l), t => Assert.InRange(t, 1, 17));
+        Assert.All(ascent.Values.SelectMany(l => l), t => Assert.InRange(t, 20, 125));
+        Assert.All(relight.Values.SelectMany(l => l), t => Assert.InRange(t, 1, 24));
         Assert.Equal(0, Losses(FailureRate.Off, true, 50).Values.Sum(l => l.Count));
 
     }
@@ -213,7 +214,7 @@ public class MissionTests {
 
     [Theory]
     [InlineData(FailureRate.Off, 1ul)]
-    [InlineData(FailureRate.Frequent, 8ul)]
+    [InlineData(FailureRate.Frequent, 16ul)]
     public void BothStagesComeBackToTheTower(FailureRate rate, ulong luck) {
 
         var simulation = Launch(rate, luck);

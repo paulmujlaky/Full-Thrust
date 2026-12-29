@@ -389,11 +389,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
             Follow(vessel, start, deltaTime);
             Parachutes.Update(vessel, _system, Wind, start, deltaTime);
 
-            if (Failures.Update(vessel, deltaTime) is > 0 and var failed) {
-
-                Note($"{vessel.Name} lost {(failed == 1 ? "an engine" : $"{failed} engines")}.");
-
-            }
+            Suffer(vessel, start, deltaTime);
 
             FlightDynamics.UpdateEngines(vessel, deltaTime);
             FlightDynamics.UpdateControl(vessel, deltaTime);

@@ -81,7 +81,10 @@ public sealed partial class FlightSimulation {
         _deliveries.Clear();
         _checkpoints.Clear();
         _checkpointsDue.Clear();
-        _bursts.Clear();
+        _blasts.Clear();
+        _scars.Clear();
+        _wrecks.Clear();
+        _why.Clear();
         _waterUntil.Clear();
         _armsWorked = false;
 
@@ -103,7 +106,10 @@ public sealed partial class FlightSimulation {
         ClearSurroundings();
         _vessels.Clear();
         _removed.Clear();
-        _bursts.Clear();
+        _scars.RemoveAll(s => s.Time > checkpoint.Time);
+        _wrecks.RemoveAll(w => w.Born > checkpoint.Time);
+        _why.Clear();
+        _blasts.Clear();
         _records.Clear();
         _records.AddRange(checkpoint.Records);
         _deliveries.Clear();

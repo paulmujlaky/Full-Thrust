@@ -206,6 +206,11 @@ queue tape idaWFYDjBTM
 queue tape yYls4mqmP7Q
 queue tape xHN3zSp6Ggg
 queue tape aExT1qu5qp8
+
+# Explosions and fire: a Falcon 9 on its pad (AMOS-6) from 4 km off, with all that went up after it; Starship SN8 at landing; and a gas flare.
+queue tape ms1UN9nWwW0
+queue tape amFK58SSphY
+queue tape Tkar94QCPNk
 wait
 running=0
 
@@ -261,6 +266,24 @@ queue shot separation-3 "$RSE/Decouplers/Decoupler-3.wav" 0 2 0.5
 queue shot explosion-1 "$KSP/Squad/Sounds/sound_explosion_large.wav" 0 8.6 2
 queue shot explosion-2 "$KSP/Squad/Sounds/sound_explosion_debris1.wav" 0 5.2 1.5
 queue shot explosion-3 "$KSP/Squad/Sounds/sound_explosion_debris2.wav" 0 5.3 1.5
+queue shot explosion-far-1 ms1UN9nWwW0 6.6 15 6
+queue shot explosion-far-2 ms1UN9nWwW0 157.2 10.5 4
+queue shot explosion-far-3 amFK58SSphY 416 12 5 "lowpass=f=300"
+queue shot blast-1 ms1UN9nWwW0 43.3 3 1.5
+queue shot blast-2 ms1UN9nWwW0 48.8 3 1.5
+queue shot blast-3 ms1UN9nWwW0 60.3 4 2
+queue shot blast-4 ms1UN9nWwW0 170.4 4.5 2
+queue shot burst-1 "$KSP/Squad/Sounds/fireworks_explosion_2.wav" 0 3 1 "asetrate=48000*0.62,aresample=48000"
+queue shot burst-2 "$KSP/Squad/Sounds/fireworks_explosion_3.wav" 0 3 1 "asetrate=48000*0.55,aresample=48000"
+queue shot burst-3 "$KSP/Squad/Sounds/fireworks_explosion_4.wav" 0 3 1 "asetrate=48000*0.62,aresample=48000"
+queue shot tear-1 "$RSE/Physics/Hull_Scrape-1.wav" 0 2 0.8 "asetrate=48000*0.7,aresample=48000"
+queue shot tear-2 "$RSE/Physics/Hull_Scrape-2.wav" 0 2 0.8 "asetrate=48000*0.7,aresample=48000"
+queue shot debris-1 "$RSE/Physics/Impacts/Hull_Impact-High-3.wav" 0 2.5 0.8
+queue shot debris-2 "$RSE/Physics/Impacts/Ground_Impact-High-3.wav" 0 2 0.6
+queue shot debris-3 "$RSE/Physics/Impacts/Hull_Impact-Low-3.wav" 0 2 0.6
+queue shot debris-4 "$RSE/Physics/Impacts/Ground_Impact-Low-3.wav" 0 2 0.6
+# Without the hiss of the jet that feeds it.
+queue loop blaze Tkar94QCPNk 2 18 3 "lowpass=f=1600"
 queue shot touchdown-1 "$RSE/Physics/Impacts/Ground_Impact-High-1.wav" 0 2 0.5
 queue shot touchdown-2 "$RSE/Physics/Impacts/Ground_Impact-High-2.wav" 0 2 0.5
 queue shot screech-1 "$RSE/Wheels/Tire_Screech-High.wav" 0 1.6 0.7

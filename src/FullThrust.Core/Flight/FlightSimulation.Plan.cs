@@ -105,7 +105,7 @@ public sealed partial class FlightSimulation {
 
         ref var state = ref vessel.Guide;
 
-        if (vessel.Phase is not { } phase || vessel.Fate != VesselFate.Flying) {
+        if (vessel.Wild || vessel.Phase is not { } phase || vessel.Fate != VesselFate.Flying) {
 
             return;
 

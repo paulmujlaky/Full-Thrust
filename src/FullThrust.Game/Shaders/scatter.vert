@@ -77,6 +77,13 @@ void main() {
     vec2 leanBefore = WindLean(vec2(views.gustX.w, views.gustZ.w), gust.y, softness);
     vec3 local = inPosition * scale;
 
+    // Fire takes the leaves and leaves the trunk.
+    if (place.burnt > 0.75 && kind != KindGrass && (material.textures.w & 2) != 0) {
+
+        local = vec3(0.0);
+
+    }
+
     vec3 bent = local + WindOffset(local, height * scale, inWind, lean, response.y, views.time.x, windLocal, seed);
     vec3 bentBefore = local + WindOffset(local, height * scale, inWind, leanBefore, response.y, views.time.y, inward * views.windBefore.xyz, seed);
 

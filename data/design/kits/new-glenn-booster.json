@@ -50,9 +50,9 @@
     ],
     // One failed on a stand in 2023, none in its first flights (REP); odds EST.
     "trouble": {
-      "center": { "burn": 0.0006, "peak": 80, "spread": 60, "relight": 0.004 },
-      "pair": { "burn": 0.0006, "peak": 80, "spread": 60, "relight": 0.004 },
-      "rest": { "burn": 0.0006, "peak": 80, "spread": 60, "relight": 0.004 }
+      "center": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0.001, 0.03] },
+      "pair": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0.001, 0.03] },
+      "rest": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0.001, 0.03] }
     },
     // Thrusters round the interstage; places after the marks on the model, the rest EST.
     "rcs": {
@@ -70,6 +70,8 @@
     },
     // Looking down the hull between two fins.
     "camera": { "position": [3.9, 54.5, -1.9], "target": [5.8, 0, -3], "up": [0.9, 0, -0.44], "fovDeg": 80 },
+    // One went up on its pad as its engines lit, from an oxygen valve in the aft end (REP); odds EST.
+    "hazard": { "pad": [0.0005, 0.02], "tank": [0.0003, 0.006], "leak": [0.0005, 0.01], "back": [0.001, 0.04] },
     "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 6, "slide": 2.5, "stands": false },
     // Aluminium-lithium under cork and paint. Figures EST.
     "thermal": {

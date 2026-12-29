@@ -30,7 +30,7 @@
     "engines": [ { "engine": "be-3pm", "group": "center", "count": 1, "ringRadius": 0, "y": 0.63 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "center" ] } ],
     // One nozzle failed in over thirty flights (REP); odds EST from that.
-    "trouble": { "center": { "burn": 0.004, "peak": 65, "spread": 40, "relight": 0.004 } },
+    "trouble": { "center": { "burn": [0.002, 0.01], "peak": 65, "spread": 40, "relight": [0.002, 0.01] } },
     // Thrusters under the ring; places and sizes EST.
     "rcs": {
       "pressure": 600000, "turnRateDeg": 5,
@@ -46,6 +46,8 @@
       ]
     },
     "camera": { "position": [2.15, 14.4, -0.75], "target": [3, 0, -1.1], "up": [0.94, 0, -0.34], "fovDeg": 85 },
+    // One booster lost in over thirty flights, to its nozzle (REP); odds EST.
+    "hazard": { "tank": [0.001, 0.006], "leak": [0.002, 0.01], "back": [0.001, 0.01] },
     "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 5, "slide": 2.5, "stands": false },
     "thermal": {
       "skin": { "radius": 1.5, "capacity": 11000, "emissivity": 0.85, "limit": 620 },

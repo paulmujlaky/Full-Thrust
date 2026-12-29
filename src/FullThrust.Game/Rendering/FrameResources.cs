@@ -4,6 +4,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Game.Flight.Effects;
 using FullThrust.Game.Flight.Exhaust;
 using FullThrust.Game.Rendering.Entry;
 using FullThrust.Game.Rendering.Lighting;
@@ -144,6 +145,18 @@ public struct FrameUniforms {
 
     // How the patterns winds draw in the clouds are read: see WeatherSimulation.Patterns.
     public float4 CloudPatterns;
+
+    // What explosions left: see BlazeSystem. xyz two axes of the body they lie on, w of the first how many there are.
+    public ScarVectors Scars;
+    public float4 ScarAxisX;
+    public float4 ScarAxisZ;
+
+}
+
+[InlineArray(BlazeSystem.MostScars * 2)]
+public struct ScarVectors {
+
+    private float4 _element;
 
 }
 

@@ -41,7 +41,7 @@ public sealed class CameraGlide(FlightController flight, CelestialSystem system)
         var camera = controller.Camera;
         var vessel = flight.Simulation.Focus;
         var point = flight.FocusPoint;
-        var aim = filming ? new Aim { Filming = true } : new Aim(controller.TargetIndex, controller.Middle is not null, controller.Upright, view, vessel, vessel?.Reach ?? 0, flight.Lost is not null, false);
+        var aim = filming ? new Aim { Filming = true } : new Aim(controller.TargetIndex, controller.Middle is not null, controller.Upright, view, vessel, vessel?.Reach ?? 0, flight.Watching, false);
 
         if (_aim is { } last && last != aim && !hidden) {
 

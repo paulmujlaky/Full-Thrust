@@ -22,7 +22,7 @@
     // Both nozzles hang down into the interstage; places from the model.
     "engines": [ { "engine": "be-3u", "group": "main", "count": 2, "ringRadius": 1.5, "phaseDeg": 45, "y": -1.667 } ],
     "engineModes": [ { "name": "2 engines", "groups": [ "main" ] } ],
-    "trouble": { "main": { "burn": 0.0008, "peak": 200, "spread": 180, "relight": 0.004 } },
+    "trouble": { "main": { "burn": [0.0005, 0.01], "peak": 200, "spread": 180, "relight": [0.001, 0.03] } },
     "rcs": {
       "pressure": 1200000, "turnRateDeg": 2.5,
       "ports": [
@@ -37,6 +37,8 @@
       ]
     },
     "camera": { "position": [3.75, 16.5, -1.4], "target": [4.9, -12, -1.8], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    // EST.
+    "hazard": { "pad": [0.0001, 0.002], "tank": [0.0005, 0.008], "from": 60, "until": 200 },
     "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
     "thermal": {
       "skin": { "radius": 3.5, "capacity": 9000, "emissivity": 0.85, "limit": 620 },

@@ -27,7 +27,7 @@
     "engines": [ { "engine": "j-2", "group": "main", "count": 1, "ringRadius": 0, "y": -2.445 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
     // Would not relight on Apollo 6 (REP); odds EST.
-    "trouble": { "main": { "burn": 0.0005, "peak": 200, "spread": 180, "relight": 0.003 } },
+    "trouble": { "main": { "burn": [0.0005, 0.004], "peak": 200, "spread": 180, "relight": [0.003, 0.02] } },
     // Two modules low on its sides, each with three thrusters of 150 lbf and one of 70 lbf that settles the propellant; places from the model.
     "rcs": {
       "pressure": 700000, "turnRateDeg": 0.5,
@@ -43,6 +43,8 @@
       ]
     },
     "camera": { "position": [3.6, 11.5, -1.4], "target": [4.7, -12, -1.8], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    // One burst on its test stand from a helium bottle (REP); odds EST.
+    "hazard": { "tank": [0.0008, 0.006], "from": 60, "until": 150 },
     "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
     "thermal": {
       "skin": { "radius": 3.3, "capacity": 9000, "emissivity": 0.85, "limit": 620 },

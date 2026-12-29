@@ -44,6 +44,13 @@ public struct EngineState {
     // How much more fuel than it should it runs on in this burn, 0 for nearly all and up to 1. Only seen.
     public double Rich;
 
+    // Copper that burns off its chamber wall and turns the flame green, 0 to 1, and how fast that grows.
+    public double Copper;
+    public double Eating;
+
+    // Whether it comes apart rather than just stops.
+    public bool Bursts;
+
 }
 
 public struct Pose {
@@ -200,6 +207,9 @@ public sealed class Vessel {
         StageHeat = [.. vehicle.Stages.Select(_ => Heating.Cold)];
         PartHeat = [.. vehicle.Parts.Select(_ => new PartHeat { Edge = Heating.Ambient, Hinge = Heating.Ambient })];
         Canopies = new CanopyState[vehicle.Parts.Length];
+        Fires = new FireState[vehicle.Stages.Length];
+        Troubles = new StageTrouble[vehicle.Stages.Length];
+        Torn = new ulong[vehicle.Stages.Length];
         GroupTarget = new double[vehicle.Groups.Length];
         GroupFraction = new double[vehicle.Groups.Length];
         Steer = new double[vehicle.Parts.Length];
@@ -279,6 +289,20 @@ public sealed class Vessel {
 
     // By the vehicle's part index; only parts with a parachute have one.
     public CanopyState[] Canopies { get; private set; }
+
+    // By the vehicle's stage index: what burns on each, and what is about to go wrong with it.
+    public FireState[] Fires { get; private set; }
+
+    public StageTrouble[] Troubles { get; private set; }
+
+    // Bits of the shell cells each stage has lost.
+    public ulong[] Torn { get; private set; }
+
+    // Seconds it has been out of anyone's control.
+    public double Astray;
+
+    // Broken loose from what flew it, and past all control.
+    public bool Wild;
 
     // Per deploy group: where it is heading and how far it has got, 0 stowed to 1 deployed.
     public double[] GroupTarget { get; private set; }
@@ -644,6 +668,9 @@ public sealed class Vessel {
         copy.StageHeat = [.. StageHeat];
         copy.PartHeat = [.. PartHeat];
         copy.Canopies = [.. Canopies];
+        copy.Fires = [.. Fires];
+        copy.Troubles = [.. Troubles];
+        copy.Torn = [.. Torn];
         copy.GroupTarget = [.. GroupTarget];
         copy.GroupFraction = [.. GroupFraction];
         copy.Steer = [.. Steer];

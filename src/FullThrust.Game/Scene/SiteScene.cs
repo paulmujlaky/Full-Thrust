@@ -21,6 +21,14 @@ public sealed class SiteScene : ISystem {
     // Metres nothing is ever seen from, for a pad that is not there.
     private const double Unseen = 1e-3;
 
+    // Metres across a ball that brings structures down, how many of its radii off, and how fast it gets there.
+    private const double LeastBlast = 15;
+    private const double BlastReach = 1.6;
+    private const double BlastPace = 380;
+
+    // Metres from the middle at which what falls goes over the platform's edge.
+    private const double PlatformReach = 45;
+
     private sealed class Piece {
 
         public required Entity Entity;
@@ -32,13 +40,23 @@ public sealed class SiteScene : ISystem {
 
         public bool Shown = true;
 
+        // How it comes down, and how far and which way it has tipped.
+        public required StructureFallData? Fall;
+        public double Tilt;
+        public double3 Way;
+        public bool Torn;
+
     }
 
     private readonly CelestialSystem _system;
     private readonly List<Piece> _pieces = [];
     private readonly List<(double3 Position, double Moved)> _moving = [];
 
+    // Structures of sites without a pad, which burn as well.
+    private readonly List<Entity> _plain = [];
+
     private double[] _shown = [];
+    private bool _burnt;
 
     public SiteScene(CelestialSystem system) {
 
@@ -51,6 +69,9 @@ public sealed class SiteScene : ISystem {
 
     // Where structures moved this frame, in world space, and how far.
     public IReadOnlyList<(double3 Position, double Moved)> Moving => _moving;
+
+    // What explosions left.
+    public IReadOnlyList<Scar> Scars { get; set; } = [];
 
     public void Populate(World world, ModelCatalog models, IReadOnlyList<LaunchPad> pads) {
 
@@ -81,7 +102,7 @@ public sealed class SiteScene : ISystem {
                         var entity = world.Create();
                         var ring = doubleQuat.Normalize(axes * doubleQuat.CreateFromAxisAngle(double3.UnitY, copy * Math.Tau / structure.Count));
                         var yaw = doubleQuat.CreateFromAxisAngle(double3.UnitY, structure.YawDeg * Math.PI / 180);
-                        var piece = new Piece { Entity = entity, Pad = pad, Position = LaunchPad.Vector(structure.Position), Rotation = yaw, Ring = ring, Motions = [.. structure.Motions] };
+                        var piece = new Piece { Entity = entity, Pad = pad, Position = LaunchPad.Vector(structure.Position), Rotation = yaw, Ring = ring, Motions = [.. structure.Motions], Fall = structure.Fall };
 
                         world.Add(entity, new Name(string.IsNullOrEmpty(structure.Name) ? Path.GetFileNameWithoutExtension(structure.Model) : structure.Name));
                         world.Add(entity, new SurfaceAnchor { Body = body.Index, Position = origin + ring * piece.Position, Rotation = ring * yaw });
@@ -91,6 +112,12 @@ public sealed class SiteScene : ISystem {
                         if (structure.Lamps.Length > 0) {
 
                             Lamps.Add(new LampSet(body.Index, origin + ring * piece.Position, doubleQuat.Normalize(ring * yaw), StripLamps.Of(structure.Lamps, data.Sites[s].Runway)));
+
+                        }
+
+                        if (pad is null) {
+
+                            _plain.Add(entity);
 
                         }
 
@@ -118,6 +145,18 @@ public sealed class SiteScene : ISystem {
 
         _moving.Clear();
 
+        if (Scars.Count > 0 || _burnt) {
+
+            _burnt = Scars.Count > 0;
+
+            foreach (var entity in _plain) {
+
+                world.Get<ModelInstance>(entity).Skin = PadSkin.Pack(0, double3.Zero, _burnt);
+
+            }
+
+        }
+
         var anchors = world.Store<SurfaceAnchor>();
         var models = world.Store<ModelInstance>();
 
@@ -126,12 +165,14 @@ public sealed class SiteScene : ISystem {
             var piece = _pieces[i];
             var pad = piece.Pad!;
 
-            models.Get(piece.Entity).Skin = PadSkin.Pack(pad, piece.Position);
+            models.Get(piece.Entity).Skin = PadSkin.Pack(pad.Scorch, piece.Position, Scars.Count > 0);
 
-            if (piece.Shown != pad.Standing) {
+            var fallen = Topple(piece, i, time.UniversalTime);
 
-                piece.Shown = pad.Standing;
-                models.Get(piece.Entity).DetailRange = pad.Standing ? 0 : Unseen;
+            if (piece.Shown != (pad.Standing && !piece.Torn)) {
+
+                piece.Shown = pad.Standing && !piece.Torn;
+                models.Get(piece.Entity).DetailRange = piece.Shown ? 0 : Unseen;
                 _moving.Add((_system.BodyFixedToWorld(pad.Body, anchors.Get(piece.Entity).Position, time.UniversalTime).Position, 1));
 
             }
@@ -151,7 +192,7 @@ public sealed class SiteScene : ISystem {
 
             }
 
-            if (Math.Abs(pose - _shown[i]) < 1e-9) {
+            if (Math.Abs(pose - _shown[i]) < 1e-9 && !fallen) {
 
                 continue;
 
@@ -193,10 +234,14 @@ public sealed class SiteScene : ISystem {
 
             ref var anchor = ref anchors.Get(piece.Entity);
             var target = pad.Center + piece.Ring * carried;
-            var moved = (target - anchor.Position).Length() + (piece.Motions.Length > 0 ? 0.05 : 0);
+            var upright = doubleQuat.Normalize(piece.Ring * carrier * rotation);
+
+            (target, upright) = Tipped(piece, target, upright);
+
+            var moved = (target - anchor.Position).Length() + (piece.Motions.Length > 0 || fallen ? 0.05 : 0);
 
             anchor.Position = target;
-            anchor.Rotation = doubleQuat.Normalize(piece.Ring * carrier * rotation);
+            anchor.Rotation = upright;
             models.Get(piece.Entity).Stretch = (float)stretch;
 
             if (moved > Still) {
@@ -206,6 +251,88 @@ public sealed class SiteScene : ISystem {
             }
 
         }
+
+    }
+
+    // Whether an explosion has moved it since the last frame.
+    private bool Topple(Piece piece, int index, double time) {
+
+        if (piece.Fall is not { } fall) {
+
+            return false;
+
+        }
+
+        var (tilt, way) = (0.0, piece.Way);
+
+        piece.Torn = false;
+
+        foreach (var scar in Scars) {
+
+            var pivot = Pivot(piece);
+            var off = pivot - scar.Position;
+            var away = off.Length();
+
+            if (scar.Body != piece.Pad!.Body || scar.Radius < LeastBlast || scar.Wet || away > scar.Radius * scar.Strength * BlastReach) {
+
+                continue;
+
+            }
+
+            var since = time - scar.Time - away / BlastPace;
+
+            if (fall.Height <= 0) {
+
+                piece.Torn |= since > 0;
+
+                continue;
+
+            }
+
+            if (since <= 0 || HullShell.Noise(index * 7 + (int)(scar.Radius * 13)) > fall.Odds) {
+
+                continue;
+
+            }
+
+            // Tips like a mast cut at its foot, and stops once it lies on the ground, or over the platform's edge below it.
+            var up = double3.Normalize(pivot);
+            var foot = fall.Pivot is { } given ? LaunchPad.Vector(given) : piece.Position;
+            var drop = Math.Sqrt(foot.X * foot.X + foot.Z * foot.Z) > PlatformReach ? foot.Y : 0;
+            var lying = Math.PI / 2 + 0.8 * Math.Atan2(drop, fall.Height);
+            var tipped = Math.Min(0.035 * Math.Cosh(Math.Sqrt(1.5 * 9.8 / fall.Height) * Math.Min(since, 60)), lying);
+
+            if (tipped > tilt) {
+
+                off -= up * double3.Dot(off, up);
+                (tilt, way) = (tipped, off.Length() > 0.5 ? double3.Normalize(off) : double3.Normalize(double3.Cross(up, double3.UnitX)));
+
+            }
+
+        }
+
+        var changed = Math.Abs(tilt - piece.Tilt) > 1e-6;
+
+        (piece.Tilt, piece.Way) = (tilt, way);
+
+        return changed;
+
+    }
+
+    private static double3 Pivot(Piece piece) => piece.Fall?.Pivot is { } pivot ? piece.Pad!.Center + piece.Ring * LaunchPad.Vector(pivot) : piece.Pad!.Center + piece.Ring * piece.Position;
+
+    private static (double3 Position, doubleQuat Rotation) Tipped(Piece piece, double3 position, doubleQuat rotation) {
+
+        if (piece.Tilt <= 0) {
+
+            return (position, rotation);
+
+        }
+
+        var pivot = Pivot(piece);
+        var turn = doubleQuat.CreateFromAxisAngle(double3.Normalize(double3.Cross(double3.Normalize(pivot), piece.Way)), piece.Tilt);
+
+        return (pivot + turn * (position - pivot), doubleQuat.Normalize(turn * rotation));
 
     }
 

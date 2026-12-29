@@ -81,6 +81,9 @@ public sealed class GameOptions {
 
     public bool FlyCatch;
 
+    // What goes wrong, and so many seconds after the start.
+    public (double Seconds, Mishap Mishap)[] Mishaps = [];
+
     // Scripted runs: keys tapped at these seconds, or where the mouse goes then and whether it clicks there.
     public (double Seconds, GlfwKey Key, double2? Point, bool Click)[] Presses = [];
 
@@ -280,6 +283,8 @@ public sealed class GameApp : IDisposable {
     private AeroSystem? _aero;
     private PuffSystem? _puffs;
     private PadCloud? _padCloud;
+    private BlastCloud? _blast;
+    private BlazeSystem? _blazes;
     private SmokeTrails? _smoke;
     private PlasmaSystem? _plasma;
     private CraftLights? _craftLights;
@@ -340,6 +345,8 @@ public sealed class GameApp : IDisposable {
     private readonly SiteScene _sites;
 
     private double _scriptSeconds = double.NaN;
+    private double _failFrom = double.NaN;
+    private int _mishaps;
 
     public GameApp(GameOptions options) {
 
@@ -423,6 +430,7 @@ public sealed class GameApp : IDisposable {
         _flight = new FlightController(_world, _bodies, _models);
         _sites = new SiteScene(_bodies);
         _sites.Populate(_world, _models, _flight.Simulation.Pads);
+        _sites.Scars = _flight.Simulation.Scars;
 
         _warp.AddConstraint(_flight.Simulation);
         _flight.FocusLift = options.CameraLift;
@@ -701,7 +709,18 @@ public sealed class GameApp : IDisposable {
 
         var smokeTrails = new SmokeTrailRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _smoke);
 
+        var effectQuality = PlumePresets.Parse(_options.PlumeQuality);
+
+        _blast = new BlastCloud(_flight.Simulation, _bodies, _origin, _lighting.SiteLights) { Cells = BlastRenderer.CellsFor(effectQuality) };
+        _session.Started += _blast.Clear;
+        _puffs?.Cloud = _blast;
+        _blazes = new BlazeSystem(_flight.Simulation, _bodies, _origin, _lighting.SiteLights, _blast);
+        _session.Started += _blazes.Clear;
+
+        var blast = new BlastRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _blast);
+
         Add(padCloud);
+        Add(blast);
         Add(puffRenderer);
         Add(padCloud.BeyondPass);
         Add(smokeTrails);
@@ -710,6 +729,8 @@ public sealed class GameApp : IDisposable {
         Add(smokeTrails.FrontPass);
         Add(padCloud.BeforePass);
         Add(padCloud.WaterPass);
+        Add(blast.CompositePass);
+        Add(new BlazeRenderer(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _blazes));
         Add(puffRenderer.FrontPass);
 
         _craftLights = new CraftLights(_flight.Simulation, _bodies, _origin, _lighting.SiteLights);
@@ -839,6 +860,7 @@ public sealed class GameApp : IDisposable {
         }
 
         _modelLibrary.Load(batch.GetAwaiter().GetResult());
+        _flight.Shards = _modelLibrary.ShardOf;
 
     }
 
@@ -972,7 +994,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        simulation.Bursts.Clear();
+        simulation.Blasts.Clear();
         _session.Settle();
 
         if (_options.HandsOff && simulation.Focus is { } flying) {
@@ -1270,6 +1292,7 @@ public sealed class GameApp : IDisposable {
         _session.HandleKeys(_input, realDeltaTime);
 
         RunFlightScript();
+        RunMishaps();
 
         var t0 = Stopwatch.GetTimestamp();
         var a0 = GC.GetAllocatedBytesForCurrentThread();
@@ -1357,12 +1380,38 @@ public sealed class GameApp : IDisposable {
 
         }
 
+        // Trees fall for a while after the blast has gone by.
+        foreach (var scar in _flight.Simulation.Scars) {
+
+            if (_clock.UniversalTime - scar.Time < scar.Radius * 0.01 + 5) {
+
+                _renderer.Shadows.Movers.Add((_origin.ToLocal(_bodies.BodyFixedToWorld(scar.Body, scar.Position, _clock.UniversalTime).Position), (float)(scar.Radius * 3), 1));
+
+            }
+
+        }
+
         _lighting.SiteLights.Clear();
         _weather?.AddLightningLights(_lighting.SiteLights);
         _gasMotions.Begin();
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
         _plasma?.Update(_clock.FrameTime.DeltaTime);
         _craftLights?.Update(_clock.UniversalTime);
+
+        if (_blast is not null && _blazes is not null) {
+
+            if (_flight.Vehicle is { } flown && _flight.Models is { } drawn && _session.Screen == GameScreen.Flight) {
+
+                _modelLibrary.Shatter(flown, drawn.Stages);
+
+            }
+
+            _blast.Wind = _blazes.Wind = _weather?.Wind ?? default;
+            _blast.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
+            _blazes.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position);
+
+        }
+
         _siteLamps?.Update(_camera.Camera.Position, _clock.UniversalTime);
 
         if (_weather is not null) {
@@ -1548,7 +1597,7 @@ public sealed class GameApp : IDisposable {
 
         }
 
-        if (_camera.TargetIndex == _vesselTarget && _session.Views.Apply(_camera, _camera.TargetPosition, _flight.Lost is not null, time)) {
+        if (_camera.TargetIndex == _vesselTarget && _session.Views.Apply(_camera, _camera.TargetPosition, _flight.Watching, time)) {
 
             return true;
 
@@ -1602,6 +1651,27 @@ public sealed class GameApp : IDisposable {
 
             _flight.Simulation.Stage(vessel);
             _scriptedStage++;
+
+        }
+
+    }
+
+    private void RunMishaps() {
+
+        // Not before the pictures start.
+        if (_options.SmokeFrames > 0 && double.IsNaN(_scriptSeconds)) {
+
+            return;
+
+        }
+
+        _failFrom = double.IsNaN(_failFrom) ? _clock.UniversalTime : _failFrom;
+
+        var seconds = double.IsNaN(_scriptSeconds) ? _clock.UniversalTime - _failFrom : _scriptSeconds;
+
+        while (_mishaps < _options.Mishaps.Length && _flight.Simulation.Focus is { } vessel && seconds >= _options.Mishaps[_mishaps].Seconds) {
+
+            _flight.Simulation.Cause(vessel, _options.Mishaps[_mishaps++].Mishap);
 
         }
 

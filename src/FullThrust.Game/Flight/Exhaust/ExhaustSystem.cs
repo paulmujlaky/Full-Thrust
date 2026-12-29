@@ -140,6 +140,15 @@ public sealed partial class ExhaustSystem {
     // Colour of a flame with fuel to spare.
     private static readonly float3 RichFlame = new(1.0f, 0.42f, 0.12f);
 
+    // Copper off the chamber wall. An engine that burns it counts as rich by less than nothing.
+    private static readonly float3 CopperFlame = new(0.38f, 1.0f, 0.0f);
+
+    // White-hot as it leaves the bell, and brown where it is spent.
+    private static readonly float3 CopperHeart = new(0.44f, 1.0f, 0.08f);
+    private static readonly float3 CopperTail = new(0.55f, 0.52f, 0.10f);
+
+    private static float3 TintOf(float rich) => rich < 0 ? CopperFlame : RichFlame;
+
     // Pascals of wind that tear a plume's edge as hard as it gets.
     private const double TearingWind = 25_000;
 
@@ -701,7 +710,7 @@ public sealed partial class ExhaustSystem {
                         Throttle = (float)state.Throttle,
                         Thrust = (float)state.Thrust,
                         Cycle = cycle,
-                        Rich = effect.Sooty ? (float)state.Rich : 0,
+                        Rich = state.Copper > 0 ? -MathF.Sqrt((float)state.Copper) : effect.Sooty ? (float)state.Rich : 0,
                         ClusterId = -1,
 
                     };
@@ -1801,8 +1810,8 @@ public sealed partial class ExhaustSystem {
 
                 var throat = (float)(1 / Math.Sqrt(PlumeFlow.AreaRatio(def.ExitMach)));
                 var depth = MathF.Min(eng.ExitRadius * (1.0f - throat) * BellDepth, (float)def.Data.Length * 0.85f);
-                var fire = new float4(float3.Lerp(eng.Effect.Nozzle.Throat, RichFlame * 2.0f, eng.Rich * 0.5f) * glowing, depth);
-                var gas = new float4(float3.Lerp(eng.Effect.Nozzle.Gas, RichFlame, eng.Rich * 0.8f) * glowing, throat);
+                var fire = new float4(float3.Lerp(eng.Effect.Nozzle.Throat, TintOf(eng.Rich) * 2.0f, MathF.Abs(eng.Rich) * 0.5f) * glowing, depth);
+                var gas = new float4(float3.Lerp(eng.Effect.Nozzle.Gas, TintOf(eng.Rich), MathF.Abs(eng.Rich) * 0.8f) * glowing, throat);
 
                 if (layerCount == 0 || ownBells) {
 
@@ -1985,7 +1994,7 @@ public sealed partial class ExhaustSystem {
 
             ref readonly var eng = ref _engines[member];
 
-            if (eng.Rich * eng.Level > rich.W) {
+            if (MathF.Abs(eng.Rich) * eng.Level > MathF.Abs(rich.W)) {
 
                 var off = eng.WorldExit - column.Exit;
 
@@ -2286,18 +2295,21 @@ public sealed partial class ExhaustSystem {
             var orange = layer.Kind switch {
 
                 ExhaustLayerKind.Transient => 0.0f,
-                ExhaustLayerKind.Diamonds => rich * 0.35f,
-                _ => rich,
+                ExhaustLayerKind.Diamonds => MathF.Abs(rich) * 0.35f,
+                _ => MathF.Abs(rich),
 
             };
 
-            radiance *= 1.0f + 0.9f * orange;
+            var tint = TintOf(rich);
+            var heart = rich < 0 ? CopperHeart : tint + new float3(0.0f, 0.22f, 0.12f);
+
+            radiance *= 1.0f + (rich < 0 ? 1.4f : 0.9f) * orange;
 
             _layers[_layerCount++] = new GpuEffectLayer {
 
-                InnerColorIntensity = new float4(float3.Lerp(inner, RichFlame + new float3(0.0f, 0.22f, 0.12f), orange), radiance),
-                OuterColorExtinction = new float4(float3.Lerp(outer, RichFlame, orange), scaledExtinction),
-                TailColorFalloff = new float4(float3.Lerp(tail, RichFlame, orange), layer.AxialFalloff),
+                InnerColorIntensity = new float4(float3.Lerp(inner, heart, orange), radiance),
+                OuterColorExtinction = new float4(float3.Lerp(outer, tint, orange), scaledExtinction),
+                TailColorFalloff = new float4(float3.Lerp(tail, rich < 0 ? CopperTail : tint, orange), layer.AxialFalloff),
                 AlbedoHollow = new float4(layer.Albedo, layer.Hollowness),
                 Geometry = new float4(MathF.Max(length, 0.2f), MathF.Max(radius, 0.05f), spread, layer.RadialPower),
                 Detail = new float4(layer.DiamondSharpness, layer.DiamondCount, layer.NoiseAmplitude * Debug.TurbulenceBoost, layer.NoiseFrequency),

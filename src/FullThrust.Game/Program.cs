@@ -72,6 +72,7 @@ options.Presses = Value("--press")?.Split(',').Select(Press).ToArray() ?? [];
 options.View = Value("--view");
 options.Screen = Value("--screen");
 options.Failures = Enum.TryParse<FullThrust.Core.Flight.FailureRate>(Value("--failures"), true, out var failures) ? failures : null;
+options.Mishaps = Value("--fail")?.Split(',').Select(Fail).ToArray() ?? [];
 options.CameraLift = Number("--camera-lift", 0);
 options.Deploy = Value("--deploy")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
 options.StageTimes = Value("--stage-at")?.Split(',').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray() ?? [];
@@ -133,5 +134,14 @@ static (double, Brutal.GlfwApi.GlfwKey, Brutal.Numerics.double2?, bool) Press(st
     }
 
     return (seconds, Enum.Parse<Brutal.GlfwApi.GlfwKey>(parts[1], true), null, false);
+
+}
+
+// What goes wrong, as in tank, or tank@4 for four seconds in.
+static (double, FullThrust.Core.Flight.Mishap) Fail(string text) {
+
+    var parts = text.Split('@');
+
+    return (parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 1, Enum.Parse<FullThrust.Core.Flight.Mishap>(parts[0], true));
 
 }

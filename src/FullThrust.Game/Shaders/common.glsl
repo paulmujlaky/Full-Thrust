@@ -128,6 +128,11 @@ layout(set = 0, binding = 0) uniform Frame {
     // The patterns of cloud_patterns.glsl: x share of the second of the two states they are kept in, yz how much of each of a pair shows, w the age of the first as a share of its life.
     vec4 cloudPatterns;
 
+    // What explosions left: see scars.glsl. xyz two axes of the body they lie on, w of the first how many there are.
+    vec4 scars[16];
+    vec4 scarAxisX;
+    vec4 scarAxisZ;
+
 } frame;
 
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow shadowMap;

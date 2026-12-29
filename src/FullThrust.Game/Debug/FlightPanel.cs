@@ -13,6 +13,8 @@ public sealed class FlightPanel : IDebugPanel {
 
     private const int EventsShown = 3;
 
+    private static readonly Mishap[] Mishaps = Enum.GetValues<Mishap>();
+
     private readonly FlightController _flight;
     private readonly CelestialSystem _system;
     private readonly CelestialBody _home;
@@ -45,6 +47,7 @@ public sealed class FlightPanel : IDebugPanel {
                 DrawState(vessel);
                 DrawStages(vessel);
                 DrawControls(vessel);
+                DrawMishaps(vessel);
                 DrawPad();
                 DrawVessels(vessel);
 
@@ -199,6 +202,32 @@ public sealed class FlightPanel : IDebugPanel {
             if (ImGui.Checkbox(groups[g], ref deployed)) {
 
                 _flight.Simulation.ToggleGroup(vessel, groups[g]);
+
+            }
+
+        }
+
+    }
+
+    private void DrawMishaps(Vessel vessel) {
+
+        if (!ImGui.CollapsingHeader("Failures"u8)) {
+
+            return;
+
+        }
+
+        for (var i = 0; i < Mishaps.Length; i++) {
+
+            if (i % 4 != 0) {
+
+                ImGui.SameLine();
+
+            }
+
+            if (ImGui.Button(Mishaps[i].ToString())) {
+
+                _flight.Simulation.Cause(vessel, Mishaps[i]);
 
             }
 

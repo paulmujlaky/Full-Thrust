@@ -35,7 +35,7 @@ public struct MaterialUniforms {
 }
 
 // GPU copies of the models a ModelCatalog lists, plus each definition's placement (orientation and fit). Those of a vehicle come and go with it.
-public sealed class ModelLibrary : IDisposable {
+public sealed partial class ModelLibrary : IDisposable {
 
     public const int MaterialTextureCount = 5;
 
@@ -196,6 +196,8 @@ public sealed class ModelLibrary : IDisposable {
 
         }
 
+        SweepShards();
+
         var used = _placements.Where(p => p.Model is not null).Select(p => p.Model!).ToHashSet();
 
         foreach (var (file, model) in _models.Where(m => !used.Contains(m.Value)).ToList()) {
@@ -230,6 +232,14 @@ public sealed class ModelLibrary : IDisposable {
 
     // Returns the placed model-space bounding box of a registered catalog entry (e.g. flaps, grid fins, legs).
     public bool TryGetBounds(int catalogIndex, out float3 min, out float3 max) {
+
+        if (FindShard(catalogIndex) is { } shard) {
+
+            (min, max) = (shard.Min, shard.Max);
+
+            return true;
+
+        }
 
         if ((uint)catalogIndex >= (uint)_placements.Length || _placements[catalogIndex].Model is null) {
 
@@ -622,6 +632,18 @@ public sealed class ModelLibrary : IDisposable {
     // Records every instance of a catalog model; entity is the render-local placement of its owner.
     public bool InView(int definition, in float4x4 entity, in Frustum frustum) {
 
+        if (FindShard(definition) is { } shard) {
+
+            return frustum.Intersects(float3.Transform(shard.Center, entity), shard.Radius);
+
+        }
+
+        if ((uint)definition >= (uint)_placements.Length) {
+
+            return false;
+
+        }
+
         ref readonly var placement = ref _placements[definition];
 
         return placement.Model is not null && frustum.Intersects(float3.Transform(placement.Center, entity), placement.Radius);
@@ -629,6 +651,20 @@ public sealed class ModelLibrary : IDisposable {
     }
 
     public void Draw(CommandBuffer cmd, VkPipelineLayout layout, VkPipeline single, VkPipeline both, VkPipeline cutout, int definition, int3 skin, in float4x4 entity, in float4x4 previousEntity, in Frustum frustum, in ViewDetail detail, bool depthOnly, int cascade) {
+
+        if (FindShard(definition) is { } shard) {
+
+            DrawShard(cmd, layout, both, cutout, shard, skin, entity, previousEntity, frustum, detail, depthOnly, cascade);
+
+            return;
+
+        }
+
+        if ((uint)definition >= (uint)_placements.Length) {
+
+            return;
+
+        }
 
         ref readonly var placement = ref _placements[definition];
 
@@ -778,6 +814,13 @@ public sealed class ModelLibrary : IDisposable {
     }
 
     public void Dispose() {
+
+        foreach (var set in _cut.Values) {
+
+            set.Vertices?.Dispose();
+            set.Indices?.Dispose();
+
+        }
 
         foreach (var model in _models.Values) {
 

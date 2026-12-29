@@ -185,21 +185,21 @@ public sealed partial class PuffSystem {
 
     }
 
-    // An engine coming apart: one ball of fire out of the skirt.
+    // An engine coming apart: a short gout of sooty fire out of the skirt.
     private void Blast(Vessel vessel, int engine, double deltaTime) {
 
         for (var n = Births(BlastPuffs * Math.Min(deltaTime / BlastSeconds, 1)); n > 0; n--) {
 
-            AddFrom(vessel, engine, Range(5, 35), 14, new Puff {
+            AddFrom(vessel, engine, Range(8, 30), 2.5, new Puff {
 
-                Radius = (float)Range(0.5, 1.2),
-                Growth = (float)Range(4, 9),
+                Radius = (float)Range(0.3, 0.7),
+                Growth = (float)Range(1, 2.5),
                 Drag = 1.6f,
                 Weight = -0.3f,
-                Life = (float)Range(0.5, 1.4),
+                Life = (float)Range(0.3, 0.8),
                 Opacity = 0.6f,
                 Albedo = Soot * (float)Range(1, 2),
-                Heat = (float)Range(0.8, 2.2),
+                Heat = (float)Range(0.3, 0.9),
 
             });
 

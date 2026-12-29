@@ -47,6 +47,7 @@ void main() {
     float crease = 1.0;
     float flatten = 1.0;
     vec3 relief = vec3(0.0);
+    float flame = 1.0;
 
     if (solid) {
 
@@ -70,7 +71,11 @@ void main() {
         vec3 coord = vec3(turned * (0.17 + 0.07 * vLook.x) * crowd, vLook.x * 7.0 + vLook.y * 0.35);
         vec4 broad = texture(cloudNoise, coord);
         vec4 fine = texture(cloudNoise, coord * 2.3 + broad.gbr * 0.15);
-        float billow = smoothstep(0.36, 0.76, broad.g * 0.6 + fine.g * 0.4);
+        float wisp = ground ? fine.g : texture(cloudNoise, coord * 6.1 + fine.gbr * 0.2).g;
+        float billow = smoothstep(0.36, 0.76, broad.g * 0.6 + mix(fine.g, wisp, ground ? 0.0 : 0.35) * 0.4);
+
+        // Fire shows from between folds of soot.
+        flame = ground ? 1.0 : mix(1.7, 0.25, smoothstep(0.35, 0.65, fine.g * 0.55 + wisp * 0.45));
 
         // Noise eats in from the edge, deeper as the puff ages and thins; less into ground smoke, so that its puffs run together.
         float eaten = ground ? mix(0.46, 0.66, vLook.y) : mix(0.42, 0.75, vLook.y);
@@ -115,7 +120,7 @@ void main() {
     vec3 glow = vGlow * (dot(normal, glowDirection) * 0.40 + 0.60);
 
     // Fire shows through the thick of a puff.
-    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn * chord * 1.2;
+    vec3 radiance = vAlbedoOpacity.rgb * crease / PI * (sun + vAmbient + glow) + vOwn * chord * 1.2 * flame;
     vec3 shaded = (radiance * vClear + vHaze) * opacity;
 
     // Same blend as the plumes: what is left of the background in alpha.

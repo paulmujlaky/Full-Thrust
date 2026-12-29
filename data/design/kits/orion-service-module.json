@@ -25,7 +25,7 @@
     ],
     "engines": [ { "engine": "aj10-190", "group": "main", "count": 1, "ringRadius": 0, "y": -0.036 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
-    "trouble": { "main": { "burn": 0.0003, "peak": 60, "spread": 100, "relight": 0.0005 } },
+    "trouble": { "main": { "burn": [0.0003, 0.002], "peak": 60, "spread": 100, "relight": [0.0005, 0.004] } },
     // Six pods of four 220 N thrusters, and eight of 490 N round the engine that push it along (PUB). Places from the model, ways they point EST.
     "rcs": {
       "pressure": 1200000, "turnRateDeg": 2,

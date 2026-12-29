@@ -11,6 +11,8 @@
       { "propellant": "LH2", "mass": 103650, "bottom": 0, "top": 28.7, "foamed": true },
       { "propellant": "LOX", "mass": 627300, "bottom": 30.6, "top": 45.2, "foamed": true }
     ],
+    // EST.
+    "hazard": { "tank": [0.0004, 0.004] },
     "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
     // Aluminium under foam: it breaks up as it comes down (PUB).
     "thermal": {

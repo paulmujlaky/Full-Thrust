@@ -10,9 +10,6 @@ public sealed partial class AudioSystem {
     // Decibels that a bang on the hull loses on its way through it.
     private const double ThroughHull = -58;
 
-    // Fireball in metres that the bank's explosion is for.
-    private const double Fireball = 20;
-
     // Decibels that wheels set down more softly than legs.
     private const double WheelsSoft = -10;
 
@@ -62,7 +59,6 @@ public sealed partial class AudioSystem {
     private bool _strained;
 
     private Sound _separation = null!;
-    private Sound _explosion = null!;
     private Sound _touchdown = null!;
     private Sound _screech = null!;
     private Sound _catch = null!;
@@ -75,7 +71,6 @@ public sealed partial class AudioSystem {
     private void MakeEvents(SoundLibrary library) {
 
         _separation = library.Sound("separation");
-        _explosion = library.Sound("explosion");
         _touchdown = library.Sound("touchdown");
         _screech = library.Sound("screech");
         _catch = library.Sound("catch");
@@ -92,7 +87,7 @@ public sealed partial class AudioSystem {
         _waves.Clear();
         _memories.Clear();
         _fresh = true;
-        _lastBurst = _lastFlash = _session.Simulation.Time;
+        _lastBurst = _lastStruck = _lastFlash = _session.Simulation.Time;
         _warned = double.NegativeInfinity;
 
     }
@@ -104,6 +99,7 @@ public sealed partial class AudioSystem {
 
         NoteVessels();
         NoteBursts();
+        NoteWrecks();
         NoteFlashes();
 
         for (var i = _waves.Count - 1; i >= 0; i--) {
@@ -314,38 +310,6 @@ public sealed partial class AudioSystem {
             Tell("warning");
 
         }
-
-    }
-
-    private void NoteBursts() {
-
-        var last = _lastBurst;
-
-        foreach (var burst in _session.Simulation.Bursts) {
-
-            if (burst.Time <= _lastBurst || burst.Body != _body.Index) {
-
-                continue;
-
-            }
-
-            last = Math.Max(last, burst.Time);
-
-            var density = _body.AtmosphereModel?.Sample(Math.Max(burst.Position.Length() - _body.Radius, 0)).Density ?? 0;
-
-            _waves.Add(new Wave {
-
-                Sound = _explosion,
-                Time = burst.Time,
-                Position = burst.Position,
-                Level = _explosion.Level + Acoustics.Decibels(burst.Radius / Fireball) + Acoustics.Thinness(density),
-                Size = burst.Radius,
-
-            });
-
-        }
-
-        _lastBurst = last;
 
     }
 

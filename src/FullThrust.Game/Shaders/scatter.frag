@@ -56,7 +56,7 @@ void main() {
 
     Surface s;
 
-    s.albedo = ScatterAlbedo(base.rgb, material);
+    s.albedo = Charred(ScatterAlbedo(base.rgb, material), ScarSinge(vWorldPosition));
     s.metallic = material.params.x;
     s.roughness = material.params.y;
 

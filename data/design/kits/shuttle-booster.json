@@ -39,6 +39,8 @@
     ],
     "camera": { "position": [0.2, 39, -2.1], "target": [0.8, 0, -3.4], "up": [0, 0, -1], "fovDeg": 80 },
     // Hits the sea nozzle first at 23 m/s (REP) and is towed home.
+    // One joint burned through in 270 flown (REP).
+    "hazard": { "joint": [0.0015, 0.012], "case": [0.0002, 0.002], "from": 55, "until": 80 },
     "limits": { "sideLoad": 60000, "stackSideLoad": 20000, "touchdown": 6, "splashdown": 28, "stands": false },
     "thermal": {
       "skin": { "radius": 1.86, "capacity": 50000, "emissivity": 0.85, "limit": 900 },

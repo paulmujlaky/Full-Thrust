@@ -30,9 +30,11 @@
     "engines": [ { "engine": "rs-25d", "group": "main", "count": 4, "ringRadius": 2.927, "phaseDeg": 45, "y": 2.211 } ],
     "engineModes": [ { "name": "4 engines", "groups": [ "main" ] } ],
     // Three shut down early in 405 engine flights on the Shuttle (REP); odds EST from those.
-    "trouble": { "main": { "burn": 0.0005, "peak": 240, "spread": 160, "relight": 0 } },
+    "trouble": { "main": { "burn": [0.0004, 0.003], "peak": 240, "spread": 160, "relight": [0, 0] } },
     // Looking down the hull past a booster.
     "camera": { "position": [3.4, 60.5, -3.4], "target": [5.4, 0, -5.2], "up": [0.7, 0, -0.7], "fovDeg": 80 },
+    // EST.
+    "hazard": { "pad": [0.0005, 0.006], "tank": [0.0005, 0.006], "leak": [0.0005, 0.006] },
     "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
     // Aluminium under foam, whose shield round the engines takes the heat of four of them. Figures EST.
     "thermal": {

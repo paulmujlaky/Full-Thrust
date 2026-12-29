@@ -15,6 +15,14 @@ public sealed partial class FlightController {
 
     private double _offeredFor;
 
+    // Seconds within which the key that destroys the vehicle has to be pressed again.
+    private const double ArmedTime = 2.5;
+
+    private double _armedFor;
+
+    // Whether the next press destroys the vehicle.
+    public bool Armed => _armedFor > 0;
+
     // The way out of the climb that a key would take now, and whether there is none after it.
     public AbortMode Offered { get; private set; }
 
@@ -53,6 +61,23 @@ public sealed partial class FlightController {
 
             Simulation.Engage(vessel, _launching || !vessel.Guide.Engaged);
             _launching = false;
+
+        }
+
+        _armedFor -= realSeconds;
+
+        if (actions.WasPressed(GameAction.Terminate) && vessel.Situation != VesselSituation.Docked) {
+
+            if (Armed) {
+
+                _armedFor = 0;
+                Simulation.Terminate(vessel);
+
+                return;
+
+            }
+
+            _armedFor = ArmedTime;
 
         }
 

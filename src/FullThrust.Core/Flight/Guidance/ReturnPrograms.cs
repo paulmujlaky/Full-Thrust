@@ -307,6 +307,12 @@ public sealed class DescentProgram : GuideProgram {
         const int Tries = 4;
 
         var most = context.Phase.Get("lean", 10) * Math.PI / 180;
+        if (most <= 0) {
+
+            return 0;
+
+        }
+
         var needed = acceleration * context.Mass / context.Vessel.Environment.DynamicPressure;
         var angle = most * 0.5;
 

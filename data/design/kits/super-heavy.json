@@ -51,12 +51,12 @@
       { "name": "5 engines", "groups": ["center", "staging"] },
       { "name": "3 engines", "groups": ["center"] }
     ],
-    // Rare on the way up, about a minute before staging; likelier for an outer engine to miss its relight (EST from flights 15 and 16).
+    // Odds as it will fly in service, and as it flies today: most flights miss a relight on the way back (EST), outer engines likelier.
     "trouble": {
-      "center": { "burn": 0.0002, "peak": 70, "spread": 45, "relight": 0.0015 },
-      "staging": { "burn": 0.0006, "peak": 70, "spread": 45, "relight": 0.002 },
-      "inner": { "burn": 0.001, "peak": 70, "spread": 45, "relight": 0.004 },
-      "outer": { "burn": 0.0012, "peak": 70, "spread": 45, "relight": 0.008 }
+      "center": { "burn": [0.0002, 0.002], "peak": 70, "spread": 45, "relight": [0.0003, 0.02] },
+      "staging": { "burn": [0.0003, 0.003], "peak": 70, "spread": 45, "relight": [0.0005, 0.035] },
+      "inner": { "burn": [0.0003, 0.004], "peak": 70, "spread": 45, "relight": [0.0008, 0.055] },
+      "outer": { "burn": [0.0004, 0.005], "peak": 70, "spread": 45, "relight": [0.001, 0.07] }
     },
     // Cold-gas thrusters fed from tank ullage (REP), 6 bar from the 2020 test tanks (REP). Places and directions are the openings on the model (SEP); throats and feeds EST.
     // The ring under the hot-stage truss pitches and yaws; the cowbells below the common dome roll in diagonal pairs. Vents work in opposed pairs, so they do not push.
@@ -84,6 +84,10 @@
     "catch": { "height": 65.1, "setDown": true },
     // Under a grid fin looking down the hull, and beside a forward flap looking back at the aft one.
     "camera": { "position": [4.3, 61, -3.7], "target": [6.4, 0, -5.4], "up": [0.76, 0, -0.65], "fovDeg": 75 },
+    // Odds in one flight that it lets go by itself: EST from the test stand and the first fifteen flights (REP).
+    "hazard": { "pad": [0.0002, 0.003], "tank": [0.0002, 0.004], "leak": [0.0005, 0.01], "back": [0.0005, 0.04] },
+    // Blown open as it settles on the sea, as on flight 15 (REP); what floats on falls over and goes up.
+    "termination": { "afloat": 0.6 },
     "limits": { "sideLoad": 60000, "stackSideLoad": 15000 },
     // Shielding round the engines glows on the way down (REP, from flight 5), partly from propellant burning there; figures EST.
     "thermal": {

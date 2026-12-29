@@ -87,6 +87,8 @@ void main() {
             vec3 x = origin + view * t;
             vec3 toLamp = light.xyz - x;
             float distanceSquared = dot(toLamp, toLamp);
+            // Fire that fills a ball hides the haze within and behind it.
+            float cleared = frame.lightIntensities[i].w > 0.5 && light.w > 2.5 ? smoothstep(1.2, 3.0, sqrt(distanceSquared) / light.w) * smoothstep(1.0, 2.4, h / light.w) : 1.0;
             vec3 pl = toLamp * inversesqrt(max(distanceSquared, 1e-6));
             float beam = BeamWeight(i, pl);
 
@@ -102,7 +104,7 @@ void main() {
             // One over the sampling density, which cancels the inverse square but for the light's own softening.
             float inverseDensity = span * (h * h + (t - along) * (t - along)) / h;
 
-            sum += beam * shadow * HazePhase(dot(pl, view), pc.params.y) * exp(-sigma * 1.1 * t) * inverseDensity / (distanceSquared + light.w * light.w);
+            sum += cleared * beam * shadow * HazePhase(dot(pl, view), pc.params.y) * exp(-sigma * 1.1 * t) * inverseDensity / (distanceSquared + light.w * light.w);
 
         }
 

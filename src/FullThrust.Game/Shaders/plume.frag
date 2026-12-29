@@ -646,14 +646,30 @@ void SampleJetLayers(
 
     }
 
-    // The streak an engine that runs rich leaves in the column.
-    if (scope == PlumeScopeCluster && v.bell.w > 0.0) {
+    // The streak an engine that runs rich, or burns its own wall, leaves in the column.
+    if (scope == PlumeScopeCluster && v.bell.w != 0.0) {
 
-        float wide = v.bell.z * 1.5 + 0.035 * x;
+        bool copper = v.bell.w < 0.0;
+        float wide = copper ? v.bell.z * 2.4 + 0.05 * x : v.bell.z * 1.5 + 0.035 * x;
         vec2 off = (localPos.xy - v.bell.xy) / wide;
-        float share = v.bell.w * exp(-dot(off, off)) * (1.0 - smoothstep(0.35, 0.85, x / v.axisLength.w));
+        float share = abs(v.bell.w) * exp(-dot(off, off)) * (1.0 - smoothstep(0.35, 0.85, x / v.axisLength.w));
 
-        totalEmission = mix(totalEmission, vec3(1.0, 0.34, 0.07) * (dot(totalEmission, vec3(0.3, 0.6, 0.1)) * 2.4), min(share * 1.4, 1.0));
+        vec3 tint = vec3(1.0, 0.34, 0.07);
+        float bright = 2.4;
+
+        // Below nothing it is copper that burns: white-hot out of the bell, then lime in torn patches, and a dull brown at the tail.
+        if (copper) {
+
+            float torn = textureLod(cloudNoise, vec3(localPos.xy * 0.22, x * 0.055 - time * 1.9) / max(v.bell.z, 0.2) * 0.65, 0.0).g - 0.47;
+            float spent = smoothstep(0.30, 0.75, x / v.axisLength.w + torn * 0.5);
+
+            tint = mix(vec3(0.30, 1.0, 0.0), vec3(0.62, 0.50, 0.10), 0.7 * spent);
+            bright = 2.1 * (1.0 + 2.2 * torn);
+            share *= mix(0.35, 1.0, smoothstep(1.0, 9.0, x / max(v.bell.z, 0.2)));
+
+        }
+
+        totalEmission = mix(totalEmission, tint * (dot(totalEmission, vec3(0.3, 0.6, 0.1)) * bright), min(share * (copper ? 2.2 : 1.4), 1.0));
 
     }
 

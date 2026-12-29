@@ -141,6 +141,9 @@ public sealed class EngineData {
     // Oxidizer to fuel by mass.
     public double MixtureRatio { get; set; } = 1;
 
+    // Whether its flame turns green as it burns its own chamber wall.
+    public bool Copper { get; set; }
+
     public EngineCycleData Cycle { get; set; } = new();
 
     // 0 for unlimited.
@@ -706,18 +709,18 @@ public sealed class MotorData {
 
 }
 
-// Odds that one engine gives out in a burn.
+// Odds that one engine gives out in a burn, each once it is in service, and in its early days.
 public sealed class TroubleData {
 
     // On its first burn, around this many seconds in, give or take the spread.
-    public double Burn { get; set; }
+    public double[] Burn { get; set; } = [0, 0];
 
     public double Peak { get; set; }
 
     public double Spread { get; set; }
 
     // On any later one, mostly as it starts.
-    public double Relight { get; set; }
+    public double[] Relight { get; set; } = [0, 0];
 
 }
 
@@ -791,6 +794,11 @@ public sealed class StageData {
 
     // How likely engines are to fail, by group.
     public Dictionary<string, TroubleData> Trouble { get; set; } = [];
+
+    // How likely it is to let go as a whole, and what its own charges are for.
+    public HazardData? Hazard { get; set; }
+
+    public TerminationData? Termination { get; set; }
 
     public RcsData? Rcs { get; set; }
 

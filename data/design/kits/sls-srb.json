@@ -21,6 +21,8 @@
     "engines": [ { "engine": "sls-srb", "group": "main", "count": 1, "ringRadius": 0, "y": 0.614 } ],
     "engineModes": [ { "name": "Motor", "groups": [ "main" ] } ],
     "camera": { "position": [0.2, 45, -2.1], "target": [0.8, 0, -3.4], "up": [0, 0, -1], "fovDeg": 80 },
+    // After the Shuttle's, and one Titan case that burst (REP); odds EST.
+    "hazard": { "joint": [0.0005, 0.005], "case": [0.0003, 0.003], "from": 40, "until": 110 },
     "limits": { "sideLoad": 60000, "stackSideLoad": 20000, "touchdown": 1, "stands": false },
     // Steel cases under paint, the skirt and nozzle under cork. Figures EST.
     "thermal": {

@@ -3,6 +3,7 @@
 #include "common.glsl"
 #include "mesh_push.glsl"
 #include "mesh_cloth.glsl"
+#include "mesh_shard.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -29,6 +30,10 @@ void main() {
     if ((pc.view.w & CLOTH_MARKER) != 0) {
 
         position = Cloth(inPosition, pc.view.yzw, normal);
+
+    } else if ((pc.view.w & SHARD_MARKER) != 0) {
+
+        position = Crumpled(inPosition, inNormal, pc.view.yzw);
 
     }
 

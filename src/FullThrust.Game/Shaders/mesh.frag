@@ -109,6 +109,8 @@ float FilteredRoughness(vec3 n, float roughness) {
 }
 
 #include "mesh_heat.glsl"
+#include "mesh_shard.glsl"
+#include "scars.glsl"
 
 // Mirrors PadSkin.
 const int PAD_MARKER = 1 << 30;
@@ -145,6 +147,35 @@ void ApplyPad(inout Surface s) {
         s.metallic *= 1.0 - 0.7 * burnt;
 
     }
+
+}
+
+// Sheet metal torn off a hull: burnt paint outside, bare and sooty within, and embers along what still burns.
+void ApplyShard(inout Surface s) {
+
+    float burnt = Unpack(vSkin.z, 0, 255) / 255.0;
+    float glow = Unpack(vSkin.z, 8, 255) / 255.0;
+    vec4 broad = texture(cloudNoise, vLocal.xyz * 0.13 + float(Unpack(vSkin.z, 16, 255)) * 0.31);
+    vec4 fine = texture(cloudNoise, vLocal.xyz * 0.71 + broad.gba * 0.3);
+
+    if (!gl_FrontFacing) {
+
+        // Stringers and frames under the skin.
+        float ribs = smoothstep(0.86, 0.97, abs(sin(vLocal.y * 5.2)));
+
+        s.albedo = mix(vec3(0.30, 0.30, 0.29), vec3(0.42, 0.42, 0.40), ribs);
+        s.metallic = 0.75;
+        s.roughness = 0.55;
+        burnt = min(burnt + 0.2, 1.0);
+
+    }
+
+    float sooted = smoothstep(1.0 - burnt, 1.35 - burnt, broad.g * 0.55 + fine.g * 0.45 + 0.28);
+
+    s.albedo = mix(s.albedo, vec3(0.024, 0.021, 0.019), sooted);
+    s.roughness = mix(s.roughness, 0.92, sooted);
+    s.metallic *= 1.0 - 0.85 * sooted;
+    s.emissive += vec3(1.0, 0.16, 0.02) * (6.0e4 * glow * glow * smoothstep(0.56, 0.74, fine.b * 0.6 + broad.b * 0.4));
 
 }
 
@@ -230,9 +261,34 @@ void main() {
 
         ApplyPad(s);
 
+        if (ScarCount() > 0) {
+
+            float burnt = ScarBurn(vWorldPosition);
+
+            s.albedo = mix(s.albedo, vec3(0.022, 0.019, 0.017), burnt * 0.92);
+            s.roughness = mix(s.roughness, 0.9, burnt);
+            s.metallic *= 1.0 - 0.8 * burnt;
+
+        }
+
     }
 
-    bool onHull = (vSkin.z & (PAD_MARKER | CLOTH_MARKER)) == 0;
+    bool onShard = (vSkin.z & SHARD_MARKER) != 0 && !onPad;
+
+    if (onShard) {
+
+        // Bent, so it no longer faces the way it was built to.
+        vec3 facing = normalize(cross(dFdx(vWorldPosition), dFdy(vWorldPosition)));
+
+        facing = dot(facing, geometric) < 0.0 ? -facing : facing;
+        n = normalize(mix(n, facing, 0.65));
+        geometric = facing;
+        ApplyShard(s);
+        layers.clearCoat = 0.0;
+
+    }
+
+    bool onHull = (vSkin.z & (PAD_MARKER | CLOTH_MARKER | SHARD_MARKER)) == 0;
 
     if (onHull && (vSkin.x | vSkin.y) != 0) {
 

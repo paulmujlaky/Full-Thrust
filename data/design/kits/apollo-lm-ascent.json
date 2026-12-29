@@ -18,7 +18,7 @@
     ],
     "engines": [ { "engine": "aps", "group": "main", "count": 1, "ringRadius": 0, "y": 0.776 } ],
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
-    "trouble": { "main": { "burn": 0.0001, "peak": 200, "spread": 200, "relight": 0.0005 } },
+    "trouble": { "main": { "burn": [0.0001, 0.0008], "peak": 200, "spread": 200, "relight": [0.0005, 0.004] } },
     // Four clusters of four, 100 lbf each; places from the model.
     "rcs": {
       "pressure": 700000, "turnRateDeg": 5,

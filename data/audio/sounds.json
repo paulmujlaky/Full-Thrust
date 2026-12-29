@@ -28,6 +28,16 @@
 
     // For twenty metres of fire.
     "explosion": { "files": [ "explosion-1", "explosion-2", "explosion-3" ], "level": 172, "vary": 0.1 },
+    "explosion-far": { "files": [ "explosion-far-1", "explosion-far-2", "explosion-far-3" ], "level": 172, "vary": 0.05 },
+
+    // What goes up after it, an engine or a charge that bursts, metal that gives way, and pieces as they land.
+    "blast": { "files": [ "blast-1", "blast-2", "blast-3", "blast-4" ], "level": 160, "vary": 0.08 },
+    "burst": { "files": [ "burst-1", "burst-2", "burst-3" ], "level": 162, "vary": 0.08 },
+    "tear": { "files": [ "tear-1", "tear-2" ], "level": 150, "vary": 0.1 },
+    "debris": { "files": [ "debris-1", "debris-2", "debris-3", "debris-4" ], "level": 132, "vary": 0.12 },
+
+    // For ten metres of fire.
+    "blaze": { "files": [ "blaze" ], "level": 126 },
 
     // Shock waves are as loud as they come out.
     "boom": { "files": [ "boom-1" ], "vary": 0.03 },

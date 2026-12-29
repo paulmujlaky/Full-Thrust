@@ -439,6 +439,18 @@ public sealed class StructureMotionData {
 }
 
 // A model placed in its site's frame, the one clearings use: x and z across the ground, y up, metres from the site centre.
+// How a structure comes down: as a mast so many metres tall, about a point in the site's axes if not its own foot. With no height it is torn away with the first of the others.
+public sealed class StructureFallData {
+
+    public double Height { get; set; }
+
+    public double[]? Pivot { get; set; }
+
+    // Share of explosions it does not stand up to.
+    public double Odds { get; set; } = 1;
+
+}
+
 public sealed class StructureData {
 
     // Defaults to the model's file name.
@@ -462,5 +474,8 @@ public sealed class StructureData {
     public int Count { get; set; } = 1;
 
     public List<StructureMotionData> Motions { get; set; } = [];
+
+    // Stands until an explosion next to it.
+    public StructureFallData? Fall { get; set; }
 
 }

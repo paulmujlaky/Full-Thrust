@@ -50,9 +50,9 @@
     ],
     // Two lost in flight in several thousand engine burns to orbit, and a few on relight (REP); odds EST from those.
     "trouble": {
-      "center": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 0.002 },
-      "pair": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 0.002 },
-      "rest": { "burn": 0.0003, "peak": 80, "spread": 60, "relight": 0.002 }
+      "center": { "burn": [0.0001, 0.0006], "peak": 80, "spread": 60, "relight": [0.0002, 0.002] },
+      "pair": { "burn": [0.0001, 0.0006], "peak": 80, "spread": 60, "relight": [0.0002, 0.002] },
+      "rest": { "burn": [0.0001, 0.0006], "peak": 80, "spread": 60, "relight": [0.0002, 0.002] }
     },
     // Nitrogen thrusters in two pods under the interstage (REP); throats and feeds EST.
     "rcs": {
@@ -71,6 +71,8 @@
     // Looking down the hull between two fins.
     "camera": { "position": [2.1, 43.9, -0.76], "target": [3.3, 0, -1.2], "up": [0.94, 0, -0.34], "fovDeg": 80 },
     // Crush cores in the legs take a hard landing (REP); limits EST.
+    // Two losses on the way up or on the pad in over six hundred flights, both in the upper stage (REP); odds EST.
+    "hazard": { "pad": [0.00002, 0.0005], "tank": [0.00005, 0.0005], "leak": [0.0001, 0.001], "back": [0.0003, 0.003] },
     "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 6, "slide": 2.5, "stands": false },
     // Aluminium-lithium under cork and paint; the wall that stands on the engines takes the worst of the entry. Figures EST.
     "thermal": {

@@ -125,6 +125,7 @@ public sealed partial class AudioSystem : IDisposable {
                 UpdateVessels();
                 UpdateRide();
                 UpdatePad();
+                UpdateFires();
                 UpdatePlace();
                 UpdateWaves();
 
@@ -155,6 +156,7 @@ public sealed partial class AudioSystem : IDisposable {
         MakeEvents(library);
         MakeRide(library);
         MakePad(library);
+        MakeFailures(library);
         MakePlace(library);
 
     }

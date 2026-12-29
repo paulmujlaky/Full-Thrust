@@ -11,6 +11,7 @@ layout(set = 1, binding = 3) uniform sampler2D underlayVelocity;
 #include "ocean_surface.glsl"
 #define SHORE_SURFACE
 #include "shore.glsl"
+#include "scars.glsl"
 
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec2 vPlane;
@@ -124,6 +125,19 @@ void main() {
     surface.crest = clamp(max(surface.crest * smoothstep(0.6, 5.0, depth), shore.crest), 0.0, 1.0);
     surface.foam = clamp(max(surface.foam * smoothstep(1.2, 8.5, depth), shore.foam), 0.0, 1.0);
     surface.foamShade = mix(surface.foamShade, shore.foamShade, step(surface.foam * 0.5, shore.foam));
+
+    if (ScarCount() > 0) {
+
+        vec3 slope = ScarSwell(vWorld).yzw * smoothstep(0.5, 3.0, depth);
+        vec2 churned = ScarFoam(vWorld);
+
+        surface.normal = normalize(surface.normal - (slope - shadeUp * dot(slope, shadeUp)));
+        surface.foamShade = mix(surface.foamShade, 0.85, step(surface.foam, churned.x));
+        surface.foam = max(surface.foam, clamp(churned.x, 0.0, 0.95));
+        surface.roughness = clamp(surface.roughness + 0.25 * churned.y, 0.03, 1.0);
+        surface.foam = max(surface.foam, 0.35 * churned.y);
+
+    }
 
     // The floor seen through the surface, bent by refraction where the floor there still lies behind it and holds light.
     vec3 refracted = refract(view, surface.normal, 1.0 / WaterIor);

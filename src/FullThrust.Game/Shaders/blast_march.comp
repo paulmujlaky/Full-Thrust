@@ -1,0 +1,238 @@
+#version 450
+
+#include "common.glsl"
+#include "plume_common.glsl"
+#include "blast_common.glsl"
+#include "blast_fire.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 2) uniform sampler3D smokeMap;
+layout(set = 1, binding = 3) uniform sampler3D foldsMap;
+layout(set = 1, binding = 9) uniform sampler3D shadeMap;
+layout(set = 1, binding = 10) uniform sampler3D glowMap;
+layout(set = 1, binding = 13) uniform sampler2D sceneDepth;
+
+// rgb light, a what is left of what lies behind.
+layout(set = 1, binding = 14, rgba16f) uniform writeonly image2D seen;
+
+// For what each ray saw: xy the pixel it was at last frame, z 1 where it was in sight.
+layout(set = 1, binding = 15, rgba16f) uniform writeonly image2D past;
+
+const int StepLimit = 140;
+
+// In cells.
+const float Leap = 1.6;
+const float Stride = 0.42;
+
+// Extinction of the thickest smoke over one cell.
+const float Thickness = 2.3;
+
+float Level(float scale, float width) {
+
+    return max(log2(width * scale * float(textureSize(cloudNoise, 0).x)), 0.0);
+
+}
+
+// How far a point stands out of the folds, 0 to 1: x by the broad ones alone, y by all of them. In cells.
+vec2 Folds(vec3 q, float width, bool fine) {
+
+    float large = textureLod(cloudNoise, q * 0.052, Level(0.052, width)).g - 0.47;
+    vec4 middle = textureLod(cloudNoise, q * 0.147 + large * 0.12, Level(0.147, width)) - 0.47;
+    float broad = large * 0.70 + middle.g * 0.42 + middle.b * 0.06;
+
+    if (!fine) {
+
+        return smoothstep(-0.21, 0.29, vec2(broad));
+
+    }
+
+    vec4 lesser = textureLod(cloudNoise, q * 0.43 + middle.gba * 0.09, Level(0.43, width)) - 0.47;
+    vec4 grains = textureLod(cloudNoise, q * 1.27 + lesser.gba * 0.11, Level(1.27, width)) - 0.47;
+    float dust = width < 0.2 ? (textureLod(cloudNoise, q * 3.3 + grains.gba * 0.15, Level(3.3, width)).g - 0.47) * smoothstep(0.2, 0.08, width) : 0.0;
+
+    return mix(smoothstep(-0.21, 0.29, vec2(broad, broad + lesser.g * 0.38 + grains.g * 0.24 + dust * 0.16)), vec2(0.62), 0.8 * smoothstep(1.5, 5.5, Level(0.147, width)));
+
+}
+
+// Share of the thickest smoke at a point: firm heads where it is fresh, a veil where it is old.
+float Shape(vec4 smoke, float folds) {
+
+    float held = BlastHeld(smoke.r);
+    float fresh = smoothstep(0.02, 0.2, abs(smoke.a) / max(smoke.r, 1e-3));
+    float firm = clamp((held - 0.84 * (1.0 - folds)) / mix(0.40, 0.08, held), 0.0, 1.0);
+    float veil = clamp((held - 0.55 * held * (1.0 - folds) - 0.02) * 1.3, 0.0, 1.0) * smoothstep(0.0, 0.25, held) * smoothstep(0.05, 0.75, folds + 0.6 * held);
+
+    return mix(veil, firm, fresh);
+
+}
+
+vec4 PastOf(vec3 world) {
+
+    int body = int(frame.volumeBody.x);
+    vec4 clip = frame.previousViewProjection * vec4(body >= 0 ? PreviousTerrainPosition(body, world) : world, 1.0);
+    vec2 screen = clip.xy / max(clip.w, 1e-6) * 0.5 + 0.5;
+    bool shown = clip.w > 0.0 && all(greaterThan(screen, vec2(0.0))) && all(lessThan(screen, vec2(1.0)));
+
+    return vec4(screen * frame.viewport.xy, shown ? 1.0 : 0.0, 0.0);
+
+}
+
+void main() {
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+
+    if (any(greaterThanEqual(pixel, imageSize(seen)))) {
+
+        return;
+
+    }
+
+    ivec2 scene = min(pixel * 2 + BlastRay(), ivec2(frame.viewport.xy) - 1);
+    vec2 seenAt = vec2(scene) + 0.5;
+    vec2 ndc = seenAt * frame.viewport.zw * 2.0 - 1.0;
+    vec3 view = vec3(ndc.x / frame.projection[0][0], ndc.y / frame.projection[1][1], -1.0);
+    vec3 heading = normalize(transpose(mat3(frame.view)) * view);
+    vec3 eye = frame.cameraPosition.xyz;
+
+    float cell = blast.step.z;
+    vec4 unturn = vec4(-blast.turn.xyz, blast.turn.w);
+    vec3 from = BlastPlace(eye);
+    vec3 way = QuaternionRotate(unturn, heading);
+
+    way = mix(way, vec3(1e-6), lessThan(abs(way), vec3(1e-6)));
+
+    vec3 low = (BlastCorner() - from) / way;
+    vec3 high = (BlastCorner() + blast.shock.z - from) / way;
+    vec3 near = min(low, high);
+    vec3 far = max(low, high);
+    float enter = max(max(near.x, near.y), max(near.z, 0.0));
+    float leave = min(far.x, min(far.y, far.z));
+    float depth = texelFetch(sceneDepth, scene, 0).r;
+
+    if (depth > 0.0) {
+
+        leave = min(leave, frame.projection[3][2] / depth * length(view));
+
+    }
+
+    vec4 light = vec4(0.0, 0.0, 0.0, 1.0);
+
+    if (leave <= enter) {
+
+        imageStore(seen, pixel, light);
+        imageStore(past, pixel, PastOf(eye + heading * min(enter, 1.0e6)));
+
+        return;
+
+    }
+
+    vec3 toSun = KeyLightDirection();
+    vec3 sunward = QuaternionRotate(unturn, toSun);
+    vec3 middle = BlastWorld(vec3(0.0, 0.4 * blast.shock.z, 0.0));
+    vec3 sunlight = KeyIlluminanceAt(middle) * CloudShadow(middle) * (1.25 + 1.3 * PlumePhaseHG(dot(heading, toSun), 0.5));
+    vec3 skylight = mix(AmbientIrradiance(middle, -frame.ambientUp.xyz), AmbientIrradiance(middle, frame.ambientUp.xyz), 0.65);
+
+    float dither = FrameDither(vec2(pixel));
+    float t = enter + Leap * cell * dither;
+    float combed = 0.0;
+    bool fine = false;
+    float weight = 0.0;
+    float reached = 0.0;
+    float texel = 0.7 / (abs(frame.projection[1][1]) * frame.viewport.y);
+
+    for (int i = 0; i < StepLimit && t < leave && light.a > 0.012; i++) {
+
+        vec3 p = from + way * t;
+        vec3 uvw = BlastUvw(p);
+        vec4 shade = textureLod(shadeMap, uvw, 0.0);
+
+        if (shade.b < 0.012 && t >= combed) {
+
+            fine = false;
+            t += Leap * cell;
+
+            continue;
+
+        }
+
+        if (!fine) {
+
+            fine = true;
+
+            if (t > enter + Leap * cell) {
+
+                combed = t;
+                t -= (Leap - Stride * dither) * cell;
+
+                continue;
+
+            }
+
+        }
+
+        float pace = Stride * cell * min(1.0 + 0.016 * t / cell, 4.0) * (1.0 + 0.8 * (1.0 - light.a));
+        vec4 smoke = textureLod(smokeMap, uvw, 0.0);
+
+        if (smoke.r < 0.02) {
+
+            t += pace * 1.7;
+
+            continue;
+
+        }
+
+        vec3 q = (p + textureLod(foldsMap, uvw, 0.0).xyz - blast.folds.xyz) / cell;
+        float width = texel * t / cell;
+        vec2 folds = Folds(q, width, true);
+        float density = Shape(smoke, folds.y);
+
+        if (density > 0.004) {
+
+            vec4 shares = clamp(smoke / smoke.r, vec4(0.0, 0.0, 0.0, -1.0), vec4(1.0, 1.2, 1.0, 1.0));
+            vec3 onward = p + sunward * 0.8 * cell;
+            float shadow = Shape(textureLod(smokeMap, BlastUvw(onward), 0.0), Folds(q + sunward * 0.8, width, false).x);
+            float open = mix(0.68, 1.12, folds.y);
+            float sun = shade.r * mix(1.0, 0.40, shadow) * mix(0.80, 1.08, folds.y) * PlumeSunShadow(eye + heading * t);
+
+            vec3 glow = textureLod(glowMap, uvw, 0.0).rgb / frame.exposure.x;
+            vec3 lit = BlastSmoke(blast.fuel.x, blast.fuel.y, shares, blast.ground.x) / PI * (sunlight * sun + skylight * (shade.g * open) + glow * open);
+
+            // The tops of the folds have cooled to soot, and fire shows from between them until it is gone.
+            float buried = smoothstep(0.92, 0.12, folds.y);
+            float fire = shares.g * mix(mix(0.42, 1.08, buried), 1.0, 0.45 * smoothstep(0.55, 1.0, shares.g));
+
+            lit += BlastFire(fire, blast.fuel.y);
+
+            float through = exp(-density * Thickness * mix(1.0, 0.45, blast.fuel.y) * pace / cell);
+            float share = light.a * (1.0 - through);
+
+            weight += share;
+            reached += share * t;
+            light.rgb += lit * share;
+            light.a *= through;
+
+        }
+
+        t += pace;
+
+    }
+
+    float distance = weight > 0.0 ? reached / weight : 0.5 * (enter + min(leave, enter + 60.0 * cell));
+
+    imageStore(past, pixel, PastOf(eye + heading * distance - QuaternionRotate(blast.turn, blast.drift.xyz * blast.step.x)));
+
+    if (weight > 0.0) {
+
+        vec3 at = eye + heading * distance;
+        vec3 clear = ApplyAerialPerspective(vec3(1.0), at, seenAt, 0.0);
+        vec3 haze = ApplyAerialPerspective(vec3(0.0), at, seenAt, 1.0);
+        float shows = CloudClear(seenAt, distance) * blast.wind.w;
+
+        light = vec4(Expose(light.rgb * clear + haze * (1.0 - light.a)) * shows, mix(1.0, light.a, shows));
+
+    }
+
+    imageStore(seen, pixel, light);
+
+}
