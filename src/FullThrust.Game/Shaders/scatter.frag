@@ -98,7 +98,7 @@ void main() {
 
     // Cards light from whichever side faces the sun, so the shadow test uses the lit side too.
     vec3 shadowNormal = (material.textures.w & 2) != 0 && dot(geometric, frame.sunDirection.xyz) < 0.0 ? -geometric : geometric;
-    
+
     // Contact shadows of blade on blade would turn a lawn black.
     float shadow = sward > 0.4 ? CascadeSunShadow(vWorldPosition, vUp) : SunShadow(vWorldPosition, shadowNormal);
     vec3 radiance = ShadeSurface(s, vWorldPosition, n, v, shadow);
