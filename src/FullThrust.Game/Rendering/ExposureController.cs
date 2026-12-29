@@ -3,6 +3,7 @@ using Brutal;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Atmosphere.Weather;
 using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering;
@@ -11,6 +12,10 @@ namespace FullThrust.Game.Rendering;
 public sealed class ExposureController : IRenderPass, IResizeListener {
 
     private const int GroupPixels = 64;
+
+    // Metres up between which the ground's light gives way to space.
+    private const double SpaceNears = 20_000;
+    private const double SpaceBegins = 100_000;
 
     private readonly DeviceEx _device;
     private readonly HdrTarget _target;
@@ -166,6 +171,8 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
             return;
 
         }
+
+        Meter.Aloft = AirPhysics.SmoothStep(SpaceNears, SpaceBegins, _lighting.CameraAltitude);
 
         var bins = _mapped[index].AsSpan<uint>()[..(2 * ExposureMeter.Bins)];
         var luminance = Meter.Meter(bins[..ExposureMeter.Bins], bins[ExposureMeter.Bins..]);

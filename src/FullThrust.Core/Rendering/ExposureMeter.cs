@@ -50,6 +50,11 @@ public sealed class ExposureMeter {
 
     public double DayLuminance { get; init; } = 1000;
 
+    // 1 in space, where photographs are exposed for what is sunlit however dark the sea below: nothing is lifted, and a day's scene is taken for no darker than this luminance, EV 15.
+    public double Aloft { get; set; }
+
+    public double SunlitLuminance { get; init; } = 4096;
+
     // A frame metered above sunlit grey is full of something white, such as steam or cloud: each stop over leaves the image this share of a stop brighter, so it stays white.
     public double WhiteFrameLuminance { get; init; } = 6e3;
 
@@ -180,7 +185,7 @@ public sealed class ExposureMeter {
 
         var t = Math.Clamp(Math.Log2(luminance / DuskLuminance) / Math.Log2(DayLuminance / DuskLuminance), 0, 1);
 
-        return DayStops * t * t * (3 - 2 * t);
+        return double.Lerp(DayStops, -Math.Max(Math.Log2(SunlitLuminance / luminance), 0), Aloft) * t * t * (3 - 2 * t);
 
     }
 

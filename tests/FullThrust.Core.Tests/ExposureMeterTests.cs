@@ -184,4 +184,14 @@ public class ExposureMeterTests {
 
     }
 
+    [Fact]
+    public void SeaFromSpaceStaysDarkAndNightAsItWas() {
+
+        var space = new ExposureMeter { Aloft = 1 };
+
+        Assert.Equal(15, space.TargetEv(1500), 6);
+        Assert.Equal(Meter.TargetEv(0.01), space.TargetEv(0.01), 6);
+
+    }
+
 }
