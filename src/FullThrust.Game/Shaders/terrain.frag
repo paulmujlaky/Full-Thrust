@@ -209,7 +209,7 @@ void ApplySwash(inout Surface s, inout vec3 n, float height, float tilt, float f
     float slope = clamp(lie.slope, 0.02, 0.14);
     float swell = ShoreSwell(OceanWind(OceanBodyDirection(up))) * smoothstep(0.02, 0.5, bed.w) * lie.gains.x;
     float runUp = max(ShoreRunUp(swell, slope), 0.05);
-    float open = (1.0 - smoothstep(0.2, 0.4, tilt)) * (1.0 - forest);
+    float open = (1.0 - smoothstep(0.2, 0.4, tilt)) * (1.0 - forest) * smoothstep(0.0, 0.2, swell);
 
     // Flat ground would wash over all at once, and far inland, so distance from the sea counts as height too.
     height = max(height, max(-bed.z, 0.0) * max(slope, 0.035));

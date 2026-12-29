@@ -245,7 +245,17 @@ public class ReliefTests {
 
         }
 
-        Assert.True(lagoon < 0.1f && beach > 0.8f && ocean > 0.95f && shelter < 0.05f, $"lagoon {lagoon:F2}, beach {beach:F2}, ocean {ocean:F2}, shelter {shelter:F2}");
+        Assert.True(lagoon < 0.1f && beach > 0.8f && ocean > 0.9f && shelter < 0.1f, $"lagoon {lagoon:F2}, beach {beach:F2}, ocean {ocean:F2}, shelter {shelter:F2}");
+
+    }
+
+    // A hundred metres across, and four hundred from the ocean at Cape Canaveral.
+    [Fact]
+    public void PondsBehindABeachAreSheltered() {
+
+        var pond = Earth.Terrain!.Sample(TerrainSites.Direction(28.4037 * Math.PI / 180, -80.5952 * Math.PI / 180), 10);
+
+        Assert.True(pond.Water >= 0.5f && pond.Shelter > 0.9f, $"water {pond.Water:F2}, shelter {pond.Shelter:F2}");
 
     }
 

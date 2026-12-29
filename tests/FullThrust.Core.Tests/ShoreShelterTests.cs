@@ -13,7 +13,7 @@ public class ShoreShelterTests {
         const double reach = 78;
 
         var wet = Enumerable.Range(0, side * side).Select(i => i % side is > spit or > spit - 16 and < spit).ToArray();
-        var open = ShoreShelter.Openness(wet, side, reach);
+        var open = ShoreShelter.Openness(wet, wet, side, reach);
         var row = side / 2 * side;
 
         Assert.InRange(open[row + spit + 1], 0.4f, 0.55f);

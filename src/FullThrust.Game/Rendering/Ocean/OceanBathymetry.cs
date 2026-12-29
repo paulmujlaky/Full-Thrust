@@ -6,7 +6,7 @@ using FullThrust.Core.Rendering;
 
 namespace FullThrust.Game.Rendering.Ocean;
 
-// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread, so waves shoal, sheltered water stays calm and surf finds the beach. Each has three layers: the bed (its depth, how open the water lies to the swell, carried onto the land beside it so a shore never blends toward enclosed, signed metres offshore and exposure to the swell), how the swell's trains reach it, and the way they run (ShoreSwell).
+// Two square maps of the sea floor centred under the camera in the wave plane, sampled from the terrain off the render thread, so waves shoal, sheltered water stays calm and surf finds the beach. Each has three layers: the bed (its depth, how open the water lies to the swell, carried onto the land beside it so a shore never blends toward enclosed, signed metres offshore and exposure to the swell, none where land shelters the water), how the swell's trains reach it, and the way they run (ShoreSwell).
 public sealed class OceanBathymetry : IDisposable {
 
     public const int Side = 512;
@@ -238,6 +238,7 @@ public sealed class OceanBathymetry : IDisposable {
         var height = new float[Side * Side];
         var sea = new float[Side * Side];
         var offshore = new float[Side * Side];
+        var unsheltered = new float[Side * Side];
 
         Parallel.For(0, Side, BuildThreads, y => {
 
@@ -249,6 +250,7 @@ public sealed class OceanBathymetry : IDisposable {
 
                 height[y * Side + x] = (float)sample.Height;
                 sea[y * Side + x] = sample.Ocean;
+                unsheltered[y * Side + x] = 1 - sample.Shelter;
 
             }
 
@@ -300,7 +302,7 @@ public sealed class OceanBathymetry : IDisposable {
             texels[i * 4] = (Half)Math.Clamp(-height[i], -200f, 60000f);
             texels[i * 4 + 1] = (Half)open[i];
             texels[i * 4 + 2] = (Half)offshore[i];
-            texels[i * 4 + 3] = (Half)(exposure[i] * open[i]);
+            texels[i * 4 + 3] = (Half)(exposure[i] * open[i] * unsheltered[i]);
 
         }
 

@@ -160,8 +160,8 @@ void FetchGround(bool watered) {
     vAcross = edge * MapShoreReach * pc.morph.w * float(ChunkQuads) / MapTexels;
     vAcross = mix(vAcross, max(vAcross, vShore.y), smoothstep(0.6, 0.95, edge));
 
-    // Under the sea the second soil is a lagoon's mud, which must not reach the dry side of the shore.
-    vMud = vAcross < 0.0 ? soils.g : 0.0;
+    // Under the sea the second soil is a lagoon's mud, half filtered away at the very shore, and must not reach its dry side.
+    vMud = vAcross < 0.0 ? smoothstep(0.05, 0.45, soils.g) : 0.0;
     soils.g *= vWaterLevel < 0.15 ? smoothstep(0.0, GroundTexel(), vAcross) : 1.0;
 
     // The sand along the sea is laid here: it is often thinner than a texel. Under water there is always some.
