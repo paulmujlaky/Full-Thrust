@@ -137,12 +137,13 @@ const float WashCeiling = 6.0;
 // Metres between a chunk's vertices past which it, or the parent it slides onto, ducks under the sea along the shore: half TerrainChunkBuilder.CoarseShore.
 const float CoarseShore = 14.0;
 
-// The sea floor: the beach's own sand soaked dark under the water, silt past the depth the waves stir, and seagrass on the flats between.
+// The sea floor: the beach's own sand soaked dark under the water, silt past the depth the waves stir, seagrass on the flats between, and dark mud in lagoons.
 const int BeachChannel = 3;
 const float PlainRoughness = 0.92;
 const float SoakedSand = 0.6;
 const vec3 SeaSilt = vec3(0.16, 0.15, 0.12);
 const vec3 SeaGrass = vec3(0.035, 0.06, 0.03);
+const vec3 LagoonMud = vec3(0.075, 0.08, 0.055);
 
 // The floor's albedo depth metres down, and its shading normal in render space.
 vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPixel, out vec3 floorNormal) {
@@ -169,6 +170,7 @@ vec3 SeaFloor(TerrainBody body, float depth, vec3 dx, vec3 dy, float metresPerPi
     float meadow = smoothstep(0.58, 0.75, DetailNoise(1024.0, 13.0, metresPerPixel) * 0.7 + DetailNoise(256.0, 29.0, metresPerPixel) * 0.3) * smoothstep(1.5, 3.0, depth) * (1.0 - smoothstep(12.0, 20.0, depth));
 
     bed = mix(bed, SeaSilt, smoothstep(4.0, 30.0, depth));
+    bed = mix(bed, LagoonMud * grain, vMud);
 
     return mix(bed, SeaGrass, meadow * 0.6);
 

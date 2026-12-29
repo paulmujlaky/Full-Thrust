@@ -90,7 +90,7 @@ public sealed class TerrainMapBuilder {
 
     }
 
-    // Whether no shore comes within the textures' reach of any texel, told from every eighth.
+    // Whether this is no lagoon and no shore comes within the textures' reach of any texel, told from every eighth.
     private bool OpenSea(ITerrain terrain, double texel) {
 
         const int Stride = 8;
@@ -99,9 +99,9 @@ public sealed class TerrainMapBuilder {
 
             for (var x = 0; x < Wide + Stride - 1; x += Stride) {
 
-                var sample = terrain.Shape(_directions[Math.Min(y, Wide - 1) * Wide + Math.Min(x, Wide - 1)], texel);
+                var sample = terrain.Sample(_directions[Math.Min(y, Wide - 1) * Wide + Math.Min(x, Wide - 1)], texel);
 
-                if (sample.Ocean < 1 || sample.ShoreDistance > -(ShoreReach + Stride) * texel) {
+                if (sample.Ocean < 1 || sample.Shelter > 0 || sample.ShoreDistance > -(ShoreReach + Stride) * texel) {
 
                     return false;
 

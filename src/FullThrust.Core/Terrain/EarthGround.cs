@@ -42,6 +42,11 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
     private const double BackdropSpacing = 160;
     private const int BackdropStride = 8;
 
+    // Metres between samples past which a shore is too thin a line for its sand to show.
+    private const double CoarsestShelter = 700;
+
+    private readonly ShoreShelter _shelter = new(relief);
+
     [ThreadStatic]
     private static Backdrop[]? _backdrops;
 
@@ -140,7 +145,8 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
 
         sample.WaterLevel = level;
         sample.ShoreDistance = (float)Math.Min(known || sea ? shore : TerrainSample.FarShore, TerrainSample.FarShore);
-        sample.Sand = surface && Math.Abs(shore) < 2 * PlanetTerrain.BeachReach ? Sand(position, point) : 1;
+        sample.Shelter = surface ? Shelter(direction, resolution, shore, sea, point) : 0;
+        sample.Sand = surface && Math.Abs(shore) < 2 * PlanetTerrain.BeachReach ? Sand(position, sample.Shelter, point) : 1;
 
         if (shore < 0) {
 
@@ -183,12 +189,27 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
 
     }
 
-    // Beaches lie where bare ground was seen; what was measured too coarsely to show them gets some here and there.
-    private float Sand(double3 position, in ReliefPoint point) {
+    // No swell throws sand up on a sheltered shore; under deep water it makes no difference.
+    private float Shelter(double3 direction, double resolution, double shore, bool sea, in ReliefPoint point) {
+
+        if (resolution > CoarsestShelter || shore >= 2 * PlanetTerrain.BeachReach || !sea) {
+
+            return 0;
+
+        }
+
+        var deep = shore < 0 ? Noise.SmoothStep(6, 14, -SeaBed(-shore, point)) : 0;
+
+        return deep < 1 ? (float)((1 - deep) * _shelter.At(direction, point.Spacing)) : 0;
+
+    }
+
+    // Beaches lie where bare ground was seen, and nearly nothing else on sheltered shores; what was measured too coarsely to show them gets some here and there.
+    private float Sand(double3 position, float shelter, in ReliefPoint point) {
 
         var bare = point.Shares[(int)GroundKind.Bare];
-        var seen = Noise.SmoothStep(0.06, 0.3, bare);
-        var guessed = Noise.SmoothStep(-0.12, 0.12, LatticeNoise.Fbm(position / 1_800, seed + 1901, 3) + bare);
+        var seen = Noise.SmoothStep(0.06 + 0.4 * shelter, 0.3 + 0.6 * shelter, bare);
+        var guessed = Noise.SmoothStep(-0.12, 0.12, LatticeNoise.Fbm(position / 1_800, seed + 1901, 3) + bare) * (1 - shelter);
 
         return (float)double.Lerp(seen, guessed, Noise.SmoothStep(90, 220, point.Spacing));
 

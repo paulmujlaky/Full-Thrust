@@ -31,6 +31,9 @@ public struct TerrainSample {
     // 0..1 how sandy the sea's shore is here, rather than grown over to the water's edge.
     public float Sand;
 
+    // 0..1 how far land shuts the sea here in, as in a lagoon; told only by its shores and over its shallows.
+    public float Shelter;
+
     // Mean annual temperature in degrees Celsius, for snow and the palette.
     public float Temperature;
 

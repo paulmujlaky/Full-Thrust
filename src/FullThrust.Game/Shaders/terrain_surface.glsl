@@ -53,6 +53,9 @@ float vCanopy;
 vec3 vTone;
 float vAcross;
 
+// 0..1 of the sea's floor that is mud rather than sand.
+float vMud;
+
 // What a step of one pixel across and down the screen adds to the body-fixed position and the altitude, along this pixel's own triangle.
 vec3 surfaceDx;
 vec3 surfaceDy;
@@ -156,6 +159,10 @@ void FetchGround(bool watered) {
 
     vAcross = edge * MapShoreReach * pc.morph.w * float(ChunkQuads) / MapTexels;
     vAcross = mix(vAcross, max(vAcross, vShore.y), smoothstep(0.6, 0.95, edge));
+
+    // Under the sea the second soil is a lagoon's mud, which must not reach the dry side of the shore.
+    vMud = vAcross < 0.0 ? soils.g : 0.0;
+    soils.g *= vWaterLevel < 0.15 ? smoothstep(0.0, GroundTexel(), vAcross) : 1.0;
 
     // The sand along the sea is laid here: it is often thinner than a texel. Under water there is always some.
     float beach = vWaterLevel < 0.15 && vAcross < 90.0 ? max(tone.a, smoothstep(0.0, -5.0, vAcross) * smoothstep(0.6, 0.1, vAltitude)) * smoothstep(45.0, 22.0, vAcross) * smoothstep(7.0, 4.0, vAltitude) * smoothstep(0.05, 0.02, 1.0 - dot(vMapNormal, up)) : 0.0;

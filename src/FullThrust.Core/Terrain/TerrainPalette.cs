@@ -182,11 +182,13 @@ public sealed class TerrainPalette {
 
         }
 
-        // The shore's sand runs on under the sea: faces crossing the waterline otherwise blend the beach into grass along their dry side.
+        // The shore's sand runs on under the sea, or a lagoon's mud, which goes by Highland: faces crossing the waterline otherwise blend the beach into grass along their dry side.
         if (sample.WaterLevel == 0 && sample.Water >= 0.5f) {
 
             weights = TerrainWeights.Only(TerrainChannel.Beach);
-            return new float4(_beach * sample.Tone, 0.92f);
+            weights.Lerp(TerrainChannel.Highland, sample.Shelter);
+
+            return new float4(Blend(weights) * sample.Tone, 0.92f);
 
         }
 

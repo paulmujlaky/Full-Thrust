@@ -201,6 +201,42 @@ public class ReliefTests {
 
     }
 
+    // Eastwards over the Banana River, Cocoa Beach and the Atlantic.
+    [Theory]
+    [InlineData(20)]
+    [InlineData(300)]
+    public void LagoonsHaveMudAndTheOceanSand(double resolution) {
+
+        var palette = new TerrainPalette(Earth.TerrainData!);
+        var (lagoon, beach, ocean) = (0f, 0f, 1f);
+
+        for (var longitude = -80.64; longitude < -80.55; longitude += 0.0002) {
+
+            var direction = TerrainSites.Direction(28.33 * Math.PI / 180, longitude * Math.PI / 180);
+            var sample = Earth.Terrain!.Sample(direction, resolution);
+
+            palette.Surface(sample, direction, 0, out var weights);
+
+            if (sample.Water < 0.5f) {
+
+                beach = longitude > -80.612 ? Math.Max(beach, weights[(int)TerrainChannel.Beach]) : beach;
+
+            } else if (longitude < -80.625) {
+
+                lagoon = Math.Max(lagoon, weights[(int)TerrainChannel.Beach]);
+
+            } else if (longitude > -80.605) {
+
+                ocean = Math.Min(ocean, weights[(int)TerrainChannel.Beach]);
+
+            }
+
+        }
+
+        Assert.True(lagoon < 0.1f && beach > 0.4f && ocean > 0.95f, $"lagoon {lagoon:F2}, beach {beach:F2}, ocean {ocean:F2}");
+
+    }
+
     [Fact]
     public void OpenSeaLooksAsItWouldInFull() {
 
