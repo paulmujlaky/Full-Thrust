@@ -298,8 +298,7 @@ void main() {
         density *= mix(1.0, 2.0 * smoothstep(0.28, 0.72, clump), rule.cluster.y);
         uint ruleKind = uint(prototypes[rule.species.x].info.w) & 0xFFu;
 
-        density *= StandFactor(ruleKind, faceMetres);
-        density *= Dominance(ruleKind, faceMetres, rule.species.x);
+        density *= mix(StandFactor(ruleKind, faceMetres) * Dominance(ruleKind, faceMetres, rule.species.x), 1.0, uintBitsToFloat(rule.species.z));
 
         // Cliffs strew the slopes below them with what falls off.
         density *= ruleKind == KindRock ? 1.0 + 2.0 * horizon.y * (1.0 - smoothstep(0.92, 0.985, slopeCos)) : 1.0;

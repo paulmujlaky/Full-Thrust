@@ -144,6 +144,9 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
 const int Picks = 3;
 
+// Metres over which the undergrowth scattered under trees gives out.
+const vec2 UndergrowthReach = vec2(100.0, 400.0);
+
 // Metres above the sea past which no wash is looked for.
 const float WashCeiling = 6.0;
 
@@ -815,9 +818,10 @@ void main() {
     // The ground's own colour, as satellites see it round here.
     s.albedo *= vTone;
 
-    // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach.
+    // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach. Close by it stays litter, while undergrowth is still drawn on it.
     float canopyReach = body.canopy.w > 0.0 && pc.detail.w <= 0.0 ? -pc.detail.w : 0.0;
-    float beyond = canopyReach > 0.0 ? smoothstep(0.3 * canopyReach, canopyReach, length(frame.cameraPosition.xyz - vWorldPosition)) : 1.0;
+    float canopyDistance = length(frame.cameraPosition.xyz - vWorldPosition);
+    float beyond = canopyReach > 0.0 ? max(smoothstep(0.3 * canopyReach, canopyReach, canopyDistance), 0.6 * smoothstep(UndergrowthReach.x, UndergrowthReach.y, canopyDistance)) : 1.0;
 
     if (body.canopy.w > 0.0 && forestShare > 0.0) {
 

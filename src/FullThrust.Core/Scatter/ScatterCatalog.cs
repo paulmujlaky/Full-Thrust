@@ -107,6 +107,9 @@ public sealed class ScatterRule {
     // Pareto exponent of the size distribution between ScaleMin and ScaleMax; 0 spreads sizes evenly.
     public float ScalePower { get; init; }
 
+    // 0 leaves stands and gaps in the species' cover, 1 an unbroken one.
+    public float Closed { get; init; }
+
 }
 
 public sealed class ScatterBody {
@@ -438,6 +441,7 @@ public sealed class ScatterCatalog {
 
             Shore = (float)Math.Max(data.Shore, 0),
             ScalePower = (float)Math.Max(data.ScalePower, 0),
+            Closed = Unit(data.Closed),
 
         };
 

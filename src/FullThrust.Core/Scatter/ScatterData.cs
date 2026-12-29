@@ -102,6 +102,9 @@ public sealed class ScatterRuleData {
     // Above 0, sizes follow a power law between the scale bounds, many small and few large, as boulders on airless bodies do.
     public double ScalePower { get; set; }
 
+    // How far the species keeps its cover shut where others grow in stands with gaps between, 0 to 1: rainforest does.
+    public double Closed { get; set; }
+
 }
 
 public sealed class ScatterWindData {

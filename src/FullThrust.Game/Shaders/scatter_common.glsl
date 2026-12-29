@@ -77,7 +77,7 @@ struct ScatterRule {
     // Cluster wavelength in metres, clustering, shore multiplier.
     vec4 cluster;
 
-    // First prototype, prototype count.
+    // First prototype, prototype count, then as a float's bits how unbroken the cover is.
     uvec4 species;
 
 };
