@@ -22,8 +22,43 @@ struct TerrainBody {
     vec4 macroInverseMean[8];
     ivec4 groundSlots[5];
     ivec4 pavingLayers;
+    ivec4 variantLayers0;
+    ivec4 variantLayers1;
+    vec4 variantScale0;
+    vec4 variantScale1;
+    vec4 variants[8];
+    vec4 variantInverseMean[8];
+    vec4 driftColor;
+    vec4 driftInverseMean;
 
 };
+
+// A channel's own material, or from Channels on its variant.
+const int Channels = 8;
+
+int FineLayer(TerrainBody body, int c) {
+
+    return c < 4 ? body.layers0[c] : c < 8 ? body.layers1[c - 4] : c < 12 ? body.variantLayers0[c - 8] : body.variantLayers1[c - 12];
+
+}
+
+float FineScale(TerrainBody body, int c) {
+
+    return c < 4 ? body.tileScale0[c] : c < 8 ? body.tileScale1[c - 4] : c < 12 ? body.variantScale0[c - 8] : body.variantScale1[c - 12];
+
+}
+
+vec4 FinePalette(TerrainBody body, int c) {
+
+    return c < 8 ? body.palette[c] : body.variants[c - 8];
+
+}
+
+vec4 FineInverseMean(TerrainBody body, int c) {
+
+    return c < 8 ? body.inverseMean[c] : body.variantInverseMean[c - 8];
+
+}
 
 // The channel slot carrying a land cover's ground material, or -1.
 int GroundSlot(TerrainBody body, uint cover) {
@@ -268,10 +303,11 @@ float TileFade(float metresPerPixel, float scale) {
 }
 
 // The fine set up close, carried by the macro set's broader variation, which takes over alone once the fine one fades. Fade is the material's total weight; as it falls every property returns to the plain surface's, baseRoughness for roughness: a faded material once read as roughness zero, and glossed a ring of ground at the range where it faded.
-DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 dx, vec3 dy, vec3 normal, float metresPerPixel, float baseRoughness, out float fade) {
+DetailSample SampleMaterial(TerrainBody body, int kind, vec3 position, vec3 dx, vec3 dy, vec3 normal, float metresPerPixel, float baseRoughness, out float fade) {
 
-    int layer = channel < 4 ? body.layers0[channel] : body.layers1[channel - 4];
-    float scale = channel < 4 ? body.tileScale0[channel] : body.tileScale1[channel - 4];
+    int channel = kind & (Channels - 1);
+    int layer = FineLayer(body, kind);
+    float scale = FineScale(body, kind);
     int macroLayer = channel < 4 ? body.macroLayers0[channel] : body.macroLayers1[channel - 4];
     float macroScale = channel < 4 ? body.macroScale0[channel] : body.macroScale1[channel - 4];
     float near = TileFade(metresPerPixel, scale);
@@ -294,14 +330,15 @@ DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 d
         bool fine = level == 1;
 
         // Only the macro set's broad variation is wanted, blended evenly and softly: on aerial sets height follows brightness, sharp seams would outline each copy, and so would its strong cavity occlusion.
-        DetailSample s = SampleDetail(fine ? layer : macroLayer, position, dx, dy, normal, fine ? scale : macroScale, fine ? 1.0 : 2.5, fine ? 7.0 : 3.0, fine ? 0.6 : 0.0, fine || near < 0.99, fine ? body.inverseMean[channel] : body.macroInverseMean[channel]);
+        DetailSample s = SampleDetail(fine ? layer : macroLayer, position, dx, dy, normal, fine ? scale : macroScale, fine ? 1.0 : mix(1.0, 2.5, near), fine ? 7.0 : 3.0, fine ? 0.6 : 0.0, fine || near < 0.99, fine ? FineInverseMean(body, kind) : body.macroInverseMean[channel]);
 
         if (!fine) {
 
             vec3 excess = s.albedo - 1.0;
             float shifted = clamp(s.roughness + (channel < 4 ? body.macroRoughnessShift0[channel] : body.macroRoughnessShift1[channel - 4]), 0.0, 1.0);
 
-            result.albedo = 1.0 + far * 0.5 * excess / (1.0 + 2.0 * abs(excess));
+            // Alone, it is all there is to see.
+            result.albedo = 1.0 + far * mix(0.95, 0.5, near) * excess / (1.0 + mix(0.7, 2.0, near) * abs(excess));
             result.height = s.height;
             result.normal = s.normal * far * 0.6;
             result.roughness = mix(baseRoughness, shifted, far);
@@ -326,9 +363,10 @@ DetailSample SampleMaterial(TerrainBody body, int channel, vec3 position, vec3 d
 }
 
 // Fade of the material's broadest level, the one that shows furthest.
-float MaterialReach(TerrainBody body, int channel, float metresPerPixel) {
+float MaterialReach(TerrainBody body, int kind, float metresPerPixel) {
 
-    float scale = channel < 4 ? body.tileScale0[channel] : body.tileScale1[channel - 4];
+    int channel = kind & (Channels - 1);
+    float scale = FineScale(body, kind);
     int macroLayer = channel < 4 ? body.macroLayers0[channel] : body.macroLayers1[channel - 4];
     float macroScale = channel < 4 ? body.macroScale0[channel] : body.macroScale1[channel - 4];
 

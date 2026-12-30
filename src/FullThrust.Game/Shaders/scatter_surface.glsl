@@ -3,10 +3,22 @@
 // Samples first, while every pixel of the quad is still live, then the screen-door crossfades and the alpha test.
 bool ScatterCoverage(ScatterMaterial material, out vec4 base) {
 
+    // Strata are laid by position, and what their uv holds is no place in a texture.
+    if ((material.textures.w & 4) != 0) {
+
+        float noise = FadeNoise(gl_FragCoord.xy, views.time.x);
+
+        base = vec4(1.0);
+
+        return noise >= vFade.x && noise < vFade.y;
+
+    }
+
     base = material.baseColor * texture(scatterTextures[nonuniformEXT(material.textures.x)], vUv);
 
     // Mip averaging thins alpha; boosting it with the level keeps distant foliage as full as it is near.
-    float level = textureQueryLod(scatterTextures[nonuniformEXT(material.textures.x)], vUv).x;
+    ivec2 bound = textureSize(scatterTextures[nonuniformEXT(material.textures.x)], 0);
+    float level = textureQueryLod(scatterTextures[nonuniformEXT(material.textures.x)], vUv).x + float((material.textures.w >> 8) - findMSB(max(bound.x, bound.y)));
     float alpha = base.a * (1.0 + max(level, 0.0) * 0.45);
     float noise = FadeNoise(gl_FragCoord.xy, views.time.x);
 

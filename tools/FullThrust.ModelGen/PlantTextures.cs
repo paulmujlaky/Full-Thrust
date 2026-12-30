@@ -92,6 +92,7 @@ public static class PlantTextures {
 
             "pine" => (new float3(0.17f, 0.085f, 0.05f), 0.012f, 4, 0.9f),
             "oak" => (new float3(0.075f, 0.065f, 0.055f), 0.018f, 9, 0.93f),
+            "maple" => (new float3(0.13f, 0.115f, 0.095f), 0.016f, 8, 0.93f),
             "spruce" => (new float3(0.09f, 0.07f, 0.055f), 0.006f, 14, 0.9f),
             "smooth" => (new float3(0.19f, 0.18f, 0.16f), 0.002f, 3, 0.8f),
             "palm" => (new float3(0.16f, 0.14f, 0.11f), 0.014f, 6, 0.92f),
@@ -105,7 +106,8 @@ public static class PlantTextures {
 
         texture.Paint((u, v, t) => {
 
-            var fissure = Noise.Fbm(u, v * 0.5f, plates, 4, seed);
+            // Whole periods both ways, or a seam rings the trunk at every tile.
+            var fissure = Noise.Fbm(u * 2, v, plates / 2, 4, seed);
             var fine = Noise.Fbm(u, v, plates * 4, 3, seed + 13);
             var ridges = style == "palm" ? MathF.Abs(MathF.Sin((u * 6 + v * 7) * MathF.PI)) * MathF.Abs(MathF.Sin((u * 6 - v * 7) * MathF.PI)) : 0;
             var crack = Math.Clamp((fissure - 0.42f) * 4, 0, 1);
@@ -131,10 +133,11 @@ public static class PlantTextures {
         var (root, tip) = style switch {
 
             "meadow" => (new float3(0.04f, 0.07f, 0.025f), new float3(0.12f, 0.17f, 0.06f)),
-            "dry" => (new float3(0.09f, 0.08f, 0.045f), new float3(0.26f, 0.22f, 0.12f)),
+            "dry" => (new float3(0.2f, 0.165f, 0.09f), new float3(0.44f, 0.36f, 0.19f)),
             "saw" => (new float3(0.05f, 0.07f, 0.03f), new float3(0.16f, 0.17f, 0.08f)),
             "wire" => (new float3(0.05f, 0.065f, 0.03f), new float3(0.15f, 0.15f, 0.08f)),
             "sedge" => (new float3(0.05f, 0.07f, 0.035f), new float3(0.14f, 0.15f, 0.07f)),
+            "yucca" => (new float3(0.22f, 0.21f, 0.12f), new float3(0.23f, 0.27f, 0.15f)),
             "corn" => (new float3(0.04f, 0.08f, 0.03f), new float3(0.09f, 0.16f, 0.05f)),
             "wheat" => (new float3(0.13f, 0.12f, 0.05f), new float3(0.32f, 0.26f, 0.13f)),
             _ => throw new InvalidDataException($"Unknown blade style '{style}'."),

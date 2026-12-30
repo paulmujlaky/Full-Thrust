@@ -16,7 +16,10 @@ public readonly record struct ScatterPart(int Class, int FirstIndex, int IndexCo
 // Every scatter model in one vertex and index buffer, with the material, prototype, rule and layer tables the shaders read.
 public sealed class ScatterLibrary : IDisposable {
 
-    public const int MaxTextures = 256;
+    public const int MaxTextures = 384;
+
+    // What an instance has bits for.
+    public const int MaxPrototypes = 1024;
 
     // Opaque single-sided meshes, double-sided or cut-out meshes, impostor billboards.
     public const int ClassCount = 3;
@@ -26,6 +29,9 @@ public sealed class ScatterLibrary : IDisposable {
     private const int WhiteSrgb = 0;
     private const int FlatNormal = 1;
 
+    // The material ModelGen's formations carry; its normal scale is the metres a tile covers.
+    private const string Strata = "strata";
+
     // Mirrors the tallest StandAge and MaxCrownStretch in the scatter shaders.
     private const float MaxGrowth = 1.22f * 1.15f;
 
@@ -33,10 +39,12 @@ public sealed class ScatterLibrary : IDisposable {
 
     private readonly DeviceEx _device;
 
-    private readonly List<GpuTexture> _textures = [];
-    private readonly Dictionary<string, int> _textureSlots = [];
+    private readonly ScatterTextures _textures;
 
     private readonly ScatterPart[][] _parts;
+
+    // What each prototype wears at its nearest level.
+    private readonly int[][] _worn;
 
     private readonly int[] _classStart = new int[ClassCount];
     private readonly int[] _classCount = new int[ClassCount];
@@ -46,6 +54,7 @@ public sealed class ScatterLibrary : IDisposable {
         Catalog = catalog;
 
         _device = context.Device;
+        _textures = new ScatterTextures(_device);
         _textures.Add(new GpuTexture(uploader, "ScatterWhite", [255, 255, 255, 255], 1, 1, srgb: true));
         _textures.Add(new GpuTexture(uploader, "ScatterFlatNormal", [128, 128, 255, 255], 1, 1, srgb: false));
 
@@ -68,6 +77,7 @@ public sealed class ScatterLibrary : IDisposable {
         var prototypes = catalog.Prototypes;
 
         _parts = new ScatterPart[prototypes.Count * ScatterCatalog.MaxLods][];
+        _worn = new int[prototypes.Count][];
         Prototypes = new GpuScatterPrototype[prototypes.Count];
         ImpostorLayer = new int[prototypes.Count];
 
@@ -101,6 +111,7 @@ public sealed class ScatterLibrary : IDisposable {
                 if (lod == 0) {
 
                     shape = model.Shape;
+                    _worn[p] = model.Textures;
 
                 }
 
@@ -144,6 +155,12 @@ public sealed class ScatterLibrary : IDisposable {
         if (BucketsPerView * ScatterViews.Count > ScatterRenderer.MaxBuckets) {
 
             throw new InvalidDataException($"Scatter prototypes need {BucketsPerView * ScatterViews.Count} draw buckets; at most {ScatterRenderer.MaxBuckets}.");
+
+        }
+
+        if (prototypes.Count > MaxPrototypes) {
+
+            throw new InvalidDataException($"Scatter has {prototypes.Count} prototypes; at most {MaxPrototypes}.");
 
         }
 
@@ -242,11 +259,13 @@ public sealed class ScatterLibrary : IDisposable {
 
     public int TextureCount => _textures.Count;
 
-    public VkImageView Texture(int index) => _textures[Math.Min(index, _textures.Count - 1)].View;
+    public ScatterTextures Textures => _textures;
 
     public int ClassStart(int cls) => _classStart[cls];
 
     public int ClassTemplates(int cls) => _classCount[cls];
+
+    public ReadOnlySpan<int> Worn(int prototype) => _worn[prototype];
 
     public ReadOnlySpan<ScatterPart> Parts(int prototype, int lod) => _parts[prototype * ScatterCatalog.MaxLods + lod];
 
@@ -325,8 +344,9 @@ public sealed class ScatterLibrary : IDisposable {
             gpu.Channels[1] = new float4(channels[4], channels[5], channels[6], channels[7]);
             gpu.Band = new float4(rule.LatitudeMin, rule.LatitudeMax, rule.AltitudeMin, rule.AltitudeMax);
             gpu.Shape = new float4(rule.SlopeCosMin, rule.SlopeCosMax, rule.ScaleMin, rule.ScaleMax);
+            gpu.Climate = new float4(rule.MoistureMin, rule.MoistureMax, rule.Outcrop, 0);
             gpu.Cluster = new float4(rule.ClusterSize, rule.Clustering, rule.Shore, rule.ScalePower);
-            gpu.Species = new int4(species.FirstPrototype, species.PrototypeCount, BitConverter.SingleToInt32Bits(rule.Closed), 0);
+            gpu.Species = new int4(species.FirstPrototype, species.PrototypeCount, BitConverter.SingleToInt32Bits(rule.Closed), BitConverter.SingleToInt32Bits(species.CastShadows ? 0.35f : 1));
 
         }
 
@@ -359,24 +379,16 @@ public sealed class ScatterLibrary : IDisposable {
 
         var model = cooked.Model;
 
-        // Generated plants embed the same bark and foliage in every variant; upload each image once.
         var slots = new int[cooked.Textures.Length];
 
         for (var t = 0; t < cooked.Textures.Length; t++) {
 
-            var texture = cooked.Textures[t];
-
-            if (!_textureSlots.TryGetValue(texture.Key, out var slot)) {
-
-                slot = _textures.Count;
-                _textures.Add(new GpuTexture(uploader, texture));
-                _textureSlots[texture.Key] = slot;
-
-            }
-
-            slots[t] = slot;
+            slots[t] = _textures.Add(uploader, cooked.Textures[t]);
 
         }
+
+        // The levels a small copy leaves out still count towards how thin its leaves have got.
+        int Size(int texture) => texture < 0 ? 0 : (int)Math.Log2(Math.Max(cooked.Textures[texture].Width, cooked.Textures[texture].Height));
 
         var materialBase = materials.Count;
 
@@ -384,13 +396,14 @@ public sealed class ScatterLibrary : IDisposable {
 
             var cutout = material.AlphaMode != AlphaMode.Opaque;
             var foliage = species.IsFoliage && (cutout || material.DoubleSided);
+            var strata = material.Name == Strata;
 
             materials.Add(new GpuScatterMaterial {
 
                 BaseColor = material.BaseColor,
-                Textures = new int4(material.BaseColorTexture >= 0 ? slots[material.BaseColorTexture] : WhiteSrgb, material.NormalTexture >= 0 ? slots[material.NormalTexture] : -1, material.MetallicRoughnessTexture >= 0 ? slots[material.MetallicRoughnessTexture] : -1, (cutout ? 1 : 0) | (foliage ? 2 : 0)),
-                Params = new float4(material.Metallic, material.Roughness, material.AlphaCutoff, material.NormalScale),
-                Mean = new float4((material.BaseColorTexture >= 0 ? cooked.Textures[material.BaseColorTexture].Mean : float3.One) * new float3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z), 0),
+                Textures = new int4(material.BaseColorTexture >= 0 ? slots[material.BaseColorTexture] : WhiteSrgb, material.NormalTexture >= 0 ? slots[material.NormalTexture] : -1, material.MetallicRoughnessTexture >= 0 ? slots[material.MetallicRoughnessTexture] : -1, (cutout ? 1 : 0) | (foliage ? 2 : 0) | (strata ? 4 : 0) | Size(material.BaseColorTexture) << 8),
+                Params = new float4(material.Metallic, material.Roughness, material.AlphaCutoff, strata ? 1 : material.NormalScale),
+                Mean = new float4((material.BaseColorTexture >= 0 ? cooked.Textures[material.BaseColorTexture].Mean : float3.One) * new float3(material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z), strata ? 1 / material.NormalScale : 0),
 
             });
 
@@ -441,7 +454,7 @@ public sealed class ScatterLibrary : IDisposable {
                         if (remap[source] < 0) {
 
                             remap[source] = vertices.Count - vertexBase;
-                            vertices.Add(Convert(model.Vertices[source], instance.Transform, normalMatrix, materialBase + primitive.Material, species, height, crown, (materials[materialBase + primitive.Material].Textures.W & 2) != 0, canopy));
+                            vertices.Add(Convert(model.Vertices[source], instance.Transform, normalMatrix, materialBase + primitive.Material, species, height, crown, (materials[materialBase + primitive.Material].Textures.W & 2) != 0, canopy, (materials[materialBase + primitive.Material].Textures.W & 4) != 0));
 
                         }
 
@@ -461,7 +474,7 @@ public sealed class ScatterLibrary : IDisposable {
 
         }
 
-        return new LoadedModel(parts.ToArray(), shape);
+        return new LoadedModel(parts.ToArray(), shape, slots.Distinct().ToArray());
 
     }
 
@@ -508,7 +521,7 @@ public sealed class ScatterLibrary : IDisposable {
 
     }
 
-    private static ScatterVertex Convert(in MeshVertex source, in float4x4 transform, in float4x4 normalMatrix, int material, ScatterSpecies species, float height, float crown, bool foliage, (float3 Center, float3 Extent) canopy) {
+    private static ScatterVertex Convert(in MeshVertex source, in float4x4 transform, in float4x4 normalMatrix, int material, ScatterSpecies species, float height, float crown, bool foliage, (float3 Center, float3 Extent) canopy, bool strata) {
 
         var position = float3.Transform(source.Position, transform);
         var normal = float3.NormalizeOrZero(float3.TransformNormal(source.Normal, normalMatrix));
@@ -531,7 +544,7 @@ public sealed class ScatterLibrary : IDisposable {
             ScatterKind.Grass => (along, foliage ? 0.6f : 0.2f, 0.45f + 0.55f * along),
             ScatterKind.Tree or ScatterKind.Palm or ScatterKind.Shrub when foliage => (radial * along, 1.0f, 0.3f + 0.7f * depth * depth),
             ScatterKind.Tree or ScatterKind.Palm or ScatterKind.Shrub => (radial * along, 0.0f, Math.Clamp(0.42f + 0.38f * radial + 0.3f * along, 0.4f, 1.0f)),
-            _ => (0.0f, 0.0f, 1.0f),
+            _ => (0.0f, 0.0f, strata ? source.Uv.Y : 1.0f),
 
         };
 
@@ -576,11 +589,7 @@ public sealed class ScatterLibrary : IDisposable {
 
     public void Dispose() {
 
-        foreach (var texture in _textures) {
-
-            texture.Dispose();
-
-        }
+        _textures.Dispose();
 
         Vertices.Dispose();
         Indices.Dispose();
@@ -602,6 +611,6 @@ public sealed class ScatterLibrary : IDisposable {
 
     }
 
-    private sealed record LoadedModel(ScatterPart[] Parts, Shape Shape);
+    private sealed record LoadedModel(ScatterPart[] Parts, Shape Shape, int[] Textures);
 
 }

@@ -23,6 +23,9 @@ public sealed class TerrainMapBuilder {
     // Texels to either side of the water's edge that the shore channel spans, and of its own edge that paving's do. Mirrored by terrain_surface.glsl.
     public const float ShoreReach = 8;
 
+    // Metres of distance from paving that even the finest maps hold: a road's worn verge is wider than eight of their texels.
+    public const float PavingReach = 5;
+
     private const int Wide = Side + 2;
 
     private readonly double3[] _directions = new double3[Wide * Wide];
@@ -195,8 +198,8 @@ public sealed class TerrainMapBuilder {
         _maps[2][t + 1] = Unit(weights[(int)TerrainChannel.Snow]);
         _maps[3][t] = Unit(sample.Canopy);
         _maps[3][t + 1] = Signed(sample.ShoreDistance / (ShoreReach * texel));
-        _maps[4][t] = Signed(Paving.Inside(paving.Asphalt) / (ShoreReach * texel));
-        _maps[4][t + 1] = Signed(Paving.Inside(paving.Concrete) / (ShoreReach * texel));
+        _maps[4][t] = Signed(Paving.Near(paving.Asphalt, MathF.Max(ShoreReach * texel, PavingReach)));
+        _maps[4][t + 1] = Signed(Paving.Near(paving.Concrete, MathF.Max(ShoreReach * texel, PavingReach)));
 
         if ((x & y & 1) == 0) {
 

@@ -25,7 +25,7 @@ public enum PlantShape {
 }
 
 // The botanical character of a species; recipes give its height, crown width and seed.
-public sealed record PlantForm(PlantShape Shape, string Bark, string Foliage, float CrownStart, float TrunkRatio, int Branches, float PitchDeg, float Droop, float CardSize, float CardsPerMetre, int Stems = 1, CrownForm? Crown = null) {
+public sealed record PlantForm(PlantShape Shape, string Bark, string Foliage, float CrownStart, float TrunkRatio, int Branches, float PitchDeg, float Droop, float CardSize, float CardsPerMetre, int Stems = 1, CrownForm? Crown = null, float FanDeg = 0) {
 
     public static PlantForm Get(string name) => name switch {
 
@@ -35,7 +35,7 @@ public sealed record PlantForm(PlantShape Shape, string Bark, string Foliage, fl
         "fir" => new(PlantShape.Spire, "spruce", "fir-spray", 0.12f, 0.017f, 44, -4, 0.25f, 0.7f, 6.0f),
         "live-oak" => new(PlantShape.Spreading, "oak", "oak-small", 0.2f, 0.045f, 6, 12, 0.25f, 1.6f, 4.5f, Crown: new(CrownVolume.Dome, 750, 22, 0.5f, 0.04f, 4)),
         "oak" => new(PlantShape.Broadleaf, "oak", "broadleaf", 0.3f, 0.024f, 18, 42, 0.1f, 1.4f, 4.2f, Crown: new(CrownVolume.Ovoid, 700, 16, 0.45f, 0.0f, 3)),
-        "maple" => new(PlantShape.Broadleaf, "smooth", "broadleaf", 0.34f, 0.02f, 22, 52, 0.05f, 1.35f, 4.4f, Crown: new(CrownVolume.Ovoid, 700, 13, 0.35f, -0.04f, 3)),
+        "maple" => new(PlantShape.Broadleaf, "maple", "broadleaf", 0.34f, 0.02f, 22, 52, 0.05f, 1.35f, 4.4f, Crown: new(CrownVolume.Ovoid, 700, 13, 0.35f, -0.04f, 3)),
         "tropical-emergent" => new(PlantShape.Umbrella, "smooth", "broadleaf-large", 0.6f, 0.025f, 6, 40, 0.0f, 1.6f, 3.6f, Crown: new(CrownVolume.Umbrella, 650, 12, 0.6f, 0.0f, 3)),
         "tropical-understory" => new(PlantShape.Broadleaf, "smooth", "broadleaf-large", 0.35f, 0.02f, 14, 48, 0.15f, 1.4f, 4.0f, Crown: new(CrownVolume.Ovoid, 500, 10, 0.4f, 0.05f, 3)),
         "acacia" => new(PlantShape.Umbrella, "oak", "leaflet", 0.4f, 0.03f, 5, 48, 0.0f, 1.2f, 5.0f, Crown: new(CrownVolume.Umbrella, 550, 9, 0.5f, 0.0f, 3)),
@@ -50,7 +50,8 @@ public sealed record PlantForm(PlantShape Shape, string Bark, string Foliage, fl
         "sawgrass" => new(PlantShape.Grass, "", "saw", 0, 0, 12, 10, 0.25f, 0.025f, 0),
         "bunch-grass" => new(PlantShape.Grass, "", "wire", 0, 0, 22, 22, 0.45f, 0.012f, 0),
         "meadow-grass" => new(PlantShape.Grass, "", "meadow", 0, 0, 16, 18, 0.4f, 0.022f, 0),
-        "dry-grass" => new(PlantShape.Grass, "", "dry", 0, 0, 18, 24, 0.5f, 0.016f, 0),
+        "dry-grass" => new(PlantShape.Grass, "", "dry", 0, 0, 44, 24, 0.5f, 0.009f, 0),
+        "yucca" => new(PlantShape.Grass, "", "yucca", 0, 0, 64, 40, 0.06f, 0.026f, 0, FanDeg: 38),
         "sedge" => new(PlantShape.Grass, "", "sedge", 0, 0, 16, 28, 0.6f, 0.014f, 0),
         "corn" => new(PlantShape.Corn, "stalk", "corn", 0, 0.012f, 10, 50, 0.5f, 0.08f, 0),
         "wheat" => new(PlantShape.Wheat, "", "wheat", 0, 0, 26, 6, 0.05f, 0.008f, 0),
@@ -868,7 +869,7 @@ public sealed class Botanical {
             var angle = Next(0, MathF.Tau);
             var foot = new float3(MathF.Cos(angle), 0, MathF.Sin(angle)) * _width * 0.5f * MathF.Sqrt(_random.NextSingle());
             var outward = float3.NormalizeOrZero(foot + new float3(Next(-0.3f, 0.3f), 0, Next(-0.3f, 0.3f)));
-            var tilt = (_form.PitchDeg + Next(-8, 14)) * MathF.PI / 180;
+            var tilt = (_form.PitchDeg + Next(-8, 14) + (_form.FanDeg > 0 ? Next(-_form.FanDeg, _form.FanDeg) : 0)) * MathF.PI / 180;
 
             BladeStrip(foot - float3.UnitY * 0.03f, outward, tilt, _height * Next(0.55f, 1.0f), _form.CardSize * Next(0.7f, 1.2f), _form.Droop, 3);
 

@@ -88,6 +88,12 @@ public sealed class ScatterRuleData {
     public double[] Latitude { get; set; } = [0, 90];
     public double[] Altitude { get; set; } = [-100, 9000];
 
+    // 0 desert to 1 rainforest, [min, max].
+    public double[] Moisture { get; set; } = [0, 1];
+
+    // How far it keeps to where bedrock comes to the surface, 0 to 1.
+    public double Outcrop { get; set; }
+
     public double[] SlopeDeg { get; set; } = [0, 35];
 
     public double[] Scale { get; set; } = [0.8, 1.2];

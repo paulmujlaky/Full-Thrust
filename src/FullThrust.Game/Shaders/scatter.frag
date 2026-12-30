@@ -16,6 +16,11 @@ layout(location = 6) flat in vec4 vTint;
 layout(location = 7) flat in vec4 vShading;
 layout(location = 8) flat in vec2 vFade;
 layout(location = 9) flat in vec3 vUp;
+layout(location = 12) in vec3 vLocal;
+layout(location = 13) in vec3 vLocalNormal;
+layout(location = 14) flat in float vSnow;
+layout(location = 15) flat in vec3 vAxisX;
+layout(location = 16) flat in vec3 vAxisZ;
 
 layout(location = 0) out vec4 outColor;
 
@@ -23,6 +28,7 @@ layout(location = 0) out vec4 outColor;
 layout(early_fragment_tests) in;
 
 #include "scatter_surface.glsl"
+#include "strata.glsl"
 
 void main() {
 
@@ -32,11 +38,15 @@ void main() {
     // Only pixels the prepass covered get here; a coarse fragment asking again would drop its neighbours too.
     ScatterCoverage(material, base);
 
+    vec3 spray = normalize(cross(dFdx(vWorldPosition), dFdy(vWorldPosition)) + vec3(1e-9));
+
+    bool strata = (material.textures.w & 4) != 0;
+
     // Foliage normals already point out of the crown, whichever side of a card is seen.
     vec3 geometric = normalize(gl_FrontFacing || (material.textures.w & 2) != 0 ? vNormal : -vNormal);
     vec3 n = geometric;
 
-    if (material.textures.y >= 0) {
+    if (material.textures.y >= 0 && !strata) {
 
         vec3 t = vTangent.xyz - n * dot(n, vTangent.xyz);
 
@@ -64,7 +74,15 @@ void main() {
     s.metallic = material.params.x;
     s.roughness = material.params.y;
 
-    if (material.textures.z >= 0) {
+    if (strata) {
+
+        Bedded rock = StrataSurface(material);
+
+        s.albedo = Charred(rock.albedo, ScarSinge(vWorldPosition));
+        s.roughness = rock.roughness;
+        n = normalize(geometric + rock.relief);
+
+    } else if (material.textures.z >= 0) {
 
         vec4 mr = texture(scatterTextures[nonuniformEXT(material.textures.z)], vUv);
 
@@ -73,10 +91,35 @@ void main() {
 
     }
 
-    s.occlusion = mix(vOcclusion * ScreenOcclusion(gl_FragCoord.xy, s.albedo), 1.0, 0.6 * sward);
+    bool leaves = (material.textures.w & 2) != 0;
+    vec3 zenith = normalize(frame.cameraPosition.xyz - frame.cloudShell.xyz);
+    float facing = dot(n, zenith);
+
+    if (leaves) {
+
+        // The card's own plane, whichever way its normals were bent; snow on a spray hides under it from below.
+        facing = abs(dot(spray, zenith)) * mix(0.35, 1.0, smoothstep(-0.25, 0.25, dot(normalize(frame.cameraPosition.xyz - vWorldPosition), zenith))) + 0.12;
+
+    } else {
+
+        // Long triangles of simplified trunks carry the normals of branch stubs down the bark.
+        facing = min(facing, abs(dot(spray, zenith)) + 0.15);
+
+    }
+
+    float snow = SnowOn(vSnow, leaves, facing, n, vLocal);
+
+    // Leaves are thin: what lies on them shows some of the leaf through.
+    s.albedo = mix(s.albedo, SnowAlbedo, snow * (leaves ? 0.88 : 0.97));
+    s.roughness = mix(s.roughness, 0.75, snow);
+    s.metallic *= 1.0 - snow;
+    n = normalize(mix(n, geometric, 0.7 * snow));
+
+    bool blades = uint(vShading.w) == KindGrass;
+
+    s.occlusion = mix(vOcclusion * ScreenOcclusion(gl_FragCoord.xy, s.albedo), 1.0, blades ? 0.6 : 0.0);
     s.emissive = vec3(0.0);
     // Rounded crown normals turn grazing at silhouettes; leaves there scatter light rather than mirror the sky.
-    bool leaves = (material.textures.w & 2) != 0;
 
     s.reflectance = leaves ? 0.02 : 0.04;
     s.roughness = leaves ? max(s.roughness, 0.85) : s.roughness;
@@ -99,13 +142,13 @@ void main() {
     // Cards light from whichever side faces the sun, so the shadow test uses the lit side too.
     vec3 shadowNormal = (material.textures.w & 2) != 0 && dot(geometric, frame.sunDirection.xyz) < 0.0 ? -geometric : geometric;
 
-    // Contact shadows of blade on blade would turn a lawn black.
-    float shadow = sward > 0.4 ? CascadeSunShadow(vWorldPosition, vUp) : SunShadow(vWorldPosition, shadowNormal);
+    // Contact shadows of blade on blade would turn grass black.
+    float shadow = blades ? CascadeSunShadow(vWorldPosition, vUp) : SunShadow(vWorldPosition, shadowNormal);
     vec3 radiance = ShadeSurface(s, vWorldPosition, n, v, shadow);
 
     if ((material.textures.w & 2) != 0) {
 
-        radiance += FoliageTransmission(s.albedo, n, v, shadow, vWorldPosition) * vShading.y;
+        radiance += FoliageTransmission(s.albedo, n, v, shadow, vWorldPosition) * vShading.y * (1.0 - 0.8 * snow);
 
     }
 

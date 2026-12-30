@@ -35,3 +35,12 @@ under CC0 1.0 (public domain dedication, https://creativecommons.org/publicdomai
 | `oak-*.glb`, `tropical-understory-*.glb` | https://polyhaven.com/a/tree_small_02 |
 | `wiregrass-*.glb` | https://polyhaven.com/a/grass_medium_02 |
 | `meadow-grass-*.glb` | https://polyhaven.com/a/grass_medium_01 |
+| `young-spruce-*.glb` | https://polyhaven.com/a/fir_sapling_medium |
+| `spruce-seedling-*.glb` | https://polyhaven.com/a/fir_sapling |
+| `sage-*.glb`, `thicket-*.glb` | https://polyhaven.com/a/searsia_lucida |
+| `rooibos-*.glb` | https://polyhaven.com/a/wild_rooibos_bush |
+| `mesa-*.glb`, `hoodoo-*.glb`, `ledge-*.glb`, `slab-*.glb`, `block-*.glb`, `pebble-*.glb` | generated, with the texture https://polyhaven.com/a/rock_pitted_mossy |
+| `leaf-litter-*.glb`, `needle-litter-*.glb` | https://ambientcg.com LeafSet019, LeafSet028 and LeafSet030 (CC0) |
+| `moss-cushion-*.glb` | https://polyhaven.com/a/moss_01, with the texture https://polyhaven.com/a/forrest_ground_01 |
+
+The last seven rows are not in the repository; `tools/fetch-mods.sh` builds them.

@@ -280,4 +280,52 @@ public class TerrainTests {
 
     }
 
+    // From orbit a texel is wider than the metres paving is known in, and whole continents would turn to asphalt.
+    [Fact]
+    public void GroundWithoutPavingIsFarFromItAtAnyScale() {
+
+        var paving = new Paving();
+
+        Assert.Equal(-1, Paving.Near(paving.Asphalt, 100_000));
+        Assert.Equal(0, paving.Share(paving.Gravel, 10_000));
+
+    }
+
+    // Neighbours each fill the water in, and the second must not take the first one's fill for a cliff.
+    [Fact]
+    public void OverlappingSitesSlopeDownToTheWater() {
+
+        const double Radius = 6_371_000;
+        const double Step = 1;
+
+        SiteData[] data = [
+
+            new() { Name = "First", LongitudeDeg = 0, Radius = 150, Blend = 800, Level = 12 },
+            new() { Name = "Second", LongitudeDeg = 0.005, Radius = 150, Blend = 800, Level = 9 },
+
+        ];
+
+        var sites = new TerrainSites(data, Radius, ocean: true, _ => -2);
+        var before = 0.0;
+        var wet = false;
+
+        for (var north = 0.0; north < 1_500; north += Step) {
+
+            var sample = new TerrainSample { Height = -2, Water = 1, Ocean = 1, ShoreDistance = -200, Cover = TerrainCover.Ocean };
+
+            sites.Apply(TerrainSites.Direction(north / Radius, 0), ref sample);
+
+            Assert.True(north == 0 || Math.Abs(sample.Height - before) < 0.7 * Step, $"Drops {before - sample.Height:F2} m at {north} m");
+            Assert.Equal(sample.Water >= 0.5f, sample.Height < 0);
+            Assert.Equal(sample.Water >= 0.5f, sample.ShoreDistance < 0);
+
+            before = sample.Height;
+            wet = sample.Water >= 0.5f;
+
+        }
+
+        Assert.True(wet);
+
+    }
+
 }

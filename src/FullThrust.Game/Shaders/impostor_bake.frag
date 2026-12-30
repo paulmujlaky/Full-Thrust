@@ -29,7 +29,8 @@ void main() {
     vec4 base = material.baseColor * texture(scatterTextures[nonuniformEXT(material.textures.x)], vUv);
 
     // Frames are small, so leaves sample deep mips; the boost keeps crowns as full as the near model draws them.
-    float level = textureQueryLod(scatterTextures[nonuniformEXT(material.textures.x)], vUv).x;
+    ivec2 bound = textureSize(scatterTextures[nonuniformEXT(material.textures.x)], 0);
+    float level = textureQueryLod(scatterTextures[nonuniformEXT(material.textures.x)], vUv).x + float((material.textures.w >> 8) - findMSB(max(bound.x, bound.y)));
 
     if ((material.textures.w & 1) != 0 && base.a * (1.0 + max(level, 0.0) * 0.45) < material.params.z) {
 

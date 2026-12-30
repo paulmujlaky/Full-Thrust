@@ -12,7 +12,7 @@ public sealed class Recipe {
     // Relative to data/models.
     public string Output { get; set; } = "";
 
-    // crop, plant, scanned-tree, tower, cables, hall-floor, hall-wall, skin.
+    // crop, plant, scanned-tree, formation, tower, cables, hall-floor, hall-wall, skin.
     public string Type { get; set; } = "";
 
     public double Length { get; set; }
@@ -21,7 +21,7 @@ public sealed class Recipe {
 
     // cables: half the sides of the rectangle they hang round.
     public double[] Half { get; set; } = [];
-    // plant: the growth form.
+    // plant: the growth form; formation: wall, hoodoo, ledge, slab or block.
     public string Pattern { get; set; } = "solid";
 
     // crop and scanned-tree: a source model relative to data/models.
@@ -67,7 +67,7 @@ public sealed class Recipe {
     // crop: where the trunk axis crosses the rotated source, as [x, z], used with sourceDiameter; omitted uses the bounds centre.
     public double[]? SourceAxis { get; set; }
 
-    // crop: a coverage map relative to data/models, written into the alpha of every cut-out material's base colour.
+    // crop, scanned-tree: a coverage map relative to data/models, written into the alpha of every cut-out material's base colour.
     public string? Alpha { get; set; }
 
     // crop: textures larger than this are halved until they fit; 0 keeps them.
@@ -87,6 +87,9 @@ public sealed class Recipe {
     // scanned-tree: the edge of a foliage card's cell in metres, at the full level.
     public double CardSize { get; set; }
 
+    // scanned-tree: height of a card's cell against its breadth; under 1 the cards lie in the layers that conifers hold their boughs in.
+    public double Flatten { get; set; } = 1;
+
     // scanned-tree: foliage colour multiplier; skin: its colour, linear.
     public double[]? Tint { get; set; }
 
@@ -103,10 +106,10 @@ public sealed class Recipe {
     // scanned-tree: wood triangles whose edges are all shorter than this, in metres, are twigs and go into the cards; 0 keeps all wood as mesh.
     public double TwigEdge { get; set; }
 
-    // tower, hall-floor and hall-wall: a texture set folder per material slot (frame, deck; floor, wall, door), relative to data/models.
+    // tower, formation (rock), hall-floor and hall-wall: a texture set folder per material slot (frame, deck; floor, wall, door), relative to data/models.
     public Dictionary<string, string> Materials { get; set; } = [];
 
-    // tower: metres of surface one texture tile covers.
+    // tower and formation: metres of surface one texture tile covers.
     public double TileMetres { get; set; } = 2;
 
     // tower: height between service decks; 0 for none.

@@ -18,6 +18,9 @@ const uint KindShrub = 2u;
 const uint KindGrass = 3u;
 const uint KindRock = 4u;
 const uint KindDebris = 5u;
+const uint KindLitter = 6u;
+
+const uint PrototypeMask = 1023u;
 
 #ifndef SCATTER_BAKE
 #include "scars.glsl"
@@ -28,7 +31,7 @@ struct ScatterInstance {
     // Root on the chunk's own surface, chunk-local.
     vec3 position;
 
-    // Low 16 bits the prototype, then a byte of yaw and one of the sky the land leaves open here.
+    // Low 10 bits the prototype, 6 of how much snow lies here, then a byte of yaw and one of the sky the land leaves open.
     uint prototype;
 
     // Half floats: step onto the parent chunk's surface (xyz) and the instance's scale.
@@ -77,8 +80,11 @@ struct ScatterRule {
     // Cluster wavelength in metres, clustering, shore multiplier.
     vec4 cluster;
 
-    // First prototype, prototype count, then as a float's bits how unbroken the cover is.
+    // First prototype, prototype count, then as floats' bits how unbroken the cover is and how much of it snow buries.
     uvec4 species;
+
+    // Moisture min and max, and how far it keeps to where bedrock comes up.
+    vec4 climate;
 
 };
 
@@ -137,13 +143,13 @@ struct ScatterMaterial {
 
     vec4 baseColor;
 
-    // Base colour, normal and metallic-roughness texture indices, flags (1 cutout, 2 foliage).
+    // Base colour, normal and metallic-roughness texture indices, flags (1 cutout, 2 foliage, 4 strata: laid by position, its uv the tone of the bed and the open sky), then from bit 8 the levels under its whole texture, of which only a small copy may be bound.
     ivec4 textures;
 
     // Metallic, roughness, alpha cutoff, normal scale.
     vec4 params;
 
-    // Linear mean base colour.
+    // Linear mean base colour, and tiles a metre of strata.
     vec4 mean;
 
 };
@@ -215,10 +221,15 @@ layout(std430, set = 1, binding = 14) readonly buffer TerrainVertices { float te
 
 layout(std430, set = 1, binding = 17) readonly buffer Materials { ScatterMaterial materials[]; };
 
-layout(set = 1, binding = 18) uniform sampler2D scatterTextures[256];
+layout(set = 1, binding = 18) uniform sampler2D scatterTextures[384];
 
 layout(set = 1, binding = 19) uniform sampler2DArray impostorAlbedo;
 layout(set = 1, binding = 20) uniform sampler2DArray impostorNormal;
+
+// The same, sharper, for the plants that fill most of the view: which layer each prototype has of these, or -1.
+layout(set = 1, binding = 15) uniform sampler2DArray sharpAlbedo;
+layout(set = 1, binding = 16) uniform sampler2DArray sharpNormal;
+layout(std430, set = 1, binding = 21) readonly buffer SharpLayers { int sharpLayers[]; };
 
 uvec3 Pcg3d(uvec3 v) {
 
@@ -303,6 +314,9 @@ struct InstanceFrame {
     uint prototype;
     uint chunk;
 
+    // 0..1 of the ground here under snow.
+    float snow;
+
     // How charred a blast has left it.
     float burnt;
 
@@ -323,6 +337,13 @@ float CrownStretch(uint kind, uint random) {
     float spread = kind == KindShrub ? 0.5 : 1.0;
 
     return pow(MaxCrownStretch, spread * (2.0 * fract(float(random) * 0.7548777 + 0.13) - 1.0));
+
+}
+
+// Rocks run from pebbles to cliffs, so what their levels are good for goes by the size of each.
+float LodReach(uint kind, float scale) {
+
+    return kind == KindRock ? clamp(scale, 0.15, 2.0) : 1.0;
 
 }
 
@@ -347,7 +368,7 @@ void BlowDown(inout InstanceFrame place, uint kind, float random) {
 
     place.burnt = ScarSinge(place.root);
 
-    if (kind == KindRock || kind == KindDebris) {
+    if (kind == KindRock || kind == KindDebris || kind == KindLitter) {
 
         return;
 
@@ -413,7 +434,8 @@ InstanceFrame PlaceInstance(ScatterInstance instance, uint chunkIndex, vec3 came
 
     InstanceFrame frame;
 
-    frame.prototype = instance.prototype & 0xFFFFu;
+    frame.prototype = instance.prototype & PrototypeMask;
+    frame.snow = float((instance.prototype >> 10u) & 63u) / 63.0;
 
     uint kind = uint(prototypes[frame.prototype].info.w) & 0xFFu;
     float stretch = CrownStretch(kind, instance.tint >> 24u) * SwardStretch(kind, prototypes[frame.prototype].shading.x);
@@ -507,6 +529,49 @@ float LayerFadeIn(ScatterLayer layer, float distanceToCamera) {
 const float TreeThinned = 0.4;
 const float GrassThinned = 0.35;
 const float FarGrassThinned = 0.5;
+
+// Value noise in a plant's own frame, 0..1.
+float LocalNoise(vec3 p) {
+
+    vec3 cell = floor(p);
+    vec3 f = p - cell;
+    uvec3 base = uvec3(ivec3(cell) + ivec3(1 << 20));
+
+    f = f * f * (3.0 - 2.0 * f);
+
+    vec4 low = vec4(Unit(Pcg3d(base).x), Unit(Pcg3d(base + uvec3(1u, 0u, 0u)).x), Unit(Pcg3d(base + uvec3(0u, 1u, 0u)).x), Unit(Pcg3d(base + uvec3(1u, 1u, 0u)).x));
+    vec4 high = vec4(Unit(Pcg3d(base + uvec3(0u, 0u, 1u)).x), Unit(Pcg3d(base + uvec3(1u, 0u, 1u)).x), Unit(Pcg3d(base + uvec3(0u, 1u, 1u)).x), Unit(Pcg3d(base + uvec3(1u)).x));
+    vec4 at = mix(low, high, f.z);
+
+    return mix(mix(at.x, at.y, f.x), mix(at.z, at.w, f.x), f.y);
+
+}
+
+// What a storm drove onto one side, in the world's axes as every trunk of a wood shows it.
+const vec3 Driven = vec3(0.62, 0.31, -0.72);
+
+const vec3 SnowAlbedo = vec3(0.82, 0.86, 0.92);
+
+// 0..1 of a surface under snow. Facing is how far it looks up, or for leaves how level their spray lies, less than zero seen from below; n is its normal in the world, p a place in the plant's own frame.
+float SnowOn(float snow, bool leaves, float facing, vec3 n, vec3 p) {
+
+    if (snow <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    float broad = LocalNoise(p * (leaves ? 2.3 : 1.7));
+    float fine = LocalNoise(p * (leaves ? 11.0 : 9.0) + 17.0);
+    float ragged = 0.6 * broad + 0.4 * fine - 0.5;
+
+    // Boughs carry it where they look up; it lies on wood and stone wherever it is not too steep, and sticks to the side it was driven at.
+    float lying = leaves ? smoothstep(0.3, 0.62, facing + 0.9 * ragged) : smoothstep(0.42, 0.6, facing + 0.6 * ragged);
+    float driven = leaves ? 0.0 : smoothstep(0.32, 0.48, dot(n, normalize(Driven)) * 0.55 + 1.15 * ragged);
+
+    return clamp(max(lying, 0.92 * driven) * smoothstep(0.0, 0.6, snow), 0.0, 1.0);
+
+}
 
 // Trees and grass thin to a stable subset with distance, the survivors growing by the inverse root of the share kept, so the ground stays as covered by ever fewer plants: thinned without growing, the grass emptied a few tens of metres out, and filled at full density instead it took half the frame.
 float DistanceThinning(uint kind, ScatterLayer layer, float distanceToCamera) {

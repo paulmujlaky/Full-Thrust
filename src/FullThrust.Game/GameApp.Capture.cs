@@ -58,6 +58,8 @@ public sealed partial class GameApp {
 
     }
 
+    private bool Unsettled => _terrain is { JobsInFlight: > 0 } || _scatter is { PlantsSettled: false };
+
     // Moves time on and takes a picture of the last frame.
     private void Advance(double seconds, string picture) {
 
@@ -67,7 +69,7 @@ public sealed partial class GameApp {
 
             if (i == steps - 1) {
 
-                Settle(1, _terrain is { JobsInFlight: > 0 } ? LongestPause : 0);
+                Settle(1, Unsettled ? LongestPause : 0);
                 _renderer.Capture.Request(picture);
 
             }
@@ -84,7 +86,7 @@ public sealed partial class GameApp {
 
     }
 
-    // Draws with time stopped until the ground in sight has been made.
+    // Draws with time stopped until the ground in sight and the plants on it are there.
     private void Settle(int still, double longest) {
 
         var paused = _clock.Paused;
@@ -97,7 +99,7 @@ public sealed partial class GameApp {
 
             Glfw.PollEvents();
             Frame(1 / 60.0);
-            calm = _terrain is { JobsInFlight: > 0 } ? 0 : calm + 1;
+            calm = Unsettled ? 0 : calm + 1;
 
         }
 

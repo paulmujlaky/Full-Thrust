@@ -48,6 +48,23 @@ public sealed class FlyCamera {
 
     }
 
+    // Starts where another camera is, looking the same way.
+    public void Take(Camera camera, double universalTime) {
+
+        var body = _system.DominantBodyAt(camera.Position, universalTime);
+
+        _body = body.Index;
+        _position = _system.WorldToBodyFixed(_body, camera.Position, universalTime);
+
+        var forward = doubleQuat.Conjugate(body.RotationAt(universalTime)) * camera.Forward;
+        var up = double3.Normalize(_position);
+        var east = East(up);
+
+        Heading = Math.Atan2(double3.Dot(forward, east), double3.Dot(forward, double3.Cross(up, east)));
+        Pitch = Math.Clamp(Math.Asin(Math.Clamp(double3.Dot(forward, up), -1, 1)), -1.55, 1.55);
+
+    }
+
     public void Update(InputState input, Camera camera, double seconds, double universalTime) {
 
         var looking = input.IsDown(GlfwMouseButton.Right);

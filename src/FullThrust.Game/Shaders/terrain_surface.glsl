@@ -22,6 +22,9 @@ const uint ChunkVertices = 1221u;
 const float MapTexels = 128.0;
 const float MapBorder = 4.0;
 const float MapShoreReach = 8.0;
+
+// TerrainMapBuilder.PavingReach.
+const float MapPavingReach = 5.0;
 const float MapToneReach = 2.8;
 
 vec3 vWorldPosition;
@@ -31,7 +34,8 @@ vec2 vShore;
 vec3 vUp;
 vec3 vBodyNormal;
 vec3 vNear;
-uint vCover;
+uvec3 vCovers;
+vec3 vShare;
 float vAltitude;
 float vMorph;
 
@@ -154,7 +158,7 @@ void FetchGround(bool watered) {
     vec2 growth = textureLod(groundGrowth, vPlace, vPlaceLevel).rg;
 
     vCanopy = growth.r;
-    vPaving = (textureLod(groundPaving, vPlace, vPlaceLevel).rg * (255.0 / 127.0) - 128.0 / 127.0) * MapShoreReach * pc.morph.w * float(ChunkQuads) / MapTexels;
+    vPaving = (textureLod(groundPaving, vPlace, vPlaceLevel).rg * (255.0 / 127.0) - 128.0 / 127.0) * max(MapShoreReach * pc.morph.w * float(ChunkQuads) / MapTexels, MapPavingReach);
 
     vec4 tone = textureLod(groundTones, vPlace, max(vPlaceLevel - 1.0, 0.0));
 
@@ -306,7 +310,8 @@ bool FetchTerrain() {
     vOpenSky = horizon.x;
     vRockfall = horizon.y;
 
-    vCover = terrainVertices[words[0] + 20u] & 255u;
+    vCovers = uvec3(terrainVertices[words[0] + 20u], terrainVertices[words[1] + 20u], terrainVertices[words[2] + 20u]) & 255u;
+    vShare = share;
     vMorph = dot(morphs, share);
     vAltitude = dot(altitudes, share);
     vPlace = vec3((clamp(places * share, 0.0, 1.0) * MapTexels + MapBorder) / (MapTexels + 2.0 * MapBorder), float(uint(pc.body.z) / ChunkVertices));

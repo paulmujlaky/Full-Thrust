@@ -227,6 +227,9 @@ public sealed class TerrainPalette {
         // Above the last meadows only stones and moss are left.
         weights.Lerp(TerrainChannel.Highland, Step(2, -3, temperature) * 0.8f * (1 - weights[(int)TerrainChannel.Snow]));
 
+        // Woods keep the winter's snow longest, in the shade under them.
+        weights.Lerp(TerrainChannel.Snow, sample.Water >= 0.5f ? 0 : float.Lerp(Step(3, -1, temperature), Step(4.5f, 1.5f, temperature), sample.Canopy) * (1 - Step(0.2f, 0.36f, slope)));
+
         // Sand along the sea's own shore, ending where the ground climbs away from it.
         weights.Lerp(TerrainChannel.Beach, sample.WaterLevel == 0 && sample.Water < 0.5f ? sample.Sand * Step(PlanetTerrain.BeachReach, 0.5f * PlanetTerrain.BeachReach, sample.ShoreDistance) * Step(7, 4, (float)sample.Height) * Step(0.05f, 0.02f, slope) : 0);
 
@@ -239,7 +242,7 @@ public sealed class TerrainPalette {
 
         weights.Lerp(TerrainChannel.Rock, steep);
 
-        // Snow the maps did not catch lies on high ground that is not too steep for it.
+        // Over the soil and rock laid since, on high ground that is not too steep for it.
         weights.Lerp(TerrainChannel.Snow, Step(-5f, -10f, temperature) * (1 - Step(0.18f, 0.34f, slope)));
 
         return new float4(Blend(weights) * sample.Tone, 0.92f - 0.4f * weights[(int)TerrainChannel.Snow]);

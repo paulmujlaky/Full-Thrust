@@ -22,10 +22,16 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     public const int VisibleCapacity = 1 << 22;
 
-    private const int SetBindings = 21;
+    private const int SetBindings = 22;
     private const int TextureBinding = 18;
+    private const int SharpBinding = 21;
     private const int CullGroup = 256;
     private const int CommandStride = 20;
+
+    // Texels a side of an impostor every plant always has, and of those lent to the plants in view.
+    private const int PlainFrame = 32;
+    private const int SharpFrame = 128;
+    private const int SharpLayers = 24;
 
     private readonly DeviceEx _device;
     private readonly TerrainRenderer _terrain;
@@ -34,7 +40,9 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
     private readonly ShadowMaps _shadows;
 
     private readonly ScatterLibrary _library;
-    private readonly ImpostorBaker _baker;
+    private readonly ImpostorBaker _plain;
+    private readonly ImpostorBaker _sharp;
+    private readonly ImpostorPool _sharpPool;
     private readonly ScatterPlanner _planner;
 
     private readonly VkDescriptorSetLayout _setLayout;
@@ -51,6 +59,9 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
     private readonly BufferEx _commands;
 
     private readonly FrameBuffers[] _frames = new FrameBuffers[Renderer.FramesInFlight];
+
+    // What each set was last told of every texture.
+    private readonly VkImageView[][] _bound = new VkImageView[Renderer.FramesInFlight][];
 
     private readonly ComputeKernel _generate;
     private readonly ComputeKernel _cull;
@@ -123,16 +134,9 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         var all = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
         var bindings = new List<VkDescriptorSetLayoutBinding>();
 
-        // 15 and 16 held baked land cover and imagery tiles; the terrain vertices carry both now.
         for (var i = 0; i < SetBindings; i++) {
 
-            if (i is 15 or 16) {
-
-                continue;
-
-            }
-
-            var sampled = i is TextureBinding or 19 or 20;
+            var sampled = i is 15 or 16 or TextureBinding or 19 or 20;
 
             bindings.Add(Descriptors.Binding(i, sampled ? VkDescriptorType.CombinedImageSampler : VkDescriptorType.StorageBuffer, all, i == TextureBinding ? ScatterLibrary.MaxTextures : 1));
 
@@ -142,8 +146,8 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         _pool = Descriptors.CreatePool(device, Renderer.FramesInFlight, [
 
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 16 * Renderer.FramesInFlight },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = (2 + ScatterLibrary.MaxTextures) * Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 17 * Renderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = (4 + ScatterLibrary.MaxTextures) * Renderer.FramesInFlight },
 
         ]);
 
@@ -166,7 +170,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         _visibility = DeviceBuffer("Scatter.Visibility", poolCapacity * 4L, storage);
         _visible = DeviceBuffer("Scatter.Visible", VisibleCapacity * 8L, storage);
         _blockCounts = DeviceBuffer("Scatter.BlockCounts", TerrainRenderer.SlotCount * ScatterCatalog.MaxLayersPerBody * 4L, storage);
-        _buckets = DeviceBuffer("Scatter.Buckets", MaxBuckets * 3 * 4L, storage);
+        _buckets = DeviceBuffer("Scatter.Buckets", MaxBuckets * 3 * 4L, storage | VkBufferUsageFlags.TransferSrcBit);
         _commands = DeviceBuffer("Scatter.Commands", Math.Max(1, _library.TemplateCount * ScatterViews.Count) * (long)CommandStride, storage | VkBufferUsageFlags.IndirectBufferBit);
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
@@ -176,17 +180,29 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         }
 
-        // The baker reads the materials and textures, which every set shares.
-        WriteShared(_sets[0], impostors: null);
-
-        _baker = new ImpostorBaker(device, uploader, shaders, _library, renderer.Frames.SetLayout, _setLayout, _sets[0]);
+        _plain = new ImpostorBaker(device, uploader, shaders, renderer.Frames.SetLayout, _setLayout, "Impostor", PlainFrame, _library.ImpostorCount);
+        _sharp = new ImpostorBaker(device, uploader, shaders, renderer.Frames.SetLayout, _setLayout, "SharpImpostor", SharpFrame, SharpLayers);
+        _sharpPool = new ImpostorPool(catalog.Prototypes.Count, SharpLayers);
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 
-            WriteShared(_sets[i], _baker);
+            WriteShared(_sets[i]);
+            BindTextures(i);
             WriteFrame(_sets[i], _frames[i]);
 
         }
+
+        for (var p = 0; p < _library.ImpostorLayer.Length; p++) {
+
+            if (_library.ImpostorLayer[p] >= 0) {
+
+                _plain.Bake(uploader.Commands, _sets[0], _library, p, _library.ImpostorLayer[p]);
+
+            }
+
+        }
+
+        uploader.Flush();
 
         var frameLayout = renderer.Frames.SetLayout;
 
@@ -316,6 +332,9 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     public WeatherSystem? Weather { get; set; }
 
+    // Every plant in view is as sharp as it gets.
+    public bool PlantsSettled { get; private set; }
+
     public ScatterLibrary Library => _library;
 
     public ScatterPlanner Planner => _planner;
@@ -339,7 +358,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
     }
 
-    private unsafe void WriteShared(VkDescriptorSet set, ImpostorBaker? impostors) {
+    private void WriteShared(VkDescriptorSet set) {
 
         Storage(set, 0, _instances);
         Storage(set, 1, _visible);
@@ -355,11 +374,33 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         Descriptors.WriteStorageBuffer(_device, set, 14, _terrain.VertexBuffer, new ByteSize((nuint)((long)TerrainRenderer.SlotCount * TerrainChunkBuilder.VertexCount * TerrainRenderer.VertexStride)));
 
+        Descriptors.WriteImage(_device, set, 15, _sharp.AlbedoView, _linear);
+        Descriptors.WriteImage(_device, set, 16, _sharp.NormalView, _linear);
+        Descriptors.WriteImage(_device, set, 19, _plain.AlbedoView, _linear);
+        Descriptors.WriteImage(_device, set, 20, _plain.NormalView, _linear);
+
+    }
+
+    // Points a frame's set at the textures there are now; the frame that used it last is done.
+    private unsafe void BindTextures(int frame) {
+
+        var bound = _bound[frame] ??= new VkImageView[ScatterLibrary.MaxTextures];
         var infos = stackalloc VkDescriptorImageInfo[ScatterLibrary.MaxTextures];
+        var changed = false;
 
         for (var i = 0; i < ScatterLibrary.MaxTextures; i++) {
 
-            infos[i] = new VkDescriptorImageInfo { ImageView = _library.Texture(i), Sampler = _library.Sampler, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            var view = _library.Textures.View(i);
+
+            infos[i] = new VkDescriptorImageInfo { ImageView = view, Sampler = _library.Sampler, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            changed |= !view.Equals(bound[i]);
+            bound[i] = view;
+
+        }
+
+        if (!changed) {
+
+            return;
 
         }
 
@@ -367,7 +408,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
             new VkWriteDescriptorSet {
 
-                DstSet = set,
+                DstSet = _sets[frame],
                 DstBinding = TextureBinding,
                 DescriptorCount = ScatterLibrary.MaxTextures,
                 DescriptorType = VkDescriptorType.CombinedImageSampler,
@@ -377,9 +418,6 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         ], []);
 
-        // Until the impostors are baked, any image stands in so the set is complete.
-        Descriptors.WriteImage(_device, set, 19, impostors?.AlbedoView ?? _library.Texture(0), _linear);
-        Descriptors.WriteImage(_device, set, 20, impostors?.NormalView ?? _library.Texture(0), _linear);
 
     }
 
@@ -389,6 +427,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         Storage(set, 7, buffers.Blocks);
         Storage(set, 8, buffers.Generations);
         Storage(set, 9, buffers.Views);
+        Storage(set, SharpBinding, buffers.Sharp);
 
     }
 
@@ -519,6 +558,8 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         // Depth passes carry only the frame set, so they use the frame this upload prepared.
         _frameIndex = frame.FrameIndex;
 
+        Attend(frame);
+
         var records = _terrain.Chunks;
 
         if (_library.Catalog.Bodies.Count == 0 || records.Length == 0 || !_terrain.Enabled) {
@@ -621,6 +662,59 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         Record(frame, generations, (int)Math.Min(threads, int.MaxValue));
 
         _ready = true;
+
+    }
+
+    // What the camera saw when this frame's buffers were last used says what is worth keeping: whole textures for plants drawn from their nearest mesh, sharp impostors for those that filled the most of the view.
+    private void Attend(in FrameContext frame) {
+
+        var buffers = _frames[frame.FrameIndex];
+        var cmd = frame.CommandBuffer;
+
+        if (buffers.HasSeen) {
+
+            var seen = buffers.SeenSpan;
+
+            for (var p = 0; p < _library.Prototypes.Length; p++) {
+
+                ref readonly var prototype = ref _library.Prototypes[p];
+
+                if (seen[prototype.Info.Z] > 0) {
+
+                    foreach (var slot in _library.Worn(p)) {
+
+                        _library.Textures.See(slot, _frame);
+
+                    }
+
+                }
+
+                if (prototype.Info.Y >= 0) {
+
+                    _sharpPool.See(p, seen[prototype.Info.Z + prototype.Info.X] * prototype.Bounds.W * prototype.Bounds.W, _frame);
+
+                }
+
+            }
+
+        }
+
+        buffers.HasSeen = false;
+
+        _library.Textures.Update(cmd, _frame);
+        BindTextures(frame.FrameIndex);
+
+        var lent = _sharpPool.TryLend(_frame, out var next, out var layer);
+
+        if (lent) {
+
+            _sharp.Bake(cmd, _sets[frame.FrameIndex], _library, next, layer);
+
+        }
+
+        _sharpPool.Layers.CopyTo(buffers.SharpSpan);
+
+        PlantsSettled = !lent && _library.Textures.Settled;
 
     }
 
@@ -846,6 +940,25 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
         ], [], []);
 
+        var buffers = _frames[frame.FrameIndex];
+
+        cmd.PipelineBarrier(VkPipelineStageFlags.ComputeShaderBit, VkPipelineStageFlags.TransferBit, VkDependencyFlags.None, [
+
+            new VkMemoryBarrier { SrcAccessMask = VkAccessFlags.ShaderWriteBit, DstAccessMask = VkAccessFlags.TransferReadBit },
+
+        ], [], []);
+
+        // The camera's counts come first.
+        cmd.CopyBuffer(_buckets.VkBuffer, buffers.Seen.VkBuffer, [new VkBufferCopy { Size = ByteSize.Of<uint>(_library.BucketsPerView) }]);
+
+        cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.HostBit, VkDependencyFlags.None, [
+
+            new VkMemoryBarrier { SrcAccessMask = VkAccessFlags.TransferWriteBit, DstAccessMask = VkAccessFlags.HostReadBit },
+
+        ], [], []);
+
+        buffers.HasSeen = true;
+
     }
 
     private static void ComputeBarrier(CommandBuffer cmd) {
@@ -982,7 +1095,8 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         _buckets.Dispose();
         _commands.Dispose();
 
-        _baker.Dispose();
+        _plain.Dispose();
+        _sharp.Dispose();
         _library.Dispose();
 
         _device.DestroySampler(_linear, null);
@@ -1009,11 +1123,15 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         private readonly BufferEx _blocks;
         private readonly BufferEx _generations;
         private readonly BufferEx _views;
+        private readonly BufferEx _sharp;
+        private readonly BufferEx _seen;
 
         private readonly MappedMemory _chunksMapped;
         private readonly MappedMemory _blocksMapped;
         private readonly MappedMemory _generationsMapped;
         private readonly MappedMemory _viewsMapped;
+        private readonly MappedMemory _sharpMapped;
+        private readonly MappedMemory _seenMapped;
 
         public FrameBuffers(DeviceEx device, int index) {
 
@@ -1021,11 +1139,15 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
             _blocks = Create(device, $"Scatter.Blocks{index}", ByteSize.Of<GpuScatterBlock>(TerrainRenderer.SlotCount * ScatterCatalog.MaxLayersPerBody));
             _generations = Create(device, $"Scatter.Generations{index}", ByteSize.Of<GpuScatterGeneration>(ScatterPlanner.MaxGenerations));
             _views = Create(device, $"Scatter.Views{index}", ByteSize.Of<ScatterViews>());
+            _sharp = Create(device, $"Scatter.Sharp{index}", ByteSize.Of<int>(ScatterLibrary.MaxPrototypes));
+            _seen = Create(device, $"Scatter.Seen{index}", ByteSize.Of<uint>(MaxBuckets));
 
             _chunksMapped = _chunks.Map();
             _blocksMapped = _blocks.Map();
             _generationsMapped = _generations.Map();
             _viewsMapped = _views.Map();
+            _sharpMapped = _sharp.Map();
+            _seenMapped = _seen.Map();
 
         }
 
@@ -1036,6 +1158,18 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         public BufferEx Generations => _generations;
 
         public BufferEx Views => _views;
+
+        // The sharp impostor layer of each prototype.
+        public BufferEx Sharp => _sharp;
+
+        // How many of each prototype's levels the camera saw.
+        public BufferEx Seen => _seen;
+
+        public bool HasSeen { get; set; }
+
+        public Span<int> SharpSpan => _sharpMapped.AsSpan<int>();
+
+        public ReadOnlySpan<uint> SeenSpan => _seenMapped.AsSpan<uint>();
 
         public Span<GpuScatterChunk> ChunkSpan => _chunksMapped.AsSpan<GpuScatterChunk>();
 
@@ -1051,7 +1185,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
                 Name = name,
                 BufferSize = size,
-                BufferUsage = VkBufferUsageFlags.StorageBufferBit,
+                BufferUsage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit,
                 AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
 
             });
@@ -1064,10 +1198,14 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
             _blocksMapped.Dispose();
             _generationsMapped.Dispose();
             _viewsMapped.Dispose();
+            _sharpMapped.Dispose();
+            _seenMapped.Dispose();
             _chunks.Dispose();
             _blocks.Dispose();
             _generations.Dispose();
             _views.Dispose();
+            _sharp.Dispose();
+            _seen.Dispose();
 
         }
 

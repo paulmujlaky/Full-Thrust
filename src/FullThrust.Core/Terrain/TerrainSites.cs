@@ -21,10 +21,17 @@ public sealed class TerrainSites {
     // Metres over which the edge of filled water wanders in and out.
     private const double FillWander = 420;
 
+    // Rise a metre of filled ground out of the water.
+    private const double ToeSlope = 0.04;
+
     // Metres past its flat ground that a site is filled into the water, on average, and the least and the most.
     private const double Fill = 60;
     private const double LeastFill = 25;
     private const double MostFill = 110;
+
+    // Metres more for each that it stands over the water, so its banks are slopes that grass holds on rather than walls.
+    private const double Bank = 8;
+    private const double HighestBank = 12;
 
     // Between which each site's flat ground stretches; both its middle for a round one.
     private readonly (double3 From, double3 To)[] _spines;
@@ -140,6 +147,15 @@ public sealed class TerrainSites {
 
     public void Apply(double3 direction, ref TerrainSample sample) {
 
+        // Every site goes by the shore as nature left it: one beside another would take the edge of its fill for a cliff.
+        var shore = sample.ShoreDistance;
+        var most = 0.0;
+        var width = 0.0;
+
+        var natural = sample.Height;
+        var top = 0.0;
+        var shares = 0.0;
+
         for (var i = 0; i < _sites.Length; i++) {
 
             ref readonly var site = ref _sites[i];
@@ -153,34 +169,38 @@ public sealed class TerrainSites {
             }
 
             var t = Math.Clamp((distance - site.Radius) / site.Blend, 0, 1);
+            var fill = Fill;
+            var level = site.Height + (_pits[i].Hole?.Depth ?? 0);
+
             // Smootherstep keeps the apron's slope and curvature continuous at both ends, so no crease shows in the lighting.
             var grade = 1 - t * t * t * (t * (t * 6 - 15) + 10);
 
             if (_ocean && _shores[i]) {
 
-                grade *= SmoothStep(0, ShoreGrade, sample.ShoreDistance);
+                grade *= SmoothStep(0, ShoreGrade, shore);
 
             } else if (_ocean && t > 0) {
 
                 // Fill runs further out in some places than in others, or its edge would be a circle.
-                var fill = Math.Clamp(Fill + 180 * LatticeNoise.Fbm(direction * (_radius / FillWander), (uint)i, 3), LeastFill, MostFill);
+                fill = Math.Clamp(Fill + 180 * LatticeNoise.Fbm(direction * (_radius / FillWander), (uint)i, 3), LeastFill, MostFill) + Bank * Math.Clamp(level - sample.WaterLevel, 0, HighestBank);
 
-                grade *= double.Lerp(1, SmoothStep(0, ShoreGrade, sample.ShoreDistance), SmoothStep(0, fill, distance - site.Radius));
+                grade *= double.Lerp(1, SmoothStep(0, ShoreGrade, shore), SmoothStep(0, fill, distance - site.Radius));
 
             }
 
-            // Over water the bed comes up to the surface by the time the grading is half done, which is where its shore is drawn.
-            var wet = _ocean ? 1 - SmoothStep(0, ShoreGrade, sample.ShoreDistance) : 0;
-            var bed = double.Lerp(sample.Height, Math.Max(sample.Height, sample.WaterLevel), wet * Math.Min(2 * grade, 1));
+            sample.Height = double.Lerp(sample.Height, level, grade);
 
-            sample.Height = double.Lerp(bed, site.Height + (_pits[i].Hole?.Depth ?? 0), double.Lerp(grade, Math.Max(2 * grade - 1, 0), wet));
-            sample.Feature *= (float)(1 - grade);
-            sample.Ocean *= (float)(1 - grade);
-            sample.Water *= (float)(1 - grade);
-            sample.Sand *= (float)(1 - grade);
+            // On its own flat ground a site alone says how high that lies.
+            var share = grade / (1 - grade + 1e-9);
 
-            // Filled ground draws its own edge where the grading passes one half.
-            sample.ShoreDistance = (float)(Math.Min(sample.ShoreDistance, 0) * Math.Max(1 - 2 * grade, 0) + Math.Max(sample.ShoreDistance, 0) + Math.Max(2 * grade - 1, 0) * TerrainSample.FarShore);
+            top += share * level;
+            shares += share;
+
+            if (grade > most) {
+
+                (most, width) = (grade, fill);
+
+            }
 
             if (grade > 0.35 && sample.Cover != TerrainCover.None) {
 
@@ -190,6 +210,34 @@ public sealed class TerrainSites {
             }
 
         }
+
+        sample.Feature *= (float)(1 - most);
+        sample.Ocean *= (float)(1 - most);
+        sample.Water *= (float)(1 - most);
+        sample.Sand *= (float)(1 - most);
+
+        // Over water the shore is drawn where the grading is half done. Bed and bank meet there on one gentle slope: the waterline would follow the corners of the mesh round any bend.
+        if (_ocean && most > 0 && shore < ShoreGrade) {
+
+            var side = 2 * most - 1;
+            var far = Math.Abs(side);
+            var foot = Math.Max(natural, sample.WaterLevel + side * (1 - far) * ToeSlope * width / 3);
+            var filled = double.Lerp(foot, side > 0 ? top / shares : natural, far * far * (2 - far));
+
+            sample.Height = double.Lerp(filled, sample.Height, SmoothStep(0, ShoreGrade, shore));
+
+        }
+
+        // Filled ground draws its own edge where the grading passes one half, by the metres to it: a mere step there would follow the grid.
+        if (most > 0) {
+
+            var edge = (2 * most - 1) * width / 3;
+
+            shore = most > 0.5 ? (float)(Math.Max(shore, 0) + edge + SmoothStep(0.75, 1, most) * TerrainSample.FarShore) : shore > 0 ? shore : (float)Math.Max(shore, edge / (2 * most));
+
+        }
+
+        sample.ShoreDistance = Math.Min(shore, TerrainSample.FarShore);
 
         // Dug once all is level, or a site beside it would fill the pit again.
         for (var i = 0; i < _sites.Length; i++) {

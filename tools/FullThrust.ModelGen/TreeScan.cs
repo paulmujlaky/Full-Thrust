@@ -7,12 +7,14 @@ namespace FullThrust.ModelGen;
 // Scanned trees made drawable: wood decimated, and the millions of modelled needles or leaves gathered into crossed cards whose texture is rasterised from the scan itself.
 public static class TreeScan {
 
-    private const int TileTexels = 128;
+    private const int TileTexels = 256;
     private const int AtlasTiles = 8;
-    private const int Supersample = 3;
+    private const int Supersample = 2;
     private const float LargeCell = 2.2f;
 
     private static readonly Dictionary<string, CardLibrary> Libraries = [];
+
+    private static (string? Path, ModelData? Model) _loaded;
 
     private sealed class CardLibrary {
 
@@ -73,7 +75,14 @@ public static class TreeScan {
 
         }
 
-        var source = GltfModelLoader.Load(sourcePath);
+        // The scans run to millions of triangles, and one serves many recipes in a row.
+        if (_loaded.Path != sourcePath) {
+
+            _loaded = (sourcePath, GltfModelLoader.Load(sourcePath));
+
+        }
+
+        var source = _loaded.Model!;
         var transforms = TextureTransforms(sourcePath);
         var foliage = new Foliage();
         var wood = new MeshBuilder();
@@ -258,11 +267,11 @@ public static class TreeScan {
         }
 
         var cardSize = (float)(recipe.CardSize > 0 ? recipe.CardSize : 0.6);
-        var key = recipe.Source + "|" + cardSize + "|" + recipe.TwigEdge;
+        var key = recipe.Source + "|" + cardSize + "|" + recipe.TwigEdge + "|" + recipe.Flatten;
 
         if (!Libraries.TryGetValue(key, out var library)) {
 
-            library = BuildLibrary(foliage, cardSize, source.Textures, recipe);
+            library = BuildLibrary(foliage, cardSize, SourceModel.WithAlpha(source, recipe, modelsRoot), recipe);
             Libraries[key] = library;
 
         }
@@ -288,7 +297,7 @@ public static class TreeScan {
         });
 
         var large = recipe.Lod > 0;
-        var cells = Cluster(foliage, cardSize * (large ? LargeCell : 1));
+        var cells = Cluster(foliage, cardSize * (large ? LargeCell : 1), (float)recipe.Flatten);
         var crown = CrownCenter(cells);
         var random = new Random(recipe.Seed * 7919 + (large ? 1 : 0));
         var median = Median(cells.Select(c => c.Weight));
@@ -515,13 +524,13 @@ public static class TreeScan {
     }
 
     // Cells of a regular grid, weighted by foliage area, each with its principal axes.
-    private static List<Cell> Cluster(Foliage foliage, float size) {
+    private static List<Cell> Cluster(Foliage foliage, float size, float flatten) {
 
         var cells = new Dictionary<(int, int, int), Cell>();
 
         for (var t = 0; t < foliage.Triangles; t++) {
 
-            var c = foliage.Centroid(t) / size;
+            var c = foliage.Centroid(t) / (size * new float3(1, flatten, 1));
             var key = ((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y), (int)MathF.Floor(c.Z));
 
             if (!cells.TryGetValue(key, out var cell)) {
@@ -758,7 +767,7 @@ public static class TreeScan {
         // Three quarters of the atlas for card-sized cells, the rest for the distant level's larger ones.
         for (var large = 0; large < 2; large++) {
 
-            var cells = Cluster(foliage, cardSize * (large == 1 ? LargeCell : 1));
+            var cells = Cluster(foliage, cardSize * (large == 1 ? LargeCell : 1), (float)recipe.Flatten);
             var sorted = cells.OrderBy(c => c.Weight).ToList();
             var candidates = sorted.Skip(sorted.Count * 2 / 5).Take(Math.Max(1, sorted.Count / 2)).ToList();
             var count = large == 0 ? AtlasTiles * AtlasTiles * 3 / 8 : AtlasTiles * AtlasTiles / 8;
@@ -943,14 +952,16 @@ public static class TreeScan {
 
                 // Needles are a fraction of a texel wide, so partial coverage is boosted to survive the alpha test.
                 var coverage = covered / (float)(Supersample * Supersample);
-                var c = sumColor / covered;
                 var nrm = float3.NormalizeOrZero(sumNormal);
                 var inner = sumDepth / covered;
+
+                // Needles deep in a spray stand in the shade of the others, which no light in the game is fine enough to find.
+                var c = sumColor / covered * (0.6f + 0.4f * inner);
 
                 albedo[o] = ToByte(c.X);
                 albedo[o + 1] = ToByte(c.Y);
                 albedo[o + 2] = ToByte(c.Z);
-                albedo[o + 3] = ToByte(MathF.Min(1, coverage * 3f));
+                albedo[o + 3] = ToByte(MathF.Min(1, coverage * 1.9f));
                 normal[o] = ToByte(nrm.X * 0.5f + 0.5f);
                 normal[o + 1] = ToByte(nrm.Y * 0.5f + 0.5f);
                 normal[o + 2] = ToByte(nrm.Z * 0.5f + 0.5f);

@@ -205,7 +205,7 @@ public static class SourceModel {
 
     }
 
-    private static TextureData[] WithAlpha(ModelData source, Recipe recipe, string modelsRoot) {
+    public static TextureData[] WithAlpha(ModelData source, Recipe recipe, string modelsRoot) {
 
         if (recipe.Alpha is null) {
 

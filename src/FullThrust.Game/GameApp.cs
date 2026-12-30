@@ -376,7 +376,7 @@ public sealed partial class GameApp : IDisposable {
 
         }
 
-        _debugUi.Panel = new DebugPanel(_stats, _renderer, _flight, _scene.Home, _clock);
+        _debugUi.Panel = new DebugPanel(_stats, _renderer, _flight, _scene.Home, _clock, _camera);
 
         _origin.ShiftTo(_camera.Camera.Position);
 

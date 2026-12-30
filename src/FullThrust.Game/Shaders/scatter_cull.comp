@@ -150,7 +150,7 @@ void main() {
 
         }
 
-        ScatterPrototype p = prototypes[instances[index].prototype & 0xFFFFu];
+        ScatterPrototype p = prototypes[instances[index].prototype & PrototypeMask];
 
         if ((mask & 1u) != 0u) {
 
@@ -222,8 +222,10 @@ void main() {
     uint slots = meshLods + (p.info.y >= 0 ? 1u : 0u);
     uint lod = slots;
     bool second = false;
-    float scale = views.camera.w;
-    bool inCamera = InView(0u, center, reach);
+    float scale = views.camera.w * LodReach(kind, frame.scale);
+
+    // A stone about a pixel across is not worth its triangles.
+    bool inCamera = InView(0u, center, reach) && (kind != KindRock || radius > 0.0016 * distanceToCamera / views.camera.w);
 
     if (inCamera) {
 

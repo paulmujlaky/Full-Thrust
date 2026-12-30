@@ -48,6 +48,9 @@ public sealed class TerrainData {
     // What Paving is drawn with: asphalt, then concrete.
     public List<GroundCoverData> PavingMaterials { get; set; } = [];
 
+    // Sand the wind lays over dry level ground, filling its cracks first.
+    public GroundCoverData? Drift { get; set; }
+
     // Buildings, tanks and masts round whole groups of sites, a model each.
     public List<GroundsData> Grounds { get; set; } = [];
 
@@ -107,6 +110,9 @@ public sealed class TerrainMaterialData {
     // Roughness the texture's own map is lifted to start from, its variation kept above: some scans were taken damp.
     public double RoughnessFloor { get; set; }
 
+    // A second material of its own colour that takes the channel's place in patches the shader picks: cracked clay among gravel, sandstone in dry country, crusted snow.
+    public GroundCoverData? Variant { get; set; }
+
 }
 
 public sealed class GroundCoverData {
@@ -125,6 +131,9 @@ public sealed class GroundCoverData {
 
     // Linear albedo it averages to; empty takes the texture's own mean.
     public double[] Color { get; set; } = [];
+
+    // A second floor lying among this one in patches; a variant has none of its own.
+    public GroundCoverData? Variant { get; set; }
 
 }
 

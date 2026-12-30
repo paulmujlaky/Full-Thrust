@@ -24,6 +24,7 @@ layout(location = 14) flat out vec4 vSphere;
 layout(location = 15) flat out vec3 vViewAxis;
 layout(location = 10) out vec4 vClip;
 layout(location = 11) out vec4 vPreviousClip;
+layout(location = 16) flat out float vSnow;
 
 invariant gl_Position;
 
@@ -94,7 +95,7 @@ void main() {
     vFrameUv0 = FrameUv(q, vec2(f0));
     vFrameUv1 = FrameUv(q, vec2(f1));
     vFrameUv2 = FrameUv(q, vec2(f2));
-    vFrames = ivec4(f0.x + f0.y * 8, f1.x + f1.y * 8, f2.x + f2.y * 8, p.info.y);
+    vFrames = ivec4(f0.x + f0.y * 8, f1.x + f1.y * 8, f2.x + f2.y * 8, sharpLayers[place.prototype] >= 0 ? sharpLayers[place.prototype] : -1 - p.info.y);
 
     vWorldPosition = world;
     vTint = unpackUnorm4x8(instance.tint);
@@ -109,7 +110,7 @@ void main() {
 
     if (crossing == 2u) {
 
-        float boundary = p.lods[uint(p.info.x) - 1u] * views.camera.w;
+        float boundary = p.lods[uint(p.info.x) - 1u] * views.camera.w * LodReach(uint(p.info.w) & 0xFFu, place.scale);
 
         vFade.x = 1.0 - smoothstep(boundary - max(1.5, 0.1 * boundary), boundary, distanceToCamera);
 
@@ -119,6 +120,7 @@ void main() {
     vBasisY = place.basis[1];
     vBasisZ = place.basis[2];
     vSphere = vec4(center, radius);
+    vSnow = place.snow;
     vViewAxis = place.basis * normalize(vec3(local.x, max(local.y, 0.0), local.z));
 
     gl_Position = pc.view.y >= 0 ? frame.shadowViewProjection[pc.view.y] * vec4(world, 1.0) : frame.viewProjection * vec4(world, 1.0);

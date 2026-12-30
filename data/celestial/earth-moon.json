@@ -21,17 +21,24 @@
           "rock": [0.22, 0.2, 0.18], "snow": [0.85, 0.87, 0.9]
         },
         "materials": [
-          { "channel": "lowland", "texture": "grass_ground", "tileSize": 2.5, "relief": 0.04, "macro": "aerial_grass_rock", "macroTileSize": 15 },
-          { "channel": "dry", "texture": "sandy_gravel_02", "tileSize": 2.5, "relief": 0.03, "macro": "dirt_aerial_02", "macroTileSize": 20 },
+          { "channel": "lowland", "texture": "grass_ground", "tileSize": 2.5, "relief": 0.04, "macro": "aerial_grass_rock", "macroTileSize": 15,
+            "variant": { "texture": "leafy_grass", "tileSize": 2, "relief": 0.045, "roughnessFloor": 0.6, "color": [0.082, 0.102, 0.045] } },
+          { "channel": "dry", "texture": "sandy_gravel_02", "tileSize": 2.5, "relief": 0.03, "macro": "dirt_aerial_02", "macroTileSize": 20,
+            "variant": { "texture": "mud_cracked_dry_riverbed_002", "tileSize": 4, "relief": 0.06, "color": [0.32, 0.21, 0.135] } },
           { "channel": "highland", "texture": "rock_ground_02", "tileSize": 3, "relief": 0.05, "macro": "dirt_aerial_03", "macroTileSize": 25 },
           { "channel": "beach", "texture": "dense_sand", "tileSize": 1.8, "relief": 0.02, "macro": "aerial_beach_01", "macroTileSize": 30 },
-          { "channel": "rock", "texture": "rock_face_03", "tileSize": 2.7, "relief": 0.12, "macro": "aerial_rocks_02", "macroTileSize": 50 },
-          { "channel": "snow", "texture": "snow_02", "tileSize": 2, "relief": 0.04, "macro": "snow_field_aerial", "macroTileSize": 80 }
+          { "channel": "rock", "texture": "rock_face_03", "tileSize": 2.7, "relief": 0.12, "macro": "aerial_rocks_02", "macroTileSize": 50,
+            "variant": { "texture": "rock_pitted_mossy", "tileSize": 3.2, "relief": 0.1, "color": [0.36, 0.25, 0.165] } },
+          { "channel": "snow", "texture": "snow_02", "tileSize": 2, "relief": 0.04, "macro": "snow_field_aerial", "macroTileSize": 80,
+            "variant": { "texture": "Snow008A", "tileSize": 3, "relief": 0.08, "color": [0.84, 0.865, 0.9] } }
         ],
+        "drift": { "texture": "red_sand", "tileSize": 2.2, "color": [0.4, 0.2, 0.095] },
         // The floor between the scatter trees keeps its own colour under forest.
         "groundCovers": [
-          { "covers": ["NeedleForest", "MixedForest"], "texture": "forrest_sand_01", "tileSize": 3.5, "relief": 0.02, "roughnessFloor": 0.6, "color": [0.075, 0.065, 0.045] },
-          { "covers": ["BroadleafForest", "Wetland", "Mangrove"], "texture": "brown_mud_leaves_01", "tileSize": 3, "relief": 0.03, "color": [0.055, 0.047, 0.033] }
+          { "covers": ["NeedleForest"], "texture": "forest_leaves_02", "tileSize": 2.6, "relief": 0.07, "roughnessFloor": 0.6, "color": [0.08, 0.056, 0.024],
+            "variant": { "texture": "forrest_ground_01", "tileSize": 2, "relief": 0.07, "roughnessFloor": 0.7, "color": [0.05, 0.062, 0.016] } },
+          { "covers": ["BroadleafForest", "MixedForest", "Wetland", "Mangrove"], "texture": "dry_decay_leaves", "tileSize": 2, "relief": 0.07, "roughnessFloor": 0.6, "color": [0.07, 0.046, 0.026],
+            "variant": { "texture": "brown_mud_leaves_01", "tileSize": 1.6, "relief": 0.04, "roughnessFloor": 0.6, "color": [0.055, 0.044, 0.02] } }
         ],
         // Both as bleached by sun and rain; laid where the map of paving says.
         "paving": "earth.paving",

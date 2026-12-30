@@ -24,6 +24,13 @@ layout(location = 9) flat out vec3 vUp;
 layout(location = 10) out vec4 vClip;
 layout(location = 11) out vec4 vPreviousClip;
 
+// In the instance's own frame, in metres, where nothing slides as the plant sways or the world is moved.
+layout(location = 12) out vec3 vLocal;
+layout(location = 13) out vec3 vLocalNormal;
+layout(location = 14) flat out float vSnow;
+layout(location = 15) flat out vec3 vAxisX;
+layout(location = 16) flat out vec3 vAxisZ;
+
 // The depth prepass runs this shader too, and the opaque pass must reproduce its depth exactly.
 invariant gl_Position;
 
@@ -60,7 +67,7 @@ void main() {
     if (crossing != 0u) {
 
         uint level = crossing == 1u ? lod : lod - 1u;
-        float boundary = p.lods[level] * views.camera.w;
+        float boundary = p.lods[level] * views.camera.w * LodReach(kind, place.scale);
         float outgoing = 1.0 - smoothstep(boundary - max(1.5, 0.1 * boundary), boundary, distanceToCamera);
 
         fade = crossing == 1u ? vec2(0.0, min(outgoing, fade.y)) : vec2(outgoing, fade.y);
@@ -107,6 +114,11 @@ void main() {
 
     normal += turn * (windLocal * normal.y - vec3(0.0, dot(normal, windLocal), 0.0));
 
+    vLocal = inPosition * place.scale;
+    vLocalNormal = normal;
+    vSnow = place.snow;
+    vAxisX = normalize(place.basis[0]);
+    vAxisZ = normalize(place.basis[2]);
     vNormal = place.basis * normal;
     vTangent = vec4(place.basis * tangent.xyz, tangent.w);
     vWorldPosition = world;

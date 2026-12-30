@@ -167,6 +167,15 @@ float StandAge(uint kind, vec2 metres) {
 
 }
 
+// Where the bedrock comes up: mesas, the ledges round them and what fell off lie together, with open ground between. Averages to about one.
+float Outcrop(vec2 metres) {
+
+    float n = StandNoise(metres, 1300.0, 7301u) * 0.55 + StandNoise(metres, 310.0, 7303u) * 0.3 + StandNoise(metres, 90.0, 7307u) * 0.15;
+
+    return 5.0 * smoothstep(0.5, 0.68, n) + 0.12;
+
+}
+
 void main() {
 
     ScatterGeneration g = generations[pc.generation];
@@ -240,6 +249,8 @@ void main() {
     uvec3 covers = uvec3(FetchBits(tri.x, 20u), FetchBits(tri.y, 20u), FetchBits(tri.z, 20u));
     vec2 kept = vec2(covers.x >> 8u & 255u, covers.x >> 16u & 255u) * w.x + vec2(covers.y >> 8u & 255u, covers.y >> 16u & 255u) * w.y + vec2(covers.z >> 8u & 255u, covers.z >> 16u & 255u) * w.z;
 
+    float moisture = dot(vec3(covers >> 24u), w) / 255.0;
+
     // Metres to the nearest road, apron or building, and to the nearest mown ground.
     kept *= 0.125;
     covers &= 255u;
@@ -279,11 +290,14 @@ void main() {
 
     }
 
+    // The same drifts terrain.frag shows, less their finest edges.
+    float snow = smoothstep(0.3, 0.7, weights1.y) * smoothstep(0.62, 0.85, slopeCos);
     float densities[16];
     float clumps[16];
     float total = 0.0;
     uint coverIndex = min(cover, 19u);
     vec2 faceMetres = (vec2(cell) + jitter) * layer.params.y;
+    float outcrop = Outcrop(faceMetres);
 
     for (uint r = 0u; r < layer.info.y; r++) {
 
@@ -291,6 +305,7 @@ void main() {
         float density = rule.cover[coverIndex / 4u][coverIndex % 4u] + dot(rule.channels[0], weights0) + dot(rule.channels[1], weights1);
 
         density *= Band(latitude, rule.band.x, rule.band.y, 1.5);
+        density *= smoothstep(rule.climate.x - 0.03, rule.climate.x + 0.03, moisture) * (1.0 - smoothstep(rule.climate.y - 0.03, rule.climate.y + 0.03, moisture));
         density *= Band(height, rule.band.z, rule.band.w, max(0.04 * (rule.band.w - rule.band.z), 2.0));
 
         float slope = smoothstep(rule.shape.x - 0.02, rule.shape.x + 0.02, slopeCos);
@@ -318,8 +333,12 @@ void main() {
 
         density *= mix(StandFactor(ruleKind, faceMetres) * Dominance(ruleKind, faceMetres, rule.species.x), 1.0, uintBitsToFloat(rule.species.z));
 
+        // Snow buries what is low.
+        density *= ruleKind == KindLitter ? 1.0 - smoothstep(0.0, 0.35, snow) : ruleKind == KindGrass ? 1.0 - 0.97 * snow : ruleKind == KindShrub ? 1.0 - 0.8 * snow * uintBitsToFloat(rule.species.w) : 1.0;
+
         // Cliffs strew the slopes below them with what falls off.
         density *= ruleKind == KindRock ? 1.0 + 2.0 * horizon.y * (1.0 - smoothstep(0.92, 0.985, slopeCos)) : 1.0;
+        density *= mix(1.0, outcrop, rule.climate.z);
         density = max(density, 0.0);
 
         densities[r] = density;
@@ -391,10 +410,17 @@ void main() {
 
     }
 
+    // Crowns take most of the sky from whatever grows or lies below them, as terrain.frag has it for the ground.
+    uint kind = uint(proto.info.w) & 0xFFu;
+    bvec3 forest = bvec3(covers.x - 9u <= 2u, covers.y - 9u <= 2u, covers.z - 9u <= 2u);
+    float shaded = kind == KindTree || kind == KindPalm ? 0.0 : dot(vec3(forest), w);
+
+    horizon.x *= 1.0 - 0.45 * shaded;
+
     ScatterInstance instance;
 
     instance.position = position;
-    instance.prototype = prototype | ((h2.y >> 4u) & 0xFF0000u) | uint(round(clamp(horizon.x, 0.0, 1.0) * 255.0)) << 24u;
+    instance.prototype = prototype | uint(round(snow * 63.0)) << 10u | ((h2.y >> 4u) & 0xFF0000u) | uint(round(clamp(horizon.x, 0.0, 1.0) * 255.0)) << 24u;
     instance.morphXY = packHalf2x16(morph.xy);
     instance.morphZScale = packHalf2x16(vec2(morph.z, scale));
     instance.up = PackUp(axis);

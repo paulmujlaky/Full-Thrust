@@ -116,6 +116,27 @@ vec2 Detail(vec3 p) {
 
 }
 
+// Radiance per lux from the few ice crystals in a pixel that happen to mirror the sun: each grain of a lattice a pixel or two wide faces its own way.
+float SnowGlints(vec3 position, vec3 bodyNormal, vec3 n, vec3 v, float metresPerPixel) {
+
+    float shown = 1.0 - smoothstep(0.01, 0.05, metresPerPixel);
+
+    if (shown <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    float size = max(exp2(ceil(log2(metresPerPixel * 1.5))), 0.002);
+    vec2 cell = floor(PlaneCoords(position, MajorAxis(bodyNormal)) / size);
+    uint h = Scramble(uint(int(cell.x)) + Scramble(uint(int(cell.y)) + 0x51ed27u));
+    vec3 facet = normalize(n + (vec3(HashUnit(h), HashUnit(Scramble(h + 1u)), HashUnit(Scramble(h + 2u))) - 0.5) * 1.1);
+    float mirrored = dot(facet, normalize(v + frame.sunDirection.xyz));
+
+    return smoothstep(0.9975, 0.9995, mirrored) * 1.6 * shown;
+
+}
+
 // Relief between what the mesh carries and what Detail adds, in metres per unit of slope: x smooth variation, y ridged alpine creases for distant mountains and valleys.
 vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
@@ -151,7 +172,7 @@ const float SlabSize = 6.1;
 const float TurfShadeReach = 80.0;
 
 // Metres over which the undergrowth scattered under trees gives out.
-const vec2 UndergrowthReach = vec2(100.0, 400.0);
+const vec2 UndergrowthReach = vec2(50.0, 240.0);
 
 // Metres above the sea past which no wash is looked for.
 const float WashCeiling = 6.0;
@@ -328,6 +349,17 @@ float LayPaving(TerrainBody body, inout Surface s, inout vec3 normalOffset, vec3
 
 }
 
+// Open grass from above, each size until it is under a pixel: x how thick it stands and y how dry, both about zero. Tone alone: blades scatter light every way, and clumps with slopes of their own look like boulders under a low sun.
+vec2 Sward(float metresPerPixel) {
+
+    float fine = DetailNoise(0.45, 13.0, metresPerPixel) * 0.45 + DetailNoise(1.1, 31.0, metresPerPixel) * 0.55;
+    float broad = DetailNoise(2.7, 33.0, metresPerPixel) * 0.55 + DetailNoise(6.5, 35.0, metresPerPixel) * 0.45;
+    float dry = DetailNoise(1.6, 21.0, metresPerPixel) * 0.4 + DetailNoise(4.1, 23.0, metresPerPixel) * 0.35 + DetailNoise(17.0, 25.0, metresPerPixel) * 0.25;
+
+    return vec2(1.1 * (fine - 0.5) + 0.9 * (broad - 0.5), dry - 0.5);
+
+}
+
 void main() {
 
     if (!FetchTerrain()) {
@@ -392,6 +424,10 @@ void main() {
     vec3 detailDx = surfaceDx;
     vec3 detailDy = surfaceDy;
     float metresPerPixel = length(abs(detailDx) + abs(detailDy)) * frame.outputSize.z;
+
+    // What a tile is sampled at: ground seen along itself is foreshortened one way only, which the filter allows for.
+    vec2 spans = vec2(length(detailDx), length(detailDy));
+    float texelPixel = frame.outputSize.z * sqrt(max(min(spans.x, spans.y), 0.08 * max(spans.x, spans.y)) * max(spans.x, spans.y));
     vec3 bodyUp = normalize(transpose(mat3(pc.model)) * normalize(vUp));
 
     // Relief the textures are too coarse to carry, as a height whose screen slope tilts the shading normal.
@@ -480,18 +516,30 @@ void main() {
     float tilt = 1.0 - dot(vMapNormal, bodyUp);
     float steep = smoothstep(0.12, 0.38, tilt);
 
+    float woods = dot(vShare, vec3(lessThanEqual(vCovers - 9u, uvec3(2u))));
+
+    // Roots and leaves hold a bank underfoot that from afar stands for a cliff.
+    float held = 0.11 * woods * (1.0 - smoothstep(0.3, 2.0, metresPerPixel));
+
     // Trees cannot hold onto steep rocky cliffs; shedding canopy by slope lets exposed mountain rock and strata break through naturally.
-    float slopeShed = 1.0 - smoothstep(0.075, 0.20, tilt + 0.04 * patchy);
+    float slopeShed = 1.0 - smoothstep(0.075, 0.20, tilt + 0.04 * patchy - held);
     float forestShare = clamp(vCanopy, 0.0, 1.0) * slopeShed;
-    int groundSlot = GroundSlot(body, vCover);
+
+    // The nearest corner's cover, by a wandering measure: triangle edges would show as a saw's.
+    vec3 claim = vShare + 2.5 * vec3(fine, d, -fine - d);
+    int claimant = claim.x > claim.y && claim.x > claim.z ? 0 : claim.y > claim.z ? 1 : 2;
+    int groundSlot = GroundSlot(body, vCovers[claimant]);
 
     if (groundSlot >= 0 && forestShare > 0.0) {
 
         float patches = DetailNoise(24.0, 41.0, metresPerPixel) * 0.65 + DetailNoise(6.0, 5.0, metresPerPixel) * 0.35;
 
-        // Litter reaches out under the outer crowns in tongues and grass reaches into the clearings, rather than meeting along the canopy's smooth ramp.
-        float ragged = clamp(forestShare + 4.0 * forestShare * (1.0 - forestShare) * (1.5 * d + fine), 0.0, 1.0);
-        float laid = ragged * mix(0.4, 1.0, smoothstep(0.35, 0.6, patches));
+        // Woods hand over to grass where each has half the ground: by then the litter has thinned out in tongues, or the change of cover would show as a line.
+        float share = forestShare + 0.8 * forestShare * (1.0 - forestShare) * (1.5 * d + fine + patches - 0.5);
+        float ragged = smoothstep(0.45, 0.8, share);
+
+        // Grass and undergrowth come up through the litter in patches; snow lies on it.
+        float laid = ragged * mix(0.25, 1.0, smoothstep(0.4, 0.56, patches + 0.25 * d + 0.35 * (forestShare - 0.75))) * (1.0 - smoothstep(0.15, 0.6, weights[5]));
 
         for (int c = 0; c < 8; c++) {
 
@@ -517,6 +565,9 @@ void main() {
 
     }
 
+    // Only grass has it, and close by its own blades say more.
+    vec2 sward = weathered && weights[0] > 0.02 && metresPerPixel < 8.0 ? Sward(metresPerPixel) * mix(0.35, 1.0, smoothstep(0.004, 0.04, metresPerPixel)) : vec2(0.0);
+
     float scree = 0.0;
 
     if (weathered) {
@@ -524,7 +575,7 @@ void main() {
         // Bare soil shows through thin grass where the ground runs driest.
         if (layers[1] >= 0) {
 
-            float bare = smoothstep(0.1, 0.25, fine + 0.6 * d) * 0.35 * weights[0];
+            float bare = smoothstep(0.12, 0.2, fine + 0.6 * d - 0.35 * sward.x) * 0.5 * weights[0];
 
             weights[0] -= bare;
             weights[1] += bare;
@@ -556,10 +607,12 @@ void main() {
             vec3 pole = vec3(0.0, 1.0, 0.0) - bodyUp * bodyUp.y;
             float sunward = -sign(bodyUp.y) * dot(vMapNormal, pole) * inversesqrt(max(dot(pole, pole), 1e-6));
             float lying = 1.25 * weights[5] - 0.6 * sunward - 0.45 * d - 0.45 * fine + 0.4 * patchy;
-            float snow = smoothstep(0.22, 0.78, lying) * (1.0 - smoothstep(0.15, 0.38, tilt - 0.08 * fine - 0.05 * d));
+            // Near by its melting edge is a line; from afar the patches run together.
+            float margin = mix(0.06, 0.28, smoothstep(0.05, 1.5, metresPerPixel));
+            float snow = smoothstep(0.5 - margin, 0.5 + margin, lying) * (1.0 - smoothstep(0.15, 0.38, tilt - 0.08 * fine - 0.05 * d));
             float rest = 1.0 - weights[5];
 
-            // Ground that was all snow has rock under it.
+            // Ground that was all snow has rock under it, or in woods their floor.
             float underneath = smoothstep(0.02, 0.15, rest);
             float keep = underneath * (1.0 - snow) / max(rest, 1e-3);
 
@@ -569,7 +622,11 @@ void main() {
 
             }
 
-            weights[4] += (1.0 - snow) * (1.0 - underneath);
+            float revealed = (1.0 - snow) * (1.0 - underneath);
+            float litter = groundSlot >= 0 ? woods * slopeShed : 0.0;
+
+            weights[4] += revealed * (1.0 - litter);
+            weights[max(groundSlot, 0)] += revealed * litter;
             weights[5] = snow;
 
         }
@@ -614,14 +671,35 @@ void main() {
     reliefGradient /= 1.0 + length(reliefGradient) * 1.25;
 
     // Where the ground stands steep the soil and snow slide off and leave crag, extending rocky hillsides to mid-range slopes without spotting snowfields.
-    float crag = layers[4] >= 0 && weathered ? smoothstep(0.095, 0.30, tilt + 0.055 * fine + 0.03 * patchy) * (1.0 - 0.55 * forestShare) * (1.0 - 0.65 * weights[5]) : 0.0;
+    float crag = layers[4] >= 0 && weathered ? smoothstep(0.095, 0.30, tilt + 0.055 * fine + 0.03 * patchy - held) * (1.0 - 0.55 * forestShare) * (1.0 - 0.65 * weights[5]) : 0.0;
     // What the ground looks like too far off for its materials.
     vec3 macro = vec3(0.0);
 
     for (int c = 0; c < 8; c++) {
 
         weights[c] = weights[c] * (1.0 - crag) + (c == 4 ? crag : 0.0);
-        macro += body.palette[c].rgb * weights[c];
+
+    }
+
+    // Where a channel's variant takes its place. Flat dry ground cracks as clay where water has stood on it, rock in dry country is sandstone, wind packs old snow into crust, and most meadow is ranker than turf.
+    float arid = weathered ? 1.0 - smoothstep(0.24, 0.42, textureLod(surfaceClimate, bodyUp, 0.0).a) : 0.0;
+    float level = 1.0 - smoothstep(0.004, 0.035, tilt);
+    float playa = DetailNoise(150.0, 53.0, metresPerPixel) * 0.5 + DetailNoise(33.0, 59.0, metresPerPixel) * 0.32 + DetailNoise(7.0, 63.0, metresPerPixel) * 0.18;
+    float crust = DetailNoise(41.0, 79.0, metresPerPixel) * 0.6 + DetailNoise(9.0, 83.0, metresPerPixel) * 0.4;
+    float mossy = DetailNoise(19.0, 89.0, metresPerPixel) * 0.6 + DetailNoise(4.0, 113.0, metresPerPixel) * 0.4;
+    float shares[Channels] = float[](smoothstep(0.3, 0.46, crust), level * smoothstep(0.32, 0.46, playa) * mix(0.25, 1.0, arid), arid * 0.8, 0.0, arid, smoothstep(0.42, 0.62, crust), smoothstep(0.42, 0.6, mossy), smoothstep(0.5, 0.66, mossy));
+    float parts[2 * Channels];
+
+    // Iron in soil that never leaches out rusts, and rotted leaves blacken it in woods.
+    vec3 sunburnt = mix(mix(vec3(1.0), vec3(0.36, 0.31, 0.27), woods), vec3(1.06, 0.8, 0.64), arid);
+
+    for (int c = 0; c < Channels; c++) {
+
+        float share = weathered && FineLayer(body, c + Channels) >= 0 ? shares[c] : 0.0;
+
+        parts[c] = weights[c] * (1.0 - share);
+        parts[c + Channels] = weights[c] * share;
+        macro += FinePalette(body, c).rgb * parts[c] * (c == 1 ? sunburnt : vec3(1.0)) + body.variants[c].rgb * parts[c + Channels];
 
     }
 
@@ -631,11 +709,12 @@ void main() {
     int pick[Picks] = int[](-1, -1, -1);
     float pickWeight[Picks] = float[](0.0, 0.0, 0.0);
 
-    for (int c = 0; c < 8; c++) {
+    for (int c = 0; c < 2 * Channels; c++) {
 
-        float w = weights[c];
+        // Against other channels the two halves of one stand together, or where they meet a third would win along the line.
+        float w = min(2.0 * parts[c], weights[c & (Channels - 1)]);
 
-        if (layers[c] < 0 || w < 0.04 || w <= pickWeight[Picks - 1]) {
+        if (FineLayer(body, c) < 0 || w < 0.04 || w <= pickWeight[Picks - 1]) {
 
             continue;
 
@@ -664,12 +743,15 @@ void main() {
     float fade = 0.0;
     float parallaxShadow = 1.0;
 
+    // How proud of its mean the ground stands here, 0..1 of its relief.
+    float stand = 0.0;
+
     // Any pick whose broadest level still shows keeps detail on; gating on the heaviest alone cut the others off in a ring around the camera.
     float visible = 0.0;
 
     for (int i = 0; i < Picks; i++) {
 
-        visible = pick[i] >= 0 ? max(visible, MaterialReach(body, pick[i], metresPerPixel)) : visible;
+        visible = pick[i] >= 0 ? max(visible, MaterialReach(body, pick[i], texelPixel)) : visible;
 
     }
 
@@ -678,12 +760,12 @@ void main() {
         vec3 position = vNear;
         vec3 toCamera = transpose(mat3(pc.model)) * v;
         int first = pick[0];
-        float firstScale = first < 4 ? body.tileScale0[first] : body.tileScale1[first - 4];
-        int firstLayer = first < 4 ? body.layers0[first] : body.layers1[first - 4];
+        float firstScale = FineScale(body, first);
+        int firstLayer = FineLayer(body, first);
         float viewCosine = max(dot(toCamera, bodyNormal), 0.05);
 
         // Parallax occlusion on the heaviest material, where its relief would shift by more than about a pixel.
-        float reliefDepth = body.palette[first].w;
+        float reliefDepth = FinePalette(body, first).w;
         float parallaxPixels = reliefDepth * sqrt(1.0 - viewCosine * viewCosine) / viewCosine / metresPerPixel;
         float strength = TileFade(metresPerPixel, firstScale) * smoothstep(0.5, 2.0, parallaxPixels);
 
@@ -694,7 +776,7 @@ void main() {
             vec2 gy = PlaneCoords(detailDy, axis);
             vec2 start = PlaneCoords(vNear, axis);
             vec2 perDepth = -PlaneCoords(toCamera, axis) / viewCosine;
-            float mean = body.inverseMean[first].w;
+            float mean = FineInverseMean(body, first).w;
             float depth = reliefDepth * strength;
             int steps = int(clamp(parallaxPixels, 4.0, 12.0));
             float stride = depth / float(steps);
@@ -767,12 +849,12 @@ void main() {
 
             }
 
-            covered += pickWeight[i];
+            covered += parts[pick[i]];
 
-            float scale = pick[i] < 4 ? body.tileScale0[pick[i]] : body.tileScale1[pick[i] - 4];
+            float scale = FineScale(body, pick[i]);
 
             // Heights sharpen transitions at the fine level only, so the broad copies never print.
-            float contrast = 0.45 * TileFade(metresPerPixel, scale);
+            float contrast = 0.45 * TileFade(texelPixel, scale);
 
             // At its proudest, a lighter material has to come within the blend's band of what already stands, or it is not worth sampling.
             if (pickWeight[i] + contrast < top - 0.35) {
@@ -785,7 +867,7 @@ void main() {
 
             float materialFade;
 
-            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, metresPerPixel, baseRoughness, materialFade);
+            samples[i] = SampleMaterial(body, pick[i], position, detailDx, detailDy, bodyNormal, texelPixel, baseRoughness, materialFade);
 
             float breakup = (DetailNoise(32.0, float(pick[i]) * 17.0, metresPerPixel) - 0.5) * 0.5 + (DetailNoise(7.0, float(pick[i]) * 17.0 + 5.0, metresPerPixel) - 0.5) * 0.3;
 
@@ -815,7 +897,18 @@ void main() {
             float w = heightWeight[i] / total;
 
             // The texture's variation about its mean, over the palette colour: detail averages back to the plain colours at a distance.
-            albedo += w * body.palette[pick[i]].rgb * samples[i].albedo;
+            // Little light finds its way back out of a crack in the clay.
+            float open = pick[i] == 1 + Channels ? mix(0.4, 1.0, smoothstep(-0.32, -0.08, samples[i].height)) : 1.0;
+
+            // Litter and sward are deeper than their pictures: what lies between the leaves is in the dark.
+            if (pick[i] == Channels || (pick[i] & (Channels - 1)) >= 6) {
+
+                samples[i].albedo *= pow(max(samples[i].albedo, vec3(0.05)), vec3(0.15)) * mix(0.2, 1.1, samples[i].occlusion) * mix(0.55, 1.15, smoothstep(-0.3, 0.2, samples[i].height));
+
+            }
+
+            albedo += w * open * FinePalette(body, pick[i]).rgb * samples[i].albedo * (pick[i] == 1 ? sunburnt : vec3(1.0));
+            stand += w * samples[i].height;
             normalOffset += w * samples[i].normal;
             roughness += w * samples[i].roughness;
             occlusion += w * samples[i].occlusion;
@@ -825,6 +918,42 @@ void main() {
     }
 
     float detail = fade * clamp(covered, 0.0, 1.0);
+
+    // Sand blown over dry ground lies in tongues, and fills the cracks before it covers the plates between them.
+    if (weathered && body.pavingLayers.z >= 0 && arid > 0.0) {
+
+        float blown = DetailNoise(70.0, 97.0, metresPerPixel) * 0.45 + DetailNoise(17.0, 101.0, metresPerPixel) * 0.35 + DetailNoise(4.5, 103.0, metresPerPixel) * 0.2;
+        float deep = smoothstep(0.44, 0.66, blown + 0.25 * d) * arid * (1.0 - smoothstep(0.03, 0.12, tilt)) * clamp(weights[1] + 0.6 * weights[2], 0.0, 1.0) * (1.0 - forestShare);
+        float drift = smoothstep(0.0, 0.3, 1.25 * deep - (0.5 + stand * detail) * 0.8);
+
+        if (drift > 0.0) {
+
+            vec2 plane = PlaneCoords(vNear, MajorAxis(bodyNormal));
+            vec2 planeDx = PlaneCoords(detailDx, MajorAxis(bodyNormal));
+            vec2 planeDy = PlaneCoords(detailDy, MajorAxis(bodyNormal));
+            float scale = body.driftColor.w;
+            vec3 at = vec3(plane * scale, float(body.pavingLayers.z));
+            vec4 packed = textureGrad(surfaceMaps, at, planeDx * scale, planeDy * scale);
+            float near = TileFade(texelPixel, scale);
+            vec3 grains = mix(vec3(1.0), textureGrad(albedoMaps, at, planeDx * scale, planeDy * scale).rgb * body.driftInverseMean.rgb, near);
+
+            // Wind ripples run across it, wavering, a hand's breadth apart.
+            float waver = DetailNoise(2.6, 107.0, metresPerPixel) * 9.0 + DetailNoise(0.9, 109.0, metresPerPixel) * 2.0;
+            float phase = dot(plane, vec2(0.83, 0.56)) * 42.0 + waver;
+            float shown = 1.0 - smoothstep(0.02, 0.06, metresPerPixel);
+            vec3 ripple = FromPlane(vec2(0.83, 0.56) * cos(phase) * 0.16 * shown, MajorAxis(bodyNormal));
+
+            albedo = mix(mix(macro, albedo, detail), body.driftColor.rgb * grains, drift);
+            macro = albedo;
+            normalOffset = mix(normalOffset * detail, FromPlane(packed.ag * 2.0 - 1.0, MajorAxis(bodyNormal)) * near * 0.7 + ripple, drift);
+            roughness = mix(mix(baseRoughness, roughness, detail), 0.93, drift);
+            occlusion = mix(mix(1.0, occlusion, detail), 1.0, drift);
+            parallaxShadow = mix(parallaxShadow, 1.0, drift);
+            detail = 1.0;
+
+        }
+
+    }
 
     Surface s;
 
@@ -858,6 +987,10 @@ void main() {
 
         // Grass yellows where the ground runs dry and grows dark and lush in the hollows.
         s.albedo *= exp2(weights[0] * (vec3(1.4, 0.8, 0.1) * patchy + vec3(0.4, -0.1, 0.3) * d));
+
+        // Grass stands dark and rank or bleached to straw, over thatch that it shades.
+        s.albedo *= exp2(weights[0] * (vec3(1.5, 0.8, 0.5) * sward.y + vec3(0.25, 0.45, 0.2) * sward.x));
+        s.occlusion *= 1.0 - weights[0] * clamp(-0.9 * sward.x, 0.0, 0.5);
 
         // Dry basins and highland valleys vary between pale scree, ochre dust and darker vegetated draws so distant valleys never read as flat clay.
         float basinMottle = patchy * 0.75 + fine * 0.65;
@@ -909,8 +1042,8 @@ void main() {
 
     }
 
-    // The ground's own colour, as satellites see it round here.
-    s.albedo *= vTone;
+    // The ground's own colour, as satellites see it round here; over forest they see the crowns, never the litter.
+    s.albedo *= mix(vTone, vec3(1.0), clamp(weights[5] + weights[6] + weights[7] + smoothstep(0.0, 0.3, forestShare), 0.0, 1.0));
 
     // Forest takes the colour its crowns and shade average to: partly under the scatter trees, so the ground between them matches the forest beyond, then fully past their reach. Close by it stays litter, while undergrowth is still drawn on it.
     float canopyReach = body.canopy.w > 0.0 ? -pc.detail.w : 0.0;
@@ -926,13 +1059,13 @@ void main() {
         float resolved = 1.0 - smoothstep(3.0, 12.0, metresPerPixel);
         float shading = mix(1.0, 0.45 + 1.1 * smoothstep(0.3, 0.75, lumps), resolved);
 
-        vec3 canopyTint = body.canopy.rgb * vTone * exp2(patchy * vec3(0.35, 0.22, -0.15));
+        vec3 canopyTint = mix(body.canopy.rgb * vTone * exp2(patchy * vec3(0.35, 0.22, -0.15)), vec3(0.3, 0.33, 0.37), 0.55 * weights[5]);
 
         s.albedo = mix(s.albedo, canopyTint * shading, canopy);
         s.roughness = mix(s.roughness, 0.9, canopy);
 
         // Crowns shade the gaps between them, which a flat surface cannot.
-        s.occlusion *= mix(1.0, 0.7, canopy);
+        s.occlusion *= mix(1.0, mix(0.5, 0.7, beyond), forestShare);
 
     }
 
@@ -985,6 +1118,12 @@ void main() {
 
     shadow *= parallaxShadow;
     vec3 radiance = ShadeSurface(s, shadePos, n, shadeView, shadow);
+
+    if (weights[5] > 0.3 && shadow > 0.0) {
+
+        radiance += SnowGlints(vNear, bodyNormal, n, shadeView, metresPerPixel) * smoothstep(0.3, 0.8, weights[5]) * (1.0 - forestShare * beyond) * shadow * SunIlluminanceAt(shadePos);
+
+    }
 
     outColor = SceneOutput(radiance, shadePos, shadedAt);
 

@@ -13,6 +13,8 @@ public static class Generators {
             "crop" => SourceModel.Import(recipe, modelsRoot),
             "plant" => Botanical.Build(recipe),
             "scanned-tree" => TreeScan.Build(recipe, modelsRoot),
+            "formation" => Formation.Build(recipe, modelsRoot),
+            "litter" => Litter.Build(recipe, modelsRoot),
             "tower" => Structures.Tower(recipe, modelsRoot),
             "cables" => Structures.Cables(recipe),
             "hall-floor" => Hall.Floor(recipe, modelsRoot),

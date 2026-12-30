@@ -66,8 +66,20 @@ public struct TerrainBodyUniforms {
     // The channel slot of each land cover's ground material, four covers to a vector; -1 for none.
     public GroundSlotVectors GroundSlots;
 
-    // Texture array layers of asphalt and concrete.
+    // Texture array layers of asphalt and concrete, then of drifted sand or -1.
     public int4 PavingLayers;
+
+    // Each channel's variant as the channel itself is described: layer or -1, repeats per metre, colour with relief, and 1 / mean colour with mean height.
+    public int4 VariantLayers0;
+    public int4 VariantLayers1;
+    public float4 VariantScale0;
+    public float4 VariantScale1;
+    public ChannelVectors Variants;
+    public ChannelVectors VariantInverseMean;
+
+    // Drifted sand's colour with repeats per metre, and 1 / mean colour with mean height.
+    public float4 DriftColor;
+    public float4 DriftInverseMean;
 
 }
 
@@ -140,6 +152,32 @@ public sealed class TerrainMaterials : IDisposable {
 
                 RaiseFloor(roughnessFloors, material.Texture, material.RoughnessFloor);
 
+                if (material.Variant is { } variant) {
+
+                    if (!layers.Contains(variant.Texture)) {
+
+                        layers.Add(variant.Texture);
+
+                    }
+
+                    // The channel's macro set carries its broad variation too.
+                    flatten.Add(variant.Texture);
+                    RaiseFloor(roughnessFloors, variant.Texture, variant.RoughnessFloor);
+
+                }
+
+            }
+
+            if (data.Drift is { } sand) {
+
+                if (!layers.Contains(sand.Texture)) {
+
+                    layers.Add(sand.Texture);
+
+                }
+
+                flatten.Add(sand.Texture);
+
             }
 
             foreach (var ground in data.GroundCovers) {
@@ -151,6 +189,18 @@ public sealed class TerrainMaterials : IDisposable {
                 }
 
                 RaiseFloor(roughnessFloors, ground.Texture, ground.RoughnessFloor);
+
+                if (ground.Variant is { } variant) {
+
+                    if (!layers.Contains(variant.Texture)) {
+
+                        layers.Add(variant.Texture);
+
+                    }
+
+                    RaiseFloor(roughnessFloors, variant.Texture, variant.RoughnessFloor);
+
+                }
 
             }
 
@@ -260,6 +310,18 @@ public sealed class TerrainMaterials : IDisposable {
 
         }
 
+        result.PavingLayers.Z = -1;
+
+        if (data.Drift is { } drift) {
+
+            var mean = means[layers.IndexOf(drift.Texture)];
+
+            result.PavingLayers.Z = layers.IndexOf(drift.Texture);
+            result.DriftColor = new float4(CoverColor(drift, mean), (float)(1 / drift.TileSize));
+            result.DriftInverseMean = InverseMean(mean);
+
+        }
+
         if (data.CanopyAlbedo.Length == 3) {
 
             result.Canopy = new float4((float)data.CanopyAlbedo[0], (float)data.CanopyAlbedo[1], (float)data.CanopyAlbedo[2], 1);
@@ -272,6 +334,8 @@ public sealed class TerrainMaterials : IDisposable {
         Span<float> macroScaleOf = stackalloc float[TerrainWeights.Count];
         Span<float> macroShiftOf = stackalloc float[TerrainWeights.Count];
         Span<int> groundSlotOf = stackalloc int[GroundSlotVectors * 4];
+        Span<int> variantLayerOf = stackalloc int[TerrainWeights.Count];
+        Span<float> variantScaleOf = stackalloc float[TerrainWeights.Count];
 
         layerOf.Fill(-1);
         scaleOf.Fill(1);
@@ -279,6 +343,8 @@ public sealed class TerrainMaterials : IDisposable {
         macroScaleOf.Fill(1);
         macroShiftOf.Clear();
         groundSlotOf.Fill(-1);
+        variantLayerOf.Fill(-1);
+        variantScaleOf.Fill(1);
 
         foreach (var material in data.Materials) {
 
@@ -299,6 +365,8 @@ public sealed class TerrainMaterials : IDisposable {
 
             result.Palette[c] = new float4(color, (float)material.Relief);
             result.InverseMean[c] = InverseMean(mean);
+
+            Vary(c, material.Variant, ref result, variantLayerOf, variantScaleOf);
 
             if (material.Macro.Length > 0) {
 
@@ -332,13 +400,15 @@ public sealed class TerrainMaterials : IDisposable {
 
             var layer = layers.IndexOf(ground.Texture);
             var mean = means[layer];
-            var color = ground.Color.Length == 3 ? new float3((float)ground.Color[0], (float)ground.Color[1], (float)ground.Color[2]) : mean.Color;
+            var color = CoverColor(ground, mean);
 
             layerOf[slot] = layer;
             scaleOf[slot] = (float)(1 / Math.Max(ground.TileSize, 0.01));
 
             result.Palette[slot] = new float4(color, (float)ground.Relief);
             result.InverseMean[slot] = InverseMean(mean);
+
+            Vary(slot, ground.Variant, ref result, variantLayerOf, variantScaleOf);
 
             foreach (var cover in ground.Covers) {
 
@@ -367,9 +437,33 @@ public sealed class TerrainMaterials : IDisposable {
         result.MacroRoughnessShift0 = new float4(macroShiftOf[0], macroShiftOf[1], macroShiftOf[2], macroShiftOf[3]);
         result.MacroRoughnessShift1 = new float4(macroShiftOf[4], macroShiftOf[5], macroShiftOf[6], macroShiftOf[7]);
 
+        result.VariantLayers0 = new int4(variantLayerOf[0], variantLayerOf[1], variantLayerOf[2], variantLayerOf[3]);
+        result.VariantLayers1 = new int4(variantLayerOf[4], variantLayerOf[5], variantLayerOf[6], variantLayerOf[7]);
+        result.VariantScale0 = new float4(variantScaleOf[0], variantScaleOf[1], variantScaleOf[2], variantScaleOf[3]);
+        result.VariantScale1 = new float4(variantScaleOf[4], variantScaleOf[5], variantScaleOf[6], variantScaleOf[7]);
+
         return result;
 
+        void Vary(int c, GroundCoverData? variant, ref TerrainBodyUniforms body, Span<int> layerOf, Span<float> scaleOf) {
+
+            if (variant is null) {
+
+                return;
+
+            }
+
+            var layer = layers.IndexOf(variant.Texture);
+
+            layerOf[c] = layer;
+            scaleOf[c] = (float)(1 / Math.Max(variant.TileSize, 0.01));
+            body.Variants[c] = new float4(CoverColor(variant, means[layer]), (float)variant.Relief);
+            body.VariantInverseMean[c] = InverseMean(means[layer]);
+
+        }
+
     }
+
+    private static float3 CoverColor(GroundCoverData cover, TextureSetMean mean) => cover.Color.Length == 3 ? new float3((float)cover.Color[0], (float)cover.Color[1], (float)cover.Color[2]) : mean.Color;
 
     private static float4 InverseMean(TextureSetMean mean) => new(1 / Math.Max(mean.Color.X, 1e-3f), 1 / Math.Max(mean.Color.Y, 1e-3f), 1 / Math.Max(mean.Color.Z, 1e-3f), mean.Height);
 

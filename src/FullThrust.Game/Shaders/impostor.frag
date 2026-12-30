@@ -19,6 +19,7 @@ layout(location = 12) flat in vec3 vBasisY;
 layout(location = 13) flat in vec3 vBasisZ;
 layout(location = 14) flat in vec4 vSphere;
 layout(location = 15) flat in vec3 vViewAxis;
+layout(location = 16) flat in float vSnow;
 
 layout(location = 0) out vec4 outColor;
 
@@ -55,7 +56,7 @@ void main() {
     // Only pixels the prepass covered get here; a coarse fragment asking again would drop its neighbours too.
     ImpostorCoverage(albedo, dx, dy);
 
-    vec4 packed = ImpostorBlend(impostorNormal, dx, dy) / max(albedo.a, 1e-3);
+    vec4 packed = ImpostorBlend(true, dx, dy) / max(albedo.a, 1e-3);
     vec3 color = albedo.rgb / max(albedo.a, 1e-3);
     mat3 basis = mat3(vBasisX, vBasisY, vBasisZ);
     vec3 n = normalize(basis * OctDecode(packed.xy * 2.0 - 1.0));
@@ -66,6 +67,11 @@ void main() {
     Surface s;
 
     s.albedo = Charred(ImpostorAlbedo(color * color), ScarSinge(vWorldPosition));
+
+    // Too far off to tell boughs apart, so the snow on them is a share of each pixel.
+    float snow = SnowOn(vSnow, vShading.y > 0.0, vShading.y > 0.0 ? 0.35 + 0.3 * dot(n, normalize(frame.cameraPosition.xyz - frame.cloudShell.xyz)) : dot(n, normalize(frame.cameraPosition.xyz - frame.cloudShell.xyz)), n, transpose(basis) * (p - vSphere.xyz));
+
+    s.albedo = mix(s.albedo, SnowAlbedo, snow * 0.85);
     s.metallic = 0.0;
     s.roughness = 0.85;
     s.occlusion = packed.w * vShading.w * ScreenOcclusion(gl_FragCoord.xy, s.albedo);
@@ -90,7 +96,7 @@ void main() {
     vec3 l = frame.sunDirection.xyz;
     float through = pow(max(dot(-v, l), 0.0), 5.0);
 
-    radiance += s.albedo * sqrt(s.albedo) * 2.0 * SunIlluminanceAt(p) * shadow * (0.45 * max(dot(-n, l), 0.0) + 0.9 * through) / PI * vShading.y;
+    radiance += s.albedo * sqrt(s.albedo) * 2.0 * SunIlluminanceAt(p) * shadow * (0.45 * max(dot(-n, l), 0.0) + 0.9 * through) / PI * vShading.y * (1.0 - 0.8 * snow);
 
     outColor = SceneOutput(radiance, vWorldPosition, gl_FragCoord.xy);
 

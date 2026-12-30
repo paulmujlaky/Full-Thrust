@@ -4,12 +4,13 @@ using FullThrust.Core.Bodies;
 using FullThrust.Core.Diagnostics;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Simulation;
+using FullThrust.Game.Controls;
 using FullThrust.Game.Flight;
 using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Debug;
 
-// F3: what a frame costs, and what has no key: failures, the launch pad's parts and starting over.
+// F3: what a frame costs, and what has no key: the free camera, failures, the launch pad's parts and starting over.
 public sealed class DebugPanel {
 
     private const int PassesShown = 3;
@@ -21,14 +22,16 @@ public sealed class DebugPanel {
     private readonly FlightController _flight;
     private readonly CelestialBody _home;
     private readonly SimulationClock _clock;
+    private readonly CameraController _camera;
 
-    public DebugPanel(FrameStats stats, Renderer renderer, FlightController flight, CelestialBody home, SimulationClock clock) {
+    public DebugPanel(FrameStats stats, Renderer renderer, FlightController flight, CelestialBody home, SimulationClock clock, CameraController camera) {
 
         _stats = stats;
         _renderer = renderer;
         _flight = flight;
         _home = home;
         _clock = clock;
+        _camera = camera;
 
     }
 
@@ -43,6 +46,7 @@ public sealed class DebugPanel {
             ImGui.PlotLines("##frametimes"u8, _stats.History, _stats.HistoryOffset, ""u8, 0, 33.3f, new float2(-1, 30));
 
             DrawCostliestPasses();
+            DrawCamera();
 
             if (_flight.Vehicle is { } vehicle && _flight.Models is { } models && ImGui.Button($"Reset {vehicle.Name} to pad")) {
 
@@ -71,6 +75,24 @@ public sealed class DebugPanel {
         foreach (var pass in Enumerable.Range(0, count).OrderByDescending(profiler.ScopeMs).Take(PassesShown)) {
 
             ImGui.TextDisabled($"{_renderer.Passes[pass].Name} {profiler.ScopeMs(pass):F2} ms");
+
+        }
+
+    }
+
+    private void DrawCamera() {
+
+        var free = _camera.IsFree;
+
+        if (ImGui.Checkbox("Free camera"u8, ref free)) {
+
+            _camera.SetFree(free, _clock.UniversalTime);
+
+        }
+
+        if (free) {
+
+            ImGui.TextDisabled($"WASD, Q E, right mouse. Wheel: speed x{_camera.Fly.SpeedScale:G2}");
 
         }
 

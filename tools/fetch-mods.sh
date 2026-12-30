@@ -241,7 +241,31 @@ textures() {
 }
 
 textures data/models/polyhaven asphalt_02,asphalt_04,bitumen,blue_metal_plate,box_profile_metal_sheet,concrete_floor_worn_001,concrete_layers_02,concrete_wall_008,corrugated_iron_03,exterior_wall_cladding_03,grey_roof_01,metal_plate,painted_metal_shutter,smooth_concrete_floor,white_stucco_02
-textures data/textures/terrain asphalt_04,concrete_floor_worn_001
+textures data/textures/terrain asphalt_04,concrete_floor_worn_001,mud_cracked_dry_riverbed_002,red_sand,rock_pitted_mossy,forest_leaves_02,forrest_ground_01,dry_decay_leaves,leafy_grass
+
+# Fallen leaves and wind-stepped snow, from ambientCG (CC0).
+for set in LeafSet019 LeafSet028 LeafSet030 Snow008A; do
+
+    fetch "ambientcg/$set" "https://ambientcg.com/get?file=${set}_2K-JPG.zip"
+
+done
+
+mkdir -p data/textures/terrain/Snow008A
+
+for map in Color AmbientOcclusion Displacement NormalGL Roughness; do
+
+    cp "external/ambientcg/Snow008A/Snow008A_2K-JPG_$map.jpg" data/textures/terrain/Snow008A/
+
+done
+
+# Young conifers, desert shrubs and moss, from Poly Haven (CC0).
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& tools/Fetch-PolyHaven.ps1 -Id fir_sapling_medium,fir_sapling,searsia_lucida,wild_rooibos_bush,moss_01"
+
+for part in mesa hoodoo ledge slab block pebble leaf-litter needle-litter moss-cushion sage thicket rooibos young-spruce spruce-seedling; do
+
+    dotnet run --project tools/FullThrust.ModelGen -c Release -- build data/models/recipes-scatter.json "scatter/$part-"
+
+done
 
 # Sheeting, glazing and tank skins, from ambientCG (CC0).
 for set in CorrugatedSteel007A Facade006 Styrofoam004 Metal009 Metal041A Fabric004; do

@@ -153,7 +153,7 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
             sample.Water = 1;
             sample.Ocean = sea ? 1 : 0;
             sample.Cover = sea ? TerrainCover.Ocean : TerrainCover.Water;
-            sample.Height = sea ? SeaBed(-shore, point) : level - Math.Min(-shore * LakeBedSlope + 0.05, 2.5 + Math.Sqrt(-shore) * 0.5);
+            sample.Height = sea ? SeaBed(-shore, point) : level - Math.Min(-shore * LakeBedSlope, 2.5 + Math.Sqrt(-shore) * 0.5);
             sample.Temperature = (float)Climate.Temperature(direction, level);
             sample.Moisture = 1;
             sample.Tone = new float3(1);
@@ -164,6 +164,8 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
 
         var steepness = point.Gradient.Length();
         var made = Shapes(position, direction, resolution, point, steepness, out var slope);
+        made += Weathered(position, direction, resolution, point.Land + made, steepness, slope.Length());
+
         var ground = Dry(point.Land);
         var band = Math.Clamp(1.1 * point.Spacing, 14, 130);
 
@@ -220,7 +222,8 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
 
     private static double SeaBed(double away, in ReliefPoint point) {
 
-        var near = 0.15 + away * BedSlope;
+        // No step at the waterline, which would follow the corners of the mesh.
+        var near = 0.15 * Noise.SmoothStep(0, 15, away) + away * BedSlope;
         var far = Math.Max(-point.SeaBed, 1.5);
 
         return -double.Lerp(near, Math.Max(far, Math.Min(near, 6)), Noise.SmoothStep(0, 3.5 * point.Texel, away));
@@ -347,6 +350,109 @@ public sealed class EarthGround(ReliefField relief, Climate climate, TerrainPale
 
             wavelength *= 0.5;
             q = Noise.Rotate(q) * 2;
+
+        }
+
+        return sum;
+
+    }
+
+    // Metres between the ledges of hard beds in dry country, thick ones and the thin ones between.
+    private static readonly double[] Ledges = [14, 3.7];
+
+    // The way snow drifts and dry ground hummocks run, as a fixed direction: over the reach of a view it hardly turns.
+    private static readonly double3 Streaming = double3.Normalize(new double3(0.42, 0.35, 0.84));
+
+    // Metres the climate adds: in dry country slopes step down over hard beds, and flats hummock where the wind works them; in the cold it carves drifts.
+    private double Weathered(double3 position, double3 direction, double resolution, double height, double steepness, double slope) {
+
+        if (resolution > 20) {
+
+            return 0;
+
+        }
+
+        var arid = 1 - Noise.SmoothStep(0.24, 0.42, climate.Moisture(direction));
+        var sum = 0.0;
+
+        if (arid > 0 && steepness > 0.12) {
+
+            var strength = arid * Noise.SmoothStep(0.12, 0.4, steepness) * (1 - Noise.SmoothStep(1.6, 2.4, slope));
+
+            for (var i = 0; i < Ledges.Length; i++) {
+
+                var carried = Noise.Band(Ledges[i] / Math.Max(steepness, 0.12), resolution);
+
+                if (carried <= 0) {
+
+                    break;
+
+                }
+
+                // Beds undulate and dip.
+                var at = (height + sum + 0.9 * Ledges[i] * LatticeNoise.Gradient(position / (9 * Ledges[i]), seed + 2101 + (uint)i) + 2.4 * Ledges[i] * LatticeNoise.Gradient(position / (43 * Ledges[i]), seed + 2131 + (uint)i)) / Ledges[i];
+                var bed = Math.Floor(at);
+
+                // Few beds are hard enough to stand out: steps at every one ring a slope like contour lines.
+                var hard = Noise.SmoothStep(0.42, 0.85, Noise.Hash((int)bed, 2141, i, seed));
+
+                if (hard <= 0) {
+
+                    continue;
+
+                }
+
+                // They break off along the slope, and talus buries whole stretches of them.
+                var bared = Noise.SmoothStep(-0.05, 0.28, LatticeNoise.Gradient(position / (6 * Ledges[i]) + new double3(17.3 * bed), seed + 2111 + (uint)i));
+
+                bared *= Noise.SmoothStep(-0.12, 0.22, LatticeNoise.Gradient(position / (31 * Ledges[i]), seed + 2121 + (uint)i));
+
+                var eased = at - Math.Sin(at * Math.Tau) / Math.Tau;
+
+                eased -= 0.8 * Math.Sin(eased * Math.Tau) / Math.Tau;
+                sum += (eased - at) * Ledges[i] * strength * hard * bared * carried;
+
+            }
+
+        }
+
+        var gentle = 1 - Noise.SmoothStep(0.25, 0.7, slope);
+
+        if (resolution > 3 || gentle <= 0) {
+
+            return sum;
+
+        }
+
+        var cold = 1 - Noise.SmoothStep(1, 4.5, Climate.Temperature(direction, height));
+
+        if (cold <= 0 && arid <= 0) {
+
+            return sum;
+
+        }
+
+        // Drawn out along the wind.
+        var drawn = position - Streaming * (0.72 * double3.Dot(position, Streaming));
+        var wavelength = 13.0;
+
+        for (var i = 0; i < 4; i++) {
+
+            var carried = Noise.Band(wavelength, resolution);
+
+            if (carried <= 0) {
+
+                break;
+
+            }
+
+            var wave = LatticeNoise.Gradient(drawn / wavelength, seed + 2203 + (uint)i);
+
+            // Drifts are rounded swells under sharp crests.
+            var crest = 0.6 - Math.Sqrt(wave * wave + 0.006) * 2;
+
+            sum += gentle * carried * wavelength * (cold * (0.03 * crest + 0.02 * wave) + (1 - cold) * arid * 0.022 * wave);
+            wavelength *= 0.42;
 
         }
 

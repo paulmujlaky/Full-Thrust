@@ -13,7 +13,7 @@ public readonly record struct TextureSetMean(float3 Color, float Height, float R
 public sealed class TerrainTextureSets {
 
     // Part of the cache key: raise it when the output changes for the same images.
-    private const string Version = "1";
+    private const string Version = "2";
 
     // Normal y rides in green, the only six-bit channel; roughness and occlusion share the leftover precision.
     private static readonly float3 SurfaceWeights = new(0.2f, 1f, 0.2f);
@@ -113,6 +113,22 @@ public sealed class TerrainTextureSets {
 
                 var n = Resample(normal, size);
                 var a = Resample(arm, size);
+
+                // ambientCG keeps occlusion in a map of its own, which this packs in with the roughness.
+                if (Directory.GetFiles(folder, "*_AmbientOcclusion.jpg") is [_, ..]) {
+
+                    using var occlusion = Load(folder, id, "AmbientOcclusion");
+
+                    var o = Resample(occlusion, size);
+
+                    for (var i = 0; i < a.Length; i += 4) {
+
+                        a[i] = o[i];
+
+                    }
+
+                }
+
                 var sum = double3.Zero;
                 var heights = 0.0;
                 var roughness = 0.0;
@@ -128,7 +144,8 @@ public sealed class TerrainTextureSets {
                     albedoLevel[o + 3] = h[o];
 
                     surfaceLevel[o] = (byte)Math.Round(255 * floor + a[o + 1] * (1 - floor));
-                    surfaceLevel[o + 1] = n[o + 1];
+                    // OpenGL maps point green up the image, and v runs down it.
+                    surfaceLevel[o + 1] = (byte)(255 - n[o + 1]);
                     surfaceLevel[o + 2] = a[o];
                     surfaceLevel[o + 3] = n[o];
 
@@ -172,7 +189,7 @@ public sealed class TerrainTextureSets {
 
         foreach (var resolution in Resolutions) {
 
-            if (File.Exists(Path.Combine(folder, $"{id}_diff_{resolution}.jpg"))) {
+            if (File.Exists(Path.Combine(folder, $"{id}_diff_{resolution}.jpg")) || File.Exists(Path.Combine(folder, $"{id}_{resolution.ToUpperInvariant()}-JPG_Color.jpg"))) {
 
                 return resolution == "2k" ? 2048 : 1024;
 
@@ -184,15 +201,22 @@ public sealed class TerrainTextureSets {
 
     }
 
+    // Poly Haven's names, or else ambientCG's.
     private static StbImage8 Load(string folder, string id, string map) {
+
+        var other = map switch { "diff" => "Color", "disp" => "Displacement", "nor_gl" => "NormalGL", "arm" => "Roughness", _ => map };
 
         foreach (var resolution in Resolutions) {
 
-            var path = Path.Combine(folder, $"{id}_{map}_{resolution}.jpg");
+            foreach (var name in (ReadOnlySpan<string>)[$"{id}_{map}_{resolution}.jpg", $"{id}_{resolution.ToUpperInvariant()}-JPG_{other}.jpg"]) {
 
-            if (File.Exists(path)) {
+                var path = Path.Combine(folder, name);
 
-                return Stb.Load(path, 4);
+                if (File.Exists(path)) {
+
+                    return Stb.Load(path, 4);
+
+                }
 
             }
 

@@ -16,6 +16,30 @@ data/terrain/
 data/textures/terrain/asphalt_04/
 data/textures/terrain/concrete_floor_worn_001/
 
+# Ground variants, and the rocks and plants built from downloads (see tools/fetch-mods.sh)
+data/textures/terrain/mud_cracked_dry_riverbed_002/
+data/textures/terrain/red_sand/
+data/textures/terrain/rock_pitted_mossy/
+data/textures/terrain/Snow008A/
+data/textures/terrain/dry_decay_leaves/
+data/textures/terrain/forrest_ground_01/
+data/textures/terrain/forest_leaves_02/
+data/textures/terrain/leafy_grass/
+data/models/scatter/mesa-*.glb
+data/models/scatter/hoodoo-*.glb
+data/models/scatter/ledge-*.glb
+data/models/scatter/slab-*.glb
+data/models/scatter/block-*.glb
+data/models/scatter/pebble-*.glb
+data/models/scatter/leaf-litter-*.glb
+data/models/scatter/needle-litter-*.glb
+data/models/scatter/moss-cushion-*.glb
+data/models/scatter/sage-*.glb
+data/models/scatter/rooibos-*.glb
+data/models/scatter/thicket-*.glb
+data/models/scatter/young-spruce-*.glb
+data/models/scatter/spruce-seedling-*.glb
+
 # Poly Haven sources for scatter models (see tools/Fetch-PolyHaven.ps1)
 data/models/polyhaven/
 

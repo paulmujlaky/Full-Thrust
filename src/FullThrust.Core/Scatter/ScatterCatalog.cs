@@ -12,6 +12,9 @@ public enum ScatterKind {
     Rock,
     Debris,
 
+    // Lies flat on the ground, so the first snow hides it.
+    Litter,
+
 }
 
 public sealed class ScatterSpecies {
@@ -102,6 +105,11 @@ public sealed class ScatterRule {
     public float ClusterSize { get; init; }
     public float Clustering { get; init; }
 
+    public float MoistureMin { get; init; }
+    public float MoistureMax { get; init; }
+
+    public float Outcrop { get; init; }
+
     public float Shore { get; init; }
 
     // Pareto exponent of the size distribution between ScaleMin and ScaleMax; 0 spreads sizes evenly.
@@ -128,7 +136,7 @@ public sealed class ScatterBody {
 // Validated scatter for every body, flattened into tables the GPU can index.
 public sealed class ScatterCatalog {
 
-    public const int MaxLayersPerBody = 8;
+    public const int MaxLayersPerBody = 13;
 
     // A chunk is too coarse for a layer once it holds more cells than this along a side.
     public const int MaxCellsPerSide = 512;
@@ -413,9 +421,9 @@ public sealed class ScatterCatalog {
 
         }
 
-        if (data.Latitude.Length != 2 || data.Altitude.Length != 2 || data.SlopeDeg.Length != 2 || data.Scale.Length != 2) {
+        if (data.Latitude.Length != 2 || data.Altitude.Length != 2 || data.SlopeDeg.Length != 2 || data.Scale.Length != 2 || data.Moisture.Length != 2) {
 
-            throw new InvalidDataException($"Scatter layer '{layer}': latitude, altitude, slopeDeg and scale are [min, max].");
+            throw new InvalidDataException($"Scatter layer '{layer}': latitude, altitude, slopeDeg, scale and moisture are [min, max].");
 
         }
 
@@ -438,6 +446,12 @@ public sealed class ScatterCatalog {
 
             ClusterSize = (float)Math.Max(data.ClusterSize, 1),
             Clustering = Unit(data.Clustering),
+
+            // Past the ends, so that the bands' soft edges cost nothing there.
+            MoistureMin = data.Moisture[0] <= 0 ? -1 : (float)data.Moisture[0],
+            MoistureMax = data.Moisture[1] >= 1 ? 2 : (float)data.Moisture[1],
+
+            Outcrop = Unit(data.Outcrop),
 
             Shore = (float)Math.Max(data.Shore, 0),
             ScalePower = (float)Math.Max(data.ScalePower, 0),

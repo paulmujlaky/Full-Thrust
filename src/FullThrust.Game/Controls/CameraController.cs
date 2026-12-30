@@ -40,6 +40,9 @@ public sealed class CameraController {
 
     private int _current;
 
+    // What was orbited, and from how far, before the camera was let go.
+    private (int Target, double Distance) _held;
+
     public CameraController(InputState input, Camera camera, CelestialSystem system) {
 
         _input = input;
@@ -106,6 +109,30 @@ public sealed class CameraController {
         _zooming = 0;
         Rig.MinDistance = target.MinDistance;
         Rig.Distance = target.DefaultDistance;
+
+    }
+
+    // Flies off freely from where it is, or goes back to what it orbited.
+    public void SetFree(bool free, double universalTime) {
+
+        if (free == IsFree) {
+
+            return;
+
+        }
+
+        if (!free) {
+
+            Focus(_held.Target);
+            Rig.Distance = _held.Distance;
+
+            return;
+
+        }
+
+        _held = (_current, Rig.Distance);
+        Fly.Take(Camera, universalTime);
+        Focus(_targets.FindIndex(t => t.Free));
 
     }
 

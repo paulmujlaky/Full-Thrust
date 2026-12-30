@@ -27,7 +27,7 @@ public sealed class TerrainQuadtree {
     private int _requestBudget;
     private double _splitThreshold;
 
-    public TerrainQuadtree(ITerrain terrain, double radius, int quadsPerEdge, int capacity = 4096, double finestSpacing = 1.5) {
+    public TerrainQuadtree(ITerrain terrain, double radius, int quadsPerEdge, int capacity = 4096, double finestSpacing = 0.75) {
 
         _terrain = terrain;
         _radius = radius;

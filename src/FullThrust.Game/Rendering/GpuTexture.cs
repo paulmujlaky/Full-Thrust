@@ -14,6 +14,12 @@ public sealed class GpuTexture : IDisposable {
 
     public GpuTexture(GpuUploader uploader, CookedTexture texture) : this(uploader, texture.Name, Format(texture.Encoding), BlockCompression.Bc7BlockBytes, texture.Load(), texture.Width, texture.Height, texture.MipLevels, layers: 0) { }
 
+    // Without the largest levels, which levels here leaves out too.
+    public GpuTexture(GpuUploader uploader, CookedTexture texture, ReadOnlySpan<byte> levels, int skipped) : this(uploader, texture.Name, Format(texture.Encoding), BlockCompression.Bc7BlockBytes, levels, Math.Max(1, texture.Width >> skipped), Math.Max(1, texture.Height >> skipped), texture.MipLevels - skipped, layers: 0) { }
+
+    // Within a frame: staging has to outlive it.
+    public GpuTexture(DeviceEx device, VkBuffer staging, CommandBuffer cmd, CookedTexture texture) : this(device, staging, cmd, texture.Name, Format(texture.Encoding), BlockCompression.Bc7BlockBytes, texture.Width, texture.Height, texture.MipLevels, layers: 0, cube: false, block: 4) { }
+
     public GpuTexture(GpuUploader uploader, string name, ReadOnlySpan<byte> rgba, int width, int height, bool srgb, int layers = 0) {
 
         var format = srgb ? VkFormat.R8G8B8A8SRGB : VkFormat.R8G8B8A8UNorm;
@@ -44,12 +50,14 @@ public sealed class GpuTexture : IDisposable {
     }
 
     // A texture array or cube with its mip chain already built, in blocks of so many texels a side: each level holds every layer in turn, levels follow one another.
-    public GpuTexture(GpuUploader uploader, string name, VkFormat format, int blockBytes, ReadOnlySpan<byte> levels, int width, int height, int mipLevels, int layers, bool cube = false, int block = 4) {
+    public GpuTexture(GpuUploader uploader, string name, VkFormat format, int blockBytes, ReadOnlySpan<byte> levels, int width, int height, int mipLevels, int layers, bool cube = false, int block = 4) : this(uploader.Device, uploader.Stage(levels).VkBuffer, uploader.Commands, name, format, blockBytes, width, height, mipLevels, layers, cube, block) { }
+
+    private GpuTexture(DeviceEx device, VkBuffer staging, CommandBuffer cmd, string name, VkFormat format, int blockBytes, int width, int height, int mipLevels, int layers, bool cube, int block) {
 
         MipLevels = mipLevels;
         Layers = Math.Max(1, layers);
 
-        var image = uploader.Device.CreateImage(new ImageEx.CreateInfo {
+        var image = device.CreateImage(new ImageEx.CreateInfo {
 
             Name = name,
             ImageFlags = cube ? VkImageCreateFlags.CubeCompatibleBit : VkImageCreateFlags.None,
@@ -68,8 +76,6 @@ public sealed class GpuTexture : IDisposable {
         _image = image;
         _view = image.CreateImageView(cube ? VkImageViewType.Cube : layers > 0 ? VkImageViewType._2DArray : VkImageViewType._2D, image.GetFullRange(VkImageAspectFlags.ColorBit), null);
 
-        var staging = uploader.Stage(levels).VkBuffer;
-        var cmd = uploader.Commands;
         var copies = new VkBufferImageCopy[MipLevels];
         var offset = 0L;
 

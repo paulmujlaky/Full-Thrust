@@ -63,6 +63,8 @@ public struct GpuScatterRule {
 
     public int4 Species;
 
+    public float4 Climate;
+
 }
 
 [StructLayout(LayoutKind.Sequential)]

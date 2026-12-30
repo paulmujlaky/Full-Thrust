@@ -35,7 +35,10 @@ public struct Paving {
     public readonly float Mown => Math.Max(-Inside(Lawn), 0);
 
     // 0..1 of ground that is laid and drawn as such, over a few metres of its edge.
-    public readonly float Share(float stored, float edge) => Math.Clamp(Inside(stored) / edge + 0.5f, 0, 1);
+    public readonly float Share(float stored, float edge) => stored > 0 ? Math.Clamp(Inside(stored) / edge + 0.5f, 0, 1) : 0;
+
+    // -1..1 of a reach inside. Where none is known it is as far as can be: from orbit the metres it is known in are nothing.
+    public static float Near(float stored, float reach) => stored > 0 ? Math.Clamp(Inside(stored) / reach, -1, 1) : -1;
 
 }
 
