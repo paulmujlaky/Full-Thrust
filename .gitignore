@@ -12,6 +12,10 @@ captures/
 # Baked terrain tile packs (see tools/FullThrust.TerrainBake)
 data/terrain/
 
+# Paving textures (see tools/fetch-mods.sh)
+data/textures/terrain/asphalt_04/
+data/textures/terrain/concrete_floor_worn_001/
+
 # Poly Haven sources for scatter models (see tools/Fetch-PolyHaven.ps1)
 data/models/polyhaven/
 
@@ -50,6 +54,11 @@ data/models/kits/zhuque-3/
 data/models/site/lc-96b/
 data/models/kits/soyuz/
 data/models/site/baikonur/
+data/models/site/grounds/
+data/models/site/starbase/
+
+# Coasts and borders for the map of launch sites (see tools/fetch-mods.sh)
+data/maps/
 
 # Sounds and music that are not ours to pass on (see tools/fetch-audio.sh)
 data/audio/effects/

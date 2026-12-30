@@ -6,7 +6,7 @@ using static FullThrust.ModelGen.Vehicles.PartWriter;
 namespace FullThrust.ModelGen.Vehicles;
 
 // New Glenn from BERD (NoLifeJordan and Dylan Semrau, MIT), New Shepard by Matheo G (GPL-2.0), the ship Jacklyn from GravityIssue (sixwhite, MIT),
-// LC-36's buildings from New-Glenn-Standalone (CC BY 3.0 US), and parachutes from Kartoffelkuchen's Dragon (all rights reserved). All kept under
+// and parachutes from Kartoffelkuchen's Dragon (all rights reserved). All kept under
 // external/ for private use and never committed. What it prints about moving parts is what the kits in data/design name.
 public sealed class BlueOrigin {
 
@@ -219,15 +219,9 @@ public sealed class BlueOrigin {
     private static void Sites(string external) {
 
         var tundra = Path.Combine(external, "tundra-space-center", "TundrasSpaceCenterV2.0.2", "GameData", "TundraSpaceCenter", "Pads");
-        var glenn = new MuScene(Path.Combine(Directory.GetDirectories(Path.Combine(external, "new-glenn-standalone"))[0], "GameData", "EDBMods", "Parts", "LC-36", "LC-36.mu"));
         var towers = new MuScene(Path.Combine(tundra, "TSC_36", "TLC_36.mu"));
         var gantry = new MuScene(Path.Combine(tundra, "TSC_05", "TLC_05.mu"));
         var table = new MuScene(Path.Combine(external, "launch-towers", "Gamedata", "Science818", "Parts", "Launcher Towers", "SpaceX", "Omelek", "F1Pad.mu"));
-
-        // The hangars and tanks stand where they do round the pad, which the model marks at this point; its aerial photograph of the ground is left out.
-        var pad = new Vector3(-179, 0, 26);
-
-        _parts.Write("site/lc-36/buildings", PartTextures, b => b.Add(glenn, glenn.File.Root, MuModelBuilder.MirrorZ * Matrix4x4.CreateTranslation(-pad), n => n.Name is "Plane" or "Cube" or "Cube.001"), Paint);
 
         // The tower of the old Atlas pad, on its own foot.
         var foot = new Vector3(-15.9f, 5.2f, 19.8f);
@@ -265,6 +259,8 @@ public sealed class BlueOrigin {
 
     // The picture seen from above, with one half laid over the other, and plain slabs from beside it over its middle.
     private static void Repaint(ModelData model) {
+
+        FalconPads.Weather(model, new Brutal.Numerics.float3(0.42f, 0.45f, 0.43f));
 
         const float Mark = 0.16f;
         const float Edge = 0.03f;

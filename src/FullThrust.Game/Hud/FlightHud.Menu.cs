@@ -175,7 +175,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private static bool HasFoot((GameScreen Screen, HangarPage Page) place) => place.Screen == GameScreen.Hangar && place.Page is HangarPage.Rocket or HangarPage.Mission or HangarPage.Ready;
+    private static bool HasFoot((GameScreen Screen, HangarPage Page) place) => place.Screen == GameScreen.Hangar && place.Page is HangarPage.Rocket or HangarPage.Site or HangarPage.Mission or HangarPage.Ready;
 
     // Last of all in a frame, so that a page never comes up half drawn.
     private void Go() {

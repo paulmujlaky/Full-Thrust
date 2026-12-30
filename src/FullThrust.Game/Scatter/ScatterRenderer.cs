@@ -463,7 +463,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         for (var s = 0; s < Math.Min(sites.Count, data.Count); s++) {
 
             var site = sites[s];
-            var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
+            var frame = site.Frame;
             var center = site.Direction * (body.Body.Radius + site.Height);
 
             // Nothing grows on a runway or close beside it.
@@ -497,7 +497,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
                         A = center + frame * new double3(a[0], 0, a[1]),
                         B = center + frame * new double3(b[0], 0, b[1]),
                         Radius = (float)clearing.Radius,
-                        Blend = (float)clearing.Blend,
+                        Blend = (float)(clearing.Trees ? -clearing.Blend : clearing.Blend),
 
                     });
 
@@ -648,7 +648,7 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
 
                 }
 
-                var reach = record.Radius + capsule.Radius + capsule.Blend;
+                var reach = record.Radius + capsule.Radius + MathF.Abs(capsule.Blend);
 
                 if (SegmentDistance(record.Center, capsule.A, capsule.B) > reach) {
 
@@ -996,6 +996,8 @@ public sealed class ScatterRenderer : IRenderPass, IFrameUploader, IDepthCaster 
         public double3 A;
         public double3 B;
         public float Radius;
+
+        // Less than zero where only trees are cleared.
         public float Blend;
 
     }

@@ -54,7 +54,7 @@ public sealed partial class AudioSystem {
 
             var thin = Thinness(blast.Position);
 
-            if (blast.Mass <= 0 || blast.Kind is BlastKind.Engine or BlastKind.Charge) {
+            if (blast.Mass <= 0 || blast.Kind == BlastKind.Charge) {
 
                 Ring(_ruin.Burst, blast, 0, Acoustics.Decibels(blast.Radius / Burster) * 0.5 + thin);
 

@@ -15,7 +15,7 @@ public class LaunchPadTests {
 
         var system = TestData.EarthMoon();
         var simulation = new FlightSimulation(system, bodies);
-        var pad = Assert.Single(simulation.Pads, p => p.Data.Catch is not null);
+        var pad = Assert.Single(simulation.Pads, p => p.Name == "Launch Complex 39A Starship");
         var vehicle = TestData.Vehicle("starship-v3");
         var vessel = simulation.Spawn(vehicle, pad.Body, pad.Mount, pad.Frame, 0);
 

@@ -11,12 +11,13 @@ layout(location = 5) flat out vec3 vGround[2];
 layout(location = 7) flat out vec3 vGlow[2];
 layout(location = 9) flat out vec3 vClear[2];
 layout(location = 11) flat out vec3 vHaze[2];
+layout(location = 13) flat out int vHalf;
 
 const int Corners[36] = int[36](0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5);
 
 void main() {
 
-    int index = order.items[gl_InstanceIndex];
+    int index = order.items[gl_InstanceIndex] & 0xffff;
 
     SmokeNode one = nodes.items[index];
     SmokeNode two = nodes.items[index + 1];
@@ -42,6 +43,7 @@ void main() {
     gl_Position = frame.viewProjection * vec4(from + axis * along + side * square.x + rise * square.y, 1.0);
 
     vNode = index;
+    vHalf = order.items[gl_InstanceIndex] >> 16;
 
     for (int end = 0; end < 2; end++) {
 

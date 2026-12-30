@@ -24,5 +24,9 @@ layout(std430, set = 1, binding = 2) readonly buffer SmokeOrder {
 
 } order;
 
+// Which half of a stretch is drawn, beyond the axis of the liquid engines beside it or nearer: mirrors SmokeTrails.cs. Otherwise all of it is.
+const int SmokeFarHalf = 1;
+const int SmokeNearHalf = 2;
+
 // Radii out to which billows reach.
 const float SmokeReach = 1.3;

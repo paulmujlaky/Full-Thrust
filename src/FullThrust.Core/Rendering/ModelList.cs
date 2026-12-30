@@ -26,6 +26,7 @@ public static class ModelList {
             .. library.Engines.Select(e => e.Data.Model),
             .. library.Payloads.SelectMany(p => p.Parts.Select(c => c.Model).Append(p.Model)),
             .. structures.Select(s => s.Model),
+            .. system.Bodies.SelectMany(b => b.Terrain?.Grounds ?? []).Select(g => g.Model),
 
         ];
 

@@ -54,6 +54,12 @@ public sealed partial class FlightHud {
 
                 break;
 
+            case HangarPage.Site:
+
+                DrawSites();
+
+                break;
+
             case HangarPage.Mission:
 
                 DrawMissions();
@@ -188,7 +194,7 @@ public sealed partial class FlightHud {
 
         } else if (Primary("Continue")) {
 
-            Leave(HangarPage.Mission);
+            Leave(Shed.Sites.Count > 1 ? HangarPage.Site : HangarPage.Mission);
 
         }
 
@@ -398,7 +404,7 @@ public sealed partial class FlightHud {
 
         if (GoBack()) {
 
-            Leave(HangarPage.Rocket);
+            Leave(Shed.Sites.Count > 1 ? HangarPage.Site : HangarPage.Rocket);
 
         } else if (Primary("Continue")) {
 
@@ -586,11 +592,9 @@ public sealed partial class FlightHud {
 
         }
 
-        var sites = Shed.Library.Sites.FindAll(s => s.Fits.Contains(vehicle.Stages[0].Kit));
+        if (Shed.Sites.Count > 1 && RowLink("Launch site", Shed.Library.Site(mission.Site).Name)) {
 
-        if (sites.Count > 1 && RowChoice("Launch site", [.. sites.Select(s => s.Name)], sites.FindIndex(s => s.Id == mission.Site)) is { } site) {
-
-            Shed.Change((_, m) => m.Site = sites[site].Id);
+            Leave(HangarPage.Site);
 
         }
 

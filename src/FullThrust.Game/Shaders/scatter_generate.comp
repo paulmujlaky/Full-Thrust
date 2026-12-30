@@ -238,6 +238,12 @@ void main() {
 
     // A vertex's cover, picked by its weight against smooth noise so margins between covers wander instead of following the grid.
     uvec3 covers = uvec3(FetchBits(tri.x, 20u), FetchBits(tri.y, 20u), FetchBits(tri.z, 20u));
+    vec2 kept = vec2(covers.x >> 8u & 255u, covers.x >> 16u & 255u) * w.x + vec2(covers.y >> 8u & 255u, covers.y >> 16u & 255u) * w.y + vec2(covers.z >> 8u & 255u, covers.z >> 16u & 255u) * w.z;
+
+    // Metres to the nearest road, apron or building, and to the nearest mown ground.
+    kept *= 0.125;
+    covers &= 255u;
+
     float margin = FractalNoise(cell, jitter, uint(max(MarginWavelength / layer.params.y, 1.0)), 31u);
     uint cover = margin < w.x ? covers.x : margin < w.x + w.y ? covers.y : covers.z;
     bvec3 wet = bvec3(covers.x - 1u <= 1u, covers.y - 1u <= 1u, covers.z - 1u <= 1u);
@@ -252,6 +258,7 @@ void main() {
 
     // Clearings fade density in over their blend distance.
     float clear = 1.0;
+    float wooded = 1.0;
 
     for (int i = 0; i < g.counts.x; i++) {
 
@@ -259,7 +266,10 @@ void main() {
         vec4 cb = g.clearings[i * 2 + 1];
         float distanceToPath = SegmentDistance(position, ca.xyz, cb.xyz);
 
-        clear *= smoothstep(ca.w, ca.w + cb.w, distanceToPath);
+        float outside = smoothstep(ca.w, ca.w + abs(cb.w), distanceToPath);
+
+        clear *= cb.w < 0.0 ? 1.0 : outside;
+        wooded *= cb.w < 0.0 ? outside : 1.0;
 
     }
 
@@ -298,6 +308,13 @@ void main() {
         density *= mix(1.0, rule.cluster.z, shore);
         density *= mix(1.0, 2.0 * clump, rule.cluster.y);
         uint ruleKind = uint(prototypes[rule.species.x].info.w) & 0xFFu;
+
+        // Trees stand well back from what is built, turf grows right up to it, and only turf is left where it is mown.
+        bool tall = ruleKind == KindTree || ruleKind == KindPalm;
+
+        density *= tall ? wooded : 1.0;
+
+        density *= ruleKind == KindGrass ? smoothstep(0.1, 0.7, kept.x) : smoothstep(tall ? 3.5 : 1.0, tall ? 7.0 : 2.5, kept.x) * smoothstep(tall ? 2.0 : 0.5, tall ? 6.0 : 2.0, kept.y);
 
         density *= mix(StandFactor(ruleKind, faceMetres) * Dominance(ruleKind, faceMetres, rule.species.x), 1.0, uintBitsToFloat(rule.species.z));
 

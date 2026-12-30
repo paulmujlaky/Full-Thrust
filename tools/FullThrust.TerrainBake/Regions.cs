@@ -64,6 +64,8 @@ public sealed class Regions(string sources, string output) {
         new("Cape Canaveral Pads", 13, 28.44, -80.565, 28.66, -80.66, 8_000, 3_500),
         new("Vandenberg Pads", 13, 34.635, -120.605, 34.635, -120.605, 7_000, 3_500),
         new("Launch Site One", 13, 31.435, -104.76, 31.435, -104.76, 7_000, 3_500),
+        At("Starbase", 11, 25.97, -97.22, 45),
+        new("Starbase Pads", 13, 25.996, -97.155, 25.955, -97.245, 5_000, 2_500),
 
     ];
 

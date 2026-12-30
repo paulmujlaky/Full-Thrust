@@ -30,6 +30,7 @@ public enum HangarPage {
 
     Home,
     Rocket,
+    Site,
     Mission,
     Ready,
     Plan,

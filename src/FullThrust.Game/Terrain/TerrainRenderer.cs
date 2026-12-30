@@ -475,11 +475,44 @@ public sealed class TerrainRenderer : IRenderPass, IFrameUploader, IDepthCaster,
 
             };
 
+            FindPit(body.Body, camera, rotation, ref placement);
+
             return true;
 
         }
 
         return false;
+
+    }
+
+    private void FindPit(CelestialBody body, double3 camera, doubleQuat rotation, ref OceanPlacement placement) {
+
+        // Metres within which the sea through a trench could be seen, and past its walls that no sea is drawn.
+        const double Sight = 20_000;
+        const double Margin = 7;
+
+        var sites = body.TerrainData!.Sites;
+        var least = Sight;
+
+        for (var i = 0; i < sites.Count; i++) {
+
+            var site = body.Terrain!.Sites[i];
+            var away = (site.Direction * body.Radius - camera).Length();
+
+            if (sites[i].Pit is not { } pit || site.Height >= 0 || away > least) {
+
+                continue;
+
+            }
+
+            var middle = _system.BodyFixedToWorld(body.Index, site.Direction * body.Radius, _time).Position;
+            var along = rotation * site.Frame * double3.UnitZ;
+
+            least = away;
+            placement.PitFrom = new float4(_origin.ToLocal(middle + along * pit.Back), (float)(pit.HalfWidth + pit.Spread + Margin));
+            placement.PitTo = _origin.ToLocal(middle + along * pit.Top);
+
+        }
 
     }
 

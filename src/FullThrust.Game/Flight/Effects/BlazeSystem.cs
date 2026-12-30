@@ -161,7 +161,6 @@ public sealed class BlazeSystem(FlightSimulation simulation, CelestialSystem bod
             var seconds = blast.Kind switch {
 
                 BlastKind.Charge => 0.35,
-                BlastKind.Engine => 1.1,
                 _ => blast.Seconds,
 
             };
@@ -185,7 +184,7 @@ public sealed class BlazeSystem(FlightSimulation simulation, CelestialSystem bod
             // With nothing to hold it the ball goes on swelling.
             var burst = Math.Max(seconds * 0.12, 0.05);
             var wide = blast.Radius * (0.25 + 0.75 * Math.Pow(Math.Min(ball.Age / burst, 1), 0.4)) * (1 + (0.25 + 1.5 * (1 - density)) * ball.Age / seconds);
-            var hot = blast.Mass > 0 || blast.Kind is BlastKind.Engine or BlastKind.Charge ? 1.15 : 0;
+            var hot = blast.Mass > 0 || blast.Kind == BlastKind.Charge ? 1.15 : 0;
 
             Add(BlazeKind.Ball, blast.Body, ball.Position, double3.Zero, wide, 0, hot, blast.Mass > 0 ? blast.Fuel.Soot : 0.3, blast.Mass > 0 ? blast.Fuel.Pale : 0.6, ball.Age, blast.Seed, 1, seconds, time, camera);
 

@@ -195,7 +195,7 @@ public sealed partial class FlightController : IDisposable {
     private static TerrainSite SiteOf(VehicleDefinition vehicle, ITerrain terrain) => terrain.Sites[Math.Max(terrain.Sites.ToList().FindIndex(s => s.Name == vehicle.Data.Site), 0)];
 
     // Whether another vehicle's pad has to be put up where this one's stands.
-    public bool Rebuilds(VehicleDefinition vehicle) => _vehicle is { } now && Simulation.Pads.Any(p => p.InsteadOf.Length > 0 && p.Standing != (p.Name == vehicle.Data.Site)) && now.Data.Site != vehicle.Data.Site;
+    public bool Rebuilds(VehicleDefinition vehicle) => _vehicle is { } now && Simulation.Pads.Any(p => p.InsteadOf.Count > 0 && p.Standing != (p.Name == vehicle.Data.Site)) && now.Data.Site != vehicle.Data.Site;
 
     // Metres from the pad of the vehicle that is there to another's.
     public double WayTo(VehicleDefinition vehicle, CelestialBody body) => _vehicle is { } now && body.Terrain is { Sites.Count: > 0 } terrain ? (SiteOf(now, terrain).Direction - SiteOf(vehicle, terrain).Direction).Length() * body.Radius : 0;
@@ -213,10 +213,9 @@ public sealed partial class FlightController : IDisposable {
         Simulation.Raise(vehicle.Data.Site);
 
         var site = SiteOf(vehicle, terrain);
-        var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
         var ground = site.Direction * (body.Radius + site.Height);
         var yaw = doubleQuat.CreateFromAxisAngle(double3.UnitY, vehicle.Data.Pad.YawDeg * Math.PI / 180);
-        var rotation = doubleQuat.Normalize(frame * yaw);
+        var rotation = doubleQuat.Normalize(site.Frame * yaw);
 
         var vessel = Simulation.Spawn(vehicle, body.Index, Simulation.PadAt(body.Index, ground)?.Mount ?? ground, rotation, time);
 
@@ -452,13 +451,6 @@ public sealed partial class FlightController : IDisposable {
                     if (!_engines[e].IsNull) {
 
                         models.Get(_engines[e]).Skin = bells;
-
-                        // Nothing is left of one that came apart.
-                        if (vessel.Engines[e] is { Failed: true, Bursts: true }) {
-
-                            Destroy(ref _engines[e]);
-
-                        }
 
                     }
 

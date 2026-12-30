@@ -59,7 +59,7 @@ public sealed class SmokeTrailRenderer : IRenderPass, IFrameUploader, IResizeLis
         ]);
 
         _nodes = new FrameStorage(device, "SmokeNodes", SmokeTrails.Capacity * Marshal.SizeOf<GpuSmokeNode>());
-        _order = new FrameStorage(device, "SmokeOrder", SmokeTrails.Capacity * sizeof(int));
+        _order = new FrameStorage(device, "SmokeOrder", 2 * SmokeTrails.Capacity * sizeof(int));
 
         for (var i = 0; i < Renderer.FramesInFlight; i++) {
 

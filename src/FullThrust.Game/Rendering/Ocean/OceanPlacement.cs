@@ -28,6 +28,10 @@ public struct OceanPlacement {
     public double3 NorthWorld;
     public double3 UpWorld;
 
+    // The trench dug below sea level that is nearest the camera: the ends of its middle line on the sea, from the floating origin, and metres either side; 0 for none.
+    public float4 PitFrom;
+    public float3 PitTo;
+
     // Turns body-fixed directions into render-local ones.
     public doubleQuat Rotation;
 

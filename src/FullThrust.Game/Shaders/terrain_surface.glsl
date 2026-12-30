@@ -10,7 +10,8 @@ layout(set = 2, binding = 4) uniform sampler2DArray groundNormals;
 layout(set = 2, binding = 5) uniform sampler2DArray groundSoils;
 layout(set = 2, binding = 6) uniform sampler2DArray groundCrags;
 layout(set = 2, binding = 7) uniform sampler2DArray groundGrowth;
-layout(set = 2, binding = 8) uniform sampler2DArray groundTones;
+layout(set = 2, binding = 8) uniform sampler2DArray groundPaving;
+layout(set = 2, binding = 9) uniform sampler2DArray groundTones;
 
 // Mirrors TerrainVertex in FullThrust.Core/Terrain/TerrainChunkBuilder.cs.
 const uint VertexWords = 22u;
@@ -52,6 +53,9 @@ vec4 vWeights1;
 float vCanopy;
 vec3 vTone;
 float vAcross;
+
+// Metres inside asphalt and concrete, as far as the textures tell.
+vec2 vPaving;
 
 // 0..1 of the sea's floor that is mud rather than sand.
 float vMud;
@@ -140,6 +144,7 @@ void FetchGround(bool watered) {
         vCanopy = 0.0;
         vTone = vec3(1.0);
         vAcross = 1e6;
+        vPaving = vec2(-1e6);
 
         return;
 
@@ -149,6 +154,7 @@ void FetchGround(bool watered) {
     vec2 growth = textureLod(groundGrowth, vPlace, vPlaceLevel).rg;
 
     vCanopy = growth.r;
+    vPaving = (textureLod(groundPaving, vPlace, vPlaceLevel).rg * (255.0 / 127.0) - 128.0 / 127.0) * MapShoreReach * pc.morph.w * float(ChunkQuads) / MapTexels;
 
     vec4 tone = textureLod(groundTones, vPlace, max(vPlaceLevel - 1.0, 0.0));
 
@@ -300,7 +306,7 @@ bool FetchTerrain() {
     vOpenSky = horizon.x;
     vRockfall = horizon.y;
 
-    vCover = terrainVertices[words[0] + 20u];
+    vCover = terrainVertices[words[0] + 20u] & 255u;
     vMorph = dot(morphs, share);
     vAltitude = dot(altitudes, share);
     vPlace = vec3((clamp(places * share, 0.0, 1.0) * MapTexels + MapBorder) / (MapTexels + 2.0 * MapBorder), float(uint(pc.body.z) / ChunkVertices));

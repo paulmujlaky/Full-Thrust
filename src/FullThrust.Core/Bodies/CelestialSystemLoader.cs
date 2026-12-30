@@ -26,7 +26,24 @@ public static class CelestialSystemLoader {
     // The definitions alone, for callers that adjust them before building.
     public static CelestialSystemData Parse(string json) {
 
-        return JsonSerializer.Deserialize<CelestialSystemData>(json, Options) ?? throw new InvalidDataException("Celestial system file is empty.");
+        var data = JsonSerializer.Deserialize<CelestialSystemData>(json, Options) ?? throw new InvalidDataException("Celestial system file is empty.");
+
+        foreach (var terrain in data.Bodies.Select(b => b.Terrain).OfType<TerrainData>()) {
+
+            foreach (var site in terrain.Sites.Where(s => s.Like.Length > 0)) {
+
+                var model = terrain.Sites.Find(s => s.Name == site.Like) ?? throw new InvalidDataException($"There is no site '{site.Like}' for '{site.Name}' to be like.");
+
+                site.Pit = model.Pit;
+                site.Mount = model.Mount;
+                site.Structures = [.. model.Structures, .. site.Structures];
+                site.Clearings = [.. model.Clearings, .. site.Clearings];
+
+            }
+
+        }
+
+        return data;
 
     }
 
@@ -38,8 +55,6 @@ public static class CelestialSystemLoader {
         for (var i = 0; i < ordered.Count; i++) {
 
             var definition = ordered[i];
-
-            definition.Terrain?.Furnish();
 
             var parent = definition.Parent is null ? null : Array.Find(bodies, b => b is not null && b.Name == definition.Parent);
 

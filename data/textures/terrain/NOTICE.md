@@ -9,3 +9,4 @@ Each folder is named after its Poly Haven asset id and holds JPG maps at 2k (gro
 - Earth aerial: aerial_grass_rock, dirt_aerial_02, dirt_aerial_03, aerial_beach_01, aerial_rocks_02, snow_field_aerial
 - Moon ground: moon_01, moon_02, moon_04, rock_boulder_dry
 - Moon broad: moon_meteor_01, moon_meteor_02
+- Earth paving: asphalt_04, concrete_floor_worn_001 (not in the repository; `tools/fetch-mods.sh` fetches them)

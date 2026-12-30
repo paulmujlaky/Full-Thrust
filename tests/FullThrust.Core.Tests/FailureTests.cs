@@ -94,7 +94,7 @@ public class FailureTests {
     }
 
     [Fact]
-    public void AnEngineThatBurnsItsWallEndsGreen() {
+    public void AnEngineThatBurnsItsWallEndsGreenAndStaysWhole() {
 
         var simulation = Fly("new-glenn", 40, Mishap.Green);
 
@@ -107,8 +107,8 @@ public class FailureTests {
 
         Wait(simulation, 4);
 
-        Assert.Contains(simulation.Focus!.Engines, e => e.Failed && e.Bursts);
-        Assert.Contains(simulation.Blasts, b => b.Kind == BlastKind.Engine);
+        Assert.Contains(simulation.Focus!.Engines, e => e.Failed);
+        Assert.Empty(simulation.Blasts);
 
     }
 

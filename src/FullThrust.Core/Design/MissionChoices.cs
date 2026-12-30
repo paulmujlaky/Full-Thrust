@@ -11,6 +11,9 @@ public sealed record RuleChoice(string Id, string Name, string Unit = "", double
 // Everything a mission can be made of, in words.
 public static class MissionChoices {
 
+    // Degrees from which on an orbit counts as one over the poles.
+    private const double OverPoles = 60;
+
     public static IReadOnlyList<OrbitChoice> Orbits { get; } = [
 
         new("Low Earth orbit", 250_000, 250_000, null),
@@ -185,6 +188,26 @@ public static class MissionChoices {
             mission.Steps.Add(new OrbitStepDesign { Do = how switch { Endings.Expend => "dispose", Endings.Runway => "runway", _ => "return" } });
 
         }
+
+    }
+
+    // Where a vehicle can be launched from on at least one of these missions.
+    public static List<SiteChoice> Sites(VehicleDesign vehicle, IReadOnlyList<MissionDesign> missions, DesignLibrary library) => library.Sites.FindAll(s => s.Fits.Contains(vehicle.Stages[0].Kit) && (s.Sides || vehicle.Side is not { Count: > 0 }) && missions.Any(m => From(s, vehicle, m, library) is not null));
+
+    // The same mission from another site, or null if that cannot be flown from there.
+    public static MissionDesign? From(SiteChoice site, VehicleDesign vehicle, MissionDesign mission, DesignLibrary library) {
+
+        if (mission.Site == site.Id) {
+
+            return mission;
+
+        }
+
+        var moved = StageBuilder.Copy(mission);
+
+        moved.Site = site.Id;
+
+        return mission.Inclination > OverPoles == site.Polar && moved.Endings.TrueForAll(e => For(vehicle, moved, e.Stage, library).Contains(e.Do)) ? moved : null;
 
     }
 

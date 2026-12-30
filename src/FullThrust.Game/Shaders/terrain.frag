@@ -144,6 +144,9 @@ vec2 Relief(vec3 p, float spacing, float metresPerPixel) {
 
 const int Picks = 3;
 
+// Metres across the slabs that aprons are cast in.
+const float SlabSize = 6.1;
+
 // Metres past which no blade's screen-space shadow reaches the ground.
 const float TurfShadeReach = 80.0;
 
@@ -246,6 +249,82 @@ void ApplySwash(inout Surface s, inout vec3 n, float height, float tilt, float f
 
     s.albedo = mix(s.albedo, vec3(0.82, 0.85, 0.86) * mix(0.8, 1.05, chunks), foam);
     s.roughness = mix(s.roughness, 0.7, foam);
+
+}
+
+// Roads and aprons over whatever ground there is: their edges are measured, so they stay sharp however near. Returns how much of the pixel they cover, and leaves their relief in normalOffset.
+float LayPaving(TerrainBody body, inout Surface s, inout vec3 normalOffset, vec3 bodyUp, vec3 detailDx, vec3 detailDy, vec3 bodyNormal, float metresPerPixel) {
+
+    float ragged = (DetailNoise(2.5, 61.0, metresPerPixel) - 0.5) * 0.7 + (DetailNoise(0.6, 67.0, metresPerPixel) - 0.5) * 0.25;
+    float soft = max(metresPerPixel, 0.05);
+    vec2 share = clamp((vPaving + ragged * vec2(1.0, 0.4)) / soft + 0.5, 0.0, 1.0);
+
+    // Roads run over aprons.
+    share.y *= 1.0 - share.x;
+
+    float laid = share.x + share.y;
+    float stain = DetailNoise(38.0, 71.0, metresPerPixel) - 0.5;
+    float blotch = DetailNoise(9.0, 73.0, metresPerPixel) - 0.5;
+
+    // Sand and soil wash over the last of it, and wear the verge.
+    float within = max(vPaving.x, vPaving.y);
+    float verge = smoothstep(-3.0 + 3.0 * blotch, -0.2, within) * (1.0 - laid);
+    float swept = laid * smoothstep(1.3 + 2.0 * blotch, 0.0, within) * 0.5;
+    vec3 soil = body.palette[1].rgb * vec3(0.68, 0.74, 0.95);
+
+    s.albedo = mix(s.albedo, soil, 0.55 * verge);
+
+    if (laid <= 0.0) {
+
+        return 0.0;
+
+    }
+
+    int kind = share.x > share.y ? 0 : 1;
+    vec4 made = body.pavingColor[kind];
+    vec3 albedo = made.rgb;
+    float roughness = 0.88;
+    float occlusion = 1.0;
+    float near = TileFade(metresPerPixel, made.w);
+
+    normalOffset = vec3(0.0);
+
+    if (near > 0.0) {
+
+        DetailSample d = SampleDetail(body.pavingLayers[kind], vNear, detailDx, detailDy, bodyNormal, made.w, 1.0, 7.0, 0.3, true, body.pavingInverseMean[kind]);
+
+        albedo *= mix(vec3(1.0), d.albedo, near);
+        normalOffset = d.normal * near;
+        roughness = mix(roughness, max(d.roughness, 0.6), near);
+        occlusion = mix(1.0, d.occlusion, near);
+
+    }
+
+    if (kind == 1) {
+
+        // Cast in slabs, square to the compass, each a little paler or darker than the next.
+        vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), bodyUp));
+        vec2 place = vec2(dot(vNear, east), dot(vNear, cross(bodyUp, east))) / SlabSize;
+        vec2 slab = floor(place);
+        vec2 gap = (0.5 - abs(place - slab - 0.5)) * SlabSize;
+        float shown = 1.0 - smoothstep(0.3, 1.2, metresPerPixel);
+        float joint = 1.0 - smoothstep(0.012, 0.012 + soft, min(gap.x, gap.y));
+        float tone = HashUnit(Scramble(uint(int(slab.x)) * 73856093u ^ uint(int(slab.y)) * 19349663u)) - 0.5;
+
+        albedo *= 1.0 + shown * (0.13 * tone - 0.6 * joint * min(0.03 / soft, 1.0));
+
+    }
+
+    // Rain leaves tide marks and tyres and spills darken it, over metres and over tens of them.
+    albedo *= exp2(0.6 * stain + 0.6 * blotch);
+    albedo = mix(albedo, soil, swept);
+
+    s.albedo = mix(s.albedo, albedo, laid);
+    s.roughness = mix(s.roughness, roughness, laid);
+    s.occlusion = mix(s.occlusion, occlusion, laid);
+    s.relief *= 1.0 - laid;
+
+    return laid;
 
 }
 
@@ -857,26 +936,11 @@ void main() {
 
     }
 
-    // Traffic, blast and runoff wear the ground round the paved slab to gravel and dirt, so the slab does not meet lawn along a ruled edge.
-    if (body.pad.w > 0.0) {
+    float paved = weathered && max(vPaving.x, vPaving.y) > -4.0 ? LayPaving(body, s, normalOffset, bodyUp, detailDx, detailDy, bodyNormal, metresPerPixel) : 0.0;
 
-        vec3 offset = (bodyUp - body.site.xyz) * body.shallowWater.w;
-        vec2 local = vec2(dot(offset, body.pad.xyz), dot(offset, cross(body.site.xyz, body.pad.xyz)));
-        float outside = max(abs(local.x), abs(local.y)) - body.pad.w;
+    if (paved > 0.0) {
 
-        if (outside < 40.0) {
-
-            float ragged = DetailNoise(8.0, 0.0, metresPerPixel) * 0.65 + DetailNoise(2.0, 3.0, metresPerPixel) * 0.35;
-            float worn = 1.0 - smoothstep(0.0, 6.0 + 22.0 * ragged, outside + 4.0 * ragged);
-            vec3 gravel = vec3(0.2, 0.18, 0.145) * (0.7 + 0.6 * ragged);
-
-            // Grime washed off the slab darkens its first metres.
-            gravel *= mix(0.6, 1.0, smoothstep(0.0, 3.0, outside));
-
-            s.albedo = mix(s.albedo, gravel, 0.9 * worn);
-            s.roughness = mix(s.roughness, 0.95, worn);
-
-        }
+        n = normalize(mix(n, normalize(mat3(pc.model) * normalize(vMapNormal + normalOffset)), paved));
 
     }
 
@@ -912,7 +976,7 @@ void main() {
     s.roughness = sqrt(clamp(s.roughness * s.roughness + min(dot(normalChange, normalChange) * 2.0, 0.4), 0.0, 1.0));
 
     // Turf on level ground is one surface with its tufts, which shade it only by the maps: screen-space shadows of every blade would blacken it.
-    float lawn = weathered ? smoothstep(0.4, 0.7, weights[0]) * (1.0 - forestShare) : 0.0;
+    float lawn = weathered ? smoothstep(0.4, 0.7, weights[0]) * (1.0 - forestShare) * (1.0 - paved) : 0.0;
 
     s.occlusion *= vOpenSky * mix(ScreenOcclusion(shadedAt, s.albedo), 1.0, 0.6 * lawn);
 

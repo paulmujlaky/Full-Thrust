@@ -12,6 +12,7 @@ public sealed class TerrainFactory : ITerrainFactory {
     private readonly Dictionary<string, Func<TerrainData, double, ITerrain>> _providers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Landmass> _landmasses = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ReliefField> _reliefs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TerrainPaving> _pavings = new(StringComparer.OrdinalIgnoreCase);
 
     public TerrainFactory() {
 
@@ -78,7 +79,25 @@ public sealed class TerrainFactory : ITerrainFactory {
 
         }
 
-        return new PlanetTerrain(data, radius, landmass, Patches(data), data.Relief.Length > 0 ? Relief(data.Relief, radius) : null);
+        return new PlanetTerrain(data, radius, landmass, Patches(data), data.Relief.Length > 0 ? Relief(data.Relief, radius) : null, data.Paving.Length > 0 ? Paving(data.Paving, radius) : null);
+
+    }
+
+    private TerrainPaving Paving(string name, double radius) {
+
+        lock (_landmasses) {
+
+            if (!_pavings.TryGetValue(name, out var paving)) {
+
+                var path = Find(Path.Combine("terrain", name)) ?? throw new FileNotFoundException($"The map of paving '{name}' was not found in a data/terrain folder. Fetch it with: sh tools/fetch-mods.sh");
+
+                _pavings[name] = paving = TerrainPaving.Load(path, radius);
+
+            }
+
+            return paving;
+
+        }
 
     }
 

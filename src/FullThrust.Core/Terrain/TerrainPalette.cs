@@ -230,6 +230,9 @@ public sealed class TerrainPalette {
         // Sand along the sea's own shore, ending where the ground climbs away from it.
         weights.Lerp(TerrainChannel.Beach, sample.WaterLevel == 0 && sample.Water < 0.5f ? sample.Sand * Step(PlanetTerrain.BeachReach, 0.5f * PlanetTerrain.BeachReach, sample.ShoreDistance) * Step(7, 4, (float)sample.Height) * Step(0.05f, 0.02f, slope) : 0);
 
+        // Bare flats hardly above the sea are washed sand and salt rather than soil.
+        weights.Lerp(TerrainChannel.Beach, sample.WaterLevel == 0 ? weights[(int)TerrainChannel.Dry] * 0.8f * Step(6, 3.5f, (float)sample.Height) * Step(-20, -5, (float)sample.Height) : 0);
+
         // Soil slides off slopes past some thirty degrees; grass and woods hold on longest.
         var hold = 0.05f * (weights[(int)TerrainChannel.Lowland] + sample.Canopy);
         var steep = Step(0.1f + hold, 0.24f + hold, slope);

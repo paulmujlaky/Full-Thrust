@@ -21,24 +21,20 @@ public sealed class EngineFailures {
     // Seconds a nozzle lasts with the flow tearing off its wall.
     private const double TornFuse = 2;
 
-    // Of the engines that give out: those whose chamber wall burns through first, and those that come apart at once.
+    // Of the engines that give out: those whose chamber wall burns through first.
     private const double EatenShare = 0.25;
-    private const double BurstShare = 0.17;
 
-    // How much rarer both are on a relight, which mostly just fails to start.
+    // How much rarer that is on a relight, which mostly just fails to start.
     private const double RelitHarm = 0.15;
 
-    // Seconds copper burns before an eaten engine is done, and how often it ends with a bang.
+    // Seconds copper burns before an eaten engine is done.
     private const double EatenLeast = 2;
     private const double EatenMost = 7;
-    private const double EatenBursts = 0.35;
 
     // Share of burns that run rich in fuel.
     private const double RichShare = 0.025;
 
     private ulong _state;
-
-    private readonly List<int> _torn = [];
 
     public EngineFailures(ulong seed) {
 
@@ -55,9 +51,6 @@ public sealed class EngineFailures {
         set => _state = value | 1;
 
     }
-
-    // Engines that came apart in the last update.
-    public IReadOnlyList<int> Torn => _torn;
 
     // Whether something this likely in one flight happens in this one.
     public bool Strikes(double[] odds) => Of(odds) is > 0 and var share && Next() < share;
@@ -76,8 +69,6 @@ public sealed class EngineFailures {
     public int Update(Vessel vessel, double deltaTime) {
 
         var failed = 0;
-
-        _torn.Clear();
 
         for (var e = 0; e < vessel.Engines.Length; e++) {
 
@@ -135,24 +126,16 @@ public sealed class EngineFailures {
 
                 if (draw < EatenShare && vessel.Vehicle.Engines[e].Engine.Data.Copper) {
 
-                    Eat(ref engine, Roll(EatenLeast, EatenMost), Next() < EatenBursts);
+                    Eat(ref engine, Roll(EatenLeast, EatenMost));
 
                     continue;
 
                 }
 
-                engine.Bursts = draw is >= EatenShare and < EatenShare + BurstShare;
-
             }
 
             Fail(vessel, e);
             failed++;
-
-            if (engine.Bursts) {
-
-                _torn.Add(e);
-
-            }
 
         }
 
@@ -194,11 +177,10 @@ public sealed class EngineFailures {
     }
 
     // Sets an engine burning its own chamber wall for so many seconds.
-    public static void Eat(ref EngineState engine, double seconds, bool bursts) {
+    public static void Eat(ref EngineState engine, double seconds) {
 
         engine.Eating = 1 / seconds;
         engine.Fuse = seconds;
-        engine.Bursts = bursts;
 
     }
 

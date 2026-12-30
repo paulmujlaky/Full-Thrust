@@ -29,7 +29,7 @@ public sealed partial class LaunchPad : LandingSpot {
     private readonly (double3 Center, double3 Half, doubleQuat Turn)[] _boxes;
 
     public LaunchPad(CelestialBody body, TerrainSite site, LaunchMountData data)
-        : base(site.Name, body.Index, site.Direction * (body.Radius + site.Height), SpaceMath.FromTo(double3.UnitY, site.Direction)) {
+        : base(site.Name, body.Index, site.Direction * (body.Radius + site.Height), site.Frame) {
 
         Data = data;
         _values = new double[data.Channels.Count];
@@ -44,8 +44,8 @@ public sealed partial class LaunchPad : LandingSpot {
 
     public LaunchMountData Data { get; }
 
-    // The pad whose ground it is put up on for the flights that need it, and whether it is there now.
-    public string InsteadOf { get; init; } = "";
+    // The pads whose ground it is put up on for the flights that need it, and whether it is there now.
+    public IReadOnlyList<string> InsteadOf { get; init; } = [];
 
     public bool Standing { get; set; } = true;
 
@@ -81,7 +81,10 @@ public sealed partial class LaunchPad : LandingSpot {
 
     public override double RestHeight => RailHeight;
 
-    public override double3 Divert => Data.Catch is { } tower ? Vector(tower.Divert) : double3.Zero;
+    public override double3 Divert => Data.Catch is { } tower ? Vector(Aside ?? tower.Divert) : double3.Zero;
+
+    // Its own place for stages that are not to be caught, for a pad that shares another's design.
+    public double[]? Aside { get; init; }
 
     public override bool Open => Data.Catch is not null;
 

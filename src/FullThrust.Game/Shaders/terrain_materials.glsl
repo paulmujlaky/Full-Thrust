@@ -14,13 +14,14 @@ struct TerrainBody {
     vec4 macroScale1;
     vec4 macroRoughnessShift0;
     vec4 macroRoughnessShift1;
-    vec4 site;
-    vec4 pad;
+    vec4 pavingInverseMean[2];
+    vec4 pavingColor[2];
     vec4 canopy;
     vec4 palette[8];
     vec4 inverseMean[8];
     vec4 macroInverseMean[8];
     ivec4 groundSlots[5];
+    ivec4 pavingLayers;
 
 };
 

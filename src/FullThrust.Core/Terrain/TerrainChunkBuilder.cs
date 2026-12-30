@@ -26,7 +26,7 @@ public struct TerrainVertex {
     // Unorm bytes from GroundHorizon: open sky and rock supply here, then both on the parent's surface.
     public uint Ground;
 
-    // The TerrainCover class here, for ground scatter.
+    // The TerrainCover class here, for ground scatter, then a byte each of how far laid and mown ground are, in steps of an eighth of a metre.
     public uint Cover;
 
     // Metres of the nearest water surface: zero for the sea.
@@ -133,7 +133,7 @@ public sealed class TerrainChunkBuilder {
                     Shore = new float2((float)Shoreline(sample, ocean), Math.Max(sample.ShoreDistance, 0)),
                     WaterLevel = (float)sample.WaterLevel,
 
-                    Cover = (uint)sample.Cover,
+                    Cover = (uint)sample.Cover | Eighths(sample.Paving.Growth) << 8 | Eighths(sample.Paving.Mown) << 16,
 
                 };
 
@@ -171,6 +171,8 @@ public sealed class TerrainChunkBuilder {
         return new TerrainBounds(center, extent + skirt);
 
     }
+
+    private static uint Eighths(float metres) => (uint)Math.Min(metres * 8, 255);
 
     private static bool OpenSea(ReadOnlySpan<TerrainSample> samples) {
 

@@ -27,6 +27,7 @@ public struct PadHeader {
     public float4 Folds;
     public float4 Drift;
     public float4 Trench;
+    public float4 Solid;
     public PadFlows Flows;
 
 }
@@ -47,6 +48,9 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
 
     private const double Sight = 80_000;
 
+    // Metres from which a vessel still fires at a pad.
+    private const double FiredFrom = 600;
+
     // Largest step the air stays sensible over; warp beyond it clears it.
     private const double LongestStep = 0.25;
 
@@ -56,6 +60,9 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     // Newtons that count as a whole exhaust, and the metres over the mount from which one is spent on the way down.
     private const double FullExhaust = 5e7;
     private const double SpentHeight = 140;
+
+    // How much farther down the exhaust of solid motors carries, thick as it is with smoke.
+    private const double SolidCarries = 0.9;
 
     // How wide a column is as it leaves the bells, how much it widens each metre, and the radius of the opening in the mount.
     private const double ColumnRadius = 4.6;
@@ -92,6 +99,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
     private double _reach;
     private double3 _foot;
     private double _bells;
+    private double _solid;
 
     private PadHeader _header;
 
@@ -198,16 +206,28 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
 
     }
 
+    // The nearest pad, but rather one that still has smoke over it, and rather still the one closest under an engine that runs: pads stand side by side.
     private LaunchPad? Nearest(double time, double3 camera) {
 
         LaunchPad? nearest = null;
-        var least = Sight;
+        var least = double.MaxValue;
 
         foreach (var pad in simulation.Pads) {
 
-            var distance = (bodies.BodyFixedToWorld(pad.Body, pad.Center, time).Position - camera).Length();
+            var place = bodies.BodyFixedToWorld(pad.Body, pad.Center, time).Position;
+            var distance = (place - camera).Length();
 
-            if (pad.Data.Trench is not null && distance < least) {
+            if (!pad.Standing || pad.Data.Trench is null || distance > Sight) {
+
+                continue;
+
+            }
+
+            var fired = simulation.Vessels.Where(v => v.Thrust > 0).Select(v => (v.Position - place).Length()).DefaultIfEmpty(double.MaxValue).Min();
+
+            distance = fired < FiredFrom ? fired : distance + (pad == Pad && Active ? Sight : 2 * Sight);
+
+            if (distance < least) {
 
                 nearest = pad;
                 least = distance;
@@ -239,13 +259,15 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             var down = unturn * (vessel.Rotation * -double3.UnitY);
             var height = Math.Max(bells.Y - pad.Data.Height, 0);
 
-            if (down.Y > -0.5 || height > SpentHeight * 3 || Math.Abs(bells.X) > 120 || Math.Abs(bells.Z) > 120) {
+            if (down.Y > -0.5 || height > SpentHeight * (1 + SolidCarries) * 2.5 || Math.Abs(bells.X) > 120 || Math.Abs(bells.Z) > 120) {
 
                 continue;
 
             }
 
-            var power = Math.Min(Math.Sqrt(vessel.Thrust / FullExhaust), 1.2) * Math.Exp(-height * height / (SpentHeight * SpentHeight));
+            var solid = SolidShare(vessel);
+            var spent = SpentHeight * (1 + SolidCarries * solid);
+            var power = Math.Min(Math.Sqrt(vessel.Thrust / FullExhaust), 1.2) * Math.Exp(-height * height / (spent * spent));
 
             if (power <= _blast) {
 
@@ -254,6 +276,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             }
 
             _blast = power;
+            _solid = solid;
             _bells = bells.Y;
             _foot = bells + down * ((pad.Data.Trench!.Deck - bells.Y) / down.Y);
             _reach = ColumnRadius + ColumnSpread * height;
@@ -261,9 +284,24 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             var narrow = Math.Min(Opening, _reach);
             var off = double.Hypot(_foot.X, _foot.Z);
 
-            _through = Math.Clamp((Opening + _reach - off) / (2 * narrow), 0, 1) * narrow * narrow / (_reach * _reach);
+            _through = pad.Data.Trench.Open ? 0 : Math.Clamp((Opening + _reach - off) / (2 * narrow), 0, 1) * narrow * narrow / (_reach * _reach);
 
         }
+
+    }
+
+    // Share of a vessel's exhaust that is smoke of solid motors.
+    private static double SolidShare(Vessel vessel) {
+
+        var solid = 0.0;
+
+        for (var e = 0; e < vessel.Engines.Length; e++) {
+
+            solid += vessel.Vehicle.Engines[e].Engine.Solid ? vessel.Engines[e].Thrust : 0;
+
+        }
+
+        return Math.Min(solid / vessel.Thrust * 1.6, 1);
 
     }
 
@@ -287,7 +325,7 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
         // One alone only pours into the trench, and leaves it as a torrent rather than in fountains.
         if (systems == 1) {
 
-            flow = new float2(flow.X * LoneFlow, 0);
+            flow = new float2(flow.X * (pad.Data.Trench!.Open ? 1 : LoneFlow), 0);
 
         }
 
@@ -325,10 +363,11 @@ public sealed class PadCloud(FlightSimulation simulation, CelestialSystem bodies
             Exhaust = new float4((float)_foot.X, (float)_foot.Z, (float)_reach, (float)_through),
             State = new float4((float)steaming, (float)trench.Deck, (float)_bells, (float)_sinceFlow),
 
-            Wind = new float4(wind, pad.Data.Water.Count == 1 ? LoneReach : 1),
+            Wind = new float4(wind, pad.Data.Water.Count == 1 && !trench.Open ? LoneReach : 1),
             Folds = new float4((float)_foldPlace.X, (float)_foldPlace.Y, 0, 0),
             Drift = new float4((float)_foldSpeed.X, (float)_foldSpeed.Y, (float)_blown.X, (float)_blown.Y),
             Trench = new float4((float)trench.HalfWidth, (float)trench.HalfLength, (float)trench.Cover, (float)trench.Rim),
+            Solid = new float4((float)_solid, trench.Open ? 1 : 0, 0, 0),
 
         };
 

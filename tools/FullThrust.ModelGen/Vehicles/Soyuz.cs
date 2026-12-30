@@ -2,8 +2,6 @@ using System.Globalization;
 using System.Numerics;
 using Brutal.Numerics;
 using FullThrust.Assets;
-using FullThrust.Core.Bodies;
-using FullThrust.Core.Terrain;
 using FullThrust.ModelGen.Ksp;
 using static FullThrust.ModelGen.Vehicles.PartWriter;
 
@@ -76,7 +74,6 @@ public sealed class Soyuz {
 
             soyuz.Pad();
             soyuz.Gantry();
-            soyuz.Lining();
 
         }
 
@@ -312,119 +309,6 @@ public sealed class Soyuz {
             }
 
         });
-
-    }
-
-    // Concrete over the pit's walls and ramp and round its lip, exactly to the shape that the celestial file gives.
-    private void Lining() {
-
-        const double lip = 9;
-        const double skirt = 0.6;
-        const double over = 0.12;
-        const double buried = 0.4;
-        const double step = 1;
-        const float tile = 10;
-
-        var file = Path.Combine(_external, "..", "data", "celestial", "earth-moon.json");
-        var pit = CelestialSystemLoader.Parse(File.ReadAllText(file)).Bodies.SelectMany(b => b.Terrain?.Sites ?? []).Select(s => s.Pit).OfType<PitData>().First();
-        var mesh = new MeshBuilder();
-        var concrete = mesh.AddMaterial(TextureSets.Load(mesh, "concrete", Path.Combine(_parts.Root, "polyhaven", "concrete_pavement"), PartTextures));
-
-        // Across one side at a distance along it: the middle, the wall's foot and top, and the lip's edge.
-        float3[] Across(double z, double sunk) {
-
-            var (foot, steep) = pit.Side(z);
-            var top = foot + pit.Depth / steep;
-            var end = pit.End(z);
-
-            float3 At(double x, double y) => new((float)x, (float)(y + over - sunk), (float)z);
-
-            return [At(0, end), At(foot + end / steep, end), At(top, pit.Depth), At(top + lip, pit.Depth), At(top + lip + skirt, pit.Depth - buried)];
-
-        }
-
-        var back = pit.Back - pit.Depth / pit.Wall;
-        double[] breaks = [back - lip - skirt, back - lip, back, pit.Back, pit.HalfWidth, pit.HalfWidth + (pit.Foot - pit.HalfWidth) / 3, pit.Foot, pit.Top, pit.Top + lip, pit.Top + lip + skirt];
-
-        for (var b = 1; b < breaks.Length; b++) {
-
-            var (from, until) = (breaks[b - 1], breaks[b]);
-            var pieces = (int)Math.Ceiling((until - from) / step);
-            var rows = new float3[pieces + 1][];
-
-            for (var i = 0; i <= pieces; i++) {
-
-                rows[i] = Across(double.Lerp(from, until, (double)i / pieces), b == 1 && i == 0 || b == breaks.Length - 1 && i == pieces ? buried : 0);
-
-            }
-
-            for (var strip = 0; strip < rows[0].Length - 1; strip++) {
-
-                // Behind the back wall there is no side wall left.
-                if (Array.TrueForAll(rows, r => (r[strip + 1] - r[strip]).Length() < 0.01f)) {
-
-                    continue;
-
-                }
-
-                foreach (var side in new[] { 1, -1 }) {
-
-                    Strip(rows, strip, side);
-
-                }
-
-            }
-
-        }
-
-        _parts.Save("site/baikonur/lining", mesh.Build("lining"));
-
-        void Strip(float3[][] rows, int strip, int side) {
-
-            var mirror = new float3(side, 1, 1);
-            var corners = new uint[rows.Length, 2];
-
-            for (var i = 0; i < rows.Length; i++) {
-
-                // One end of a wall may come to a point, which has no direction of its own.
-                var near = Enumerable.Range(0, rows.Length).OrderBy(r => Math.Abs(r - i)).FirstOrDefault(r => (rows[r][strip + 1] - rows[r][strip]).Length() > 0.01f, i);
-                var across = rows[near][strip + 1] - rows[near][strip];
-                var down = 0f;
-
-                for (var s = 0; s < strip; s++) {
-
-                    down += (rows[i][s + 1] - rows[i][s]).Length();
-
-                }
-
-                for (var e = 0; e < 2; e++) {
-
-                    var along = rows[Math.Min(i + 1, rows.Length - 1)][strip + e] - rows[Math.Max(i - 1, 0)][strip + e];
-                    var place = rows[i][strip + e];
-                    var length = e == 0 ? down : down + (place - rows[i][strip]).Length();
-
-                    corners[i, e] = mesh.Vertex(new MeshVertex(place * mirror, float3.Normalize(float3.Cross(along, across)) * mirror, new float2(place.Z, side * length) / tile) { Tangent = new float4(0, 0, 1, side) });
-
-                }
-
-            }
-
-            for (var i = 1; i < rows.Length; i++) {
-
-                var (a, b, c, d) = (corners[i - 1, 0], corners[i, 0], corners[i, 1], corners[i - 1, 1]);
-
-                if (side < 0) {
-
-                    (b, d) = (d, b);
-
-                }
-
-                mesh.Triangle(a, b, c, concrete);
-                mesh.Triangle(a, c, d, concrete);
-
-            }
-
-        }
 
     }
 

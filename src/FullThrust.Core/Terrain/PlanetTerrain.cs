@@ -10,13 +10,15 @@ public sealed class PlanetTerrain : ITerrain {
 
     private readonly TerrainSites _sites;
     private readonly IGround _ground;
+    private readonly TerrainPaving? _paving;
 
-    public PlanetTerrain(TerrainData data, double radius, Landmass landmass, IReadOnlyList<TerrainPatch>? patches = null, ReliefField? relief = null) {
+    public PlanetTerrain(TerrainData data, double radius, Landmass landmass, IReadOnlyList<TerrainPatch>? patches = null, ReliefField? relief = null, TerrainPaving? paving = null) {
 
         HasOcean = data.Ocean;
         Seed = (uint)data.Seed * 0x9E3779B9u;
         Landmass = landmass;
         Patches = patches ?? [];
+        _paving = paving;
 
         if (HasOcean) {
 
@@ -70,6 +72,7 @@ public sealed class PlanetTerrain : ITerrain {
         for (var i = 0; i < directions.Length; i++) {
 
             _sites.Apply(directions[i], ref samples[i]);
+            _paving?.Apply(directions[i], resolution, ref samples[i]);
 
         }
 
@@ -79,6 +82,12 @@ public sealed class PlanetTerrain : ITerrain {
 
         _ground.Sample(direction, resolution, surface, out var sample);
         _sites.Apply(direction, ref sample);
+
+        if (surface) {
+
+            _paving?.Apply(direction, resolution, ref sample);
+
+        }
 
         return sample;
 

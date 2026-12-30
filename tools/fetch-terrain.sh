@@ -104,6 +104,13 @@ if [ ! -f data/terrain/moon.relief ]; then
 
 fi
 
+# What stands on that ground round the launch sites, once fetch-mods.sh has been run.
+if [ -f external/osm/cape.json ]; then
+
+    dotnet run -c Release --project tools/FullThrust.ModelGen -- grounds
+
+fi
+
 if [ "$1" = "--clean" ]; then
 
     rm -r external/terrain

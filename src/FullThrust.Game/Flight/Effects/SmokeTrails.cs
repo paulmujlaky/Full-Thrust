@@ -29,7 +29,7 @@ public struct GpuSmokeNode {
     // Billows along the way as they race out of the bell and as they come to rest, how far they have come to rest, and age in seconds.
     public float4 Look;
 
-    // x length of the flame.
+    // x length of the flame; yzw a point on the axis of the liquid engines it burns beside, zero without any.
     public float4 Flame;
 
 }
@@ -38,6 +38,10 @@ public struct GpuSmokeNode {
 public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bodies, FloatingOrigin origin, ExhaustSystem exhaust, AeroSystem aero) {
 
     public const int Capacity = 1280;
+
+    // Marks a stretch in the order of drawing of which only one half is: mirrored in Shaders/smoke_common.glsl.
+    private const int FarHalf = 1 << 16;
+    private const int NearHalf = 2 << 16;
 
     // Share of the air at sea level under which nothing holds smoke together.
     private const double ThinnestAir = 0.0004;
@@ -53,6 +57,11 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
 
     // Metres a jet widens each metre.
     private const double Spread = 0.145;
+
+    // Metres that smoke runs out along the ground under a full flame, the seconds that takes, and the height within which it does.
+    private const double SkirtReach = 150;
+    private const double SkirtSeconds = 11;
+    private const double SkirtHeight = 190;
 
     private const double SmokeLife = 420;
     private const double IceLife = 420;
@@ -73,6 +82,9 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
 
     // How hot a column is as far down as the jets out of the bells reach.
     private const float Jets = 0.72f;
+
+    // How far down the exhaust of liquid engines shows beside it, in lengths of its flame.
+    private const double CoreReach = 2.2;
 
     // How close together the way is noted down, in seconds and metres.
     private const double LeastTime = 0.04;
@@ -111,6 +123,9 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
         public int Group;
         public int Body;
         public bool Ice;
+
+        // Where the liquid engines beside it burn and which way, in the world.
+        public (double3 Exit, double3 Axis)? Core;
         public bool Live;
         public bool Fed;
         public double Tidied;
@@ -136,7 +151,7 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
 
     public ReadOnlySpan<GpuSmokeNode> Nodes => _nodes.AsSpan(0, NodeCount);
 
-    // The first node of each stretch, farthest stretch first: those beyond the exhaust, and those before it.
+    // The first node of each stretch and which half of it, farthest stretch first: those beyond the exhaust, and those before it.
     public ReadOnlySpan<int> Behind => _behind.AsSpan(0, BehindCount);
 
     public ReadOnlySpan<int> Front => _front.AsSpan(0, FrontCount);
@@ -241,11 +256,48 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
 
         }
 
+        var core = Core(vessel);
+
+        foreach (var trail in _trails) {
+
+            if (trail.Fed && !trail.Ice && trail.Vessel == vessel.Id) {
+
+                trail.Core = core;
+
+            }
+
+        }
+
         if (_jets.Count == 0 && aero.TrailLife(vessel) is > 0 and var life) {
 
             Freeze(vessel, life, seconds, time);
 
         }
+
+    }
+
+    // The middle of what burns besides solid motors.
+    private (double3, double3)? Core(Vessel vessel) {
+
+        var exit = double3.Zero;
+        var axis = double3.Zero;
+        var thrust = 0.0;
+
+        for (var e = 0; e < vessel.Engines.Length; e++) {
+
+            if (vessel.Engines[e].Thrust > 0 && exhaust.SmokeTrail(vessel.Vehicle.Engines[e].Engine.Data) <= 0) {
+
+                var bell = ExhaustSystem.BellOf(vessel, e);
+
+                exit += bell.Exit * vessel.Engines[e].Thrust;
+                axis += bell.Axis * vessel.Engines[e].Thrust;
+                thrust += vessel.Engines[e].Thrust;
+
+            }
+
+        }
+
+        return thrust > 0 ? (exit / thrust, double3.Normalize(axis)) : null;
 
     }
 
@@ -368,6 +420,16 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
         return ice
             ? breath.Width + way * 0.055 + 9 * Math.Cbrt(age) * Math.Min(size, 1.4)
             : breath.Width + way * Spread * (1 + 0.7 * breath.Thin) + 4.2 * Math.Pow(age, 0.55) * Math.Min(size, 1.6);
+
+    }
+
+    // How much farther out smoke gets that the ground has turned aside: it runs along it, fast at first, and piles up ever lower towards its rim.
+    private static double Skirt(in Breath breath, double age, double height) {
+
+        var size = Math.Min(breath.Flame / FullFlame, 1.2);
+        var run = SkirtReach * size * (1 - Math.Exp(-age / SkirtSeconds));
+
+        return run * Math.Exp(-Math.Max(height, 0) / (SkirtHeight * size));
 
     }
 
@@ -547,6 +609,19 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
 
     }
 
+    // The point of the liquid engines' axis level with a stretch that still burns beside it.
+    private float3 CoreBeside(Trail trail, double3 place, double way) {
+
+        if (!trail.Live || trail.Core is not var (exit, axis) || way > CoreReach) {
+
+            return float3.Zero;
+
+        }
+
+        return origin.ToLocal(exit + axis * double3.Dot(place - exit, axis));
+
+    }
+
     private void Put(Trail trail, double time, float3 eye) {
 
         var middle = bodies.StateAt(trail.Body, time).Position;
@@ -557,14 +632,17 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
 
             var way = Way(breath, age);
             var place = PlaceOf(breath, age);
-            var radius = RadiusOf(breath, age, trail.Ice);
+            var height = place.Length() - breath.Floor;
+            var radius = RadiusOf(breath, age, trail.Ice) + (trail.Ice ? 0 : Skirt(breath, age, height));
             var spent = trail.Ice ? age / (IceLife * Math.Max(breath.Life, 0.01)) : age / SmokeLife;
 
             // What reaches the ground is the pad's or the dust's to show.
-            var clear = Math.Clamp((place.Length() - breath.Floor) / (radius * 0.9), 0, 1);
+            var clear = Math.Clamp(height / (RadiusOf(breath, age, trail.Ice) * 0.9), 0, 1);
             var share = clear * (trail.Ice ? AirPhysics.SmoothStep(Cooling, Frozen, age) * Math.Sqrt(Math.Max(1 - spent, 0)) : 1 - AirPhysics.SmoothStep(0.45, 1, spent));
             var broad = radius + breath.Apart.Length() * 0.4;
             var extinction = Math.Min(breath.Cover * share / (Math.PI * broad * broad), 6 * share / radius);
+
+            var core = CoreBeside(trail, middle + turn * place, way / breath.Flame);
 
             _nodes[NodeCount++] = new GpuSmokeNode {
 
@@ -573,7 +651,7 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
                 RightHeat = new float4(SpaceMath.ToFloat(turn * breath.Right), trail.Ice ? -1 : (float)Math.Max(1 - way / breath.Flame, -1)),
                 JointIce = new float4(0, 0, 0, trail.Ice ? 1 : 0),
                 Look = new float4((float)breath.Near, (float)breath.Far, (float)AirPhysics.SmoothStep(0.35, 1.6, way / breath.Flame), (float)age),
-                Flame = new float4((float)breath.Flame, 0, 0, 0),
+                Flame = new float4((float)breath.Flame, core.X, core.Y, core.Z),
 
             };
 
@@ -591,22 +669,40 @@ public sealed class SmokeTrails(FlightSimulation simulation, CelestialSystem bod
                 var place = (_nodes[i].PositionRadius.XYZ + _nodes[i + 1].PositionRadius.XYZ) * 0.5f;
                 var distance = (place - eye).Length();
 
-                // The bright jets by the bells always show through the start of their own column.
-                if (!trail.Ice && _nodes[i].RightHeat.W > Jets || PuffSystem.IsBehind(exhaust.Motions.Columns, eye, place, distance)) {
+                // Liquid engines burn in the midst of the motors round them: what is nearer than their axis hides them, and the rest lies beyond.
+                if (_nodes[i].Flame.YZW != float3.Zero && _nodes[i + 1].Flame.YZW != float3.Zero) {
 
-                    _behindKeys[BehindCount] = -distance;
-                    _behind[BehindCount++] = i;
+                    AddBehind(i | FarHalf, distance);
+                    AddFront(i | NearHalf, distance);
+
+                } else if (!trail.Ice && _nodes[i].RightHeat.W > Jets || PuffSystem.IsBehind(exhaust.Motions.Columns, eye, place, distance)) {
+
+                    // The bright jets by the bells always show through the start of their own column.
+                    AddBehind(i, distance);
 
                 } else {
 
-                    _frontKeys[FrontCount] = -distance;
-                    _front[FrontCount++] = i;
+                    AddFront(i, distance);
 
                 }
 
             }
 
         }
+
+    }
+
+    private void AddBehind(int stretch, float distance) {
+
+        _behindKeys[BehindCount] = -distance;
+        _behind[BehindCount++] = stretch;
+
+    }
+
+    private void AddFront(int stretch, float distance) {
+
+        _frontKeys[FrontCount] = -distance;
+        _front[FrontCount++] = stretch;
 
     }
 

@@ -6,7 +6,7 @@ namespace FullThrust.Assets.Tests;
 public class SiteStructureTests {
 
     // Built by each developer from mods that may not be redistributed, so a fresh clone lacks them.
-    private static readonly string[] Private = ["site/pad-b/", "site/falcon/", "site/drone-ship/", "site/jacklyn/", "site/lc-36/", "site/launch-site-one/", "site/lc-39a-apollo/", "site/lc-39a-shuttle/", "site/lc-39b/", "site/slc-41/", "site/lc-96b/", "site/baikonur/"];
+    private static readonly string[] Private = ["site/pad-b/", "site/falcon/", "site/drone-ship/", "site/jacklyn/", "site/lc-36/", "site/launch-site-one/", "site/lc-39a-apollo/", "site/lc-39a-shuttle/", "site/lc-39b/", "site/slc-41/", "site/lc-96b/", "site/baikonur/", "site/grounds/"];
 
     // Metres a slab's skirt may go down into the ground.
     private const double Foundation = 7;

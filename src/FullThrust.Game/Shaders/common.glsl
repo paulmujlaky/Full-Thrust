@@ -99,8 +99,8 @@ layout(set = 0, binding = 0) uniform Frame {
     // xyz: a point fixed to the ground below, in render-local space; maps snap their texels to it.
     vec4 groundAnchor;
 
-    // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] the floating origin's place in each cascade's tile and in its lattice of patches; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation.
-    vec4 waves[12];
+    // The nearest sea's wave frame: [0] east and [1] north in render-local axes, with w the floating origin's plane coordinates; [2] downwind cosine, sine, terrain slot, 1 when set; [3..6] the floating origin's place in each cascade's tile and in its lattice of patches; [7] the camera's vertical and its height above the sea; [8] sea level radius, the wind the spectrum holds, choppiness; [9] render-local to body-frame rotation; [10..11] where the maps of the sea's bed lie, near and far; [12..13] the ends of a trench dug below the sea, with w metres either side or 0 for none.
+    vec4 waves[14];
 
     // x: the terrain slot of the body the clouds hang over, or -1; y: render pixels per texel of the resolved clouds across.
     vec4 volumeBody;
@@ -765,6 +765,15 @@ void CloudOvercast(vec3 p, vec3 n, vec3 sun, inout vec3 irradiance, inout vec3 s
 
 }
 
+// The planet's albedo has its clouds, snow and deserts in it: what lies round a structure sends up about half as much, until enough of the globe is seen from above.
+float LandShare(vec3 p) {
+
+    float height = AtmosphereEnabled() ? length(PlanetRelative(p)) - BottomRadius() : 1.0e9;
+
+    return mix(0.45, 1.0, smoothstep(300.0, 4000.0, height));
+
+}
+
 // Light the scene's lamps and flames send off a surface towards v.
 vec3 LampLight(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v) {
 
@@ -842,6 +851,14 @@ vec3 ShadeSurfaceLayered(Surface s, SurfaceLayers layers, vec3 p, vec3 n, vec3 v
 
     vec3 r = reflect(-v, reflectionNormal);
     vec3 irradiance = AmbientIrradiance(p, n);
+
+    if (s.probe > 0.0 && AtmosphereEnabled()) {
+
+        vec3 up = normalize(PlanetRelative(p));
+
+        irradiance -= AmbientIrradiance(p, -up) * ((1.0 - LandShare(p)) * (0.5 - 0.5 * dot(n, up)));
+
+    }
 
     // The sky model is unfiltered, so rough lobes lean on its irradiance; past a point nothing else is left of a dielectric's faint reflection, and the sky is not worth looking up.
     float mirrored = (1.0 - roughness) * (s.metallic > 0.0 ? 1.0 : 1.0 - smoothstep(0.7, 0.85, roughness));

@@ -11,9 +11,6 @@ public enum BlastKind {
     // A tank or bottle let go without lighting: cold gas and torn metal.
     Rupture,
 
-    // One engine that came apart.
-    Engine,
-
     // A solid motor's case, with its grain thrown out burning.
     Solid,
 

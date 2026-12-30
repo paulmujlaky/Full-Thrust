@@ -179,14 +179,58 @@ void ApplyShard(inout Surface s) {
 
 }
 
+struct Maps {
+
+    vec4 color;
+    vec4 roughness;
+    vec2 normal;
+    float occlusion;
+
+};
+
+Maps SampleMaps(vec2 uv, vec2 dx, vec2 dy) {
+
+    return Maps(textureGrad(baseColorMap, uv, dx, dy), textureGrad(metallicRoughnessMap, uv, dx, dy), textureGrad(normalMap, uv, dx, dy).xy, textureGrad(occlusionMap, uv, dx, dy).r);
+
+}
+
+// Large structures are laid with textures metres across. Neighbouring patches of one come from different places in it, so that it never shows as a tile (Quilez, texture repetition).
+Maps SampleLaid() {
+
+    vec2 dx = dFdx(vUv);
+    vec2 dy = dFdy(vUv);
+
+    if (material.flags.z < 0.5) {
+
+        return SampleMaps(vUv, dx, dy);
+
+    }
+
+    float pick = texture(cloudNoise, vLocal.xyz * 0.031).g * 40.0;
+    float patchId = floor(pick);
+    Maps a = SampleMaps(vUv + sin(vec2(3.0, 7.0) * patchId), dx, dy);
+    Maps b = SampleMaps(vUv + sin(vec2(3.0, 7.0) * (patchId + 1.0)), dx, dy);
+    float share = smoothstep(0.2, 0.8, fract(pick) - 0.4 * dot(a.color.rgb - b.color.rgb, vec3(1.0)));
+
+    // The same photograph once more, twenty times as large, is its broad stains.
+    vec2 wide = vUv * 0.05;
+    float stain = dot(textureGrad(baseColorMap, wide, dx * 0.05, dy * 0.05).rgb, vec3(1.0)) / max(dot(textureLod(baseColorMap, wide, 16.0).rgb, vec3(1.0)), 0.01);
+
+    a.color.rgb *= mix(1.0, stain, 0.6);
+    b.color.rgb *= mix(1.0, stain, 0.6);
+
+    return Maps(mix(a.color, b.color, share), mix(a.roughness, b.roughness, share), mix(a.normal, b.normal, share), mix(a.occlusion, b.occlusion, share));
+
+}
+
 // The depth prepass cut out what is transparent and settled what is in front.
 layout(early_fragment_tests) in;
 
 void main() {
 
-    vec4 base = material.baseColor * texture(baseColorMap, vUv);
-
-    vec4 mr = texture(metallicRoughnessMap, vUv);
+    Maps maps = SampleLaid();
+    vec4 base = material.baseColor * maps.color;
+    vec4 mr = maps.roughness;
 
     vec3 n = normalize(vNormal);
 
@@ -207,7 +251,7 @@ void main() {
         t = normalize(t);
 
         vec3 b = cross(n, t) * (vTangent.w < 0.0 ? -1.0 : 1.0);
-        vec3 tangentNormal = UnpackNormal(texture(normalMap, vUv).xy);
+        vec3 tangentNormal = UnpackNormal(maps.normal);
 
         tangentNormal.xy *= material.emissive.w;
         n = normalize(mat3(t, b, n) * tangentNormal);
@@ -219,7 +263,7 @@ void main() {
     s.albedo = base.rgb;
     s.metallic = clamp(material.params.x * mr.b, 0.0, 1.0);
     s.roughness = clamp(material.params.y * mr.g, 0.0, 1.0);
-    s.occlusion = 1.0 + material.params.z * (texture(occlusionMap, vUv).r - 1.0);
+    s.occlusion = 1.0 + material.params.z * (maps.occlusion - 1.0);
     s.emissive = material.emissive.rgb * texture(emissiveMap, vUv).rgb;
     s.reflectance = 0.04;
 

@@ -18,6 +18,17 @@ public sealed class SiteChoice {
     // Kits of first stages whose feet its mount is made for.
     public List<string> Fits { get; set; } = [];
 
+    // Where that is, and what sets it apart, for a choice between several.
+    public string Place { get; set; } = "";
+
+    public string About { get; set; } = "";
+
+    // Whether its mount also holds boosters strapped to the first stage's sides.
+    public bool Sides { get; set; } = true;
+
+    // Whether it only flies over the poles, with people living under every other way.
+    public bool Polar { get; set; }
+
     // Whether its tower catches.
     public bool Tower { get; set; }
 
@@ -32,6 +43,9 @@ public sealed class SiteChoice {
 
     // Universal time it is flown from at, for one where it is night as the game begins; 0 for any.
     public double Start { get; set; }
+
+    // Another whose countdown it shares.
+    public string CountdownOf { get; set; } = "";
 
     // What happens on the pad up to liftoff.
     public List<SequenceStepData> Countdown { get; set; } = [];

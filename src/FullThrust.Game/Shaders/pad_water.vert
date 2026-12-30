@@ -88,6 +88,18 @@ vec3 Flown(Sheet sheet, float across, float age, out vec3 water) {
         speed = (along * (mix(32.0, 25.0, aim.x) * (1.0 + 0.5 * uneven.b + 0.4 * pulse.a)) + vec3(about.x * burst, 0.0, 0.0) + over * (about.y * burst)) * (sqrt(flows.x) * pad.wind.w);
         water = vec3(about.x * 2.6, born * 29.0, about.y * 2.6 + sheet.seed * 41.0);
 
+        // Up through a plate on the ground, from holes all over it.
+        if (pad.fuel.y > 0.5) {
+
+            float bearing = aim.y * 2.0 * PI;
+            vec2 off = vec2(cos(bearing), sin(bearing));
+            vec3 up = normalize(vec3(off.x * 0.32, 1.0, off.y * 0.32) + 0.25 * vec3(swerve, 0.0, pulse.b));
+
+            start = vec3(off.x, 0.0, off.y) * (7.0 * sqrt(aim.x)) + vec3(about.x, 0.0, about.y) * 0.8 + vec3(0.0, pad.state.y + 0.1, 0.0);
+            speed = (up * (mix(13.0, 18.0, aim.w) * (1.0 + 0.5 * uneven.b)) + vec3(about.x, 0.0, about.y) * (0.5 * burst)) * sqrt(flows.x);
+
+        }
+
     }
 
     float carried = (1.0 - exp(-Drag * age)) / Drag;

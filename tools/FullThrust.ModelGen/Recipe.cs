@@ -19,13 +19,8 @@ public sealed class Recipe {
 
     public double Diameter { get; set; }
 
-    // hall: half its width, and its height. platform: half its width and length, the half-width of the trench along its middle, and the trench's bed as [metres from the middle, height], the last at the platform's top.
+    // cables: half the sides of the rectangle they hang round.
     public double[] Half { get; set; } = [];
-
-    public double TrenchHalf { get; set; }
-
-    public double[][] Bed { get; set; } = [];
-
     // plant: the growth form.
     public string Pattern { get; set; } = "solid";
 

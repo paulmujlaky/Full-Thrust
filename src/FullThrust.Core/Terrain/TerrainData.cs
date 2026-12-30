@@ -18,6 +18,9 @@ public sealed class TerrainData {
     // Ground measured all over, by the name of its packs in data/terrain; without it an airless body has only its landmass.
     public string Relief { get; set; } = "";
 
+    // Roads, aprons and lawns laid over the ground, relative to data/terrain; see TerrainPaving.
+    public string Paving { get; set; } = "";
+
     // Folder under data/textures holding the measured colour of the whole body, one image to a cube face; empty for none. Its ground is then drawn from measured heights and colour rather than materials.
     public string Albedo { get; set; } = "";
 
@@ -42,35 +45,31 @@ public sealed class TerrainData {
     // Detail materials laid by land cover up close, such as forest litter; each takes a channel slot that has no material.
     public List<GroundCoverData> GroundCovers { get; set; } = [];
 
+    // What Paving is drawn with: asphalt, then concrete.
+    public List<GroundCoverData> PavingMaterials { get; set; } = [];
+
+    // Buildings, tanks and masts round whole groups of sites, a model each.
+    public List<GroundsData> Grounds { get; set; } = [];
+
     public List<SiteData> Sites { get; set; } = [];
-
-    // Fits out the sites that are built like another.
-    public void Furnish() {
-
-        foreach (var site in Sites) {
-
-            if (site.Like.Length == 0) {
-
-                continue;
-
-            }
-
-            var like = Sites.Find(s => s.Name == site.Like) ?? throw new InvalidDataException($"{site.Name} is built like '{site.Like}', which is not there.");
-
-            site.Clearings = site.Clearings.Count > 0 ? site.Clearings : like.Clearings;
-            site.Structures = site.Structures.Count > 0 ? site.Structures : like.Structures;
-            site.Mount ??= like.Mount;
-            site.Landing ??= like.Landing;
-
-        }
-
-    }
 
     // Linear albedo a forest canopy averages to from afar, its shade included; empty for none.
     public double[] CanopyAlbedo { get; set; } = [];
 
     // Ground scatter definition relative to data/scatter; empty leaves the ground bare.
     public string Scatter { get; set; } = "";
+
+}
+
+// Written by ModelGen grounds with x to the east, z to the south and its origin at sea level over the place given here, as in recipes-grounds.json.
+public sealed class GroundsData {
+
+    // Relative to data/models.
+    public string Model { get; set; } = "";
+
+    public double LatitudeDeg { get; set; }
+
+    public double LongitudeDeg { get; set; }
 
 }
 
@@ -138,11 +137,20 @@ public sealed class SiteData {
 
     public double LongitudeDeg { get; set; }
 
-    // Another of the body's sites that this one is built like: its clearings, structures, mount and landing pad are used where it lists none of its own.
+    // Another of the body's sites whose pit, mount, structures and clearings it shares, for pads built to one design.
     public string Like { get; set; } = "";
 
-    // Another of the body's sites on the same ground, from another time: this one takes its place while a vehicle flies from here.
-    public string InsteadOf { get; set; } = "";
+    // Where a stage that its tower is not to catch comes down, in its own axes, in place of the mount's.
+    public double[]? Divert { get; set; }
+
+    // Whether water within its reach is left as it is rather than filled.
+    public bool Shores { get; set; }
+
+    // Others of the body's sites on the same ground, from another time: this one takes their place while a vehicle flies from here.
+    public List<string> InsteadOf { get; set; } = [];
+
+    // Degrees clockwise from north that its -z looks along. Left out, its axes are the body's own, brought here the shortest way.
+    public double? BearingDeg { get; set; }
 
     // Fully flat within Radius, blending back to natural terrain over Blend metres.
     public double Radius { get; set; } = 150;
@@ -163,9 +171,6 @@ public sealed class SiteData {
 
     // Land cover laid over the graded ground, e.g. mown grass; a TerrainCover name.
     public string Cover { get; set; } = "Grass";
-
-    // Half-width in metres of the square paved slab at the centre, whose surround is worn to gravel; 0 for none.
-    public double Pad { get; set; }
 
     // Areas kept clear of ground scatter: the pad, its roads and service yards.
     public List<ClearingData> Clearings { get; set; } = [];
@@ -188,6 +193,9 @@ public sealed class SiteData {
 public sealed class PitData {
 
     public double Depth { get; set; }
+
+    // Metres over the site's own zero that it is dug down to, where the trench standing in it is no deeper.
+    public double Floor { get; set; }
 
     // Half its floor's width at the mount, and how far that has grown by the ramp's foot.
     public double HalfWidth { get; set; } = 10;
@@ -214,7 +222,7 @@ public sealed class PitData {
     public double Rise(double x, double z) {
 
         var (foot, steep) = Side(z);
-        var rise = Math.Clamp(Math.Max((Math.Abs(x) - foot - Wider) * steep, End(z < 0 ? z + Wider : z - Wider)), 0, Depth);
+        var rise = Math.Clamp(Math.Max((Math.Abs(x) - foot - Wider) * steep, End(z < 0 ? z + Wider : z - Wider)), Floor, Depth);
 
         return rise - Deeper * (1 - rise / Depth);
 
@@ -407,6 +415,9 @@ public sealed class PadChannelData {
 
 // A trench along the frame's z that splits the exhaust at a ridge under the mount and lets it out at both ends, or at one if it has a back wall.
 public sealed class FlameTrenchData {
+
+    // Whether there is no trench at all: the exhaust strikes a plate on the ground and runs out between the mount's legs all round. Only the deck, that plate, counts then.
+    public bool Open { get; set; }
 
     public double HalfWidth { get; set; }
 

@@ -90,7 +90,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
                 if (data.Sites[s].Mount is { } mount) {
 
-                    _pads.Add(new LaunchPad(body, terrain.Sites[s], mount) { InsteadOf = data.Sites[s].InsteadOf, Standing = data.Sites[s].InsteadOf.Length == 0 });
+                    _pads.Add(new LaunchPad(body, terrain.Sites[s], mount) { InsteadOf = data.Sites[s].InsteadOf, Aside = data.Sites[s].Divert, Standing = data.Sites[s].InsteadOf.Count == 0 });
 
                 }
 
@@ -138,7 +138,7 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         foreach (var pad in _pads) {
 
-            var standing = pad.InsteadOf.Length > 0 ? pad.Name == site : !_pads.Exists(p => p.InsteadOf == pad.Name && p.Name == site);
+            var standing = pad.InsteadOf.Count > 0 ? pad.Name == site : !_pads.Exists(p => p.InsteadOf.Contains(pad.Name) && p.Name == site);
 
             if (standing != pad.Standing) {
 
@@ -709,17 +709,23 @@ public sealed partial class FlightSimulation : IWarpConstraint {
     // The pad a point fixed to the body lies on.
     public LaunchPad? PadAt(int body, double3 bodyFixed) {
 
+        // Two pads of one launch site can stand closer than a pad's range.
+        LaunchPad? nearest = null;
+        var least = PadRange;
+
         foreach (var pad in _pads) {
 
-            if (pad.Standing && pad.Body == body && (pad.Center - bodyFixed).Length() < PadRange) {
+            var away = (pad.Center - bodyFixed).Length();
 
-                return pad;
+            if (pad.Standing && pad.Body == body && away < least) {
+
+                (nearest, least) = (pad, away);
 
             }
 
         }
 
-        return null;
+        return nearest;
 
     }
 

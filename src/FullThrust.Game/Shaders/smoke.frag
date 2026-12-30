@@ -11,6 +11,7 @@ layout(location = 5) flat in vec3 vGround[2];
 layout(location = 7) flat in vec3 vGlow[2];
 layout(location = 9) flat in vec3 vClear[2];
 layout(location = 11) flat in vec3 vHaze[2];
+layout(location = 13) flat in int vHalf;
 
 layout(location = 0) out vec4 outColor;
 
@@ -149,6 +150,18 @@ void main() {
 
     enter = max(enter, (-b - sqrt(inside)) / a);
     leave = min(leave, (-b + sqrt(inside)) / a);
+
+    if (vHalf != 0) {
+
+        vec3 core = one.flame.yzw - eye;
+        vec3 down = normalize(two.flame.yzw - one.flame.yzw);
+        float turned = dot(rayDir, down);
+        float level = (dot(core, rayDir) - dot(core, down) * turned) / max(1.0 - turned * turned, 1e-3);
+
+        enter = vHalf == SmokeFarHalf ? max(enter, level) : enter;
+        leave = vHalf == SmokeNearHalf ? min(leave, level) : leave;
+
+    }
 
     if (leave <= enter) {
 

@@ -172,6 +172,15 @@ if (args.Length >= 1 && args[0] == "runways") {
 
 }
 
+if (args.Length >= 1 && args[0] == "grounds") {
+
+    // Lays roads and lawns and puts up the buildings round the launch sites, from the maps under external/osm; see GroundBuilder.
+    FullThrust.ModelGen.Grounds.GroundBuilder.Build(repository);
+
+    return;
+
+}
+
 if (args.Length >= 1 && args[0] == "blue-origin") {
 
     // Converts New Glenn, New Shepard, their pads and ship from the mods unpacked under external/; see BlueOrigin for which.
@@ -185,6 +194,15 @@ if (args.Length >= 1 && args[0] == "vulcan") {
 
     // Converts Vulcan and its launch table from the mods unpacked under external/; see Vulcan for which.
     Vulcan.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "starbase") {
+
+    // Converts Starbase's first pad, its bays and test stands from the mods unpacked under external/; see Starbase.
+    Starbase.Build(Path.Combine(repository, "external"), modelsRoot);
 
     return;
 

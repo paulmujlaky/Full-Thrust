@@ -12,6 +12,22 @@ public class TerrainTests {
 
     private static CelestialBody Moon => System.Find("Moon")!;
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(218)]
+    public void SitesFaceTheirBearing(double bearing) {
+
+        var site = Earth.Terrain!.Sites.First(s => s.Name == "Space Launch Complex 40");
+        var frame = TerrainSites.Frame(site.Direction, bearing);
+        var east = double3.Normalize(double3.Cross(double3.UnitY, site.Direction));
+        var north = double3.Cross(site.Direction, east);
+        var (sine, cosine) = Math.SinCos(bearing * Math.PI / 180);
+
+        Assert.Equal(1, double3.Dot(frame * double3.UnitY, site.Direction), 9);
+        Assert.Equal(-1, double3.Dot(frame * double3.UnitZ, north * cosine + east * sine), 9);
+
+    }
+
     private static IEnumerable<double3> Directions(int count, int seed) {
 
         var random = new Random(seed);
@@ -74,8 +90,10 @@ public class TerrainTests {
 
         var terrain = Earth.Terrain!;
         var site = terrain.Sites[0];
+        var ground = site.Height + (Earth.TerrainData!.Sites[0].Pit?.Depth ?? 0);
 
-        Assert.True(site.Height >= 6);
+        Assert.True(ground >= 6);
+        Assert.True(terrain.Height(site.Direction, 0.25) > 0);
 
         var east = double3.Normalize(double3.Cross(double3.UnitY, site.Direction));
         var north = double3.Cross(site.Direction, east);
@@ -85,7 +103,7 @@ public class TerrainTests {
             var angle = i * Math.Tau / 32;
             var offset = (east * Math.Cos(angle) + north * Math.Sin(angle)) * (site.Radius * 0.95 / Earth.Radius);
 
-            Assert.Equal(site.Height, terrain.Height(double3.Normalize(site.Direction + offset), 0.25), 1e-6);
+            Assert.Equal(ground, terrain.Height(double3.Normalize(site.Direction + offset), 0.25), 1e-6);
 
         }
 

@@ -13,14 +13,14 @@ public sealed class TerrainMapBuilder {
     public const int Side = Texels + 2 * Border;
     public const int Levels = 3;
 
-    // Block compressed, two channels each: the normal, dry and high ground, rock and snow or mare and ejecta, canopy and shore.
-    public const int Maps = 4;
+    // Block compressed, two channels each: the normal, dry and high ground, rock and snow or mare and ejecta, canopy and shore, asphalt and concrete.
+    public const int Maps = 5;
 
     // The tone changes slowly, so it has half the texels, uncompressed.
     public const int ToneSide = Side / 2;
     public const int ToneLevels = Levels - 1;
 
-    // Texels to either side of the water's edge that the shore channel spans. Mirrored by terrain_surface.glsl.
+    // Texels to either side of the water's edge that the shore channel spans, and of its own edge that paving's do. Mirrored by terrain_surface.glsl.
     public const float ShoreReach = 8;
 
     private const int Wide = Side + 2;
@@ -126,6 +126,7 @@ public sealed class TerrainMapBuilder {
         for (var i = 0; i < _maps[3].Length; i++) {
 
             _maps[3][i] = (i & 1) == 0 ? Unit(0) : Signed(-1);
+            _maps[4][i] = Signed(-1);
 
         }
 
@@ -167,6 +168,14 @@ public sealed class TerrainMapBuilder {
         palette.Surface(sample, direction, (float)(1 - double3.Dot(normal, direction)), out var weights);
 
         var t = (y * Side + x) * 2;
+        var paving = sample.Paving;
+        var gravel = paving.Share(paving.Gravel, Math.Max(texel, 0.8f));
+
+        if (gravel > 0) {
+
+            weights.Lerp(TerrainChannel.Dry, gravel);
+
+        }
 
         _maps[0][t] = Signed(Spread((float)double3.Dot(normal, across)));
         _maps[0][t + 1] = Signed(Spread((float)double3.Dot(normal, along)));
@@ -186,6 +195,8 @@ public sealed class TerrainMapBuilder {
         _maps[2][t + 1] = Unit(weights[(int)TerrainChannel.Snow]);
         _maps[3][t] = Unit(sample.Canopy);
         _maps[3][t + 1] = Signed(sample.ShoreDistance / (ShoreReach * texel));
+        _maps[4][t] = Signed(Paving.Inside(paving.Asphalt) / (ShoreReach * texel));
+        _maps[4][t + 1] = Signed(Paving.Inside(paving.Concrete) / (ShoreReach * texel));
 
         if ((x & y & 1) == 0) {
 

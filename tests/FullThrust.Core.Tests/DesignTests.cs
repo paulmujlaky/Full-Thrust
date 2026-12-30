@@ -28,6 +28,21 @@ public class DesignTests {
 
     }
 
+    // A site that is offered with nothing to fly from it leaves the menu empty.
+    [Theory]
+    [InlineData("starship-v3", "lc-39a", "starbase-2", "starbase-1")]
+    [InlineData("falcon-9", "slc-40", "lc-39a-falcon", "slc-4e")]
+    [InlineData("falcon-9-expendable", "slc-40", "lc-39a-falcon")]
+    [InlineData("falcon-heavy", "lc-39a-falcon")]
+    public void SitesAreThoseWithAMission(string id, params string[] expected) {
+
+        var vehicle = TestData.Catalog.Vehicle(id)!;
+        var missions = TestData.Catalog.Missions.Where(m => MissionChoices.Suits(vehicle, m, Library)).ToList();
+
+        Assert.Equal(expected, MissionChoices.Sites(vehicle, missions, Library).Select(s => s.Id));
+
+    }
+
     // The player's own designs outlive the game that wrote them, and one bad file must not take the rest along.
     [Fact]
     public void ADesignThatCannotBeReadIsLeftOut() {

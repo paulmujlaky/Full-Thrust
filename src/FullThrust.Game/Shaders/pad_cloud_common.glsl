@@ -39,6 +39,9 @@ layout(std430, set = 1, binding = 0) readonly buffer PadState {
     // x half its width, y half its length, z how far the mount covers it, w height of its rim.
     vec4 trench;
 
+    // x share of the exhaust that is smoke of solid motors, y 1 where it strikes a plate on open ground under a mount on legs.
+    vec4 fuel;
+
     // Water thrown lately, newest first, two samples each: trench and deck, trench and deck.
     vec4 flows[PadFlowKnots];
 

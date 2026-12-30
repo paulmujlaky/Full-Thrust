@@ -19,7 +19,7 @@ layout(push_constant) uniform Push {
 } pc;
 
 // How much brighter than the open sky an unseen direction may stay: sunlit cloud and lit ground beat the clear-sky model by a few times, stale daylight by thousands.
-const float UnseenCeiling = 16.0;
+const float UnseenCeiling = 6.0;
 
 void main() {
 
@@ -36,7 +36,19 @@ void main() {
     vec3 direction = ProbeDirection(uv);
     vec3 camera = frame.cameraPosition.xyz;
 
-    vec4 fallback = vec4(min(EnvironmentRadiance(camera, direction, 0.0) * frame.exposure.x, vec3(64000.0)), pc.limits.x);
+    // Under cloud the ground greys, so what is not on screen has to as well: a clear blue sky there left structures pale and blue on it.
+    vec3 around = AmbientIrradiance(camera, direction);
+    vec3 modelled = EnvironmentRadiance(camera, direction, 0.0);
+
+    CloudOvercast(camera, direction, KeyIlluminanceAt(camera), around, modelled);
+
+    if (AtmosphereEnabled()) {
+
+        modelled *= mix(1.0, LandShare(camera), smoothstep(0.0, 0.1, -dot(direction, normalize(PlanetRelative(camera)))));
+
+    }
+
+    vec4 fallback = vec4(min(modelled * frame.exposure.x, vec3(64000.0)), pc.limits.x);
     vec4 stored = imageLoad(probe, texel);
 
     stored.rgb *= pc.params.z;

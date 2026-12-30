@@ -57,6 +57,9 @@ public static class GltfModelLoader {
 
         private readonly Dictionary<(int Image, bool Srgb), int> _textureLookup = [];
 
+        // Where the vertices behind these accessors start.
+        private readonly Dictionary<(int Position, int Normal, int Tangent, int Uv), int> _read = [];
+
         private int _defaultMaterial = -1;
 
         public Builder(GltfLoader loader, string name) {
@@ -265,13 +268,38 @@ public static class GltfModelLoader {
 
             }
 
+            var whole = primitive.Attributes.TryGetValue("NORMAL", out var n) & primitive.Attributes.TryGetValue("TANGENT", out var g) & primitive.Attributes.TryGetValue("TEXCOORD_0", out var t);
+
+            // Pieces of one mesh often share all their vertices.
+            if (whole && primitive.Indices is { } shared && _read.TryGetValue((positionAccessor, n, g, t), out var known)) {
+
+                var start = _indices.Count;
+
+                foreach (var index in ReadIndices(shared)) {
+
+                    _indices.Add((uint)(known + index));
+
+                }
+
+                _primitives.Add(new PrimitiveData(start, _indices.Count - start, primitive.Material ?? DefaultMaterial()));
+
+                return;
+
+            }
+
             var baseVertex = _vertices.Count;
             var positions = ReadFloats(positionAccessor, 3);
             var count = positions.Length / 3;
 
-            var normals = primitive.Attributes.TryGetValue("NORMAL", out var n) ? ReadFloats(n, 3) : null;
-            var uvs = primitive.Attributes.TryGetValue("TEXCOORD_0", out var t) ? ReadFloats(t, 2) : null;
-            var tangents = primitive.Attributes.TryGetValue("TANGENT", out var g) ? ReadFloats(g, 4) : null;
+            var normals = primitive.Attributes.ContainsKey("NORMAL") ? ReadFloats(n, 3) : null;
+            var uvs = primitive.Attributes.ContainsKey("TEXCOORD_0") ? ReadFloats(t, 2) : null;
+            var tangents = primitive.Attributes.ContainsKey("TANGENT") ? ReadFloats(g, 4) : null;
+
+            if (whole) {
+
+                _read[(positionAccessor, n, g, t)] = baseVertex;
+
+            }
 
             for (var i = 0; i < count; i++) {
 

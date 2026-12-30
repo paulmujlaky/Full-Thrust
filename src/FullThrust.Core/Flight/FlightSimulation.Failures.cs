@@ -6,7 +6,6 @@ namespace FullThrust.Core.Flight;
 // Things that can be made to go wrong by hand.
 public enum Mishap {
 
-    Shutdown,
     Green,
     Engine,
     Fire,
@@ -68,12 +67,6 @@ public sealed partial class FlightSimulation {
         if (Failures.Update(vessel, deltaTime) is > 0 and var failed) {
 
             Note($"{vessel.Name} lost {(failed == 1 ? "an engine" : $"{failed} engines")}.");
-
-            foreach (var e in Failures.Torn) {
-
-                Shatter(vessel, e, time);
-
-            }
 
         }
 
@@ -370,60 +363,6 @@ public sealed partial class FlightSimulation {
 
     }
 
-    // One engine flies to pieces, and may take its neighbours or the skirt round them along.
-    private void Shatter(Vessel vessel, int engine, double time) {
-
-        var slot = vessel.Vehicle.Engines[engine];
-        var stage = slot.Stage;
-        var definition = vessel.Vehicle.Stages[stage];
-        var size = slot.Engine.Data.ExitDiameter;
-
-        Blow(vessel, BlastKind.Engine, vessel.EnginePoses[engine].Position, slot.Engine.MassFlow * 0.4, Fuel.Of(slot.Engine.Data.Fuel), size * 2.4, time);
-
-        foreach (var e in definition.Engines) {
-
-            if (e != engine && !vessel.Engines[e].Failed && (vessel.Vehicle.Engines[e].Position - slot.Position).Length() < size * 1.7 && Failures.Roll(0, 1) < 0.3) {
-
-                EngineFailures.Fail(vessel, e);
-
-            }
-
-        }
-
-        if (Failures.Roll(0, 1) < 0.55) {
-
-            Ignite(vessel, stage, 0.25, Failures.Roll(0, 1) < 0.3 ? Failures.Roll(0.03, 0.12) : -0.03);
-
-        }
-
-        if (Failures.Roll(0, 1) < 0.5) {
-
-            OpenSkirt(vessel, stage, slot.Azimuth, time);
-
-        }
-
-    }
-
-    // Blows out the panel of the skirt that an azimuth looks through.
-    private void OpenSkirt(Vessel vessel, int stage, double azimuth, double time) {
-
-        var shell = HullShell.Cells(vessel.Vehicle.Stages[stage]);
-
-        for (var c = 0; c < HullShell.Skirt && c < shell.Length; c++) {
-
-            var into = (azimuth - shell[c].From) % (2 * Math.PI);
-
-            if ((into < 0 ? into + 2 * Math.PI : into) < shell[c].To - shell[c].From) {
-
-                Tear(vessel, stage, 1ul << c, 14, 20, time);
-                vessel.Torn[stage] |= 1ul << c;
-
-            }
-
-        }
-
-    }
-
     // One stage goes; what stood on it or hung on its sides is thrown free, for as long as that lasts.
     private void Rupture(Vessel vessel, int stage, string why, double time) {
 
@@ -603,18 +542,12 @@ public sealed partial class FlightSimulation {
 
         switch (mishap) {
 
-            case Mishap.Shutdown when engine >= 0:
-                EngineFailures.Fail(vessel, engine);
-                break;
-
             case Mishap.Green when engine >= 0 && vessel.Vehicle.Engines[engine].Engine.Data.Copper:
-                EngineFailures.Eat(ref vessel.Engines[engine], 7, true);
+                EngineFailures.Eat(ref vessel.Engines[engine], 7);
                 break;
 
             case Mishap.Engine when engine >= 0:
-                vessel.Engines[engine].Bursts = true;
                 EngineFailures.Fail(vessel, engine);
-                Shatter(vessel, engine, Time);
                 break;
 
             case Mishap.Fire:
@@ -736,7 +669,7 @@ public sealed partial class FlightSimulation {
 
         _blasts.Add(blast);
 
-        if (kind is BlastKind.Charge or BlastKind.Engine) {
+        if (kind == BlastKind.Charge) {
 
             return;
 

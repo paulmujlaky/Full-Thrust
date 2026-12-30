@@ -45,11 +45,11 @@ public struct TerrainBodyUniforms {
     public float4 MacroRoughnessShift0;
     public float4 MacroRoughnessShift1;
 
-    // xyz: the launch site's body-fixed direction; w: metres from it within which the graded apron overrides baked water.
-    public float4 Site;
-
-    // xyz: the paved slab's body-fixed x axis, as the pad model is stood on the site; w: its half-width in metres, 0 for none.
-    public float4 Pad;
+    // For asphalt, then concrete: 1 / mean colour of its texture and its mean height, and its own colour with repeats per metre.
+    public float4 AsphaltInverseMean;
+    public float4 ConcreteInverseMean;
+    public float4 AsphaltColor;
+    public float4 ConcreteColor;
 
     // rgb: linear albedo of distant forest canopy; w: 1 when the body has one.
     public float4 Canopy;
@@ -65,6 +65,9 @@ public struct TerrainBodyUniforms {
 
     // The channel slot of each land cover's ground material, four covers to a vector; -1 for none.
     public GroundSlotVectors GroundSlots;
+
+    // Texture array layers of asphalt and concrete.
+    public int4 PavingLayers;
 
 }
 
@@ -151,6 +154,18 @@ public sealed class TerrainMaterials : IDisposable {
 
             }
 
+            foreach (var surface in data.PavingMaterials) {
+
+                if (!layers.Contains(surface.Texture)) {
+
+                    layers.Add(surface.Texture);
+
+                }
+
+                flatten.Add(surface.Texture);
+
+            }
+
         }
 
         // A set that is some channel's macro keeps its broad variation, since that is what it is for.
@@ -233,18 +248,15 @@ public sealed class TerrainMaterials : IDisposable {
 
         };
 
-        if (terrain.Sites.Count > 0) {
+        if (data.PavingMaterials is [var asphalt, var concrete]) {
 
-            var site = terrain.Sites[0];
+            float4 Color(GroundCoverData surface) => new((float)surface.Color[0], (float)surface.Color[1], (float)surface.Color[2], (float)(1 / surface.TileSize));
 
-            result.Site = new float4(SpaceMath.ToFloat(site.Direction), (float)(site.Radius + 0.65 * site.Blend));
-
-            // Model x under the shortest rotation from +y to the site direction, as SpaceMath.FromTo turns the pad.
-            var d = site.Direction;
-            var axis = new double3(d.Y + d.Z * d.Z / (1 + d.Y), -d.X, -d.X * d.Z / (1 + d.Y));
-            var pad = data.Sites.Count > 0 ? data.Sites[0].Pad : 0;
-
-            result.Pad = new float4(SpaceMath.ToFloat(double3.Normalize(axis)), (float)pad);
+            result.PavingLayers = new int4(layers.IndexOf(asphalt.Texture), layers.IndexOf(concrete.Texture), 0, 0);
+            result.AsphaltInverseMean = InverseMean(means[result.PavingLayers.X]);
+            result.ConcreteInverseMean = InverseMean(means[result.PavingLayers.Y]);
+            result.AsphaltColor = Color(asphalt);
+            result.ConcreteColor = Color(concrete);
 
         }
 

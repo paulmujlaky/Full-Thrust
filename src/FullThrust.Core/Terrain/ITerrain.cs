@@ -47,6 +47,9 @@ public struct TerrainSample {
     public GroundShares Shares;
     public float3 Tone;
 
+    // What people laid here; see TerrainPaving.
+    public Paving Paving;
+
 }
 
 // Height field over a body's surface, sampled by body-fixed unit direction.
@@ -117,7 +120,10 @@ public readonly struct TerrainSite {
     public readonly double Radius;
     public readonly double Blend;
 
-    public TerrainSite(string name, double latitude, double longitude, double3 direction, double height, double radius, double blend) {
+    // Turns the site's own axes, x and z across its ground and y up, into the body's.
+    public readonly doubleQuat Frame;
+
+    public TerrainSite(string name, double latitude, double longitude, double3 direction, double height, double radius, double blend, doubleQuat frame) {
 
         Name = name;
         Latitude = latitude;
@@ -126,6 +132,7 @@ public readonly struct TerrainSite {
         Height = height;
         Radius = radius;
         Blend = blend;
+        Frame = frame;
 
     }
 

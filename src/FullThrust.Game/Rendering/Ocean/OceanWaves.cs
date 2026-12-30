@@ -39,10 +39,13 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
     private const int Seed = 7741;
 
     // Float4s in FrameUniforms.Waves; must match waves in common.glsl.
-    public const int FrameVectors = 12;
+    public const int FrameVectors = 14;
 
     // Where OceanSurface puts the windows of the near and far bed maps.
     public const int BedVector = 10;
+
+    // Where the ends of the nearest trench below the sea go.
+    private const int PitVector = 12;
 
     // Levels down to one texel; must match WaveLevels in ocean.glsl.
     public const int Levels = 9;
@@ -321,6 +324,8 @@ public sealed class OceanWaves : IRenderPass, IFrameUploader, IFrameUniformsWrit
         var toBody = doubleQuat.Conjugate(placement.Rotation);
 
         waves[9] = new float4((float)toBody.X, (float)toBody.Y, (float)toBody.Z, (float)toBody.W);
+        waves[PitVector] = placement.PitFrom;
+        waves[PitVector + 1] = new float4(placement.PitTo, 0);
         uniforms.Waves = waves;
 
     }

@@ -12,8 +12,8 @@
     "id": "capsule", "name": "Crew capsule", "length": 3.132, "diameter": 3.8, "dryMass": 3600, "dryCenter": 1.0, "noseLength": 2.2, "noseFineness": 0.35,
     "separationSpeed": 1.2,
     "hull": [ { "model": "kits/new-shepard/capsule.glb", "y": 0 } ],
-    "tanks": [ { "propellant": "N2", "mass": 120, "bottom": 0.2, "top": 0.7, "diameter": 1.1, "bottle": true } ],
-    // Small thrusters hold it upright, and a ring of nitrogen jets under it takes the last of the fall just over the ground (REP); sizes EST.
+    "tanks": [ { "propellant": "N2", "mass": 220, "bottom": 0.2, "top": 0.7, "diameter": 1.4, "bottle": true } ],
+    // Small thrusters hold it upright, and a ring of nitrogen jets under it takes the last of the fall just over the ground (REP); sizes EST, the bottle for the 150 kg that steering can take on the way down and 50 for the jets.
     "rcs": {
       "pressure": 1200000, "turnRateDeg": 5,
       "ports": [

@@ -1,0 +1,229 @@
+{
+  // What stands round the launch sites and how the ground there is laid, off the maps in external/osm. Regenerate with:
+  // dotnet run --project tools/FullThrust.ModelGen -c Release -- grounds
+  // Trenches, decks and fittings of the pads, each as its site's pit and trench have it.
+  "works": [
+    {
+      // What the mount of Starbase's first pad throws its water up through.
+      "site": "Starbase Pad 1", "model": "site/starbase/plate.glb", "slabs": [[0, 0, 17, 17, 0.5]], "set": "metal_plate", "color": [0.15, 0.14, 0.13]
+    },
+    {
+      // Lies over the pit of the Starship pad in the years before that was built.
+      "site": "Launch Complex 39A 1969", "model": "site/lc-39b/slab.glb", "slabs": [[321.5, 3.3, 30, 112, 0.15]]
+    },
+    {
+      "site": "Minqin Landing Pad", "model": "site/lc-96b/landing-pad.glb", "slabs": [[0, 0, 62, 62, 0.6]], "color": [0.36, 0.305, 0.225]
+    },
+    {
+      "site": "Space Launch Complex 40", "model": "site/falcon/slc-40-trench.glb", "cover": [-9.75, 8.5], "opening": [3, 3], "deflector": true, "mains": true,
+      "rails": [ { "from": [-195, 0], "to": [-9.5, 0], "gauge": 6.4 } ],
+      "rooms": [[24, -20, 10, 6, 3.4], [-26, -22, 6, 12, 3.6], [28, 26, 6, 10, 3.2]],
+      "lamps": [[-48, -56], [44, -58], [66, 14], [-52, 58], [42, 62]]
+    },
+    {
+      "site": "Launch Complex 39A", "model": "site/falcon/lc-39a-deck.glb", "top": 13, "halfWidth": 9.2, "cover": [-12, 12], "opening": [6.6, 3], "lamps": [[-26, 60], [28, 60], [28, -70], [-26, -70]]
+    },
+    {
+      "site": "Space Launch Complex 4E", "model": "site/falcon/slc-4e-trench.glb", "cover": [-9.75, 8.5], "opening": [3, 3], "deflector": true, "mains": true,
+      "rails": [ { "from": [0, -118], "to": [0, -10], "gauge": 6.4 } ],
+      "rooms": [[-24, -16, 6, 12, 3.6], [26, -24, 8, 8, 4.2]],
+      "lamps": [[-46, -52], [44, -56], [52, 44], [-52, 46]]
+    },
+    {
+      "site": "Launch Complex 36", "model": "site/lc-36/trench.glb", "cover": [-9.75, 10], "opening": [4.4, 4], "deflector": true, "mains": true,
+      "rails": [ { "from": [0, -98], "to": [0, -10], "gauge": 9 } ],
+      "rooms": [[-26, -18, 8, 12, 4], [32, -16, 10, 8, 3.6]],
+      "lamps": [[-50, -50], [50, -52], [54, 46], [-52, 48]]
+    },
+    {
+      "site": "Space Launch Complex 41", "model": "site/slc-41/trench.glb", "cover": [-11.75, 11.5], "opening": [7, 3.4], "deflector": true, "mains": true,
+      // What the mobile platform rolls in on.
+      "rails": [ { "from": [-195, 0], "to": [-9.5, 0], "gauge": 15.2 } ],
+      "rooms": [[26, -22, 12, 8, 3.8], [-28, -26, 8, 10, 3.4]],
+      "lamps": [[-46, -58], [46, -56], [56, 32], [-54, 34]]
+    },
+    {
+      "site": "Launch Complex 96B", "model": "site/lc-96b/trench.glb", "cover": [-9.75, 8.5], "opening": [3.6, 3], "deflector": true, "mains": true, "color": [0.40, 0.375, 0.33],
+      "rooms": [[-26, -20, 8, 12, 4], [-30, 24, 8, 8, 3.6]],
+      "lamps": [[-48, -30], [48, -32], [48, 32], [-48, 36]]
+    },
+    {
+      // The rocket comes in by train.
+      "site": "Baikonur Site 31", "model": "site/baikonur/lining.glb", "lip": 9, "color": [0.47, 0.415, 0.325],
+      "rails": [ { "from": [0, -300], "to": [0, -13], "gauge": 1.52 } ],
+      "lamps": [[-34, -40], [34, -40]]
+    }
+  ],
+  "regions": [
+    {
+      // Kennedy, the Cape, the port and the towns across the river.
+      "name": "cape", "map": "cape", "latitudeDeg": 28.54, "longitudeDeg": -80.61, "bounds": [28.40, -80.735, 28.655, -80.52], "lawns": true, "offices": 45,
+      // The middle of its high bays, as mapped.
+      "assemblyBuilding": { "latitudeDeg": 28.58611, "longitudeDeg": -80.65102, "yawDeg": 13.4 },
+      "patches": [
+        // Where the strongback, the platform and New Glenn's carrier come up, and the crushed rock round the pads.
+        { "site": "Space Launch Complex 40", "kind": "gravel", "points": [[0, 0]], "radius": 88 },
+        { "site": "Space Launch Complex 40", "kind": "concrete", "points": [[-235, 0], [122, 0]], "width": 20 },
+        { "site": "Space Launch Complex 41", "kind": "gravel", "points": [[0, 0]], "radius": 88 },
+        { "site": "Space Launch Complex 41", "kind": "concrete", "points": [[-205, 0], [95, 0]], "width": 24 },
+        { "site": "Launch Complex 36", "kind": "gravel", "points": [[0, 0]], "radius": 92 },
+        { "site": "Launch Complex 36", "kind": "concrete", "points": [[0, -330], [0, 0]], "width": 28 },
+        { "site": "Landing Zone 1", "kind": "concrete", "points": [[0, 0]], "radius": 94 },
+        { "site": "Landing Zone 2", "kind": "concrete", "points": [[0, 0]], "radius": 63 },
+        { "site": "Landing Zone 40", "kind": "concrete", "points": [[0, 0]], "radius": 60 },
+        { "site": "Landing Zone 40", "kind": "gravel", "points": [[0, 0]], "radius": 85 }
+      ],
+      "clearings": [
+        { "site": "Launch Complex 39A", "buildings": 300, "roads": 60 },
+        { "site": "Launch Complex 39A Starship", "buildings": 260, "roads": 60 },
+        { "site": "Launch Complex 39B", "buildings": 300, "roads": 100 },
+        { "site": "Space Launch Complex 40", "buildings": 40, "roads": 24 },
+        { "site": "Space Launch Complex 41", "buildings": 44, "roads": 24 },
+        { "site": "Launch Complex 36", "buildings": 40, "roads": 24 }
+      ],
+      // The Vehicle Assembly Building itself, flame trenches that the map has down as buildings, and lightning towers that have models of their own.
+      "skip": [
+        26929904, 152354450, 152357389, 152357392, 152357395, 569046761, 321303472, 338550217, 569088667, 739433279, 1228705177,
+        3280442955, 3280442956, 3280442957, 3280442958, 1657192673, 1657192697, 5473461325, 5473461326, 5473461626
+      ],
+      "buildings": {
+        // The Launch Control Center, white, its side to the car park out of a photograph; and the offices round it.
+        "37428230": { "roof": "Flat", "height": 23, "style": "Concrete", "windows": true, "color": [0.56, 0.555, 0.53], "faces": [
+          { "bearing": 216, "photo": "NHQ202204030007", "corners": [[2405, 2432], [3625, 2420], [3620, 2688], [2405, 2664]] }
+        ] },
+        "245845823": { "roof": "Flat", "height": 23, "style": "Plaster", "set": "exterior_wall_cladding_03", "windows": true, "color": [0.50, 0.49, 0.45] },
+        "1221907245": { "roof": "Flat", "height": 21, "style": "Plaster", "set": "exterior_wall_cladding_03", "windows": true, "color": [0.50, 0.49, 0.45] },
+        "37428248": { "roof": "Flat", "height": 12, "style": "Plaster", "windows": true },
+        // The orbiters' three halls: cream sheeting with a band of taupe.
+        "3322425": { "height": 29, "style": "Metal", "roof": "Flat", "set": "box_profile_metal_sheet", "color": [0.55, 0.535, 0.47], "trim": [0.27, 0.245, 0.215, 3.2] },
+        "3322426": { "height": 29, "style": "Metal", "roof": "Flat", "set": "box_profile_metal_sheet", "color": [0.55, 0.535, 0.47], "trim": [0.27, 0.245, 0.215, 3.2] },
+        "3322427": { "height": 29, "style": "Metal", "roof": "Flat", "set": "box_profile_metal_sheet", "color": [0.55, 0.535, 0.47], "trim": [0.27, 0.245, 0.215, 3.2] },
+        "3322428": { "roof": "Flat", "height": 21, "style": "Metal", "windows": false, "color": [0.50, 0.50, 0.48] },
+        "377677193": { "height": 25, "style": "Metal", "roof": "Flat" },
+        "108419609": { "roof": "Flat", "height": 11, "style": "Metal", "windows": false },
+        // The Saturn V's hall, white with a green edge.
+        "523476359": { "height": 21, "style": "Metal", "roof": "Flat", "set": "corrugated_iron_03", "color": [0.60, 0.605, 0.60], "trim": [0.03, 0.14, 0.12, 0.8] },
+        // The Operations & Checkout Building, piers between bands of windows; the Space Station Processing Facility; the glass and white panels of the headquarters.
+        "168788700": { "height": 17, "style": "Concrete", "roof": "Flat", "windows": true, "color": [0.54, 0.525, 0.48], "piers": 7.6 },
+        "168788704": { "height": 19, "style": "Metal", "roof": "Flat", "windows": false, "set": "exterior_wall_cladding_03", "color": [0.56, 0.55, 0.52] },
+        "824292823": { "height": 32, "style": "Plaster", "roof": "Flat", "windows": false, "set": "exterior_wall_cladding_03", "color": [0.62, 0.62, 0.61], "faces": [
+          { "bearing": 0, "set": "Facade006", "from": 0.12 }, { "bearing": 180, "set": "Facade006", "from": 0.12 }
+        ] },
+        // SpaceX' hangars at 39A, with their name on it, and at SLC-40, and their works.
+        "475501780": { "height": 19, "style": "Metal", "roof": "Gable", "set": "box_profile_metal_sheet", "color": [0.58, 0.58, 0.565], "trim": [0.02, 0.06, 0.085, 0.45], "door": 0, "faces": [
+          { "bearing": 90, "photo": "SpaceX_Hangar", "from": 0.35, "corners": [[415, 772], [3240, 62], [3240, 1488], [432, 1765]] }
+        ] },
+        "152954278": { "height": 17, "style": "Metal", "roof": "Gable", "set": "box_profile_metal_sheet", "color": [0.58, 0.58, 0.565], "door": 9 },
+        "956409625": { "height": 24, "style": "Metal", "roof": "Flat", "set": "box_profile_metal_sheet", "color": [0.58, 0.58, 0.565], "trim": [0.03, 0.03, 0.035, 1.2] },
+        "1149747254": { "height": 24, "style": "Metal", "roof": "Flat", "set": "box_profile_metal_sheet", "color": [0.58, 0.58, 0.565], "trim": [0.03, 0.03, 0.035, 1.2] },
+        "1354157848": { "height": 115, "style": "Metal", "roof": "Flat", "set": "box_profile_metal_sheet", "color": [0.44, 0.45, 0.46] },
+        // Blue Origin's works: white with bands of blue, and the front on the road out of a photograph.
+        "626961600": { "height": 30, "style": "Metal", "roof": "Flat", "windows": false, "set": "corrugated_iron_03", "color": [0.60, 0.605, 0.61], "trim": [0.018, 0.085, 0.42, 6], "faces": [
+          { "bearing": 90, "photo": "Blue_Origin_Works", "from": 0.25, "corners": [[704, 1190], [3470, 908], [3470, 1552], [704, 1640]] }
+        ] },
+        "813689436": { "height": 25, "style": "Metal", "roof": "Flat", "windows": false, "set": "corrugated_iron_03", "color": [0.60, 0.605, 0.61], "trim": [0.018, 0.085, 0.42, 4] },
+        "813689435": { "height": 30, "style": "Metal", "roof": "Flat", "windows": false, "set": "corrugated_iron_03", "color": [0.60, 0.605, 0.61], "trim": [0.018, 0.085, 0.42, 4] },
+        "819418447": { "height": 27, "style": "Metal", "roof": "Flat", "windows": false, "set": "corrugated_iron_03", "color": [0.60, 0.605, 0.61], "trim": [0.018, 0.085, 0.42, 3] },
+        // Where Vulcan and Atlas are stacked, Delta was put together, and Titan's boosters were.
+        "96332372": { "height": 87, "vertical": true, "door": 357 },
+        "195727098": { "height": 24, "style": "Metal", "roof": "Flat", "windows": false, "set": "box_profile_metal_sheet", "color": [0.52, 0.525, 0.51] },
+        "152954275": { "height": 70, "style": "Metal", "roof": "Flat", "set": "corrugated_iron_03", "color": [0.52, 0.515, 0.48] },
+        // The tower that lightning strikes at LC-36.
+        "901620455": { "style": "Mast" },
+        // The Apollo pads' spheres, 21 m across.
+        "153125071": { "style": "Sphere" },
+        "153125073": { "style": "Sphere" },
+        "153128950": { "style": "Sphere" },
+        "153128951": { "style": "Sphere" },
+        "901620453": { "style": "Sphere" }
+      }
+    },
+    {
+      "name": "vandenberg", "map": "vandenberg", "latitudeDeg": 34.632, "longitudeDeg": -120.6107, "bounds": [34.60, -120.66, 34.66, -120.58], "offices": 40,
+      "clearings": [ { "site": "Space Launch Complex 4E", "buildings": 32, "roads": 14 }, { "site": "Space Launch Complex 4E", "at": [0, 62], "buildings": 36, "roads": 44 } ],
+      "patches": [
+        { "site": "Space Launch Complex 4E", "kind": "concrete", "points": [[0, -120], [0, 0]], "width": 20 },
+        { "site": "Space Launch Complex 4E", "kind": "gravel", "points": [[0, 0]], "radius": 70 },
+        { "site": "Landing Zone 4", "kind": "concrete", "points": [[0, 0]], "radius": 50 }
+      ],
+      "buildings": {
+        "401282646": { "height": 18, "style": "Metal", "roof": "Gable", "color": [0.56, 0.56, 0.54] },
+        "401282636": { "height": 14, "style": "Metal", "roof": "Flat", "color": [0.50, 0.49, 0.45] },
+        "401282644": { "style": "Upright" },
+        "568768534": { "style": "Sphere" }
+      }
+    },
+    {
+      "name": "van-horn", "map": "van-horn", "latitudeDeg": 31.4229, "longitudeDeg": -104.7572, "bounds": [31.38, -104.80, 31.48, -104.72], "offices": 25,
+      "clearings": [ { "site": "Launch Site One", "buildings": 32 } ],
+      // The pad's apron.
+      "skip": [1123602109],
+      "patches": [
+        { "site": "Launch Site One", "kind": "gravel", "points": [[0, 0]], "radius": 92 },
+        { "site": "Landing Pad North", "kind": "gravel", "points": [[0, 0]], "radius": 80 }
+      ]
+    },
+    {
+      "name": "baikonur", "map": "baikonur", "latitudeDeg": 45.9961, "longitudeDeg": 63.5642, "bounds": [45.96, 63.50, 46.03, 63.62], "offices": 45,
+      "clearings": [ { "site": "Baikonur Site 31", "buildings": 60, "roads": 30 } ],
+      "patches": [
+        { "site": "Baikonur Site 31", "kind": "concrete", "points": [[0, -46]], "radius": 40 },
+        { "site": "Baikonur Site 31", "kind": "gravel", "points": [[0, 20]], "radius": 150 }
+      ]
+    },
+    {
+      "name": "jiuquan", "map": "jiuquan", "latitudeDeg": 41.0801, "longitudeDeg": 100.5051, "bounds": [41.05, 100.44, 41.13, 100.56], "offices": 60, "storeys": 5,
+      "clearings": [ { "site": "Launch Complex 96B", "buildings": 200, "roads": 80 } ],
+      // Its roads are newer than the map.
+      "patches": [
+        { "site": "Launch Complex 96B", "kind": "concrete", "points": [[0, 0]], "radius": 62 },
+        { "site": "Launch Complex 96B", "kind": "gravel", "points": [[0, 0]], "radius": 135 },
+        { "site": "Launch Complex 96B", "kind": "concrete", "points": [[300, 262]], "radius": 60 },
+        { "site": "Launch Complex 96B", "kind": "asphalt", "points": [[0, -372], [0, -40]], "width": 9 },
+        { "site": "Launch Complex 96B", "kind": "asphalt", "points": [[40, 0], [150, 20], [240, 110], [290, 230]], "width": 9 }
+      ]
+    },
+    {
+      // Starbase: the pads, the works and the village on the highway, and the proving ground up the river.
+      "name": "starbase", "map": "starbase", "latitudeDeg": 25.975, "longitudeDeg": -97.2, "bounds": [25.935, -97.285, 26.015, -97.135], "homes": true, "offices": 20, "storeys": 3,
+      "streets": { "site": "Starbase Production Site", "at": [150, -150], "radius": 1000 },
+      // What the pads' own ground has on it.
+      "clearings": [
+        { "site": "Starbase Pad 2", "buildings": 142 },
+        { "site": "Starbase Pad 2", "at": [-130, -130], "buildings": 150 },
+        { "site": "Starbase Pad 2", "at": [-190, -300], "buildings": 150 },
+        { "site": "Starbase Pad 2", "at": [-215, -430], "buildings": 95 },
+        { "site": "Starbase Pad 1", "buildings": 120 }
+      ],
+      // Booster 12 and Ship 20, and the stands of the proving ground, which have models of their own.
+      "skip": [1487066435, 1270592420, 20368222, 20368223, 1265944520],
+      "patches": [
+        // The yards of the works, out to the road round them.
+        { "site": "Starbase Production Site", "kind": "concrete", "lawns": true, "points": [[40, -302], [-60, -206], [-182, -84], [-288, 24], [-300, 55], [-282, 90], [-374, 186], [-394, 215], [-404, 370], [-382, 396], [-230, 335], [-130, 262], [-62, 288], [62, 165], [68, 116], [236, -62], [324, -188], [286, -258], [200, -258], [80, -286]] },
+        { "site": "Massey's Test Site", "kind": "concrete", "points": [[-47, 30]], "radius": 42 },
+        { "site": "Massey's Test Site", "kind": "concrete", "points": [[-3, -52]], "radius": 30 }
+      ],
+      "buildings": {
+        // The works behind their white panels, the offices in front with a wall of dark glass, and the Gigabay as it will be once clad: the dark sheeting on its lower half in 2026 carried to the top.
+        "20322867": { "height": 16.3, "style": "Plaster", "roof": "Flat", "windows": false, "set": "exterior_wall_cladding_03", "color": [0.62, 0.63, 0.64] },
+        "1252887571": { "height": 29.5, "style": "Metal", "roof": "Flat", "windows": false, "set": "box_profile_metal_sheet", "color": [0.045, 0.047, 0.05], "trim": [0.035, 0.037, 0.04, 2.6], "faces": [
+          { "bearing": 64, "set": "GlassWall", "emblem": [0.79, 0.6, 15] }, { "bearing": 310, "set": "GlassWall" }, { "bearing": 125, "set": "exterior_wall_cladding_03", "color": [0.30, 0.31, 0.325] }
+        ] },
+        "1413320503": { "height": 116, "style": "Metal", "roof": "Flat", "windows": false, "set": "box_profile_metal_sheet", "color": [0.07, 0.072, 0.078], "trim": [0.05, 0.052, 0.055, 5], "door": 224 },
+        // Only the heads of the Mega Bays, closed and with a band of glass, where their model has open trusses.
+        "984432804": { "from": 88, "height": 100.8, "style": "Metal", "roof": "Flat", "windows": false, "set": "box_profile_metal_sheet", "color": [0.16, 0.16, 0.158], "faces": [
+          { "bearing": 44, "set": "GlassWall", "from": 0.9, "to": 0.955 }, { "bearing": 134, "set": "GlassWall", "from": 0.9, "to": 0.955 }, { "bearing": 224, "set": "GlassWall", "from": 0.9, "to": 0.955 }, { "bearing": 314, "set": "GlassWall", "from": 0.9, "to": 0.955 }
+        ] },
+        "1174313744": { "from": 88, "height": 100.8, "style": "Metal", "roof": "Flat", "windows": false, "set": "box_profile_metal_sheet", "color": [0.16, 0.16, 0.158], "faces": [
+          { "bearing": 44, "set": "GlassWall", "from": 0.9, "to": 0.955 }, { "bearing": 134, "set": "GlassWall", "from": 0.9, "to": 0.955 }, { "bearing": 224, "set": "GlassWall", "from": 0.9, "to": 0.955 }, { "bearing": 314, "set": "GlassWall", "from": 0.9, "to": 0.955 }
+        ] },
+        "1265276294": { "height": 15.8, "style": "Metal", "roof": "Flat", "windows": false, "set": "box_profile_metal_sheet", "color": [0.30, 0.305, 0.31] },
+        "1174316205": { "height": 14, "style": "Metal", "roof": "Gable", "windows": false, "color": [0.60, 0.60, 0.585] },
+        "1193021635": { "height": 16.8, "style": "Metal", "roof": "Gable", "windows": false, "color": [0.58, 0.58, 0.57] },
+        "20589023": { "height": 20, "style": "Concrete", "roof": "Flat", "windows": true },
+        "1498624694": { "height": 13, "style": "Plaster", "roof": "Flat", "windows": true },
+        "732730820": { "style": "Hopper" }
+      }
+    }
+  ]
+}

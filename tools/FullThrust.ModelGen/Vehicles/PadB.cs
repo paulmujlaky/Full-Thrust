@@ -63,7 +63,7 @@ public static class PadB {
         var turn = new Matrix4x4(0.374f, 0, 0.927f, 0, 0, 1, 0, 0, 0.927f, 0, -0.374f, 0, 0, 0, 0, 1);
         var top = 10.16f;
 
-        Write("ground", new Vector3(0, Platform - top, 0), 300000, 0.1f, 12, builder => builder.Add(scene, scene.File.Root, Matrix4x4.CreateTranslation(-center) * turn * Matrix4x4.CreateTranslation(0, Platform - top, 0)));
+        Write("ground", new Vector3(0, Platform - top, 0), 300000, 0.1f, 12, builder => builder.Add(scene, scene.File.Root, Matrix4x4.CreateTranslation(-center) * turn * Matrix4x4.CreateTranslation(0, Platform - top, 0), n => n.Name == "Text"));
 
     }
 

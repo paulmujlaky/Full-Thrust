@@ -92,6 +92,20 @@ void main() {
     bool terrainDry = grounded && under.a > 1.001;
     bool terrainWet = grounded && under.a < 0.0;
     bool dry = terrainDry || (grounded && lifted > 0.0 && groundHeight > DryLand);
+
+    // Nor does it stand in a trench dug below it.
+    vec4 pit = frame.waves[12];
+
+    if (pit.w > 0.0) {
+
+        vec3 behind = frame.cameraPosition.xyz + view * underRange - pit.xyz;
+        vec3 line = frame.waves[13].xyz - pit.xyz;
+
+        behind -= up * dot(behind, up);
+        dry = dry || (grounded && length(behind - line * clamp(dot(behind, line) / dot(line, line), 0.0, 1.0)) < pit.w);
+
+    }
+
     float measured = terrainWet ? -under.a : mix(max(underRange - range, 0.0) * max(-dot(view, shadeUp), 1e-3), max(-groundHeight, 0.0), lifted);
     float measuredStep = fwidth(measured);
 

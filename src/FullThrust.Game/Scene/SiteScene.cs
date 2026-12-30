@@ -83,12 +83,25 @@ public sealed class SiteScene : ISystem {
 
             }
 
+            foreach (var grounds in data.Grounds) {
+
+                var entity = world.Create();
+                var up = TerrainSites.Direction(grounds.LatitudeDeg * Math.PI / 180, grounds.LongitudeDeg * Math.PI / 180);
+
+                world.Add(entity, new Name(Path.GetFileNameWithoutExtension(grounds.Model)));
+                world.Add(entity, new SurfaceAnchor { Body = body.Index, Position = up * body.Radius, Rotation = TerrainSites.Frame(up, 0) });
+                world.Add(entity, new Transform(_system.Position(body.Index), doubleQuat.Identity));
+                world.Add(entity, new ModelInstance { Model = models.Register(grounds.Model).Index });
+                _plain.Add(entity);
+
+            }
+
             for (var s = 0; s < Math.Min(terrain.Sites.Count, data.Sites.Count); s++) {
 
                 var site = terrain.Sites[s];
 
                 // The same frame the clearings and the paved slab use.
-                var frame = SpaceMath.FromTo(double3.UnitY, site.Direction);
+                var frame = site.Frame;
                 var center = site.Direction * (body.Radius + site.Height);
                 var pad = pads.FirstOrDefault(p => p.Body == body.Index && p.Name == site.Name);
                 var strip = data.Sites[s].Runway is { } runway ? new Runway(body, site, runway, false) : null;

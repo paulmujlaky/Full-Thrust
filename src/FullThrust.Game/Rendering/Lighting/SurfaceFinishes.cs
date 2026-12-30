@@ -28,6 +28,9 @@ public sealed class SurfaceFinishData {
     // How readily ice takes on paint that covers a bare tank, 0 to 1. Bare metal always ices.
     public float? Ice { get; set; }
 
+    // For concrete and plaster on large structures: hides how often the texture repeats, which no regular pattern bears.
+    public bool? Laid { get; set; }
+
     // Hexagonal tiles painted across the material's texture, so that heat can mark them one by one.
     public float? Tiles { get; set; }
 
@@ -68,7 +71,7 @@ public sealed class SurfaceFinishes {
 
     // `models` are the files that its hull is put together from.
     // Layers: x clear coat, y its roughness, z anisotropy, w soot. Wear: x weathering, y frost, z tiles, w ice.
-    public (float4 Layers, float4 Wear) For(string[] models, string material) {
+    public (float4 Layers, float4 Wear, bool Laid) For(string[] models, string material) {
 
         var clearCoat = 0.0f;
         var clearCoatRoughness = 0.08f;
@@ -78,6 +81,7 @@ public sealed class SurfaceFinishes {
         var frost = 0.0f;
         var tiles = 0.0f;
         var ice = 0.0f;
+        var laid = false;
 
         foreach (var finish in _finishes) {
 
@@ -95,10 +99,11 @@ public sealed class SurfaceFinishes {
             frost = finish.Frost ?? frost;
             tiles = finish.Tiles ?? tiles;
             ice = finish.Ice ?? ice;
+            laid = finish.Laid ?? laid;
 
         }
 
-        return (new float4(Math.Clamp(clearCoat, 0, 1), Math.Clamp(clearCoatRoughness, 0, 1), Math.Clamp(anisotropy, -1, 1), Math.Clamp(soot, 0, 1)), new float4(Math.Clamp(weathering, 0, 1), Math.Clamp(frost, 0, 1), Math.Max(tiles, 0), Math.Clamp(ice, 0, 1)));
+        return (new float4(Math.Clamp(clearCoat, 0, 1), Math.Clamp(clearCoatRoughness, 0, 1), Math.Clamp(anisotropy, -1, 1), Math.Clamp(soot, 0, 1)), new float4(Math.Clamp(weathering, 0, 1), Math.Clamp(frost, 0, 1), Math.Max(tiles, 0), Math.Clamp(ice, 0, 1)), laid);
 
     }
 

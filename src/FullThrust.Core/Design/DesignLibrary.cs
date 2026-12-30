@@ -92,6 +92,13 @@ public sealed class DesignLibrary {
 
         var propellants = Read<PropellantFile>(Path.Combine(directory, "propellants.json"));
         var engines = Read<EngineFile>(Path.Combine(directory, "engines.json"));
+        var sites = Read<SiteFile>(Path.Combine(directory, "sites.json")).Sites;
+
+        foreach (var site in sites.Where(s => s.CountdownOf.Length > 0)) {
+
+            site.Countdown = (sites.Find(s => s.Id == site.CountdownOf) ?? throw Missing("launch site", site.CountdownOf)).Countdown;
+
+        }
 
         return new DesignLibrary {
 
@@ -100,7 +107,7 @@ public sealed class DesignLibrary {
             Cycles = engines.Cycles,
             Engines = engines.Engines,
             Kits = [.. Directory.GetFiles(Path.Combine(directory, "kits"), "*.json").Order(StringComparer.OrdinalIgnoreCase).Select(Read<KitData>)],
-            Sites = Read<SiteFile>(Path.Combine(directory, "sites.json")).Sites,
+            Sites = sites,
             Payloads = Read<PayloadFile>(Path.Combine(directory, "payloads.json")).Payloads,
 
         };

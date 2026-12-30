@@ -98,30 +98,18 @@ public static class FalconPads {
 
     }
 
-    // What stands round the pads: SLC-40's lightning towers and tanks and LC-39's water tower from Tundra's Space Center, and LC-39A's service tower from SpaceX Launch Towers.
+    // What stands round the pads: SLC-40's lightning towers and tanks from Tundra's Space Center, and LC-39A's service tower from SpaceX Launch Towers.
     public static void Grounds(string source, string modelsRoot) {
 
         _root = modelsRoot;
 
         var forty = new MuScene(Path.Combine(source, "tundra-space-center", "TundrasSpaceCenterV2.0.2", "GameData", "TundraSpaceCenter", "Pads", "TSC_40", "KSC-40.mu"));
-        var thirtyNine = new MuScene(Path.Combine(source, "tundra-space-center", "TundrasSpaceCenterV2.0.2", "GameData", "TundraSpaceCenter", "Pads", "TSC_39", "TSC_39B.mu"));
         var towers = new MuScene(Path.Combine(source, "launch-towers", "Gamedata", "Science818", "Parts", "Launcher Towers", "SpaceX", "FSS", "FSS.mu"));
         var place = Matrix4x4.CreateScale(Scale) * MuModelBuilder.MirrorZ;
 
         Stand("site/falcon/lightning-tower", forty, forty.Find("Tower_1 (1)"), place);
         Stand("site/falcon/sphere-tank", forty, forty.Find("ksp_pad_sphereTank_diff"), place);
         Stand("site/falcon/cylinder-tanks", forty, forty.Find("ksp_pad_cylTank_diff"), place);
-
-        // The tank stands on legs that are drawn as one with all the pipes of the pad.
-        var foot = new Vector3(-71.45f, 5, -52.7f);
-
-        Write("site/falcon/water-tower", foot * Scale, b => {
-
-            b.Add(thirtyNine, thirtyNine.Find("ksp_pad_waterTower_diff"), place);
-            b.Within = ((foot - new Vector3(8, 1, 8)) * Scale, (foot + new Vector3(8, 40, 8)) * Scale);
-            b.Add(thirtyNine, thirtyNine.All("ksp_pad_pipes_diff").MaxBy(n => n.Mesh?.Positions.Length ?? 0)!, place);
-
-        }, Paint);
 
         // Its crew arm stays swung away; nobody rides on what leaves from here.
         Stand("site/falcon/service-tower", towers, towers.File.Root, MuModelBuilder.MirrorZ, "CAAdiss", Vector3.Zero);
@@ -146,7 +134,7 @@ public static class FalconPads {
 
             "ksp_pad_pipes_diff" => Of(0.48f, 0.49f, 0.49f, 0.55f),
             "model_vab_exterior_tile_00" => Of(0.78f, 0.78f, 0.76f, 0.5f),
-            "ksp_pad_sphereTank_diff" or "ksp_pad_cylTank_diff" or "ksp_pad_waterTower_diff" => Of(0.80f, 0.81f, 0.80f, 0.42f),
+            "ksp_pad_sphereTank_diff" or "ksp_pad_cylTank_diff" => Of(0.80f, 0.81f, 0.80f, 0.42f),
 
             // The service tower: its frame, the crew arm and rails, the arm's windows, the cladding, and the mast's foot.
             "bumpy" => Of(0.10f, 0.105f, 0.11f, 0.6f),
@@ -187,7 +175,19 @@ public static class FalconPads {
             var top = Surface(scene, place, 3, 3);
 
             // The turf round it would not match the ground here, and the second paint scheme lies on the first.
-            Write("site/landing/" + name, new Vector3(0, top, 0), b => b.Add(scene, scene.File.Root, place, n => n.Name == turf || n.Name == "LZ1WhiteContainer"));
+            Write("site/landing/" + name, new Vector3(0, top, 0), b => b.Add(scene, scene.File.Root, place, n => n.Name == turf || n.Name == "LZ1WhiteContainer"), after: m => Weather(m, new Brutal.Numerics.float3(0.58f, 0.68f, 0.72f)));
+
+        }
+
+    }
+
+    // The mod's concrete is pink, and paler than any that has lain in the sun.
+    public static void Weather(ModelData model, Brutal.Numerics.float3 tint) {
+
+        foreach (var material in model.Materials) {
+
+            material.BaseColor = new Brutal.Numerics.float4(tint, 1);
+            material.Roughness = 0.9f;
 
         }
 
@@ -250,7 +250,7 @@ public static class FalconPads {
 
     private static void Print(string name, Vector3 at) => Console.WriteLine($"  {name}: {at:F3}");
 
-    private static void Write(string name, Vector3 pivot, Action<MuModelBuilder> add, Func<string, MaterialData?>? paint = null) {
+    private static void Write(string name, Vector3 pivot, Action<MuModelBuilder> add, Func<string, MaterialData?>? paint = null, Action<ModelData>? after = null) {
 
         var builder = new MuModelBuilder(Textures) { Paint = paint };
 
@@ -258,6 +258,8 @@ public static class FalconPads {
 
         var model = RocketKit.Placed(builder.Build(Path.GetFileName(name)), Brutal.Numerics.float4x4.CreateTranslation(-pivot.X, -pivot.Y, -pivot.Z));
         var output = Path.Combine(_root, name + ".glb");
+
+        after?.Invoke(model);
 
         model.ComputeBounds();
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);

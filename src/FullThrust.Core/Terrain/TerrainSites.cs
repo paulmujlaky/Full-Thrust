@@ -8,17 +8,23 @@ public sealed class TerrainSites {
 
     private readonly TerrainSite[] _sites;
     private readonly TerrainCover[] _covers;
+    private readonly bool[] _shores;
     private readonly double _radius;
     private readonly bool _ocean;
 
     // Those with a pit, and what turns the body's axes into each one's own.
     private readonly (PitData? Hole, doubleQuat Turn)[] _pits;
 
-    // Metres inland over which an apron gives way to the water's edge, so it never moves a shore.
-    private const double ShoreGrade = 90;
+    // Metres inland over which an apron gives way to the water's edge, so it never moves a shore; the distance to it is not known beyond.
+    private const double ShoreGrade = 80;
 
     // Metres over which the edge of filled water wanders in and out.
     private const double FillWander = 420;
+
+    // Metres past its flat ground that a site is filled into the water, on average, and the least and the most.
+    private const double Fill = 60;
+    private const double LeastFill = 25;
+    private const double MostFill = 110;
 
     // Between which each site's flat ground stretches; both its middle for a round one.
     private readonly (double3 From, double3 To)[] _spines;
@@ -29,6 +35,7 @@ public sealed class TerrainSites {
         _radius = radius;
         _sites = new TerrainSite[data.Count];
         _covers = new TerrainCover[data.Count];
+        _shores = [.. data.Select(s => s.Shores)];
         _ocean = ocean;
         _spines = new (double3, double3)[data.Count];
         _pits = new (PitData?, doubleQuat)[data.Count];
@@ -47,8 +54,10 @@ public sealed class TerrainSites {
 
             }
 
-            _pits[i] = (site.Pit, doubleQuat.Conjugate(SpaceMath.FromTo(double3.UnitY, direction)));
-            _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height - (site.Pit?.Depth ?? 0), site.Radius, site.Blend);
+            var frame = Frame(direction, site.BearingDeg);
+
+            _pits[i] = (site.Pit, doubleQuat.Conjugate(frame));
+            _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height - (site.Pit?.Depth ?? 0), site.Radius, site.Blend, frame);
             _covers[i] = string.IsNullOrEmpty(site.Cover) ? TerrainCover.Grass : TerrainCovers.Parse(site.Cover);
             _spines[i] = site.Toward is [var endLatitude, var endLongitude] ? (direction, Direction(endLatitude * Math.PI / 180, endLongitude * Math.PI / 180)) : site.Runway is { } strip ? Ends(strip, radius) : (direction, direction);
 
@@ -64,6 +73,27 @@ public sealed class TerrainSites {
         var cosLatitude = Math.Cos(latitude);
 
         return new double3(cosLatitude * Math.Cos(longitude), Math.Sin(latitude), -cosLatitude * Math.Sin(longitude));
+
+    }
+
+    // A site's axes: with a bearing z points away from it, so that 0 puts x to the east and z to the south; without one they are the body's own, brought here the shortest way.
+    public static doubleQuat Frame(double3 up, double? bearingDeg) {
+
+        var shortest = SpaceMath.FromTo(double3.UnitY, up);
+
+        if (bearingDeg is not { } bearing) {
+
+            return shortest;
+
+        }
+
+        var east = double3.Normalize(double3.Cross(double3.UnitY, up));
+        var north = double3.Cross(up, east);
+        var turn = bearing * Math.PI / 180;
+        var across = east * Math.Cos(turn) - north * Math.Sin(turn);
+        var angle = Math.Atan2(-double3.Dot(across, shortest * double3.UnitZ), double3.Dot(across, shortest * double3.UnitX));
+
+        return doubleQuat.Normalize(shortest * doubleQuat.CreateFromAxisAngle(double3.UnitY, angle));
 
     }
 
@@ -126,12 +156,16 @@ public sealed class TerrainSites {
             // Smootherstep keeps the apron's slope and curvature continuous at both ends, so no crease shows in the lighting.
             var grade = 1 - t * t * t * (t * (t * 6 - 15) + 10);
 
-            if (_ocean && t > 0) {
+            if (_ocean && _shores[i]) {
+
+                grade *= SmoothStep(0, ShoreGrade, sample.ShoreDistance);
+
+            } else if (_ocean && t > 0) {
 
                 // Fill runs further out in some places than in others, or its edge would be a circle.
-                var fill = Math.Clamp(0.17 + 0.5 * LatticeNoise.Fbm(direction * (_radius / FillWander), (uint)i, 3), 0.03, 0.4);
+                var fill = Math.Clamp(Fill + 180 * LatticeNoise.Fbm(direction * (_radius / FillWander), (uint)i, 3), LeastFill, MostFill);
 
-                grade *= double.Lerp(1, SmoothStep(0, ShoreGrade, sample.ShoreDistance), SmoothStep(0, fill, t));
+                grade *= double.Lerp(1, SmoothStep(0, ShoreGrade, sample.ShoreDistance), SmoothStep(0, fill, distance - site.Radius));
 
             }
 
@@ -139,7 +173,7 @@ public sealed class TerrainSites {
             var wet = _ocean ? 1 - SmoothStep(0, ShoreGrade, sample.ShoreDistance) : 0;
             var bed = double.Lerp(sample.Height, Math.Max(sample.Height, sample.WaterLevel), wet * Math.Min(2 * grade, 1));
 
-            sample.Height = double.Lerp(bed, Level(i, direction), double.Lerp(grade, Math.Max(2 * grade - 1, 0), wet));
+            sample.Height = double.Lerp(bed, site.Height + (_pits[i].Hole?.Depth ?? 0), double.Lerp(grade, Math.Max(2 * grade - 1, 0), wet));
             sample.Feature *= (float)(1 - grade);
             sample.Ocean *= (float)(1 - grade);
             sample.Water *= (float)(1 - grade);
@@ -157,22 +191,18 @@ public sealed class TerrainSites {
 
         }
 
-    }
+        // Dug once all is level, or a site beside it would fill the pit again.
+        for (var i = 0; i < _sites.Length; i++) {
 
-    // Metres of the graded ground over the body's radius.
-    private double Level(int site, double3 direction) {
+            if (_pits[i].Hole is { } pit && Distance(i, direction) < _sites[i].Radius) {
 
-        var height = _sites[site].Height;
+                var place = _pits[i].Turn * (direction * _radius);
 
-        if (_pits[site].Hole is not { } pit) {
+                sample.Height += pit.Rise(place.X, place.Z) - pit.Depth;
 
-            return height;
+            }
 
         }
-
-        var place = _pits[site].Turn * (direction * _radius);
-
-        return height + pit.Rise(place.X, place.Z);
 
     }
 

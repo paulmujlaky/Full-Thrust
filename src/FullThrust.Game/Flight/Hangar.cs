@@ -49,6 +49,7 @@ public sealed class Hangar {
         _settings = settings;
 
         Library = DesignLibrary.Load(designs);
+        Outlines = Task.Run(() => MapOutlines.Load(Path.Combine(data, "maps")));
         Catalog = DesignCatalog.Load(Path.Combine(data, "designs"), Path.Combine(GameSettings.Folder, "designs"));
         _plans = new PlanCache(Path.Combine(GameSettings.Folder, "plans"), Library, [.. Directory.GetFiles(designs, "*.json", SearchOption.AllDirectories), systemFile]);
 
@@ -87,6 +88,9 @@ public sealed class Hangar {
 
     public DesignLibrary Library { get; }
 
+    // Read on the side, for the map of launch sites.
+    public Task<MapOutlines> Outlines { get; }
+
     public DesignCatalog Catalog { get; }
 
     // What there is to choose from.
@@ -103,7 +107,10 @@ public sealed class Hangar {
     // Null while it cannot be put together.
     public VehicleDefinition? Drawn { get; private set; }
 
-    // Those the vehicle could fly.
+    // Where the vehicle could leave from.
+    public IReadOnlyList<SiteChoice> Sites { get; private set; } = [];
+
+    // Those it could fly from the site that was chosen.
     public IReadOnlyList<MissionDesign> Missions { get; private set; } = [];
 
     // How the mission will be flown, once it has been rehearsed.
@@ -148,6 +155,22 @@ public sealed class Hangar {
 
         }
 
+        Changed();
+
+    }
+
+    // The mission moves along if it can be flown from there.
+    public void Choose(SiteChoice site) {
+
+        if (MissionChoices.From(site, Vehicle, Mission, Library) is not { } moved) {
+
+            Choose(Offered(site)[0]);
+
+            return;
+
+        }
+
+        Mission = moved;
         Changed();
 
     }
@@ -232,10 +255,24 @@ public sealed class Hangar {
 
     }
 
+    // The missions that came with the game and that the vehicle can fly, from wherever they usually leave.
+    private List<MissionDesign> _suited = [];
+
+    private List<MissionDesign> Offered(SiteChoice site) {
+
+        var offered = _suited.Select(m => MissionChoices.From(site, Preset, m, Library)).OfType<MissionDesign>().ToList();
+
+        // One that a script asked for need not be among them.
+        return offered.Exists(m => m.Id == Mission.Id) || Mission.Site != site.Id ? offered : [Mission, .. offered];
+
+    }
+
     private void Reckon() {
 
         Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
-        Missions = [.. Catalog.Missions.Where(m => m.Id == Mission.Id || Catalog.IsPreset(m.Id) && Concerns(m) && MissionChoices.Suits(Preset, m, Library))];
+        _suited = [.. Catalog.Missions.Where(m => Catalog.IsPreset(m.Id) && Concerns(m) && MissionChoices.Suits(Preset, m, Library))];
+        Sites = MissionChoices.Sites(Preset, _suited, Library);
+        Missions = Offered(Library.Site(Mission.Site));
         Drawn = Build(Made);
 
     }

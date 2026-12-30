@@ -23,7 +23,7 @@ public struct MaterialUniforms {
     // metallic, roughness, occlusion strength, alpha cutoff.
     public float4 Params;
 
-    // x alpha mask enabled, y double sided.
+    // x alpha mask enabled, y double sided, z laid with a texture whose repeats are hidden.
     public float4 Flags;
 
     // Authored finish over the material: x clear coat, y its roughness, z anisotropy, w soot.
@@ -551,14 +551,14 @@ public sealed partial class ModelLibrary : IDisposable {
 
             var material = model.Materials[i];
             var offset = i * MaterialStride;
-            var (layers, wear) = _finishes.For(sources, material.Name);
+            var (layers, wear, laid) = _finishes.For(sources, material.Name);
 
             MemoryMarshal.Write(bytes[offset..], new MaterialUniforms {
 
                 BaseColor = material.BaseColor,
                 Emissive = new float4(material.Emissive, material.NormalScale),
                 Params = new float4(material.Metallic, material.Roughness, material.OcclusionStrength, material.AlphaCutoff),
-                Flags = new float4(material.AlphaMode == AlphaMode.Mask ? 1 : 0, material.DoubleSided ? 1 : 0, 0, 0),
+                Flags = new float4(material.AlphaMode == AlphaMode.Mask ? 1 : 0, material.DoubleSided ? 1 : 0, laid ? 1 : 0, 0),
                 Layers = layers,
                 Wear = wear,
 

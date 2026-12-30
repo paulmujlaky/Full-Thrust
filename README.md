@@ -41,7 +41,8 @@ sh tools/run.sh --debug # the debug build, slower
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 2.1 GB.
+The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 2.5 GB,
+along with the maps and textures that the ground and buildings round the launch sites are made from.
 The game does not start without them.
 
 The ground of the Earth and the Moon is made from satellite measurements, too large to keep here: `fetch-terrain.sh` downloads and bakes them. The game and its

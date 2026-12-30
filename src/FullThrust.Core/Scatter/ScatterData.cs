@@ -129,4 +129,7 @@ public sealed class ClearingData {
     // Metres over which density recovers beyond the radius.
     public double Blend { get; set; } = 10;
 
+    // Whether only trees are kept away, on open land that no map tells from wooded.
+    public bool Trees { get; set; }
+
 }

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetches the Kerbal Space Program mods that the vehicles, launch pads and ships come from into external/, which git ignores, and converts them.
 # Their art is not ours to pass on, so every clone does this for itself, and the game does not start before. Needs curl, git, unzip, Node and the .NET SDK,
-# about 2.3 GB to download and some minutes to convert.
+# about 2.5 GB to download and some minutes to convert.
 set -e
 
 cd "$(dirname "$0")/.."
@@ -45,7 +45,6 @@ spacedock launch-towers 626 1.7.3
 spacedock berd 4103 1.0
 spacedock gravity-issue 3895 1.0.1
 spacedock new-shepard 2181 1.2
-fetch new-glenn-standalone https://codeload.github.com/tylerraiz/New-Glenn-Standalone/zip/da08dd68a22beea9e7924a5c93de5cce22a3274d
 
 spacedock launch-pads 1767 2.9.0
 spacedock artemis 3098 1.4.0
@@ -57,6 +56,12 @@ spacedock real-launch-sites 459 2.0
 # Soyuz with its spacecraft, and the pit of its pad.
 spacedock soyuz 2563 v1.0.1
 spacedock kosmodrome 263 1.01
+
+# Starbase: its bays, the stands of its test site and of its transporters, and its first pad.
+spacedock starbase-parts 2942 v3.1
+spacedock test-stands 3796 "0.4%20(Beta)"
+spacedock transport-stands 3404 0.1
+fetch starbase-things https://github.com/BlackDinosShadows/THINGS/archive/0d4e4928d712ddefa9915aa12e4f3145e0fd5f12.zip
 
 # Discovery as the Smithsonian scanned it.
 fetch discovery-scan "https://3d-api.si.edu/content/document/3d_package:d8c636ce-4ebc-11ea-b77f-2e728ce88125/resources/SShuttle_Exterior-Medium_resolution.zip"
@@ -181,9 +186,106 @@ pick jiuquan https://raw.githubusercontent.com/Jacky-2233/Jiuquan-HD/fa11ea4c31b
     JiuquanVAB/ZQ3/JQK_ZQ3Tower.mu JiuquanVAB/ZQ3/JQVABZQ3.mu JiuquanVAB/ZQ3/Landspace_Jiuquan_Launch_Tower.dds JiuquanVAB/ZQ3/Landspace_Jiuquan_Launch_Tower_Norm.dds \
     JiuquanVAB/ZQ3/Zhuque3_Launch_Pad.dds JiuquanVAB/ZQ3/Zhuque3_Launch_Pad_Norm.dds JiuquanCommercial/JQC_LandSpace.mu JiuquanCommercial/JQC_Enamel.png
 
-for part in vehicles pad-b falcon recovery falcon-pads blue-origin vulcan landspace soyuz artemis saturn shuttle shuttle-pad payloads; do
+# The Vehicle Assembly Building, of the mod the deflector is from.
+pick vab https://raw.githubusercontent.com/Katniss218/KatnisssCapeCanaveral/15d29970db810ae74e3b7cf1b1e06b81d3e6f2df/GameData/KatnisssCapeCanaveral \
+    VAB1.mu VAB.dds VAB_NRM.dds
+
+# Where roads, aprons, buildings and tanks stand round the launch sites, from OpenStreetMap (ODbL).
+map() {
+
+    # map <name> <south,west,north,east>
+    if [ -f "external/osm/$1.json" ]; then
+
+        echo "external/osm/$1.json is there already."
+
+        return
+
+    fi
+
+    mkdir -p external/osm
+    curl -fsS --retry 5 --retry-all-errors --retry-delay 20 --max-time 200 -A "full-thrust-fetch" -o "external/osm/$1.part" https://overpass-api.de/api/interpreter --data-urlencode "data=[out:json][timeout:180];(
+        way[building]($2);relation[building]($2);way[\"building:part\"]($2);
+        nwr[man_made~\"^(storage_tank|tower|mast|water_tower|lighthouse|chimney|silo)\$\"]($2);
+        way[highway]($2);way[aeroway]($2);way[landuse]($2);way[amenity=parking]($2);way[railway=rail]($2);
+        );out body geom;"
+    mv "external/osm/$1.part" "external/osm/$1.json"
+
+}
+
+map cape 28.40,-80.74,28.66,-80.50
+map vandenberg 34.60,-120.66,34.66,-120.58
+map baikonur 45.96,63.50,46.03,63.62
+map jiuquan 41.05,100.44,41.13,100.56
+map van-horn 31.38,-104.80,31.48,-104.72
+map starbase 25.93,-97.29,26.02,-97.13
+
+# Coasts and borders for the map of launch sites, from Natural Earth (public domain).
+for lines in coastline lakes admin_0_boundary_lines_land admin_1_states_provinces_lines; do
+
+    if [ ! -f "data/maps/ne_50m_$lines.geojson" ]; then
+
+        mkdir -p data/maps
+        curl -fSL --retry 5 -A "full-thrust-fetch" -o "data/maps/$lines.part" "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_$lines.geojson"
+        mv "data/maps/$lines.part" "data/maps/ne_50m_$lines.geojson"
+
+    fi
+
+done
+
+# Walls, roofs, decks and paving, from Poly Haven (CC0).
+textures() {
+
+    # textures <folder> <id,id,...>
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "& tools/Fetch-PolyHavenTextures.ps1 -Id $2 -Resolution 2k -Output $1"
+
+}
+
+textures data/models/polyhaven asphalt_02,asphalt_04,bitumen,blue_metal_plate,box_profile_metal_sheet,concrete_floor_worn_001,concrete_layers_02,concrete_wall_008,corrugated_iron_03,exterior_wall_cladding_03,grey_roof_01,metal_plate,painted_metal_shutter,white_stucco_02
+textures data/textures/terrain asphalt_04,concrete_floor_worn_001
+
+# Sheeting and glazing, from ambientCG (CC0).
+for set in CorrugatedSteel007A Facade006; do
+
+    fetch "ambientcg/$set" "https://ambientcg.com/get?file=${set}_2K-JPG.zip"
+
+done
+
+# The walls of single buildings are photographs: NASA's, and two from Wikimedia Commons (CC BY-SA 4.0). recipes-grounds.json has their corners in pixels, so the size matters.
+photo() {
+
+    # photo <name> <address>
+    if [ -f "external/photos/$1.jpg" ]; then
+
+        echo "external/photos/$1.jpg is there already."
+
+        return
+
+    fi
+
+    mkdir -p external/photos
+    curl -fSL --retry 3 -A "full-thrust-fetch" -o "external/photos/$1.part" "$2"
+    mv "external/photos/$1.part" "external/photos/$1.jpg"
+
+}
+
+nasa=https://images-assets.nasa.gov/image
+commons="https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file"
+
+photo KSC-20210717-PH-BOE01_0003 "$nasa/KSC-20210717-PH-BOE01_0003/KSC-20210717-PH-BOE01_0003~orig.jpg"
+photo NHQ202204030007 "$nasa/NHQ202204030007/NHQ202204030007~orig.jpg"
+photo SpaceX_Hangar "$commons/SpaceX%20Hangar.jpg&width=3840"
+photo Blue_Origin_Works "$commons/Blue%20Origin%20Canaveral%20Rocket%20Factory%20-%20Sadik%20Hakan%20Guris%20-%202017.jpg&width=3840"
+
+for part in vehicles pad-b falcon recovery falcon-pads blue-origin vulcan landspace soyuz artemis saturn shuttle shuttle-pad payloads starbase; do
 
     echo "Converting $part."
     dotnet run --project tools/FullThrust.ModelGen -c Release -- $part
 
 done
+
+# The buildings, roads and trenches stand on the ground that fetch-terrain.sh bakes; without it, that script makes them at its end.
+if [ -f data/terrain/earth.relief ]; then
+
+    dotnet run --project tools/FullThrust.ModelGen -c Release -- grounds
+
+fi

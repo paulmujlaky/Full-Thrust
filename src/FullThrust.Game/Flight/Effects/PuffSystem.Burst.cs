@@ -67,7 +67,6 @@ public sealed partial class PuffSystem {
         var count = blast.Kind switch {
 
             BlastKind.Solid => Lumps,
-            BlastKind.Engine => 70,
             BlastKind.Charge => 40,
             _ => (int)Math.Min(40 + blast.Radius * 1.6, MostShrapnel),
 
@@ -76,18 +75,17 @@ public sealed partial class PuffSystem {
         var speed = blast.Kind switch {
 
             BlastKind.Solid => 75,
-            BlastKind.Engine => 60,
             BlastKind.Charge => 120,
             _ => 25 + Math.Sqrt(blast.Radius) * 9,
 
         };
 
-        var hot = blast.Mass > 0 || blast.Kind is BlastKind.Engine or BlastKind.Charge;
+        var hot = blast.Mass > 0 || blast.Kind == BlastKind.Charge;
 
         for (var i = 0; i < count; i++) {
 
             var way = double3.Normalize(Stray() + up * 0.35);
-            var size = blast.Kind is BlastKind.Engine or BlastKind.Charge ? Range(0.05, 0.16) : Range(0.07, 0.12 + Math.Min(blast.Radius * 0.003, 0.4));
+            var size = blast.Kind == BlastKind.Charge ? Range(0.05, 0.16) : Range(0.07, 0.12 + Math.Min(blast.Radius * 0.003, 0.4));
 
             Add(new Puff {
 

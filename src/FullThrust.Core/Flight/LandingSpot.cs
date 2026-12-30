@@ -108,7 +108,7 @@ public sealed class LandingDeck : LandingSpot {
 
         var center = site.Direction * (body.Radius + site.Height + data.Height);
 
-        return new LandingDeck(site.Name, body.Index, center, SpaceMath.FromTo(double3.UnitY, site.Direction), DeckKind.Pad, data.Radius, LaunchPad.Vector(data.Divert));
+        return new LandingDeck(site.Name, body.Index, center, site.Frame, DeckKind.Pad, data.Radius, LaunchPad.Vector(data.Divert));
 
     }
 

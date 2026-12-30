@@ -48,9 +48,6 @@ public struct EngineState {
     public double Copper;
     public double Eating;
 
-    // Whether it comes apart rather than just stops.
-    public bool Bursts;
-
 }
 
 public struct Pose {

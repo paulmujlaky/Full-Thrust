@@ -120,12 +120,6 @@ public sealed partial class FlightSimulation {
                 var e = engines[i];
                 var data = vehicle.Engines[e].Engine.Data;
 
-                if (vessel.Engines[e] is { Failed: true, Bursts: true }) {
-
-                    continue;
-
-                }
-
                 Throw(vessel, new Wreck {
 
                     Id = _nextWreck++,

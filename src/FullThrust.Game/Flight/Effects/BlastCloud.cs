@@ -211,7 +211,7 @@ public sealed class BlastCloud(FlightSimulation simulation, CelestialSystem bodi
 
     private void Take(in Blast blast, double time, double3 camera) {
 
-        if (blast.Kind is BlastKind.Charge or BlastKind.Engine || blast.Radius < Least) {
+        if (blast.Kind == BlastKind.Charge || blast.Radius < Least) {
 
             return;
 
