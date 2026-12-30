@@ -44,6 +44,12 @@ data/models/kits/shuttle/
 data/models/kits/iss/
 data/models/kits/hubble/
 data/models/kits/satellites/
+data/models/kits/vulcan/
+data/models/site/slc-41/
+data/models/kits/zhuque-3/
+data/models/site/lc-96b/
+data/models/kits/soyuz/
+data/models/site/baikonur/
 
 # Sounds and music that are not ours to pass on (see tools/fetch-audio.sh)
 data/audio/effects/

@@ -213,6 +213,7 @@ public sealed class ApproachProgram : RendezvousProgram {
         var up = double3.Normalize(other.Position);
         var ahead = double3.Normalize(GuideMath.Horizontal(other.Velocity, up));
         var since = context.Time - state.PartStart;
+        var straight = context.Phase.Get("straight", 0) > 0;
 
         if (state.Part < Hold) {
 
@@ -239,6 +240,13 @@ public sealed class ApproachProgram : RendezvousProgram {
                 state.Bank = (place.Position - own.Position).Length() < 0.25 * state.Bank ? radius : state.Bank;
 
                 if (state.Bank <= FlipAt + 0.01 && (place.Position - own.Position).Length() < 12 && Daylight.Wait(context, context.Phase.Get("light", 0)) <= 0) {
+
+                    // Bound for a collar that faces down, it is there.
+                    if (straight) {
+
+                        return true;
+
+                    }
 
                     state.Part = Flip;
                     state.PartStart = context.Time;
@@ -292,6 +300,14 @@ public sealed class ApproachProgram : RendezvousProgram {
         state.EventTime = context.Time + 1;
         state.ToGo = drift.Length();
         state.Shove = GuideMath.Clamp(off * -Pull - drift * Damp, Most) - pull;
+
+        if (straight && context.Mate is { } mate) {
+
+            state.Attitude = doubleQuat.Normalize(mate.Rotation * FlightSimulation.Seat(context.Vessel, mate).Rotation);
+
+            return false;
+
+        }
 
         // Its open bay faces the station; under it the nose points ahead, in front of it up.
         var toward = up * Math.Cos(angle) - ahead * Math.Sin(angle);

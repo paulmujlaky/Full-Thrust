@@ -105,6 +105,9 @@ public sealed partial class FlightSession {
     private double _filled;
     private double _waited;
 
+    // What the clock stood at before a vehicle that has a time of its own; null while there is none.
+    private double? _before;
+
     // The mission is still being flown through for a launch, and its player has seen what is wrong with it.
     private bool _launching;
     private bool _warned;
@@ -124,6 +127,7 @@ public sealed partial class FlightSession {
         _warp = warp;
         _camera = camera;
         _vesselTarget = vesselTarget;
+        _before = flight.Vehicle?.Data.Start is null ? null : 0;
 
         ApplySettings();
 
@@ -714,8 +718,22 @@ public sealed partial class FlightSession {
 
     });
 
-    // One for the Moon can only leave when that stands right.
-    private void SetTime(VehicleDefinition vehicle) => _clock.Set(vehicle.Data.Start ?? _clock.UniversalTime);
+    // One for the Moon can only leave when that stands right, and one from the far side of the planet by day; the next goes on from where the clock was before.
+    private void SetTime(VehicleDefinition vehicle) {
+
+        if (vehicle.Data.Start is { } start) {
+
+            _before ??= _clock.UniversalTime;
+            _clock.Set(start);
+
+        } else if (_before is { } before) {
+
+            _before = null;
+            _clock.Set(before);
+
+        }
+
+    }
 
     // Flies the hangar's mission once it has been rehearsed.
     public void Launch() {
@@ -747,6 +765,7 @@ public sealed partial class FlightSession {
     // A vehicle for the hangar to look at.
     public void Stand(VehicleDefinition vehicle, VehicleModels models) {
 
+        SetTime(vehicle);
         Flight.Spawn(vehicle, models, _home, _clock.UniversalTime);
         Simulation.Engage(Simulation.Focus!, false);
         Views.Fit(_camera.Rig);

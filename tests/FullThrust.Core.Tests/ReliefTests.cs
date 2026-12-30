@@ -42,7 +42,8 @@ public class ReliefTests {
 
     }
 
-    private static void WithField(Action<ReliefField> check) {
+    // Down to a level at one corner of the first face, where one is given.
+    private static void WithField(Action<ReliefField> check, int corner = 0) {
 
         var path = Path.Combine(Path.GetTempPath(), $"relief-{Guid.NewGuid():N}.relief");
 
@@ -53,6 +54,14 @@ public class ReliefTests {
                 for (var face = 0; face < 6; face++) {
 
                     var node = new TerrainNode(face, 0, 0, 0);
+
+                    writer.Add(node, ReliefTile.Pack(Tile(node, Hills), 0.1f));
+
+                }
+
+                if (corner > 0) {
+
+                    var node = new TerrainNode(0, corner, (1 << corner) - 1, (1 << corner) - 1);
 
                     writer.Add(node, ReliefTile.Pack(Tile(node, Hills), 0.1f));
 
@@ -116,6 +125,27 @@ public class ReliefTests {
         }
 
     });
+
+    // A region's texels are much smaller than the world's, and so is the border its tiles have past a face's edge.
+    [Theory]
+    [InlineData(11)]
+    [InlineData(13)]
+    public void ReadsDeepTilesAcrossFaces(int level) => WithField(field => {
+
+        const double texel = 2.0 / ReliefTile.Interior;
+        var size = texel / (1 << level);
+
+        for (var i = 0; i < 40 * 40; i++) {
+
+            var d = CubeSphere.Direction(0, 1 + (i % 40 - 20) * 0.5 * size, 1 + (i / 40 - 20) * 0.5 * size);
+
+            field.Sample(d, 0.1, false, out var point);
+
+            Assert.True(Math.Abs(point.Land - Hills(d)) < 5, $"{point.Land:F1} for {Hills(d):F1}");
+
+        }
+
+    }, level);
 
     [Fact]
     public void GradientsAreTheSlopeOfTheHeights() => WithField(field => {

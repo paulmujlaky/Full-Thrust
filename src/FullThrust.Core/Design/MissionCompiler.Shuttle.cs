@@ -262,7 +262,7 @@ internal sealed partial class MissionCompiler {
 
         PhaseData Toward(string leg, string name, string program) {
 
-            var phase = Phase(Top, leg, name, program);
+            var phase = Phase(_flying, leg, name, program);
 
             phase.Mate = station.Id;
             follow(phase);
@@ -282,12 +282,13 @@ internal sealed partial class MissionCompiler {
 
         approach.Checkpoint = true;
         Set(approach, "light", DockLight);
+        Set(approach, "straight", station.Dock!.Faces[0] > 0.5 ? 1 : 0);
 
         var dock = Toward("docking", "Docking", "dock");
 
         dock.Checkpoint = true;
 
-        var stay = Phase(Top, "docked", $"Docked at {station.Name}", "station");
+        var stay = Phase(_flying, "docked", $"Docked at {station.Name}", "station");
 
         Set(stay, "hours", Math.Max(step.Hours, 0.05));
         stay.Checkpoint = true;
@@ -299,7 +300,7 @@ internal sealed partial class MissionCompiler {
     // Backs off the way it came, and drops below and ahead.
     private void Leave(OrbitStepDesign step, Action<PhaseData> follow) {
 
-        var leave = Phase(Top, "leaving", "Departure", "leave");
+        var leave = Phase(_flying, "leaving", "Departure", "leave");
 
         leave.Mate = Outpost?.Id;
         Set(leave, "seconds", Math.Max(step.Minutes * 60, 600));

@@ -244,6 +244,132 @@
         "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0 },
         "model": "kits/orion/aj10-190.glb"
       }
+    },
+    {
+      // As Vulcan flies it: 550,000 lbf at sea level PUB, 40% throttle and 5,400 kg REP; Isp about 340 s REP (vacuum), sea level from the exit. Exit and length are the model's.
+      "mixture": "methalox", "cycle": "staged", "throat": 0.37, "expansion": 22.4,
+      "data": {
+        "id": "be-4-vulcan", "name": "BE-4 for Vulcan", "thrustVacuum": 2669000, "thrustSeaLevel": 2447000, "ispVacuum": 340, "ispSeaLevel": 312,
+        "minThrottle": 0.4, "gimbalDeg": 5, "gimbalRateDeg": 15, "mass": 5400, "exitDiameter": 1.75, "length": 3.17,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 3.4, "copper": true, "chamberPressure": 1.35e7, "exhaust": "methalox-staged",
+        "cycle": { "chill": 0.4, "spin": 0.5, "preburn": 0.5, "preburnLevel": 0.05, "rise": 1.1, "overshoot": 0.03, "settle": 0.4, "throttleLag": 0.2, "tailOff": 1.2, "scatter": 0.05 },
+        "model": "kits/vulcan/be-4.glb"
+      }
+    },
+    {
+      // 463,249 lbf at its strongest, 280.3 s and 47,853 kg of propellant in 87.3 s PUB (Northrop Grumman propulsion catalog). Expansion, chamber pressure and the nozzle's share of the mass EST; it does not turn (PUB).
+      // The grain's curve EST: strong off the pad, then a long fall, fitted to that burn.
+      "mixture": "", "cycle": "", "throat": 0.5, "expansion": 8.8,
+      "data": {
+        "id": "gem-63xl", "name": "GEM 63XL", "thrustVacuum": 2061000, "thrustSeaLevel": 1887000, "ispVacuum": 280.3, "ispSeaLevel": 256.6,
+        "minThrottle": 1, "gimbalDeg": 0, "mass": 700, "exitDiameter": 1.48, "length": 0.04,
+        "oxidizer": "Perchlorate", "fuel": "Binder", "mixtureRatio": 2.3, "chamberPressure": 6.5e6, "exhaust": "solid", "ignitions": 1,
+        "cycle": { "chill": 0, "spin": 0.02, "preburn": 0.03, "preburnLevel": 0.05, "rise": 0.2, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.05, "tailOff": 1.2, "scatter": 0 },
+        "grain": [0.9, 0.96, 1, 1, 1, 0.98, 0.96, 0.93, 0.9, 0.87, 0.84, 0.82, 0.8, 0.78, 0.76, 0.75, 0.74, 0.73, 0.72, 0.71, 0.7, 0.69, 0.67, 0.64, 0.58, 0.45, 0.1]
+      }
+    },
+    {
+      // 23,825 lbf, 453.8 s, mixture 5.5, 188 kg and an exit of 1.57 m PUB (L3Harris RL10 data sheet); chamber pressure as other RL10s REP. Its fixed skirt only glows (REP). The length is the model's.
+      "mixture": "hydrolox", "cycle": "expander", "throat": 0.126, "expansion": 155,
+      "data": {
+        "id": "rl10c-1-1", "name": "RL10C-1-1", "thrustVacuum": 105980, "ispVacuum": 453.8, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 4, "gimbalRateDeg": 10, "mass": 188, "exitDiameter": 1.57, "length": 2.416,
+        "oxidizer": "LOX", "fuel": "LH2", "mixtureRatio": 5.5, "chamberPressure": 4.41e6, "glow": 1280, "exhaust": "hydrolox",
+        "cycle": { "chill": 1.2, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.03, "rise": 1.4, "overshoot": 0.02, "settle": 0.4, "throttleLag": 0.25, "tailOff": 0.8, "scatter": 0 },
+        "model": "kits/vulcan/rl10c.glb"
+      }
+    },
+    {
+      // 838 kN at sea level from nine that lift 7,542 kN off the pad, 40 to 110% throttle and 285 s REP; vacuum from the exit, mixture, chamber pressure, gimbal and mass EST. Exit and length are the model's.
+      "mixture": "methalox", "cycle": "gas-generator", "throat": 0.254, "expansion": 17,
+      "data": {
+        "id": "tq-12a", "name": "TQ-12A", "thrustVacuum": 934000, "thrustSeaLevel": 838000, "ispVacuum": 317.7, "ispSeaLevel": 285,
+        "minThrottle": 0.4, "gimbalDeg": 6, "gimbalRateDeg": 20, "mass": 1000, "exitDiameter": 1.05, "length": 2.338,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 2.92, "copper": true, "chamberPressure": 1.05e7, "exhaust": "methalox-staged",
+        "cycle": { "chill": 0.3, "spin": 0.5, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.7, "overshoot": 0.03, "settle": 0.3, "throttleLag": 0.15, "tailOff": 0.8, "scatter": 0.06 },
+        "model": "kits/zhuque-3/tq-12a.glb"
+      }
+    },
+    {
+      // 836 kN in vacuum and 55 to 110% throttle REP; Isp, mixture, chamber pressure, gimbal and mass EST. Exit and length are the model's.
+      "mixture": "methalox", "cycle": "gas-generator", "throat": 0.231, "expansion": 122,
+      "data": {
+        "id": "tq-15a", "name": "TQ-15A", "thrustVacuum": 836000, "ispVacuum": 345, "ispSeaLevel": 0,
+        "minThrottle": 0.55, "gimbalDeg": 4, "gimbalRateDeg": 15, "mass": 1100, "exitDiameter": 2.55, "length": 3.867,
+        "oxidizer": "LOX", "fuel": "CH4", "mixtureRatio": 2.92, "copper": true, "chamberPressure": 1.05e7, "glow": 1335, "exhaust": "methalox-vacuum",
+        "cycle": { "chill": 0.8, "spin": 0.6, "preburn": 0.3, "preburnLevel": 0.04, "rise": 0.9, "overshoot": 0.03, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.8, "scatter": 0.05 },
+        "model": "kits/zhuque-3/tq-15a.glb"
+      }
+    },
+    {
+      // One of the RD-107A's four chambers. The engine with its two small ones: 838.5 kN at sea level, 1,021.3 kN in vacuum, 262 and 319 s PUB (Arianespace), 6 MPa REP; mixture from what its tanks hold. Exit from the difference in thrust, length by the model, mass EST.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.17, "expansion": 18.4,
+      "data": {
+        "id": "rd-107a", "name": "RD-107A", "thrustVacuum": 237800, "thrustSeaLevel": 195100, "ispVacuum": 319, "ispSeaLevel": 261.7,
+        "minThrottle": 1, "gimbalDeg": 0, "mass": 240, "exitDiameter": 0.73, "length": 1.4,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.48, "copper": true, "chamberPressure": 6.0e6, "exhaust": "kerolox-gas-generator",
+        "cycle": { "chill": 0.2, "spin": 0.6, "preburn": 0.4, "preburnLevel": 0.12, "rise": 0.9, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.8, "scatter": 0.03 }
+      }
+    },
+    {
+      // One of the small chambers beside them, 35 kN and 45 degrees either way (PUB).
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.07, "expansion": 15.6,
+      "data": {
+        "id": "rd-107a-vernier", "name": "RD-107A vernier", "thrustVacuum": 35000, "thrustSeaLevel": 29000, "ispVacuum": 319, "ispSeaLevel": 264,
+        "minThrottle": 1, "gimbalDeg": 30, "gimbalRateDeg": 30, "mass": 60, "exitDiameter": 0.275, "length": 0.8,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.48, "copper": true, "chamberPressure": 5.4e6, "exhaust": "kerolox-gas-generator",
+        "cycle": { "chill": 0.2, "spin": 0.6, "preburn": 0.4, "preburnLevel": 0.12, "rise": 0.9, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.8, "scatter": 0.03 }
+      }
+    },
+    {
+      // One of the RD-108A's four chambers. The engine with its four small ones: 792.5 kN at sea level, 990.2 kN in vacuum, 255 and 319 s PUB (Arianespace), 5.44 MPa REP; the rest as the RD-107A's.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.169, "expansion": 19.2,
+      "data": {
+        "id": "rd-108a", "name": "RD-108A", "thrustVacuum": 212600, "thrustSeaLevel": 169100, "ispVacuum": 319, "ispSeaLevel": 253.7,
+        "minThrottle": 1, "gimbalDeg": 0, "mass": 240, "exitDiameter": 0.74, "length": 1.4,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.43, "copper": true, "chamberPressure": 5.44e6, "exhaust": "kerolox-gas-generator",
+        "cycle": { "chill": 0.2, "spin": 0.6, "preburn": 0.4, "preburnLevel": 0.12, "rise": 0.9, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.8, "scatter": 0.03 }
+      }
+    },
+    {
+      // One of its small chambers, as the RD-107A's.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.07, "expansion": 15.6,
+      "data": {
+        "id": "rd-108a-vernier", "name": "RD-108A vernier", "thrustVacuum": 35000, "thrustSeaLevel": 29000, "ispVacuum": 319, "ispSeaLevel": 264,
+        "minThrottle": 1, "gimbalDeg": 30, "gimbalRateDeg": 30, "mass": 60, "exitDiameter": 0.275, "length": 0.8,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.43, "copper": true, "chamberPressure": 5.4e6, "exhaust": "kerolox-gas-generator",
+        "cycle": { "chill": 0.2, "spin": 0.6, "preburn": 0.4, "preburnLevel": 0.12, "rise": 0.9, "overshoot": 0.02, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.8, "scatter": 0.03 }
+      }
+    },
+    {
+      // One of the RD-0110's four chambers. The engine with its four small ones: 298 kN, 325 s and 6.8 MPa REP; mixture from what its tanks hold, how it shares its thrust and the exit EST. Length by the model.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.083, "expansion": 82,
+      "data": {
+        "id": "rd-0110", "name": "RD-0110", "thrustVacuum": 68500, "ispVacuum": 325, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 0, "mass": 85, "exitDiameter": 0.75, "length": 1.3,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.34, "copper": true, "chamberPressure": 6.8e6, "exhaust": "kerolox-vacuum",
+        "cycle": { "chill": 0, "spin": 0.3, "preburn": 0.1, "preburnLevel": 0.08, "rise": 0.4, "overshoot": 0.03, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.6, "scatter": 0.03 }
+      }
+    },
+    {
+      // One of the small chambers that its pump's gas leaves by (REP); figures EST.
+      "mixture": "kerolox", "cycle": "gas-generator", "throat": 0.03, "expansion": 40,
+      "data": {
+        "id": "rd-0110-vernier", "name": "RD-0110 vernier", "thrustVacuum": 6000, "ispVacuum": 325, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 40, "gimbalRateDeg": 30, "mass": 17, "exitDiameter": 0.19, "length": 0.34,
+        "oxidizer": "LOX", "fuel": "RP-1", "mixtureRatio": 2.34, "chamberPressure": 4.0e6, "exhaust": "kerolox-vacuum",
+        "cycle": { "chill": 0, "spin": 0.3, "preburn": 0.1, "preburnLevel": 0.08, "rise": 0.4, "overshoot": 0.03, "settle": 0.3, "throttleLag": 0.2, "tailOff": 0.6, "scatter": 0.03 }
+      }
+    },
+    {
+      // Soyuz' own engine: 2.95 kN and 302 s REP; mixture, chamber pressure, gimbal, mass and exit EST.
+      "mixture": "hypergolic", "cycle": "pressure-fed", "throat": 0.045, "expansion": 40,
+      "data": {
+        "id": "ktdu-80", "name": "KTDU-80", "thrustVacuum": 2950, "ispVacuum": 302, "ispSeaLevel": 0,
+        "minThrottle": 1, "gimbalDeg": 5, "gimbalRateDeg": 8, "mass": 40, "exitDiameter": 0.28, "length": 0.333,
+        "oxidizer": "NTO", "fuel": "UDMH", "mixtureRatio": 1.85, "chamberPressure": 9.0e5, "glow": 1300, "exhaust": "hypergolic",
+        "cycle": { "chill": 0, "spin": 0.05, "preburn": 0.05, "preburnLevel": 0.02, "rise": 0.35, "overshoot": 0.05, "settle": 0.2, "throttleLag": 0.1, "tailOff": 0.5, "scatter": 0 }
+      }
     }
   ]
 }

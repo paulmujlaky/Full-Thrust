@@ -114,7 +114,7 @@
       ],
     },
     {
-      "for": [ "be-4" ],
+      "for": [ "be-4", "be-4-vulcan" ],
       "start": "engine-start", "clusterStart": "cluster-start", "stop": "engine-stop",
       "layers": [
         { "file": "new-glenn-near", "distance": [ 0, 2000 ], "tone": 17, "from": 300 },

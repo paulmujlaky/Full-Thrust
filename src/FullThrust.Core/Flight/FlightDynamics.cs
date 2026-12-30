@@ -17,6 +17,10 @@ public static class FlightDynamics {
     private const double SteerRate = 1.0;
 
     private const double CrossflowDrag = 1.2;
+
+    // Of a heat shield pressed on aslant: what the push along it comes to, against 2 for a slender nose.
+    private const double ShieldLift = 0.15;
+
     private const int BodySlices = 12;
 
     // Dynamic pressures at which a falling stage takes up its flaps, and at which its attitude hold starts following the flow.
@@ -1008,8 +1012,9 @@ public static class FlightDynamics {
 
             // Slender-body lift acts on whichever end leads, and fades as the body turns broadside (Jorgensen).
             var taper = Math.Max(nose * 0.5, wide);
-            var lead = lowest.Axis + new double3(0, noseFirst ? end - taper : lowest.Base + wide, 0);
-            var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * 2 * Math.Abs(direction.Y) * Math.Sqrt(0.5 * (1 + Math.Abs(direction.Y))));
+            var shield = noseFirst ? 0 : lowest.Data.ShieldRadius;
+            var lead = lowest.Axis + new double3(0, noseFirst ? end - taper : lowest.Base + (shield > 0 ? shield : wide), 0);
+            var lift = new double3(direction.X, 0, direction.Z) * (-pressure * area * (shield > 0 ? ShieldLift : 2) * Math.Abs(direction.Y) * Math.Sqrt(0.5 * (1 + Math.Abs(direction.Y))));
 
             force += lift;
             torque += double3.Cross(lead - center, lift);

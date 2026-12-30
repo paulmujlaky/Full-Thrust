@@ -1,0 +1,48 @@
+{
+  // Block A, the middle of Soyuz-2.1a. PUB: Arianespace's Soyuz manual and Roscosmos. REP: press and Wikipedia. EST: derived here.
+  "id": "soyuz-core", "name": "Soyuz core stage", "role": "booster", "neck": 2.66,
+  "endings": [ "expend" ],
+  // Maximum pressure at T+72 s (PUB); the shape of its climb EST.
+  "flight": {
+    "ascent": { "engines": [8], "turnStart": 200, "turnEnd": 70000, "endPitch": 18, "shape": 0.55, "maxG": 4.3, "windAngle": 3, "windLimit": 3000 }
+  },
+  // Hot staging: the stage above lights at cutoff, 285 s into the flight, and burns through the truss between them until they part 2.3 s later (PUB).
+  "staging": [
+    { "do": "ignite", "stage": "upper" },
+    { "do": "shutdown", "stage": "lower", "delay": 0.7 },
+    { "do": "separate", "stage": "lower", "delay": 2.3 }
+  ],
+  "reserve": { "expend": 600 },
+  "stage": {
+    // 27.1 m by 2.95 m, 99,765 kg full and 6,545 kg spent (PUB); half the difference that is no propellant counted, as the peroxide for its pumps goes overboard on the way (EST). It is counted 2.05 m across, as the air meets it below its boosters' tips (REP). The heights are the model's, tank stations EST from propellant volumes.
+    "id": "soyuz-core", "name": "Soyuz core stage", "length": 28.414, "diameter": 2.66, "dryMass": 8100, "dryCenter": 12,
+    "separationSpeed": 2.5, "separationThrottle": 0,
+    "hull": [
+      { "model": "kits/soyuz/core.glb", "y": 0 },
+      { "model": "kits/soyuz/truss.glb", "y": 0 }
+    ],
+    "tanks": [
+      { "propellant": "RP-1", "mass": 26300, "bottom": 2.8, "top": 13.4, "diameter": 2.05 },
+      { "propellant": "LOX", "mass": 63800, "bottom": 13.8, "top": 26.4, "diameter": 2.5 }
+    ],
+    // Four chambers fed by one pump, and four small ones that steer (PUB); places from the model.
+    "engines": [
+      { "engine": "rd-108a", "group": "main", "count": 4, "ringRadius": 0.53, "phaseDeg": 45, "y": 1.609, "gimbal": false },
+      { "engine": "rd-108a-vernier", "group": "main", "count": 4, "ringRadius": 1.109, "phaseDeg": 0, "y": 0.838 }
+    ],
+    "engineModes": [ { "name": "All chambers", "groups": [ "main" ] } ],
+    // The family lost about one in fifty, most of them to its upper stages (REP); odds EST.
+    "trouble": { "main": { "burn": [0.0001, 0.001], "peak": 90, "spread": 80, "relight": [0, 0] } },
+    // Looking down the hull between two boosters.
+    "camera": { "position": [1.35, 23.5, 1.35], "target": [1.9, 0, 1.9], "up": [0.7, 0, 0.7], "fovDeg": 80 },
+    // EST.
+    "hazard": { "pad": [0.0001, 0.002], "tank": [0.0002, 0.002], "leak": [0.0002, 0.003] },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    // Aluminium under paint. Figures EST.
+    "thermal": {
+      "skin": { "radius": 1.33, "capacity": 11000, "emissivity": 0.85, "limit": 700 },
+      "nose": { "radius": 1.33, "capacity": 11000, "emissivity": 0.85, "limit": 800 },
+      "engines": { "radius": 1.0, "capacity": 20000, "emissivity": 0.8, "limit": 1200, "burning": 250 }
+    }
+  }
+}

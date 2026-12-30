@@ -358,12 +358,12 @@ public sealed partial class FlightHud {
 
     }
 
-    // Whether what stands on a stage under it closes round this one.
+    // Whether what stands on another stage closes round this one, or what stands on it reaches well below it.
     private static bool Shut(VehicleDefinition vehicle, int stage, bool[]? there = null) {
 
-        for (var s = 0; s < stage; s++) {
+        for (var s = 0; s < vehicle.Stages.Length; s++) {
 
-            if (vehicle.CrownOn(s, there) is { } crown && crown.Foot < vehicle.Stages[stage].Base + 0.5 && crown.Top > vehicle.Stages[stage].Top) {
+            if (vehicle.CrownOn(s, there) is { } crown && crown.Foot < vehicle.Stages[stage].Base + (s == stage ? -0.5 : 0.5) && crown.Top > vehicle.Stages[stage].Top) {
 
                 return true;
 
@@ -464,7 +464,7 @@ public sealed partial class FlightHud {
 
         var art = _art.For(vehicle);
 
-        foreach (var stage in vehicle.Stages) {
+        foreach (var stage in Own(vehicle)) {
 
             if (Hung(vehicle, stage.Index)) {
 
@@ -486,9 +486,12 @@ public sealed partial class FlightHud {
 
     }
 
-    private static double Tall(VehicleDefinition vehicle) => vehicle.CrownOn(vehicle.Stages.Length - 1)?.Top ?? vehicle.Stages[^1].Top;
+    // Without the station it is bound for.
+    private static IEnumerable<StageDefinition> Own(VehicleDefinition vehicle) => vehicle.Stages.Where(s => s.Data.Abroad is null);
 
-    private static double Wide(VehicleDefinition vehicle) => vehicle.Stages.Max(s => Math.Abs(Beside(vehicle, s.Index)) + s.Radius) * 2;
+    private static double Tall(VehicleDefinition vehicle) => Own(vehicle).Last() is var last && vehicle.CrownOn(last.Index) is { } crown ? crown.Top : last.Top;
+
+    private static double Wide(VehicleDefinition vehicle) => Own(vehicle).Max(s => Math.Abs(Beside(vehicle, s.Index)) + s.Radius) * 2;
 
     private void DrawNumbers(Vessel vessel) {
 

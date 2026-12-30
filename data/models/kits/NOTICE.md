@@ -21,6 +21,24 @@ was painted brown here, as the interstage is. Fetched the same way.
 Converted from [New Shepard](https://spacedock.info/mod/2181) 1.2 by Matheo G, listed as GPL-2.0 on SpaceDock and as WTFPL in the download.
 Fetched the same way.
 
+## Vulcan (`vulcan/`, not in the repository)
+
+Converted from [Kiwi Orbital Designs Systems](https://github.com/nolifejordan/Kiwi-Orbital-Designs-Systems) at commit 446820a by NoLifeJordan,
+and scaled to the real vehicle's size. The upper stage's engine is from
+[Bluedog Design Bureau](https://github.com/CobaltWolf/Bluedog-Design-Bureau), as the Saturn V is and on the same terms. Kept for private use,
+ignored by git, and not to be redistributed. Fetched the same way.
+
+## Zhuque-3 (`zhuque-3/`, not in the repository)
+
+Converted from [Middle Kingdom Aerospace](https://github.com/Kari1407/Middle-Kingdom-Aerospace) at commit 02f02c2 by Kari and Questin, and
+scaled to the real vehicle's size. All rights reserved by its authors: kept for private use, ignored by git, and not to be redistributed.
+Fetched the same way.
+
+## Soyuz (`soyuz/`, not in the repository)
+
+Converted from [Soyuz TMA and R7](https://spacedock.info/mod/2563) 1.0.1 by DECQ, published under the MIT license, and scaled to the real
+vehicle's size. Fetched the same way.
+
 ## SLS and Orion (`sls/` and `orion/`, not in the repository)
 
 Converted from [Artemis Construction Kit](https://spacedock.info/mod/3098) 1.4.0 by Benjee10, whose upper stage and its engine come from

@@ -222,9 +222,27 @@ public sealed class ReliefField : IDisposable {
 
         var level = LevelFor(resolution);
         var face = CubeSphere.Face(direction, out var u, out var v);
-        var limit = 1 - 2.0 / (ReliefTile.Interior << Math.Min(level, 10));
+        var reach = 2.0 / (ReliefTile.Interior << Math.Min(level, 10));
 
-        if (Math.Abs(u) <= limit && Math.Abs(v) <= limit) {
+        if (Within(u, v, reach)) {
+
+            Read(face, u, v, level, shares, out point);
+            return;
+
+        }
+
+        // Tiles only reach a few texels past their face, and a region's are smaller than the world's.
+        for (var f = 0; f < 6; f++) {
+
+            if (CubeSphere.Project(f, direction, out var fu, out var fv) && Math.Max(Math.Abs(fu), Math.Abs(fv)) < 1 + reach) {
+
+                reach = Math.Min(reach, 2.0 / (ReliefTile.Interior << Find(f, fu, fv, level, 0).Found.Level));
+
+            }
+
+        }
+
+        if (Within(u, v, reach)) {
 
             Read(face, u, v, level, shares, out point);
             return;
@@ -244,7 +262,7 @@ public sealed class ReliefField : IDisposable {
 
             }
 
-            var w = Seam(fu, 1 - limit) * Seam(fv, 1 - limit);
+            var w = Seam(fu, reach) * Seam(fv, reach);
 
             if (w <= 0) {
 
@@ -292,6 +310,8 @@ public sealed class ReliefField : IDisposable {
         }
 
     }
+
+    private static bool Within(double u, double v, double reach) => Math.Abs(u) <= 1 - reach && Math.Abs(v) <= 1 - reach;
 
     private static double Seam(double t, double reach) => Noise.SmoothStep(1 + reach, 1 - reach, Math.Abs(t));
 

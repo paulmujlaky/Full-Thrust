@@ -24,6 +24,15 @@ public sealed class SiteChoice {
     // Sites with landing pads within reach of a stage that flies back, nearest first.
     public List<string> Pads { get; set; } = [];
 
+    // Whether those lie out along the way, so that a stage need not come all the way back.
+    public bool Downrange { get; set; }
+
+    // Whether every orbit that leans is flown southwards, for one with empty land on that side only.
+    public bool South { get; set; }
+
+    // Universal time it is flown from at, for one where it is night as the game begins; 0 for any.
+    public double Start { get; set; }
+
     // What happens on the pad up to liftoff.
     public List<SequenceStepData> Countdown { get; set; } = [];
 

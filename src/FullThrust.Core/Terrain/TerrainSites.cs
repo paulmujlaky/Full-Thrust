@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using FullThrust.Core.Space;
 
 namespace FullThrust.Core.Terrain;
 
@@ -9,6 +10,9 @@ public sealed class TerrainSites {
     private readonly TerrainCover[] _covers;
     private readonly double _radius;
     private readonly bool _ocean;
+
+    // Those with a pit, and what turns the body's axes into each one's own.
+    private readonly (PitData? Hole, doubleQuat Turn)[] _pits;
 
     // Metres inland over which an apron gives way to the water's edge, so it never moves a shore.
     private const double ShoreGrade = 90;
@@ -27,6 +31,7 @@ public sealed class TerrainSites {
         _covers = new TerrainCover[data.Count];
         _ocean = ocean;
         _spines = new (double3, double3)[data.Count];
+        _pits = new (PitData?, doubleQuat)[data.Count];
 
         for (var i = 0; i < _sites.Length; i++) {
 
@@ -42,7 +47,8 @@ public sealed class TerrainSites {
 
             }
 
-            _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height, site.Radius, site.Blend);
+            _pits[i] = (site.Pit, doubleQuat.Conjugate(SpaceMath.FromTo(double3.UnitY, direction)));
+            _sites[i] = new TerrainSite(site.Name, latitude, longitude, direction, height - (site.Pit?.Depth ?? 0), site.Radius, site.Blend);
             _covers[i] = string.IsNullOrEmpty(site.Cover) ? TerrainCover.Grass : TerrainCovers.Parse(site.Cover);
             _spines[i] = site.Toward is [var endLatitude, var endLongitude] ? (direction, Direction(endLatitude * Math.PI / 180, endLongitude * Math.PI / 180)) : site.Runway is { } strip ? Ends(strip, radius) : (direction, direction);
 
@@ -133,7 +139,7 @@ public sealed class TerrainSites {
             var wet = _ocean ? 1 - SmoothStep(0, ShoreGrade, sample.ShoreDistance) : 0;
             var bed = double.Lerp(sample.Height, Math.Max(sample.Height, sample.WaterLevel), wet * Math.Min(2 * grade, 1));
 
-            sample.Height = double.Lerp(bed, site.Height, double.Lerp(grade, Math.Max(2 * grade - 1, 0), wet));
+            sample.Height = double.Lerp(bed, Level(i, direction), double.Lerp(grade, Math.Max(2 * grade - 1, 0), wet));
             sample.Feature *= (float)(1 - grade);
             sample.Ocean *= (float)(1 - grade);
             sample.Water *= (float)(1 - grade);
@@ -150,6 +156,23 @@ public sealed class TerrainSites {
             }
 
         }
+
+    }
+
+    // Metres of the graded ground over the body's radius.
+    private double Level(int site, double3 direction) {
+
+        var height = _sites[site].Height;
+
+        if (_pits[site].Hole is not { } pit) {
+
+            return height;
+
+        }
+
+        var place = _pits[site].Turn * (direction * _radius);
+
+        return height + pit.Rise(place.X, place.Z);
 
     }
 

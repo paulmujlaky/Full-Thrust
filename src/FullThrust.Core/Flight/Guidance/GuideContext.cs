@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
 using FullThrust.Core.Simulation;
+using FullThrust.Core.Terrain;
 using FullThrust.Core.Vehicles;
 
 namespace FullThrust.Core.Flight.Guidance;
@@ -20,6 +21,11 @@ public sealed class GuideContext {
     // The pad it left from, and where it is to land.
     public LaunchPad? Home;
     public LandingSpot? Pad;
+
+    // Where it is to come down, fixed to the body: what it has chosen, the middle of the country its phase names in degrees, or its landing spot.
+    public double3? Mark => Vessel.Guide.Mark != double3.Zero ? Vessel.Guide.Mark : Country ?? Pad?.Center;
+
+    public double3? Country => Phase.Get("latitude", double.NaN) is var latitude && double.IsFinite(latitude) ? TerrainSites.Direction(latitude * Math.PI / 180, Phase.Get("longitude", 0) * Math.PI / 180) * Body.Radius : null;
 
     // Long sums are done beside the game rather than in its step.
     public bool Background;
@@ -281,7 +287,7 @@ public static class GuideMath {
         }
 
         var speed = double3.Dot(context.Velocity, north);
-        var side = Math.Abs(speed) > Settled ? Math.Sign(speed) : inclination > Steep ? -1 : 1;
+        var side = Math.Abs(speed) > Settled ? Math.Sign(speed) : inclination > Steep || context.Phase.Get("south", 0) > 0 ? -1 : 1;
 
         return east * sine + north * (Math.Sqrt(1 - sine * sine) * side);
 

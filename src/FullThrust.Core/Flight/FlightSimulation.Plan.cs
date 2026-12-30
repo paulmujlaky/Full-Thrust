@@ -463,6 +463,7 @@ public sealed partial class FlightSimulation {
 
             EventTime = old.EventTime,
             Arrive = old.Arrive,
+            Mark = old.Mark,
             Far = old.Far,
             PlaneNormal = old.PlaneNormal,
             Offset = old.Offset,

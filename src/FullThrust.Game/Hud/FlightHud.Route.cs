@@ -68,8 +68,8 @@ public sealed partial class FlightHud {
 
         foreach (var phase in vehicle.Data.Phases) {
 
-            _legs[Back] |= phase.Program == "boostback";
-            _legs[Down] |= phase.Program == "boostback";
+            _legs[Back] |= TurnsBack(phase);
+            _legs[Down] |= TurnsBack(phase);
             _legs[Ahead] |= phase.Program == "landing" && StageOf(vehicle, phase) is { } stage && !Returns(vehicle, stage) && !Flies(vehicle, stage, "insertion");
             _legs[Ahead] |= phase.Program == "parachute" && !_lunar;
             _legs[Round] |= phase.Program == "insertion";
@@ -83,7 +83,10 @@ public sealed partial class FlightHud {
 
     private static bool Flies(VehicleDefinition vehicle, StageData stage, string program) => vehicle.Data.Phases.Exists(p => p.Program == program && StageOf(vehicle, p) == stage);
 
-    private static bool Returns(VehicleDefinition vehicle, StageData stage) => Flies(vehicle, stage, "boostback");
+    // Rather than only falling short, to a pad further on.
+    private static bool TurnsBack(PhaseData phase) => phase.Program == "boostback" && phase.Get("onwards", 0) <= 0;
+
+    private static bool Returns(VehicleDefinition vehicle, StageData stage) => vehicle.Data.Phases.Exists(p => TurnsBack(p) && StageOf(vehicle, p) == stage);
 
     private void DrawRoute(Vessel vessel) {
 
@@ -172,7 +175,7 @@ public sealed partial class FlightHud {
                 // Up over the top first, then by the height it has lost.
                 return (Ahead, double3.Dot(vessel.Environment.AirVelocity, vessel.Environment.Gravity) < 0 ? RiseShare * Math.Clamp(height / FallHeight, 0, 1) : RiseShare + (0.96 - RiseShare) * (1 - Math.Clamp(height / Math.Max(vessel.Peak, 1), 0, 1)));
 
-            case "boostback":
+            case "boostback" when TurnsBack(vessel.Phase):
 
                 return (Back, guide.Goal > 0 ? Math.Clamp(1 - guide.ToGo / guide.Goal, 0, 1) : 0);
 

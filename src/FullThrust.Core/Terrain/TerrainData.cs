@@ -155,6 +155,9 @@ public sealed class SiteData {
     // Metres over the body's radius it is graded to, for sites that share their ground; the natural height at its middle if left out.
     public double? Level { get; set; }
 
+    // A hole its middle lies at the bottom of, which its heights are then measured from.
+    public PitData? Pit { get; set; }
+
     // The pad never sits lower than this, keeping coastal sites dry.
     public double MinimumHeight { get; set; } = 5;
 
@@ -178,6 +181,56 @@ public sealed class SiteData {
 
     // A strip for craft with wheels, on ground that has to be graded all along it.
     public RunwayData? Runway { get; set; }
+
+}
+
+// The hole flames leave a pad through: steep round the mount, then widening along the frame's z to a ramp back up.
+public sealed class PitData {
+
+    public double Depth { get; set; }
+
+    // Half its floor's width at the mount, and how far that has grown by the ramp's foot.
+    public double HalfWidth { get; set; } = 10;
+
+    public double Spread { get; set; } = 12;
+
+    // Along z: its back wall, and the ramp's foot and top.
+    public double Back { get; set; } = -10;
+
+    public double Foot { get; set; } = 60;
+
+    public double Top { get; set; } = 130;
+
+    // Metres up for each metre out, at the mount and out in the open.
+    public double Wall { get; set; } = 6;
+
+    public double Bank { get; set; } = 1;
+
+    // Metres that the ground is dug wider and deeper than its concrete lining, which hides how coarsely the ground is drawn.
+    private const double Wider = 4;
+    private const double Deeper = 1.2;
+
+    // Metres of the ground over the pit's floor.
+    public double Rise(double x, double z) {
+
+        var (foot, steep) = Side(z);
+        var rise = Math.Clamp(Math.Max((Math.Abs(x) - foot - Wider) * steep, End(z < 0 ? z + Wider : z - Wider)), 0, Depth);
+
+        return rise - Deeper * (1 - rise / Depth);
+
+    }
+
+    // Where the lining's side wall starts from the middle, and metres up for each metre out.
+    public (double Foot, double Steep) Side(double z) {
+
+        var open = Math.Clamp((z - HalfWidth) / (Foot - HalfWidth), 0, 1);
+
+        return (HalfWidth + Spread * open, double.Lerp(Wall, Bank, Math.Min(open * 3, 1)));
+
+    }
+
+    // Metres up its back wall or its ramp.
+    public double End(double z) => Math.Clamp(Math.Max((Back - z) * Wall, (z - Foot) * Depth / (Top - Foot)), 0, Depth);
 
 }
 
@@ -352,7 +405,7 @@ public sealed class PadChannelData {
 
 }
 
-// A trench along the frame's z that splits the exhaust at a ridge under the mount and lets it out at both ends.
+// A trench along the frame's z that splits the exhaust at a ridge under the mount and lets it out at both ends, or at one if it has a back wall.
 public sealed class FlameTrenchData {
 
     public double HalfWidth { get; set; }
@@ -373,9 +426,18 @@ public sealed class FlameTrenchData {
 
     public double[] DeckHalf { get; set; } = [0, 0];
 
+    // For one that only lets it out along z: where the wall behind the ridge stands.
+    public double? Back { get; set; }
+
     public double Ridge => Profile[0][1];
 
     public double HeightAt(double z) {
+
+        if (z < Back) {
+
+            return Rim;
+
+        }
 
         var along = Math.Abs(z);
 

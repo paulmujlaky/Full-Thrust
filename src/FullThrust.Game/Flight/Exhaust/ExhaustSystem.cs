@@ -2043,7 +2043,7 @@ public sealed partial class ExhaustSystem {
 
     }
 
-    // Fire turned by the ridge under the mount, leaving along the trench both ways and climbing out of its open ends; what fills the trench is drawn with the pad's smoke.
+    // Fire turned by the ridge under the mount, leaving along the trench and climbing out of its open ends; what fills the trench is drawn with the pad's smoke.
     private void EmitTrenchJets(LaunchPad pad, in GroundStrike strike, ExhaustEffectDefinition effect, float thinning, int body, double universalTime) {
 
         const float Rise = 0.24f;
@@ -2063,7 +2063,7 @@ public sealed partial class ExhaustSystem {
         var center = _bodies.BodyFixedToWorld(body, pad.Center, universalTime).Position;
         var flicker = 0.9f + 0.1f * MathF.Sin((float)(universalTime * 31.0));
 
-        for (var side = -1; side <= 1; side += 2) {
+        for (var side = trench.Back is null ? -1 : 1; side <= 1; side += 2) {
 
             var from = trench.Cover * 0.45;
             var exit = center + rotation * new double3(0, trench.HeightAt(trench.Cover) + radius * 0.8, side * from);

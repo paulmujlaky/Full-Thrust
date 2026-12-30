@@ -89,6 +89,7 @@ public static class MissionChoices {
         "depart" => "Leave lunar orbit",
         "home" => "Return to Earth",
         "splashdown" => "Splashdown",
+        "descend" => "Landing",
         "open" => "Open payload bay",
         "deploy" => "Deploy payload",
         "dock" => "Docking",
@@ -106,6 +107,7 @@ public static class MissionChoices {
         Endings.Sea => "Land at sea",
         Endings.Ship => (kit?.Ship ?? new DeckData()).Name,
         Endings.Parachute => kit?.Role == "craft" ? "Splashdown" : "Parachute landing",
+        Endings.Land => "Parachute landing",
         Endings.Pad => "Landing pad",
         Endings.Tower => "Tower catch",
         Endings.Runway => "Runway landing",
@@ -151,6 +153,7 @@ public static class MissionChoices {
 
         "return" => mission.Ending(stage).Do,
         "splashdown" => Endings.Parachute,
+        "descend" => Endings.Land,
         "dispose" => Endings.Expend,
         "runway" => Endings.Runway,
         _ => Endings.Stay,

@@ -14,6 +14,9 @@ public sealed class OrbitProgram : GuideProgram {
     // Seconds before searching anew.
     private const double Again = 60;
 
+    // How high the sun has to stand to land by, as the sine of that.
+    private const double Day = 0.15;
+
     public override bool Update(GuideContext context, ref GuideState state) {
 
         var phase = context.Phase;
@@ -22,13 +25,26 @@ public sealed class OrbitProgram : GuideProgram {
         if (context.First) {
 
             state.EventTime = 0;
+            state.Mark = double3.Zero;
 
         }
 
         // Planned once settled on the orbit, and again when a chance has gone by.
-        if (context.Pad is not null && context.Elapsed > 2 && context.Time > state.PartStart && (state.EventTime <= 0 || context.Time > state.EventTime)) {
+        if (context.Mark is not null && context.Elapsed > 2 && context.Time > state.PartStart && (state.EventTime <= 0 || context.Time > state.EventTime)) {
 
-            state.EventTime = Plan(context, lead);
+            state.Mark = double3.Zero;
+            state.EventTime = Plan(context, lead, out var mark);
+            state.Mark = mark;
+
+            // A capsule cannot glide off what a long burn is late by.
+            if (state.EventTime > 0 && context.Country is not null) {
+
+                var push = new Push(context.FullThrust(0, out var flow), flow, context.Mass);
+                var burn = context.Vessel.Vehicle.Data.Phases[context.Vessel.Vehicle.PhaseIndex(phase.Next)];
+
+                state.EventTime -= push.Seconds(DeorbitProgram.Brake(context.Position, context.Velocity, context.Body, burn)) / 2;
+
+            }
             state.PartStart = context.Time + Again;
 
         }
@@ -44,8 +60,10 @@ public sealed class OrbitProgram : GuideProgram {
 
     }
 
-    // First moment to brake from which the fall ends beside the site, or 0 if none comes up in the time searched.
-    private static double Plan(GuideContext context, double lead) {
+    // First moment to brake from which the fall ends beside the site, or 0 if none comes up in the time searched. In open country it comes down wherever its way crosses that, by day if it can.
+    private static double Plan(GuideContext context, double lead, out double3 mark) {
+
+        mark = double3.Zero;
 
         var phase = context.Phase;
         var body = context.Body;
@@ -66,12 +84,13 @@ public sealed class OrbitProgram : GuideProgram {
         var when = context.Time + lead + phase.Get("rest", 120);
         var latest = when + phase.Get("searchDays", 2) * 86_400;
         var reach = phase.Get("crossRange", 120_000);
+        var dark = 0.0;
 
         while (when < latest) {
 
             for (var i = 0; i < Refinements; i++) {
 
-                var miss = DeorbitProgram.Miss(context, context.System.Propagator.Propagate(start, mu, when - context.Time), when, burn);
+                var miss = DeorbitProgram.Miss(context, context.System.Propagator.Propagate(start, mu, when - context.Time), when, burn, out var fall);
 
                 if (i == 0 && miss.X > 0) {
 
@@ -87,11 +106,33 @@ public sealed class OrbitProgram : GuideProgram {
 
                 }
 
-                if (Math.Abs(miss.Y) < reach) {
+                if (Math.Abs(miss.Y) >= reach) {
+
+                    break;
+
+                }
+
+                if (context.Country is null) {
 
                     return when;
 
                 }
+
+                var day = double3.Dot(body.RotationAt(fall.Time) * double3.Normalize(fall.Point), context.System.Sun.DirectionAt(fall.Time)) > Day;
+
+                if (day || dark <= 0) {
+
+                    mark = fall.Point;
+
+                }
+
+                if (day) {
+
+                    return when;
+
+                }
+
+                dark = dark > 0 ? dark : when;
 
                 break;
 
@@ -101,7 +142,7 @@ public sealed class OrbitProgram : GuideProgram {
 
         }
 
-        return 0;
+        return dark;
 
     }
 
@@ -148,14 +189,15 @@ public sealed class DeorbitProgram : GuideProgram {
 
         state.ToGo = Brake(context.Position, context.Velocity, context.Body, phase);
 
-        if (context.Pad is null) {
+        if (context.Mark is null) {
 
             return state.ToGo <= 0.5;
 
         }
 
-        var miss = Fall(context, context.Position, context.Velocity, context.Time, phase);
+        var miss = Fall(context, context.Position, context.Velocity, context.Time, phase, out var fall);
 
+        state.Arrive = fall.AirTime;
         state.MissAlong = miss.X;
         state.MissAcross = miss.Y;
 
@@ -165,7 +207,7 @@ public sealed class DeorbitProgram : GuideProgram {
     }
 
     // Speed to take off for the orbit's low point to reach the asked height.
-    private static double Brake(double3 position, double3 velocity, Bodies.CelestialBody body, Vehicles.PhaseData phase) {
+    public static double Brake(double3 position, double3 velocity, Bodies.CelestialBody body, Vehicles.PhaseData phase) {
 
         var mu = body.GravitationalParameter;
         var radius = position.Length();
@@ -176,19 +218,20 @@ public sealed class DeorbitProgram : GuideProgram {
 
     }
 
-    public static double3 Miss(GuideContext context, in StateVector state, double time, Vehicles.PhaseData burn) {
+    public static double3 Miss(GuideContext context, in StateVector state, double time, Vehicles.PhaseData burn, out FallResult fall) {
 
         var slowed = state.Velocity - double3.Normalize(state.Velocity) * Brake(state.Position, state.Velocity, context.Body, burn);
 
-        return Fall(context, state.Position, slowed, time, burn);
+        return Fall(context, state.Position, slowed, time, burn, out fall);
 
     }
 
     // Metres long of the site along the ground track, and to its right.
-    private static double3 Fall(GuideContext context, double3 position, double3 velocity, double time, Vehicles.PhaseData burn) {
+    private static double3 Fall(GuideContext context, double3 position, double3 velocity, double time, Vehicles.PhaseData burn, out FallResult fall) {
 
-        var angle = burn.Get("angle", 65) * Math.PI / 180;
-        var shape = EntryProgram.Shape(context.Vessel, angle, burn.Get("glideSpeed", 300));
+        // A capsule comes in alone, a ship as it is.
+        var askew = burn.Get("askew", 0) * Math.PI / 180;
+        var shape = askew > 0 ? ReentryProgram.Shape(context.Vessel, askew) : EntryProgram.Shape(context.Vessel, burn.Get("angle", 65) * Math.PI / 180, burn.Get("glideSpeed", 300));
 
         shape.Bank = burn.Get("bank", 50) * Math.PI / 180;
 
@@ -196,9 +239,10 @@ public sealed class DeorbitProgram : GuideProgram {
         shape.LiftArea *= Math.Cos(shape.Bank);
         shape.Bank = 0;
 
-        var fall = FallPredictor.Run(context.Body, position, velocity, time, burn.Get("endAltitude", 1_000), shape);
+        fall = FallPredictor.Run(context.Body, position, velocity, time, burn.Get("endAltitude", 1_000), shape);
+
         var turn = context.Body.RotationAt(fall.Time);
-        var site = double3.Normalize(turn * context.Pad!.Center);
+        var site = double3.Normalize(turn * context.Mark!.Value);
         var normal = double3.Normalize(double3.Cross(position, velocity));
 
         return EntryProgram.Split(context.Body, double3.Normalize(turn * fall.Point), site, normal);

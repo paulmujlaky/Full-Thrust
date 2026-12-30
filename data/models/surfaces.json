@@ -6,6 +6,13 @@
     { "model": "*", "material": "B3_SHIP_TILES", "tiles": 80.14 },
     { "model": "kits/new-glenn/tank.glb", "material": "*", "ice": 1 },
     { "model": "kits/new-glenn/upper-tank.glb", "material": "*", "ice": 1 },
-    { "model": "kits/new-shepard/booster.glb", "material": "*", "ice": 1 }
+    { "model": "kits/new-shepard/booster.glb", "material": "*", "ice": 1 },
+    { "model": "kits/vulcan/tank.glb", "material": "*", "ice": 0.2 },
+    { "model": "kits/vulcan/centaur.glb", "material": "*", "ice": 0.2 },
+    { "model": "kits/zhuque-3/tank.glb", "material": "*", "ice": 0.2 },
+    { "model": "kits/zhuque-3/upper-tank.glb", "material": "*", "ice": 0.3 },
+    { "model": "kits/soyuz/side.glb", "material": "*", "ice": 0.7 },
+    { "model": "kits/soyuz/core.glb", "material": "*", "ice": 0.7 },
+    { "model": "kits/soyuz/block-i.glb", "material": "*", "ice": 0.6 }
   ]
 }

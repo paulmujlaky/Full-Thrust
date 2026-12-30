@@ -1457,6 +1457,12 @@ public sealed partial class FlightSimulation : IWarpConstraint {
 
         Split(vessel, vessel, lower, vessel.Rotation * way * (standing ? 0 : vehicle.Stages[stage].Data.SeparationSpeed));
 
+        if (aside) {
+
+            lower.AngularVelocity += vessel.Rotation * double3.Cross(double3.UnitY, -way) * (vehicle.Stages[stage].Data.SeparationTipDeg * Math.PI / 180);
+
+        }
+
         if (standing) {
 
             lower.Situation = VesselSituation.Held;

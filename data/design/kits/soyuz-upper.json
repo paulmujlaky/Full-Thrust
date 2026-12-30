@@ -1,0 +1,48 @@
+{
+  // Block I, the third stage of Soyuz-2.1a. PUB: Arianespace's Soyuz manual, JAXA and Roscosmos. REP: press and Wikipedia. EST: derived here.
+  "id": "soyuz-upper", "name": "Soyuz upper stage", "role": "upper", "neck": 2.72,
+  "endings": [ "stay", "expend" ],
+  "flight": {
+    "insertion": { "engines": [8], "turnRate": 2, "maxG": 4.5 },
+    // It parts 3.3 s after cutoff (PUB).
+    "release": { "seconds": 3.3 }
+  },
+  // The three pieces of its tail go ten seconds after the core (PUB).
+  "cues": [
+    { "name": "Jettison tail section", "when": { "of": "time", "value": 299, "above": true }, "then": [ { "do": "jettison", "group": "tail" } ] }
+  ],
+  "stage": {
+    // 6.7 m by 2.66 m and 25.4 t of propellant (PUB). 2,355 kg spent (REP), of which the tail 450 kg EST. The heights are the model's, tank stations EST.
+    "id": "upper", "name": "Third stage", "length": 7.895, "diameter": 2.66, "dryMass": 1905, "dryCenter": 3.4,
+    "separationSpeed": 0.8,
+    "hull": [
+      { "model": "kits/soyuz/block-i.glb", "y": 0 },
+      { "model": "kits/soyuz/rd-0110.glb", "y": 0 }
+    ],
+    "tanks": [
+      { "propellant": "RP-1", "mass": 7600, "bottom": 4.7, "top": 6.6, "diameter": 2.55 },
+      { "propellant": "LOX", "mass": 17800, "bottom": 1.6, "top": 4.5, "diameter": 2.55 }
+    ],
+    // Four chambers and four small ones that steer (REP); places from the model.
+    "engines": [
+      { "engine": "rd-0110", "group": "main", "count": 4, "ringRadius": 0.737, "phaseDeg": 45, "y": 1.314, "gimbal": false },
+      { "engine": "rd-0110-vernier", "group": "main", "count": 4, "ringRadius": 1.047, "phaseDeg": 0, "y": 0.354 }
+    ],
+    "engineModes": [ { "name": "All chambers", "groups": [ "main" ] } ],
+    // One came apart in 2015 and one in 2016, both with a cargo ship on top (REP); odds EST.
+    "trouble": { "main": { "burn": [0.0005, 0.005], "peak": 120, "spread": 120, "relight": [0, 0] } },
+    "camera": { "position": [1.45, 6.6, 0.4], "target": [2.2, -8, 0.7], "up": [1, 0, 0], "fovDeg": 80 },
+    "hazard": { "tank": [0.0003, 0.004], "from": 20, "until": 200 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.33, "capacity": 9000, "emissivity": 0.85, "limit": 800 },
+      "nose": { "radius": 1.33, "capacity": 9000, "emissivity": 0.85, "limit": 800 },
+      "engines": { "radius": 0.8, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    },
+    "parts": [
+      { "id": "tail-1", "name": "Tail section", "model": "kits/soyuz/tail-1.glb", "y": 0, "mass": 150, "centerOfMass": [-0.8, 1, -0.8], "jettison": "tail", "push": [-1.8, 0, -1.8], "spinDeg": [-15, 0, 15] },
+      { "id": "tail-2", "name": "Tail section", "model": "kits/soyuz/tail-2.glb", "y": 0, "mass": 150, "centerOfMass": [-0.3, 1, 1.05], "jettison": "tail", "push": [-0.65, 0, 2.45], "spinDeg": [20, 0, 5] },
+      { "id": "tail-3", "name": "Tail section", "model": "kits/soyuz/tail-3.glb", "y": 0, "mass": 150, "centerOfMass": [1.05, 1, -0.3], "jettison": "tail", "push": [2.45, 0, -0.65], "spinDeg": [-5, 0, -20] }
+    ]
+  }
+}

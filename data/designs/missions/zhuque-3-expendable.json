@@ -1,0 +1,11 @@
+{
+  "id": "zhuque-3-expendable",
+  "name": "Heavy satellite to low Earth orbit",
+  "description": "The first stage is not recovered.",
+  "site": "lc-96b",
+  "climb": { "maxLoad": 4 },
+  "inclination": 57.5,
+  "payload": 11000,
+  "endings": [ { "stage": "booster", "do": "expend" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 200000, "apogee": 200000 }, { "do": "coast", "minutes": 5 }, { "do": "release" }, { "do": "coast", "minutes": 20 }, { "do": "dispose" } ]
+}

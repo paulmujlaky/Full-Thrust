@@ -1,0 +1,24 @@
+{
+  "id": "vulcan",
+  "name": "Vulcan",
+  "manufacturer": "ULA",
+  "description": "Four solid boosters and a Centaur upper stage.",
+  "sources": [
+    "https://www.ulalaunch.com/rockets/vulcan-centaur",
+    "https://en.wikipedia.org/wiki/Vulcan_Centaur",
+    "https://en.wikipedia.org/wiki/BE-4",
+    "https://en.wikipedia.org/wiki/RL10",
+    "https://en.wikipedia.org/wiki/Graphite-Epoxy_Motor"
+  ],
+  "stages": [
+    { "id": "booster", "name": "First stage", "kit": "vulcan-booster", "diameter": 5.4, "propellant": 454000, "engines": [ { "engine": "be-4-vulcan", "count": 2 } ] },
+    { "id": "upper", "name": "Centaur V", "kit": "vulcan-centaur", "diameter": 5.4, "propellant": 54000, "engines": [ { "engine": "rl10c-1-1", "count": 2 } ] }
+  ],
+  "side": {
+    "count": 4,
+    "stage": { "id": "side", "name": "Solid booster", "kit": "vulcan-side", "diameter": 1.62, "propellant": 47853, "engines": [ { "engine": "gem-63xl", "count": 1 } ] }
+  },
+  "cargo": { "payload": "satellite", "mass": 10000, "fairing": "standard", "fairingDiameter": 5.4 },
+  "capacity": 20500,
+  "mission": "vulcan-transfer"
+}

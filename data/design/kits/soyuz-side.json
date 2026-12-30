@@ -1,0 +1,37 @@
+{
+  // Blocks B, V, G and D, the four boosters round Soyuz' core. PUB: Arianespace's Soyuz manual. REP: press and Wikipedia. EST: derived here.
+  "id": "soyuz-side", "name": "Soyuz booster", "role": "side",
+  "capped": true, "facing": true, "endings": [ "expend" ],
+  // How far off the core's middle they stand, by the model.
+  "ring": 2.426,
+  "flight": { "ascent": { "engines": [6] } },
+  // They let go as their engines cut off, 118 s into the flight (PUB).
+  "staging": [ { "do": "separate", "stage": "lower", "delay": 0.4 } ],
+  "reserve": { "expend": 300 },
+  "stage": {
+    // 19.6 m by 2.68 m, 44,413 kg full and 3,784 kg spent (PUB); the peroxide for its pumps counted as in the core (EST). The heights are the model's.
+    "id": "soyuz-side", "name": "Soyuz booster", "length": 19.856, "diameter": 2.68, "dryMass": 4500, "dryCenter": 5.5, "noseFineness": 1, "noseLength": 14,
+    // Oxygen let out at its tip turns that away from the core, which draws a cross in the sky (REP); how fast EST.
+    "separationSpeed": 5, "separationTipDeg": 24, "separationThrottle": 0,
+    "hull": [ { "model": "kits/soyuz/side.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "RP-1", "mass": 11260, "bottom": 2.6, "top": 6.2, "diameter": 2.5 },
+      { "propellant": "LOX", "mass": 27900, "bottom": 6.6, "top": 15.5, "diameter": 2 }
+    ],
+    // Four chambers fed by one pump, and two small ones on the outside that steer (PUB); places from the model.
+    "engines": [
+      { "engine": "rd-107a", "group": "main", "count": 4, "ringRadius": 0.53, "phaseDeg": 45, "y": 1.609, "gimbal": false },
+      { "engine": "rd-107a-vernier", "group": "main", "count": 1, "ringRadius": 1.336, "phaseDeg": 23.4, "y": 0.814 },
+      { "engine": "rd-107a-vernier", "group": "main", "count": 1, "ringRadius": 1.336, "phaseDeg": -23.4, "y": 0.814 }
+    ],
+    "engineModes": [ { "name": "All chambers", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": [0.0001, 0.001], "peak": 60, "spread": 40, "relight": [0, 0] } },
+    "camera": { "position": [0.75, 15, 0.3], "target": [2.4, 0, 0.8], "up": [1, 0, 0], "fovDeg": 80 },
+    "limits": { "sideLoad": 60000, "stackSideLoad": 20000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.0, "capacity": 11000, "emissivity": 0.85, "limit": 700 },
+      "nose": { "radius": 0.3, "capacity": 11000, "emissivity": 0.85, "limit": 900 },
+      "engines": { "radius": 1.0, "capacity": 20000, "emissivity": 0.8, "limit": 1200, "burning": 250 }
+    }
+  }
+}

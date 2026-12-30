@@ -1,0 +1,11 @@
+{
+  "id": "vulcan-orbit",
+  "name": "Satellites to low Earth orbit",
+  "description": "Centaur brakes to burn up afterwards.",
+  "site": "slc-41",
+  "climb": { "maxLoad": 4 },
+  "inclination": 51.9,
+  "payload": 16000,
+  "endings": [ { "stage": "side", "do": "expend" }, { "stage": "booster", "do": "expend" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 300000, "apogee": 300000 }, { "do": "coast", "minutes": 5 }, { "do": "release" }, { "do": "coast", "minutes": 20 }, { "do": "dispose" } ]
+}

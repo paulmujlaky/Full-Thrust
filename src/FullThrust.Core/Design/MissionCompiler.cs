@@ -360,6 +360,12 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
 
             Set(phase, "inclination", mission.Inclination);
 
+            if (_site.South) {
+
+                Set(phase, "south", 1);
+
+            }
+
         }
 
     }
@@ -371,18 +377,19 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
         var ending = Ending(sides[0]).Do;
         var reserve = tuning.Reserve.TryGetValue(sides[0].Id, out var tuned) ? tuned : kit.Reserve.GetValueOrDefault(ending) * sides[0].DryMass / kit.Stage.DryMass;
         var actions = new List<SequenceActionData>();
+        var wait = kit.Staging.Find(a => a.Do == "separate") is { Delay: > 0 } parting ? parting.Delay : 2;
 
         foreach (var side in sides) {
 
             var home = ending is Endings.Expend or Endings.Stay ? null : Recover(side, kit);
 
             actions.Add(new SequenceActionData { Do = "shutdown", Stage = side.Id });
-            actions.Add(new SequenceActionData { Do = "separate", Stage = side.Id, Phase = home, Delay = 2 });
+            actions.Add(new SequenceActionData { Do = "separate", Stage = side.Id, Phase = home, Delay = wait });
 
         }
 
-        // Solid motors do most of the pushing, with no core to spare them.
-        var ease = !Solid(sides[0]);
+        // Solid motors do most of the pushing, with no core to spare them; and some cores cannot burn so low.
+        var ease = !Solid(sides[0]) && core.Engines.TrueForAll(m => data.Engines.Find(e => e.Id == m.Engine)!.MinThrottle <= CoreThrottle);
 
         if (ease) {
 
@@ -459,6 +466,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
         if (back && !Lob) {
 
             legs.Add(Phase(stage, "boostback", "Boostback", "boostback"));
+            Set(legs[^1], "onwards", _site.Downrange ? 1 : 0);
 
         }
 
@@ -468,7 +476,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
             legs.Add(Phase(stage, "entry", "Entry burn", "brake"));
 
             // Coming straight back it is slower, and brakes to less.
-            if (back) {
+            if (back && !_site.Downrange) {
 
                 Set(legs[^1], "until", legs[^1].Get("untilBack", legs[^1].Get("until", 800)));
 
@@ -598,7 +606,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
 
             switch (step.Do) {
 
-                case not null when Swing(step, Follow) || Top.Wing is not null && Glide(step, Follow):
+                case not null when Swing(step, Follow) || Top.Wing is not null && Glide(step, Follow) || Ferry(step, Follow):
                     break;
 
                 case "reach":
@@ -671,7 +679,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
                     Travel(step, Follow);
                     break;
 
-                case "open" or "deploy" or "dock" or "undock" or "runway":
+                case "open" or "deploy" or "dock" or "undock" or "runway" or "descend":
                     problems.Add($"{design.Name} cannot fly {mission.Name}.");
                     break;
 

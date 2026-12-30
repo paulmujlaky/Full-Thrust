@@ -11,6 +11,7 @@
     { "name": "NTO", "density": 1443, "gasConstant": 180, "heatRatio": 1.26, "boilingHeat": 414000, "cold": false },
     { "name": "Aerozine 50", "density": 903, "gasConstant": 200, "heatRatio": 1.24, "boilingHeat": 980000, "cold": false },
     { "name": "MMH", "density": 875, "gasConstant": 180, "heatRatio": 1.2, "boilingHeat": 875000, "cold": false },
+    { "name": "UDMH", "density": 791, "gasConstant": 138, "heatRatio": 1.15, "boilingHeat": 583000, "cold": false },
     // The two parts of a cast solid grain.
     { "name": "Perchlorate", "density": 1770, "gasConstant": 290, "heatRatio": 1.2, "boilingHeat": 2000000, "cold": false },
     { "name": "Binder", "density": 1770, "gasConstant": 290, "heatRatio": 1.2, "boilingHeat": 2000000, "cold": false },

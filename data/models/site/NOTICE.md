@@ -23,6 +23,27 @@ What stands round them comes from two more mods: the lightning towers, tanks and
 The buildings are converted from [New Glenn Standalone](https://github.com/tylerraiz/New-Glenn-Standalone) by tylerraiz, published under
 CC BY 3.0 US; its trees and ground are left out. The umbilical tower comes from Tundra's Space Center, as above.
 
+## Space Launch Complex 41 (`slc-41/`, not in the repository)
+
+The mobile launch platform and the lightning towers are converted from [Real Launch Sites](https://spacedock.info/mod/459) 2.0 by
+tristonwilson12 (ChrisPBacon), published under CC BY-SA 2.0; the platform is a fifth larger here, for the boosters to clear it. The tanks round
+them are the Falcon pads'. Fetch and convert them with `sh tools/fetch-mods.sh`.
+
+## Launch Complex 96B (`lc-96b/`, not in the repository)
+
+The tower with its arms and gantry, the launch table and LandSpace's hall are converted from
+[Jiuquan HD](https://github.com/Jacky-2233/Jiuquan-HD) at commit fa11ea4 by Jacky, after Kerbin International Union, published under
+CC BY-NC-SA 4.0. The stand under the table, the lightning towers and the tanks are the Falcon pads'. Fetch and convert them with
+`sh tools/fetch-mods.sh`.
+
+## Baikonur Site 31 (`baikonur/`, not in the repository)
+
+The launch table with its support arms is from [Soyuz TMA and R7](https://spacedock.info/mod/2563) 1.0.1 by DECQ, published under the MIT
+license; the walls of the flame pit and the lightning towers from [Kosmodrome](https://spacedock.info/mod/263) 1.01 by Divico, and the gantry
+and cable mast from [Modular Launch Pads](https://spacedock.info/mod/1767) 2.9.0 by AlphaMensae, both published under CC BY-NC-SA 4.0. The
+tanks and the hall are the Falcon pads'. The pit's lining is drawn to the site's own numbers with Poly Haven's
+[concrete_pavement](https://polyhaven.com/a/concrete_pavement) (CC0). Fetch and convert them with `sh tools/fetch-mods.sh`.
+
 ## Launch Complex 39B (`lc-39b/`, not in the repository)
 
 The mobile launcher and its crew arm are [NASA's own model](https://github.com/nasa/NASA-3D-Resources), free to use under
@@ -75,7 +96,7 @@ https://creativecommons.org/publicdomain/zero/1.0/). Fetch the sources before re
 ```sh
 pwsh tools/Fetch-PolyHaven.ps1
 pwsh tools/Fetch-PolyHavenTextures.ps1 -Id rusty_painted_metal,metal_plate -Resolution 2k -Output data/models/polyhaven
-pwsh tools/Fetch-PolyHavenTextures.ps1 -Id concrete_layers_02,asphalt_02,asphalt_04,gravel_floor_02,painted_metal_shutter -Resolution 1k -Output data/models/polyhaven
+pwsh tools/Fetch-PolyHavenTextures.ps1 -Id concrete_layers_02,concrete_pavement,asphalt_02,asphalt_04,gravel_floor_02,painted_metal_shutter -Resolution 1k -Output data/models/polyhaven
 ```
 
 | Files | Poly Haven source |

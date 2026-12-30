@@ -1,0 +1,19 @@
+{
+  "id": "zhuque-3",
+  "name": "Zhuque-3",
+  "manufacturer": "LandSpace",
+  "description": "The steel first stage lands on a pad in the desert.",
+  "sources": [
+    "https://www.landspace.com/en/",
+    "https://en.wikipedia.org/wiki/Zhuque-3",
+    "https://en.wikipedia.org/wiki/LandSpace",
+    "https://en.wikipedia.org/wiki/Jiuquan_Satellite_Launch_Center"
+  ],
+  "stages": [
+    { "id": "booster", "name": "First stage", "kit": "zhuque-3-booster", "diameter": 4.5, "propellant": 417000, "engines": [ { "engine": "tq-12a", "count": 9 } ], "options": [ "legs", "fins" ] },
+    { "id": "upper", "name": "Second stage", "kit": "zhuque-3-upper", "diameter": 4.5, "propellant": 100000, "engines": [ { "engine": "tq-15a", "count": 1 } ] }
+  ],
+  "cargo": { "payload": "satellite", "mass": 8000, "fairing": "standard", "fairingDiameter": 5.25 },
+  "capacity": 11800,
+  "mission": "zhuque-3-orbit"
+}

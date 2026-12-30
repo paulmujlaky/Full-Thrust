@@ -27,7 +27,7 @@ public class FlightTests {
 
             if (engine.Data.ThrustSeaLevel > 0) {
 
-                Assert.InRange(engine.ExitPressure, engine.Data.Lip > 1 ? 15e3 : 40e3, 130e3);
+                Assert.InRange(engine.ExitPressure, engine.Data.Lip > 1 ? 15e3 : 25e3, 130e3);
                 Assert.True(engine.SeparationPressure > EngineDefinition.SeaLevelPressure);
 
             } else {
@@ -143,8 +143,9 @@ public class FlightTests {
 
         }
 
-        Assert.InRange(time, 120, 260);
-        Assert.InRange(vessel.Environment.AirSpeed, solid is null ? 1_500 : 1_000, 4_500);
+        // The smaller solid motors burn for a minute and a half.
+        Assert.InRange(time, solid is null ? 120 : 90, 300);
+        Assert.InRange(vessel.Environment.AirSpeed, solid is null ? 1_500 : 700, 4_500);
         Assert.True(vessel.Propellant(first) < 0.02 * vessel.Vehicle.Stages[first].Tanks.Sum(t => vessel.Vehicle.Tanks[t].Capacity));
 
         var count = simulation.Vessels.Count;

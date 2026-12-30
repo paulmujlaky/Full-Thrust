@@ -40,7 +40,6 @@ public sealed class ReentryProgram : GuideProgram {
 
             state.Bank = phase.Get("bank", Middle);
             state.BankSign = 1;
-            state.Mark = double3.Zero;
             state.ImpactAge = 0;
 
         }
@@ -74,15 +73,48 @@ public sealed class ReentryProgram : GuideProgram {
 
     }
 
+    // The capsule as it will be once it is alone, blunt end first and askew.
+    public static FallShape Shape(Vessel vessel, double askew) {
+
+        var alone = vessel;
+
+        if (vessel.LowestStage != vessel.HighestStage) {
+
+            alone = vessel.Copy();
+
+            for (var s = 0; s < vessel.HighestStage; s++) {
+
+                alone.Stages[s] = false;
+
+            }
+
+            for (var p = 0; p < alone.Parts.Length; p++) {
+
+                var part = vessel.Vehicle.Parts[p];
+
+                alone.Parts[p] &= part.Stage == vessel.HighestStage && part.Data.Body is null;
+
+            }
+
+            alone.UpdateMass();
+
+        }
+
+        var shape = FallPredictor.At(alone, Math.PI - askew);
+
+        shape.LiftArea = Math.Abs(shape.LiftArea);
+
+        return shape;
+
+    }
+
     private static void Look(GuideContext context, ref GuideState state, double askew, double3 along) {
 
         const double Probe = 5;
 
-        var shape = FallPredictor.At(context.Vessel, Math.PI - askew);
+        var shape = Shape(context.Vessel, askew);
         var below = context.Vessel.Environment.Altitude - context.Vessel.Environment.GroundAltitude;
         var normal = double3.Normalize(double3.Cross(context.Position, context.Velocity));
-
-        shape.LiftArea = Math.Abs(shape.LiftArea);
 
         FallResult Fall(double bank) {
 
@@ -124,7 +156,7 @@ public sealed class ReentryProgram : GuideProgram {
         state.MissAlong = now;
 
         // Heavier loads than the crew should bear come before the mark.
-        var change = fall.PeakLoad > MostLoad * Vehicles.EngineDefinition.StandardGravity ? -Rate : Math.Abs(slope) > 1 ? Math.Clamp(-now / slope, -Rate, Rate) : 0;
+        var change = fall.PeakLoad > context.Phase.Get("mostLoad", MostLoad) * Vehicles.EngineDefinition.StandardGravity ? -Rate : Math.Abs(slope) > 1 ? Math.Clamp(-now / slope, -Rate, Rate) : 0;
 
         if (context.Vessel.Environment.DynamicPressure > Bite) {
 

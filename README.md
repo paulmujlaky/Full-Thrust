@@ -7,7 +7,7 @@ A spaceflight simulation game in the spirit of Kerbal Space Program, developed o
 - Realistic orbital mechanics, aerodynamics and physics simulation
 - Vehicles designed stage by stage, down to an engine's throat, nozzle, mixture and pumps
 - Missions put together from plain choices: where to land, which orbit, when to release the payload, and rules for the autopilot
-- Starship, Falcon 9, Falcon Heavy, New Glenn, New Shepard, Saturn V, SLS and the Space Shuttle to start from
+- Starship, Falcon 9, Falcon Heavy, New Glenn, New Shepard, Vulcan, Zhuque-3, Soyuz, Saturn V, SLS and the Space Shuttle to start from
 - Apollo 11 to the Moon and back, with docking, and Artemis I and II round it
 - Four Shuttle missions, from the first flight to the last visit to the ISS, with the robot arm at work and a landing on the runway, by autopilot or by hand
 - High-fidelity graphics and effects
@@ -41,7 +41,7 @@ sh tools/run.sh --debug # the debug build, slower
 sh tools/run.sh --affinity FFFF0000 # for CPUs with degraded P-cores
 ```
 
-The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 1.6 GB.
+The vehicles, launch pads and ships come from Kerbal Space Program mods that may not be passed on: `fetch-mods.sh` downloads and converts them, about 2.1 GB.
 The game does not start without them.
 
 The ground of the Earth and the Moon is made from satellite measurements, too large to keep here: `fetch-terrain.sh` downloads and bakes them. The game and its

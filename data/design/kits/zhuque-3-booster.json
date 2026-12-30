@@ -1,0 +1,128 @@
+{
+  // Zhuque-3's first stage. PUB: LandSpace figures. REP: press and Wikipedia. EST: derived here.
+  "id": "zhuque-3-booster", "name": "Zhuque-3 booster", "role": "booster",
+  "depth": 5.7, "endings": [ "expend", "pad" ],
+  // Masses EST, after Falcon's.
+  "options": [ { "id": "legs", "name": "Landing legs", "mass": 3000 }, { "id": "fins", "name": "Grid fins", "mass": 1500 } ],
+  // How it flies home; the numbers are EST, set by flying them. Its pad lies out along the way but nearer than it would fall, so it turns round and brakes for it first; three engines slow it for the thick of the air and begin the landing, one ends it.
+  "flight": {
+    "ascent": { "engines": [9], "turnStart": 250, "turnEnd": 70000, "endPitch": 27, "shape": 0.55, "maxG": 4, "windAngle": 3, "windLimit": 3000 },
+    "boostback": { "engines": [3, 1], "clear": 3, "turnEngines": 0, "turnRate": 10, "lightWithin": 20, "pitch": 0, "handover": [60], "maxG": 6, "standoff": 0, "decideAbove": 1000 },
+    "coast": { "turnRate": 10, "lean": 0, "gain": 0, "decideAbove": 1000 },
+    "entry": { "engines": [3], "turnRate": 8, "altitude": 60000, "floor": 32000, "until": 1100, "lean": 14, "decideAbove": 1000 },
+    "descent": { "turnRate": 8, "grip": 1.2, "standoff": 0, "lean": 10, "gain": 14, "quickest": 8, "lightLead": 1.4, "warpMargin": 75, "lightBelow": 6000, "decideAbove": 1000 },
+    "landing": { "engines": [3, 1], "ahead": 1, "turnRate": 18, "grip": 1.2, "crawl": 1.5, "crawlHeight": 0, "gate": 0, "speeds": [60], "brake": [4, 16], "lean": 18, "closeLean": 3, "lineUpAt": 25, "reachAt": 25, "quickest": 4, "propellant": 7000, "reach": 1500 }
+  },
+  // Cut off, pushed apart, and lit once the nozzle is clear (REP).
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 3 },
+    { "do": "ignite", "stage": "upper", "delay": 7 }
+  ],
+  // Kept to fly home, in kilograms; EST, as the flight's rehearsal settles the real ones.
+  "reserve": { "pad": 36000, "expend": 2000 },
+  "stage": {
+    // 4.5 m across PUB. Propellant EST from a liftoff mass of about 570 t (REP) and the tanks' volume, dry mass EST for its steel hull, so that it lifts 11.8 t spent and 8 t landed (REP); tank stations EST from propellant volumes. The heights are the model's.
+    "id": "zhuque-3-booster", "name": "Zhuque-3 booster", "length": 44.46, "diameter": 4.5, "dryMass": 37000, "dryCenter": 16,
+    "separationSpeed": 1.5, "separationThrottle": 0,
+    "hull": [
+      { "model": "kits/zhuque-3/engine-section.glb", "y": 0 },
+      { "model": "kits/zhuque-3/tank.glb", "y": 4.994 },
+      { "model": "kits/zhuque-3/interstage.glb", "y": 38.872 }
+    ],
+    "tanks": [
+      { "propellant": "CH4", "mass": 106400, "bottom": 5, "top": 21 },
+      { "propellant": "LOX", "mass": 310600, "bottom": 21.2, "top": 38.6 },
+      { "propellant": "N2", "mass": 900, "bottom": 38.9, "top": 40, "diameter": 2, "bottle": true }
+    ],
+    // One engine in the middle and eight round it (PUB); mount positions from the model.
+    "engines": [
+      { "engine": "tq-12a", "group": "center", "count": 1, "ringRadius": 0, "y": 2.353 },
+      { "engine": "tq-12a", "group": "pair", "count": 2, "ringRadius": 1.719, "phaseDeg": 157.5, "y": 2.353 },
+      { "engine": "tq-12a", "group": "rest", "count": 2, "ringRadius": 1.719, "phaseDeg": 22.5, "y": 2.353 },
+      { "engine": "tq-12a", "group": "rest", "count": 2, "ringRadius": 1.719, "phaseDeg": 67.5, "y": 2.353 },
+      { "engine": "tq-12a", "group": "rest", "count": 2, "ringRadius": 1.719, "phaseDeg": 112.5, "y": 2.353 }
+    ],
+    "engineModes": [
+      { "name": "9 engines", "groups": [ "center", "pair", "rest" ] },
+      { "name": "3 engines", "groups": [ "center", "pair" ] },
+      { "name": "1 engine", "groups": [ "center" ] }
+    ],
+    // Its first flight reached orbit in December 2025 and lost the booster to a fire as it lit for the landing (REP); odds EST.
+    "trouble": {
+      "center": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0.002, 0.04] },
+      "pair": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0.002, 0.04] },
+      "rest": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0.002, 0.04] }
+    },
+    // Thrusters at the foot of the interstage (REP); throats and places EST.
+    "rcs": {
+      "pressure": 700000, "turnRateDeg": 4,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [2.3, 40.6, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [2.3, 40.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [2.3, 40.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [2.3, 40.6, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [-2.3, 40.6, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [-2.3, 40.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [-2.3, 40.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [-2.3, 40.6, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    // Looking down the hull between two fins.
+    "camera": { "position": [2.55, 42.4, 0.2], "target": [3.7, 0, 0.6], "up": [1, 0, 0], "fovDeg": 80 },
+    "hazard": { "pad": [0.0005, 0.01], "tank": [0.0003, 0.006], "leak": [0.0005, 0.01], "back": [0.002, 0.05] },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 12000, "touchdown": 6, "slide": 2.5, "stands": false },
+    // Bare stainless steel, which takes more heat than Falcon's aluminium. Figures EST.
+    "thermal": {
+      "skin": { "radius": 2.25, "capacity": 15000, "emissivity": 0.5, "limit": 1000 },
+      "nose": { "radius": 2.25, "capacity": 15000, "emissivity": 0.5, "limit": 1000 },
+      "engines": { "radius": 0.7, "capacity": 18000, "emissivity": 0.8, "limit": 1250, "burning": 250 },
+      "parts": [
+        { "id": "gridfin", "edge": { "radius": 0.05, "capacity": 14000, "emissivity": 0.6, "limit": 1500 } },
+        { "id": "strake", "edge": { "radius": 0.1, "capacity": 14000, "emissivity": 0.6, "limit": 1300 } }
+      ]
+    },
+    "parts": [
+      // Two strakes that help it glide. Place and size from the model.
+      {
+        "id": "strake", "model": "kits/zhuque-3/strake.glb", "count": 2, "ringRadius": 2.202, "phaseDeg": 0, "y": 10.303,
+        "surface": { "area": 7, "center": [0.4, 0, 0], "normal": [0, 0, 1], "tips": [[0.9, -4, 0], [0.9, 2.5, 0]], "slope": 0.9 }
+      },
+      // Four legs fold down on telescoping struts (PUB); how each piece moves is the model's.
+      { "id": "leg-mount", "option": "legs", "model": "kits/zhuque-3/leg-mount.glb", "count": 4, "ringRadius": 2.261, "phaseDeg": 45, "y": 2.682 },
+      {
+        "id": "leg", "option": "legs", "model": "kits/zhuque-3/leg-plane.glb", "count": 4, "ringRadius": 2.261, "phaseDeg": 45, "y": 2.682,
+        "motions": [ { "group": "legs", "pivot": [-0.295, -1.432, 0], "axis": [0, 0, -1], "angleDeg": 120, "seconds": 4, "from": 0.02, "until": 0.96 } ],
+        "foot": { "point": [0.577, 4.822, 0], "radius": 0.5, "requires": "legs" }
+      },
+      {
+        "id": "leg-strut-0", "option": "legs", "model": "kits/zhuque-3/leg-cylinder045.glb", "count": 4, "ringRadius": 2.261, "phaseDeg": 45, "y": 2.682,
+        "motions": [ { "group": "legs", "pivot": [0.061, 1.037, 0], "axis": [0, 0, -1], "angleDeg": 140.78, "seconds": 4, "from": 0.01, "until": 0.94 } ]
+      },
+      {
+        "id": "leg-strut-1", "option": "legs", "model": "kits/zhuque-3/leg-cylinder046.glb", "count": 4, "ringRadius": 2.261, "phaseDeg": 45, "y": 2.682,
+        "motions": [
+          { "group": "legs", "pivot": [-0.295, -1.432, 0], "axis": [0, 0, -1], "angleDeg": 120, "seconds": 4, "from": 0.02, "until": 0.96 },
+          { "group": "legs", "pivot": [0.099, 4.56, 0], "axis": [0, 0, -1], "angleDeg": 20.78, "seconds": 4, "from": 0.01, "until": 0.35 }
+        ]
+      },
+      // Four grid fins on the interstage, two and two closer together (REP), folded up against it until the way back. Size and places from the model, deflection EST.
+      {
+        "id": "gridfin-a", "option": "fins", "model": "kits/zhuque-3/grid-fin-foldy.glb", "count": 2, "ringRadius": 2.501, "phaseDeg": 30, "y": 39.435,
+        "motions": [
+          { "kind": "steer", "pivot": [-0.085, 0, 0], "axis": [1, 0, 0], "rangeDeg": 20, "requires": "fins" },
+          { "group": "fins", "pivot": [-0.085, 0, 0], "axis": [0, 0, -1], "angleDeg": 90, "seconds": 3 }
+        ],
+        "surface": { "area": 2.6, "center": [0, 1, 0], "normal": [0, 0, 1], "tips": [[0, 1.9, -0.66], [0, 1.9, 0.66]], "slope": 4, "drag": 0.5, "requires": "fins" }
+      },
+      {
+        "id": "gridfin-b", "option": "fins", "model": "kits/zhuque-3/grid-fin-foldy.glb", "count": 2, "ringRadius": 2.501, "phaseDeg": 150, "y": 39.435,
+        "motions": [
+          { "kind": "steer", "pivot": [-0.085, 0, 0], "axis": [1, 0, 0], "rangeDeg": 20, "requires": "fins" },
+          { "group": "fins", "pivot": [-0.085, 0, 0], "axis": [0, 0, -1], "angleDeg": 90, "seconds": 3 }
+        ],
+        "surface": { "area": 2.6, "center": [0, 1, 0], "normal": [0, 0, 1], "tips": [[0, 1.9, -0.66], [0, 1.9, 0.66]], "slope": 4, "drag": 0.5, "requires": "fins" }
+      }
+    ]
+  }
+}

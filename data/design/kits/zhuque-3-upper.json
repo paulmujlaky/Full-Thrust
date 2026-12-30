@@ -1,0 +1,49 @@
+{
+  // Zhuque-3's second stage. PUB: LandSpace figures. REP: press and Wikipedia. EST: derived here.
+  "id": "zhuque-3-upper", "name": "Zhuque-3 upper stage", "role": "upper",
+  "endings": [ "stay", "expend" ],
+  "flight": {
+    "insertion": { "engines": [1], "turnRate": 3, "maxG": 4.5 },
+    "burn": { "engines": [1], "turnRate": 3, "maxG": 4.5 }
+  },
+  // The model's own size; mass EST.
+  "fairings": [ { "id": "standard", "model": "kits/zhuque-3/fairing.glb", "outline": "zhuque-3-fairing.json", "diameter": 5.25, "length": 12.42, "noseShare": 0.4, "mass": 2300 } ],
+  "seat": { "model": "kits/zhuque-3/payload-adapter.glb", "diameter": 4.5, "height": 1.114, "mass": 150 },
+  "stage": {
+    // Propellant EST from the tanks' volume, which with the first stage's comes to the 570 t it lifts off at (REP); dry mass EST, tank stations EST from propellant volumes. The heights are the model's.
+    "id": "upper", "name": "Second stage", "length": 9.024, "diameter": 4.5, "dryMass": 9000, "dryCenter": 3,
+    "separationSpeed": 1.0,
+    "hull": [ { "model": "kits/zhuque-3/upper-tank.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "CH4", "mass": 25500, "bottom": -0.2, "top": 3.9 },
+      { "propellant": "LOX", "mass": 74500, "bottom": 4.1, "top": 8.6 },
+      { "propellant": "N2", "mass": 200, "bottom": -0.8, "top": 0, "diameter": 1.1, "bottle": true }
+    ],
+    // Its nozzle hangs down into the interstage; place from the model.
+    "engines": [ { "engine": "tq-15a", "group": "main", "count": 1, "ringRadius": 0, "y": -1.021 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": [0.0005, 0.006], "peak": 200, "spread": 180, "relight": [0.001, 0.02] } },
+    "rcs": {
+      "pressure": 600000, "turnRateDeg": 3,
+      "ports": [
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [2.35, 0.6, 0], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [2.35, 0.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [2.35, 0.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [2.35, 0.6, 0], "direction": [0.3, -0.95, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-2.35, 0.6, 0], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-2.35, 0.6, 0], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-2.35, 0.6, 0], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [-2.35, 0.6, 0], "direction": [-0.3, -0.95, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [2.45, 8.2, -0.8], "target": [3.1, -8, -1.1], "up": [0.94, 0, -0.34], "fovDeg": 80 },
+    // EST.
+    "hazard": { "pad": [0.0001, 0.002], "tank": [0.0005, 0.006], "from": 60, "until": 200 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 12000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 2.25, "capacity": 9000, "emissivity": 0.5, "limit": 900 },
+      "nose": { "radius": 2.25, "capacity": 9000, "emissivity": 0.5, "limit": 900 },
+      "engines": { "radius": 0.8, "capacity": 9000, "emissivity": 0.8, "limit": 1400 }
+    }
+  }
+}

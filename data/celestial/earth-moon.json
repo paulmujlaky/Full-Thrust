@@ -502,6 +502,157 @@
           "structures": [ { "name": "Landing Pad North", "model": "site/launch-site-one/pad.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 36, "height": 0.6, "divert": [-900, 0, 0] }
         }, {
+          // Vulcan's pad (28.58333, -80.58306 PUB) on a mound like its neighbours', which stands in for the real one. The mobile platform with its mast and the lightning towers come from a model of the pad; the mast stands west of the vehicle, whose boosters are north and south.
+          "name": "Space Launch Complex 41", "latitudeDeg": 28.58333, "longitudeDeg": -80.58306, "cover": "Grass", "pad": 0, "radius": 420, "blend": 700, "minimumHeight": 6,
+          "clearings": [ { "points": [[0, 0], [0, 230]], "radius": 130, "blend": 40 } ],
+          "structures": [
+            { "name": "Launch Platform", "model": "site/launch-platform.glb" },
+            { "name": "Mobile Launch Platform", "model": "site/slc-41/launch-table.glb", "position": [0, 2.85, 0], "yawDeg": 180 },
+            { "name": "Lightning Tower NW", "model": "site/slc-41/lightning-tower.glb", "position": [-46, 9, -58], "yawDeg": 180, "fall": { "height": 105, "odds": 0.45 } },
+            { "name": "Lightning Tower NE", "model": "site/slc-41/lightning-tower.glb", "position": [46, 9, -58], "yawDeg": 90, "fall": { "height": 105, "odds": 0.45 } },
+            { "name": "Lightning Tower SE", "model": "site/slc-41/lightning-tower.glb", "position": [46, 9, 58], "fall": { "height": 105, "odds": 0.45 } },
+            { "name": "Lightning Tower SW", "model": "site/slc-41/lightning-tower.glb", "position": [-46, 9, 58], "yawDeg": 270, "fall": { "height": 105, "odds": 0.45 } },
+            { "name": "Water Tank", "model": "site/falcon/sphere-tank.glb", "position": [-100, 0, -30] },
+            { "name": "Oxygen Tank", "model": "site/falcon/sphere-tank.glb", "position": [-100, 0, 6] },
+            { "name": "Hydrogen Tank", "model": "site/falcon/sphere-tank.glb", "position": [108, 0, -40] },
+            { "name": "Tank Farm", "model": "site/falcon/cylinder-tanks.glb", "position": [-104, 0, 62], "yawDeg": 90 },
+            { "name": "Hangar", "model": "site/falcon-hangar.glb", "position": [0, 0, 230], "yawDeg": 90 }
+          ],
+          "mount": {
+            "height": 13.1,
+            "camera": [130, 55, 400],
+            "channels": [ { "name": "water", "label": "Deluge", "seconds": 5 } ],
+            "trench": {
+              "halfWidth": 8.5, "halfLength": 44, "cover": 11, "rim": 9, "deck": 13.1, "deckHalf": [6.5, 6.5],
+              "profile": [[0, 4.4], [2.5, 3.2], [5, 2.1], [8, 1.3], [13, 0.8], [20, 0.7], [26, 1.4], [33, 4], [40, 7.5], [44, 9]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 5 } ],
+            "solids": [
+              { "min": [-62, 0, -44], "max": [-8.5, 9, 44] },
+              { "min": [8.5, 0, -44], "max": [62, 9, 44] },
+              { "min": [-62, 0, -70], "max": [62, 9, -44] },
+              { "min": [-62, 0, 44], "max": [62, 9, 70] },
+              // The platform on either side of its opening, and the mast.
+              { "min": [-8.4, 9, -11.8], "max": [-3.6, 13.1, 11.6] },
+              { "min": [3.6, 9, -11.8], "max": [8.1, 13.1, 11.6] },
+              { "min": [-8.4, 13.1, -3.4], "max": [-3.6, 76.9, 3.4] }
+            ],
+            "vents": [ { "position": [-3.4, 62, 1.5], "rate": 0.8 }, { "position": [-3.6, 33, -1.5], "rate": 0.5 } ]
+          }
+        }, {
+          // LandSpace's pad for Zhuque-3 in the Jiuquan launch area; its place (41.0801, 100.5051) is the map mod's (REP). The tower, its arms and working platforms, the table and LandSpace's hall come from that mod, the mound and stand from the pads above. The hall really stands 2 km off. This far round the Earth from the Cape a site's own x points west.
+          "name": "Launch Complex 96B", "latitudeDeg": 41.0801, "longitudeDeg": 100.5051, "cover": "Bare", "pad": 0, "radius": 620, "blend": 900,
+          "clearings": [ { "points": [[0, 0], [300, 300]], "radius": 130, "blend": 40 } ],
+          "structures": [
+            { "name": "Launch Platform", "model": "site/launch-platform.glb" },
+            { "name": "Launch Stand", "model": "site/falcon/lc-39a-stand.glb" },
+            { "name": "Launch Table", "model": "site/lc-96b/table.glb", "position": [0, 9.9, 0] },
+            { "name": "Launch Tower", "model": "site/lc-96b/tower.glb", "position": [0, 9.9, 0] },
+            { "name": "Service Gantry", "model": "site/lc-96b/gantry-pt4.glb", "position": [0, 9.9, 0], "motions": [ { "channel": "gantry", "axis": [0, -1, 0], "degrees": 90, "pivot": [12.51, 0, -5.491] } ] },
+            { "name": "West Work Platform", "model": "site/lc-96b/gantry-pt6.glb", "position": [0, 9.9, 0], "motions": [ { "channel": "platforms", "axis": [0, 1, 0], "degrees": 90, "pivot": [1.832, 0, -3.877] }, { "channel": "gantry", "axis": [0, -1, 0], "degrees": 90, "pivot": [12.51, 0, -5.491] } ] },
+            { "name": "East Work Platform", "model": "site/lc-96b/gantry-pt7.glb", "position": [0, 9.9, 0], "motions": [ { "channel": "platforms", "axis": [0, -1, 0], "degrees": 90, "pivot": [-1.832, 0, -3.877] }, { "channel": "gantry", "axis": [0, -1, 0], "degrees": 90, "pivot": [12.51, 0, -5.491] } ] },
+            { "name": "South Propellant Arm", "model": "site/lc-96b/arm-pt1.glb", "position": [0, 9.9, 0], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 90, "pivot": [11.146, 0, -4.156] } ] },
+            { "name": "North Propellant Arm", "model": "site/lc-96b/arm-zhuque3-launch-pad-mod2.glb", "position": [0, 9.9, 0], "motions": [ { "channel": "arms", "axis": [0, 1, 0], "degrees": 90, "pivot": [11.146, 0, 4.156] } ] },
+            { "name": "Lower Propellant Arm", "model": "site/lc-96b/arm-zhuque3-launch-pad-mod3.glb", "position": [0, 9.9, 0], "motions": [ { "channel": "arms", "axis": [0, -1, 0], "degrees": 90, "pivot": [11.146, 0, -4.39] } ] },
+            { "name": "Lightning Tower SE", "model": "site/falcon/lightning-tower.glb", "position": [-54, 9, -58], "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Lightning Tower SW", "model": "site/falcon/lightning-tower.glb", "position": [54, 9, -58], "yawDeg": 90, "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Lightning Tower NW", "model": "site/falcon/lightning-tower.glb", "position": [54, 9, 58], "yawDeg": 180, "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Lightning Tower NE", "model": "site/falcon/lightning-tower.glb", "position": [-54, 9, 58], "yawDeg": 270, "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Water Tank", "model": "site/falcon/sphere-tank.glb", "position": [100, 0, 30] },
+            { "name": "Oxygen Tank", "model": "site/falcon/sphere-tank.glb", "position": [100, 0, -6] },
+            { "name": "Tank Farm", "model": "site/falcon/cylinder-tanks.glb", "position": [104, 0, -62], "yawDeg": 90 },
+            { "name": "LandSpace Hall", "model": "site/lc-96b/works.glb", "position": [300, 0, 300], "yawDeg": 180 }
+          ],
+          "mount": {
+            "height": 13.03,
+            "camera": [-130, 55, -400],
+            "channels": [
+              { "name": "platforms", "seconds": 10 },
+              { "name": "gantry", "seconds": 18 },
+              { "name": "arms", "label": "Arms", "seconds": 9 },
+              { "name": "water", "label": "Deluge", "seconds": 5 }
+            ],
+            "trench": {
+              "halfWidth": 8.5, "halfLength": 44, "cover": 7, "rim": 9, "deck": 12.4, "deckHalf": [4.5, 3.5],
+              "profile": [[0, 4.4], [2.5, 3.2], [5, 2.1], [8, 1.3], [13, 0.8], [20, 0.7], [26, 1.4], [33, 4], [40, 7.5], [44, 9]]
+            },
+            "water": [ { "channel": "water", "share": 1, "drain": 5 } ],
+            "solids": [
+              { "min": [-62, 0, -44], "max": [-8.5, 9, 44] },
+              { "min": [8.5, 0, -44], "max": [62, 9, 44] },
+              { "min": [-62, 0, -70], "max": [62, 9, -44] },
+              { "min": [-62, 0, 44], "max": [62, 9, 70] },
+              // The table on either side of its opening, and the tower.
+              { "min": [-4.5, 9, -3.5], "max": [-2.5, 12.4, 3.5] },
+              { "min": [2.5, 9, -3.5], "max": [4.5, 12.4, 3.5] },
+              { "min": [12.4, 9, -4.7], "max": [21.9, 100, 4.7] }
+            ],
+            "vents": [ { "position": [2.6, 57, -1.8], "channel": "arms" }, { "position": [13, 62, 0], "rate": 0.6 } ]
+          }
+        }, {
+          // Where Zhuque-3's booster comes down, 390 km along the way in Minqin county (38.445, 103.48056 REP). One that gives it up falls into the desert to the west.
+          "name": "Minqin Landing Pad", "latitudeDeg": 38.445, "longitudeDeg": 103.48056, "cover": "Bare", "pad": 0, "radius": 190, "blend": 700,
+          "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
+          "structures": [ { "name": "Minqin Landing Pad", "model": "site/launch-site-one/pad.glb", "position": [0, 0.6, 0] } ],
+          "landing": { "radius": 36, "height": 0.6, "divert": [1500, 0, 0] }
+        }, {
+          // Soyuz' pad 31/6 at Baikonur (45.99611, 63.56417 REP). Its middle lies on the floor of the pit, 24 m under the steppe (EST), and z looks along that to the north-west, as the real one opens (EST from the rails on its other side). The table with its arms is that of the rocket's mod, the walls under it and the masts Kosmodrome's, the gantry that of Modular Launch Pads; tanks and hangar are other pads'.
+          "name": "Baikonur Site 31", "latitudeDeg": 45.99611, "longitudeDeg": 63.56417, "cover": "Sparse", "pad": 0, "radius": 3500, "blend": 4000,
+          "pit": { "depth": 24, "halfWidth": 9, "spread": 12, "back": -9, "foot": 60, "top": 130, "wall": 6.9, "bank": 1 },
+          "clearings": [ { "points": [[0, -60], [0, 140]], "radius": 80, "blend": 30 } ],
+          "structures": [
+            { "name": "Launch Table", "model": "site/baikonur/launch-table.glb" },
+            { "name": "Flame Pit", "model": "site/baikonur/pit.glb" },
+            // Drawn by ModelGen to the pit's own numbers above.
+            { "name": "Pit Lining", "model": "site/baikonur/lining.glb" },
+            // Counterweights swing the four arms out as soon as they no longer bear the rocket (PUB).
+            { "name": "Support Arm W", "model": "site/baikonur/arm-1.glb", "motions": [ { "channel": "arms", "axis": [0.7071, 0, 0.7071], "degrees": 62, "pivot": [-5.15, 26.6, 5.15] } ] },
+            { "name": "Support Arm S", "model": "site/baikonur/arm-2.glb", "motions": [ { "channel": "arms", "axis": [-0.7071, 0, 0.7071], "degrees": 62, "pivot": [-5.15, 26.6, -5.15] } ] },
+            { "name": "Support Arm E", "model": "site/baikonur/arm-3.glb", "motions": [ { "channel": "arms", "axis": [-0.7071, 0, -0.7071], "degrees": 62, "pivot": [5.15, 26.6, -5.15] } ] },
+            { "name": "Support Arm N", "model": "site/baikonur/arm-4.glb", "motions": [ { "channel": "arms", "axis": [0.7071, 0, -0.7071], "degrees": 62, "pivot": [5.15, 26.6, 5.15] } ] },
+            { "name": "Service Gantry East", "model": "site/baikonur/gantry-1.glb", "position": [7.9, 25.85, 0], "motions": [ { "channel": "gantry", "axis": [0, 0, -1], "degrees": 80 } ] },
+            { "name": "Service Gantry West", "model": "site/baikonur/gantry-2.glb", "position": [-7.9, 25.85, 0], "motions": [ { "channel": "gantry", "axis": [0, 0, 1], "degrees": 80 } ] },
+            { "name": "Gantry Mount East", "model": "site/baikonur/gantry-mount-1.glb", "position": [7.9, 25.85, 0] },
+            { "name": "Gantry Mount West", "model": "site/baikonur/gantry-mount-2.glb", "position": [-7.9, 25.85, 0] },
+            { "name": "Cable Mast", "model": "site/baikonur/mast.glb", "position": [0, 25.85, -7.93], "motions": [ { "channel": "mast", "axis": [-1, 0, 0], "degrees": 36 } ] },
+            { "name": "Cable Mast Mount", "model": "site/baikonur/mast-mount.glb", "position": [0, 25.85, -7.93] },
+            { "name": "Lightning Tower 1", "model": "site/baikonur/lightning-tower.glb", "position": [-46, 24, -34], "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Lightning Tower 2", "model": "site/baikonur/lightning-tower.glb", "position": [46, 24, -34], "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Lightning Tower 3", "model": "site/baikonur/lightning-tower.glb", "position": [64, 24, 52], "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Lightning Tower 4", "model": "site/baikonur/lightning-tower.glb", "position": [-64, 24, 52], "fall": { "height": 80, "odds": 0.45 } },
+            { "name": "Oxygen Tank", "model": "site/falcon/sphere-tank.glb", "position": [-96, 24, -62] },
+            { "name": "Nitrogen Tank", "model": "site/falcon/sphere-tank.glb", "position": [-96, 24, -98] },
+            { "name": "Tank Farm", "model": "site/falcon/cylinder-tanks.glb", "position": [96, 24, -80], "yawDeg": 90 },
+            { "name": "Assembly Building", "model": "site/falcon-hangar.glb", "position": [0, 24, -240], "yawDeg": 90 }
+          ],
+          "mount": {
+            // The rocket hangs by its waist with its foot under the deck (PUB).
+            "height": 17.6,
+            "camera": [170, 34, 250],
+            "channels": [
+              { "name": "gantry", "seconds": 22 },
+              { "name": "mast", "seconds": 7 },
+              { "name": "arms", "seconds": 2.2 }
+            ],
+            "trench": {
+              "halfWidth": 8.4, "halfLength": 100, "cover": 12, "rim": 24, "deck": 24, "deckHalf": [6.5, 6.5], "back": -5,
+              "profile": [[0, 8], [4, 4.6], [8, 1.5], [12, 0.2], [60, 0], [100, 13.7]]
+            },
+            "solids": [
+              { "min": [-110, 0, -100], "max": [110, 24, -13] },
+              { "min": [13, 0, -13], "max": [110, 24, 14] },
+              { "min": [-110, 0, -13], "max": [-13, 24, 14] },
+              { "min": [44, 0, 14], "max": [110, 24, 130] },
+              { "min": [-110, 0, 14], "max": [-44, 24, 130] },
+              // The table round its opening.
+              { "min": [-12.6, 17, -12.6], "max": [-6.6, 24, 12.6] },
+              { "min": [6.6, 17, -12.6], "max": [12.6, 24, 12.6] },
+              { "min": [-6.6, 17, -12.6], "max": [6.6, 24, -6.6] },
+              { "min": [-6.6, 17, 6.6], "max": [6.6, 24, 12.6] }
+            ],
+            "vents": [ { "position": [1.9, 30, 1.2], "rate": 0.6 }, { "position": [-1.9, 30, -1.2], "rate": 0.6 }, { "position": [0.6, 39, -1.4], "channel": "mast" } ]
+          }
+        }, {
           // Kennedy's Shuttle Landing Facility: thresholds, heading, 15,000 by 300 ft and 1,000 ft overruns (PUB). A site's ground is flat all along its runway.
           "name": "Shuttle Landing Facility", "latitudeDeg": 28.614889, "longitudeDeg": -80.694371, "cover": "Grass", "pad": 0, "radius": 620, "blend": 800, "level": 5, "minimumHeight": 5,
           "runway": {

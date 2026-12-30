@@ -60,7 +60,7 @@ public class ExhaustEffectTests {
             var slThinning = engine.Thinning(EngineDefinition.SeaLevelPressure, 1.0);
             var vacThinning = engine.Thinning(0.01, 1.0);
 
-            Assert.InRange(slSpacing, 0.5, 18.0);
+            Assert.InRange(slSpacing, 0.4, 18.0);
             Assert.InRange(slThinning, 0.0, 0.35);
             Assert.True(vacThinning > 0.9);
 

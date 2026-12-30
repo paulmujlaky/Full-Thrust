@@ -91,6 +91,37 @@
         { "name": "Start engine", "after": 6, "actions": [ { "do": "ignite" } ] },
         { "name": "Liftoff", "after": 4, "actions": [ { "do": "release" } ] }
       ]
+    },
+    {
+      "id": "slc-41", "name": "SLC-41", "site": "Space Launch Complex 41", "yawDeg": 270, "fits": [ "vulcan-booster" ],
+      "countdown": [
+        { "name": "Start water deluge", "actions": [ { "do": "pad", "group": "water" } ] },
+        // The engines light about five seconds before the solids do, which let go of the pad with it (REP).
+        { "name": "Start engines", "after": 7, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 5, "actions": [ { "do": "release" }, { "do": "pad", "group": "water", "to": 0, "delay": 20 } ] }
+      ]
+    },
+    {
+      // Everything from here flies out over the desert to the south-east.
+      "id": "lc-96b", "name": "Jiuquan", "site": "Launch Complex 96B", "yawDeg": 270, "fits": [ "zhuque-3-booster" ], "pads": [ "Minqin Landing Pad" ], "downrange": true, "south": true, "start": 46800,
+      "countdown": [
+        // The gantry really turns away hours before launch and the arms shortly before (REP); both are moved up.
+        { "name": "Retract gantry", "actions": [ { "do": "pad", "group": "platforms" }, { "do": "pad", "group": "gantry", "delay": 8 } ] },
+        { "name": "Retract arms", "after": 24, "actions": [ { "do": "pad", "group": "arms" }, { "do": "pad", "group": "water", "delay": 5 } ] },
+        { "name": "Start engines", "after": 11, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 3, "actions": [ { "do": "release" }, { "do": "pad", "group": "water", "to": 0, "delay": 20 } ] }
+      ]
+    },
+    {
+      "id": "baikonur-31", "name": "Baikonur", "site": "Baikonur Site 31", "fits": [ "soyuz-core" ], "start": 63900,
+      "countdown": [
+        // The gantry really comes down over half an hour before launch (REP) and is moved up; the mast's cables leave 30 and 15 s before (REP).
+        { "name": "Lower gantry", "actions": [ { "do": "pad", "group": "gantry" } ] },
+        { "name": "Retract cable mast", "after": 23, "actions": [ { "do": "pad", "group": "mast" } ] },
+        // They light 17 s before and run low until the last three (PUB); shortened here.
+        { "name": "Start engines", "after": 9, "actions": [ { "do": "ignite" } ] },
+        { "name": "Liftoff", "after": 5, "actions": [ { "do": "release" }, { "do": "pad", "group": "arms", "delay": 0.4 } ] }
+      ]
     }
   ]
 }

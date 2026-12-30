@@ -1,0 +1,22 @@
+{
+  "id": "soyuz-ms",
+  "name": "Soyuz MS to the space station",
+  "description": "A crew to the space station and home to the Kazakh steppe.",
+  "sources": [ "https://russianspaceweb.com/soyuz-ms-28.html", "https://russianspaceweb.com/soyuz-landing.html" ],
+  "site": "baikonur-31",
+  "climb": { "maxLoad": 4.3 },
+  "inclination": 51.67,
+  "station": "iss",
+  "port": "rassvet",
+  // The station's height now (REP); when its plane passes over the pad and where on it the station is, set for the game's own climb.
+  "orbit": { "altitude": 415000, "inclinationDeg": 51.64, "planeAfter": 250, "aheadDeg": 0 },
+  "endings": [ { "stage": "side", "do": "expend" }, { "stage": "core", "do": "expend" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [
+    { "do": "reach", "perigee": 200000, "apogee": 242000 },
+    { "do": "coast", "minutes": 5 },
+    { "do": "dock", "hours": 1 },
+    { "do": "undock", "minutes": 40 },
+    // The middle of the country that crews come down on, round Zhezkazgan (REP).
+    { "do": "descend", "latitude": 47.6, "longitude": 69.0 }
+  ]
+}

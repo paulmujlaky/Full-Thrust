@@ -21,6 +21,9 @@ public static class Endings {
     // Back to the ground under its parachutes.
     public const string Parachute = "parachute";
 
+    // For a spacecraft: the same out of orbit, down on dry land.
+    public const string Land = "land";
+
     // Glides to a runway.
     public const string Runway = "runway";
 
@@ -77,7 +80,7 @@ public sealed class OrbitStepDesign {
 
     // open: open the hold. deploy: lift the load out of it. dock, undock: at the mission's station. runway: glide down to the mission's runway.
     // reach: burn to the orbit below. coast: wait. change: burn to the orbit below. release: let the payload go. dispose: brake to burn up. return: brake to land.
-    // moon: off to the Moon. extract: turn round and pull the lander out. correct: trim the way. capture: into orbit there. land: down to a place there and back up. home: back to the planet. flyby: past the Moon at the lowest point below. high: an orbit of so many hours to leave from. distant: a stay in a wide orbit about the Moon. depart: out of it. splashdown: into the air and down on the sea.
+    // moon: off to the Moon. extract: turn round and pull the lander out. correct: trim the way. capture: into orbit there. land: down to a place there and back up. home: back to the planet. flyby: past the Moon at the lowest point below. high: an orbit of so many hours to leave from. distant: a stay in a wide orbit about the Moon. depart: out of it. splashdown: into the air and down on the sea. descend: out of orbit and down on the country round the place below.
     public string Do { get; set; } = "reach";
 
     // Lowest and highest point over the ground, in metres.
@@ -93,7 +96,7 @@ public sealed class OrbitStepDesign {
     // moon, land and home: how long the way or the stay takes. correct: how long before arriving.
     public double Hours { get; set; }
 
-    // land: the place, in degrees. home: the longitude of the sea to come down on.
+    // land and descend: the place, in degrees. home: the longitude of the sea to come down on.
     public double Latitude { get; set; }
 
     public double Longitude { get; set; }
@@ -151,6 +154,9 @@ public sealed class MissionDesign {
     public string Station { get; set; } = "";
 
     public Vehicles.StationData? Orbit { get; set; }
+
+    // Which of that kit's ports it docks at, if not the usual one.
+    public string Port { get; set; } = "";
 
     // Name of the strip it comes home to, and of the one across the ocean it could reach.
     public string Runway { get; set; } = "";

@@ -181,6 +181,33 @@ if (args.Length >= 1 && args[0] == "blue-origin") {
 
 }
 
+if (args.Length >= 1 && args[0] == "vulcan") {
+
+    // Converts Vulcan and its launch table from the mods unpacked under external/; see Vulcan for which.
+    Vulcan.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "landspace") {
+
+    // Converts Zhuque-3 and its launch pad from the mods unpacked under external/; see LandSpace for which.
+    LandSpace.Build(Path.Combine(repository, "external"), modelsRoot);
+
+    return;
+
+}
+
+if (args.Length >= 1 && args[0] == "soyuz") {
+
+    // Converts Soyuz, its spacecraft and its launch pad from the mods unpacked under external/: soyuz [rocket | pad]; see Soyuz for which.
+    Soyuz.Build(Path.Combine(repository, "external"), modelsRoot, args.Length >= 2 ? args[1] : "");
+
+    return;
+
+}
+
 if (args.Length >= 1 && args[0] == "recovery") {
 
     // Converts legs and grid fins from Kerbal Reusability Expansion unpacked in external/kre (https://github.com/EmbersArc/KerbalReusabilityExpansion).

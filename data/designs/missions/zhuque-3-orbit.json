@@ -1,0 +1,10 @@
+{
+  "id": "zhuque-3-orbit",
+  "name": "Satellite to low Earth orbit",
+  "description": "The first stage lands on a pad 390 km away.",
+  "site": "lc-96b",
+  "climb": { "maxLoad": 4 },
+  "inclination": 57.5,
+  "endings": [ { "stage": "booster", "do": "pad" }, { "stage": "upper", "do": "expend" } ],
+  "steps": [ { "do": "reach", "perigee": 200000, "apogee": 200000 }, { "do": "coast", "minutes": 5 }, { "do": "release" }, { "do": "coast", "minutes": 20 }, { "do": "dispose" } ]
+}

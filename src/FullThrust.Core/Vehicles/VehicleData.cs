@@ -50,9 +50,12 @@ public sealed class VehicleData {
     // The flight plan; the first phase starts on the pad.
     public List<PhaseData> Phases { get; set; } = [];
 
-    // Whether its plan takes it to the Moon and its crew home again.
+    // Whether its plan brings its crew home in a capsule, and whether that is from the Moon.
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Lunar => Phases.Exists(p => p.Program == "reentry");
+    public bool Homeward => Phases.Exists(p => p.Program == "reentry");
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Lunar => Homeward && !Stages.Exists(s => s.Abroad is not null);
 
     public List<RuleData> Rules { get; set; } = [];
 
@@ -813,6 +816,9 @@ public sealed class StageData {
     // Speed the stages part at, shared by mass.
     public double SeparationSpeed { get; set; } = 1;
 
+    // Degrees a second that the nose of one strapped to a side turns outwards at as it leaves.
+    public double SeparationTipDeg { get; set; }
+
     public SeparationMotorData? SeparationMotors { get; set; }
 
     // Nose shape for drag: 0 blunt, 1 a fine ogive.
@@ -820,6 +826,9 @@ public sealed class StageData {
 
     // Length over which the top of the stage tapers to its tip.
     public double NoseLength { get; set; }
+
+    // Metres that a heat shield at its foot is curved with; 0 for none.
+    public double ShieldRadius { get; set; }
 
     // Metres across a skirt that flares out at its foot, if it has one.
     public double Skirt { get; set; }

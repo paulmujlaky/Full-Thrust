@@ -1,0 +1,7 @@
+{
+  // Traced off the model: a little wider than the stage under it, with a straight nose cone. The seam is where the halves part.
+  "length": 12.42, "diameter": 5.25, "straight": [1.4, 7.4],
+  "front": [ "M-2.25 0L-2.62 -1.3L-2.62 -7.6L-2.25 -9L-0.9 -11.8C-0.7 -12.2 -0.4 -12.42 0 -12.42C0.4 -12.42 0.7 -12.2 0.9 -11.8L2.25 -9L2.62 -7.6L2.62 -1.3L2.25 0Z" ],
+  "details": [ "M0 0L0 -12.42" ],
+  "body": [ "M-2.25 0L-2.62 -1.3L-2.62 -7.6L-2.25 -9L-0.9 -11.8C-0.7 -12.2 -0.4 -12.42 0 -12.42C0.4 -12.42 0.7 -12.2 0.9 -11.8L2.25 -9L2.62 -7.6L2.62 -1.3L2.25 0Z" ]
+}

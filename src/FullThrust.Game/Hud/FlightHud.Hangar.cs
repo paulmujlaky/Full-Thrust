@@ -474,13 +474,13 @@ public sealed partial class FlightHud {
 
             var name = Named(MissionChoices.Name(way, false, KitWith(way)));
 
-            if (way is Endings.Pad or Endings.Tower) {
+            if (way == Endings.Tower || way == Endings.Pad && !Shed.Library.Site(mission.Site).Downrange) {
 
                 Curve(away, At(900, 470), At(700, 520), At(704, 785), 1.6, pale, dashed: true);
                 _ui.Circle(right + 704, foot + 785, 4.5, UiColor.White);
                 _ui.Text(right + 684, foot + 778, 16, name, pale, UiAlign.Right);
 
-            } else if (way is Endings.Ship or Endings.Sea) {
+            } else if (way is Endings.Ship or Endings.Sea or Endings.Pad) {
 
                 Curve(away, At(938, 488), At(1005, 510), At(1047, 617), 1.6, pale, dashed: true);
                 _ui.Circle(right + 1047, foot + 617, 4.5, UiColor.White);

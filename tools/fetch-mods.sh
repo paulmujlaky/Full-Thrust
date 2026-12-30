@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetches the Kerbal Space Program mods that the vehicles, launch pads and ships come from into external/, which git ignores, and converts them.
 # Their art is not ours to pass on, so every clone does this for itself, and the game does not start before. Needs curl, git, unzip, Node and the .NET SDK,
-# about 2 GB to download and some minutes to convert.
+# about 2.3 GB to download and some minutes to convert.
 set -e
 
 cd "$(dirname "$0")/.."
@@ -53,6 +53,10 @@ spacedock sock 2176 1.1.8
 spacedock redirect 1742 0.10.1
 spacedock lc-39 2922 0.1.0
 spacedock real-launch-sites 459 2.0
+
+# Soyuz with its spacecraft, and the pit of its pad.
+spacedock soyuz 2563 v1.0.1
+spacedock kosmodrome 263 1.01
 
 # Discovery as the Smithsonian scanned it.
 fetch discovery-scan "https://3d-api.si.edu/content/document/3d_package:d8c636ce-4ebc-11ea-b77f-2e728ce88125/resources/SShuttle_Exterior-Medium_resolution.zip"
@@ -127,7 +131,57 @@ if [ ! -d external/bdb ]; then
 
 fi
 
-for part in vehicles pad-b falcon recovery falcon-pads blue-origin artemis saturn shuttle shuttle-pad payloads; do
+# Single files of mods that are hundreds of megabytes whole.
+pick() {
+
+    # pick <folder> <address of theirs> <file>...
+    if [ -d "external/$1" ]; then
+
+        echo "external/$1 is there already."
+
+        return
+
+    fi
+
+    folder=$1
+    from=$2
+    shift 2
+
+    rm -rf "external/$folder.part"
+    mkdir -p "external/$folder.part"
+
+    for file in "$@"; do
+
+        curl -fSL --retry 5 -o "external/$folder.part/$(basename "$file")" "$from/$file"
+
+    done
+
+    mv "external/$folder.part" "external/$folder"
+
+}
+
+# Vulcan with its boosters, and the engine of its upper stage.
+pick kods https://raw.githubusercontent.com/nolifejordan/Kiwi-Orbital-Designs-Systems/446820afaf297511550794f55fc6d16a2e765edb/KODS/Parts/Vulcan \
+    BE4.mu CentaurVMount.mu CentaurVTank.mu VulcanCoreTank.mu VulcanEngineMount.mu VulcanFairing.mu VulcanInterstage.mu VulcanPayloadAdapter.mu bluedog_AtlasV_GEM63.mu bluedog_AtlasV_SRMDecoupler.mu \
+    GlenngineDiff.dds GlenngineNRM.dds CentaurVdiff.dds CentaurVNRM.dds CentaurVMountDiff.dds CentaurVMountNRM.dds \
+    VulcanConeDiff.dds VulcanConeNRM.dds VulcanFairingDiff.dds VulcanFairingNRM.dds VulcanInterstageDiff.dds VulcanInterstageNRM.dds VulcanTankDiff.dds VulcanTankNRM.dds VulcanTextureDiff.dds Vulcannrm.dds \
+    bluedog_AtlasV_solids.dds bluedog_AtlasV_solids_NRM.dds
+
+pick bdb-rl10 https://raw.githubusercontent.com/CobaltWolf/Bluedog-Design-Bureau/d1065e99e89a205c60b848b08d80ec105e66c25b/Gamedata/Bluedog_DB/Parts/Centaur \
+    RL10ExtraNozzles.mu bluedog_CentaurD_RL10.mu bluedog_Centaur_RL10.dds bluedog_Centaur_RL10_NRM.dds bluedog_Centaur_RL10_Emit.dds
+
+# Zhuque-3, and its tower, launch table and works at Jiuquan.
+pick mka https://raw.githubusercontent.com/Kari1407/Middle-Kingdom-Aerospace/02f02c21f37b3b86b33e251f017079c8dd227d76/GameData/MiddleKingdomAerospace/Assets/ZQ3 \
+    MKA_TQ12A.mu MKA_ZQ3_AFT.mu MKA_ZQ3_CORE.mu MKA_ZQ3_FAIRING.mu MKA_ZQ3_GridFin.mu MKA_ZQ3_Interstage.mu MKA_ZQ3_LEG.mu MKA_ZQ3_Strake.mu MKA_ZQ3_TQ15A.mu MKA_ZQ3_UPPER.mu \
+    MKA_MKA_ZQ3_1_BASE.dds MKA_MKA_ZQ3_1_MASK.dds MKA_MKA_ZQ3_1_NRM.dds MKA_MKA_ZQ3_2_BASE.dds MKA_MKA_ZQ3_2_MASK.dds MKA_MKA_ZQ3_2_NRM.dds \
+    MKA_MKA_ZQ3_3_BASE.dds MKA_MKA_ZQ3_3_MASK.dds MKA_MKA_ZQ3_3_NRM.dds MKA_MKA_ZQ3_4_BASE.dds MKA_MKA_ZQ3_4_MASK.dds MKA_MKA_ZQ3_4_NRM.dds \
+    MKA_TQ-12A_BASE.dds MKA_TQ-12A_MASK.dds MKA_TQ-12A_NRM.dds MKA_TQ-15A_BASE.dds MKA_TQ-15A_MASK.dds MKA_TQ-15A_NRM.dds
+
+pick jiuquan https://raw.githubusercontent.com/Jacky-2233/Jiuquan-HD/fa11ea4c31bc3bb4fa05f2740630abdce286383f/GameData \
+    JiuquanVAB/ZQ3/JQK_ZQ3Tower.mu JiuquanVAB/ZQ3/JQVABZQ3.mu JiuquanVAB/ZQ3/Landspace_Jiuquan_Launch_Tower.dds JiuquanVAB/ZQ3/Landspace_Jiuquan_Launch_Tower_Norm.dds \
+    JiuquanVAB/ZQ3/Zhuque3_Launch_Pad.dds JiuquanVAB/ZQ3/Zhuque3_Launch_Pad_Norm.dds JiuquanCommercial/JQC_LandSpace.mu JiuquanCommercial/JQC_Enamel.png
+
+for part in vehicles pad-b falcon recovery falcon-pads blue-origin vulcan landspace soyuz artemis saturn shuttle shuttle-pad payloads; do
 
     echo "Converting $part."
     dotnet run --project tools/FullThrust.ModelGen -c Release -- $part

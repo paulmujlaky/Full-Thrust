@@ -1,0 +1,27 @@
+{
+  "id": "soyuz",
+  "name": "Soyuz-2.1a",
+  "manufacturer": "Roscosmos",
+  "description": "Four boosters, a third stage and the Soyuz MS spacecraft.",
+  "sources": [
+    "https://courses.edx.org/asset-v1:DelftX+AEASM1x+1T2023+type@asset+block/Soyuz-Users-Manual-March-2012.pdf",
+    "https://iss.jaxa.jp/iss/jaxa_exp/furukawa/library/presskit/110428_soyuz_overview.pdf",
+    "https://russianspaceweb.com/soyuz_launch.html",
+    "https://russianspaceweb.com/soyuz-landing.html",
+    "https://www.asc-csa.gc.ca/eng/missions/expedition58/david-saint-jacques-returns-to-earth.asp",
+    "https://en.wikipedia.org/wiki/Soyuz-2",
+    "https://en.wikipedia.org/wiki/Soyuz_(spacecraft)"
+  ],
+  "stages": [
+    { "id": "core", "name": "Core stage", "kit": "soyuz-core", "diameter": 2.66, "propellant": 90100, "engines": [ { "engine": "rd-108a", "count": 4 }, { "engine": "rd-108a-vernier", "count": 4 } ] },
+    { "id": "upper", "name": "Third stage", "kit": "soyuz-upper", "diameter": 2.66, "propellant": 25400, "engines": [ { "engine": "rd-0110", "count": 4 }, { "engine": "rd-0110-vernier", "count": 4 } ] },
+    { "id": "service-module", "name": "Service module", "kit": "soyuz-service-module", "diameter": 2.72, "propellant": 670, "engines": [ { "engine": "ktdu-80", "count": 1 } ] },
+    { "id": "descent-module", "name": "Descent module", "kit": "soyuz-descent-module", "diameter": 2.17, "propellant": 0 }
+  ],
+  "side": {
+    "count": 4,
+    "stage": { "id": "side", "name": "Booster", "kit": "soyuz-side", "diameter": 2.68, "propellant": 39160, "engines": [ { "engine": "rd-107a", "count": 4 }, { "engine": "rd-107a-vernier", "count": 2 } ] }
+  },
+  "capacity": 7400,
+  "mission": "soyuz-ms"
+}

@@ -66,12 +66,13 @@ public static class VehicleCompiler {
 
             station.Outline = kit.Id + ".json";
             station.Abroad = mission.Orbit ?? new StationData();
+            station.Dock = mission.Port.Length > 0 ? kit.Ports[mission.Port] : station.Dock;
             data.Stages.Add(station);
 
         }
 
         data.Propellants = [.. library.Propellants.Where(p => data.Stages.Exists(s => s.Tanks.Exists(t => t.Propellant == p.Name)))];
-        data.Start = tuning?.Start;
+        data.Start = tuning?.Start ?? (site.Start > 0 ? site.Start : null);
 
         new MissionCompiler(design, mission, library, tuning ?? new MissionTuning(), data, problems).Run();
 
@@ -263,9 +264,10 @@ public static class VehicleCompiler {
         }
 
         var radius = kit.Ring > 0 ? kit.Ring : (core.Diameter + stage.Diameter) / 2 + stage.Diameter * SideGap;
-        var phase = kit.PhaseDeg * Math.PI / 180;
+        var turns = kit.Spread.TryGetValue(sides.Count, out var spread) ? spread : [.. Enumerable.Range(0, sides.Count).Select(i => kit.PhaseDeg + 360.0 * i / sides.Count)];
+        var closest = turns.Select((turn, i) => i > 0 ? turn - turns[i - 1] : turn + 360 - turns[^1]).Append(180).Min();
 
-        if (radius * 2 * Math.Sin(Math.PI / Math.Max(sides.Count, 2)) < stage.Diameter * 1.02) {
+        if (radius * 2 * Math.Sin(closest * Math.PI / 360) < stage.Diameter * 1.02) {
 
             problems.Add($"{sides.Count} side boosters do not fit around the first stage.");
 
@@ -274,7 +276,7 @@ public static class VehicleCompiler {
         for (var i = 0; i < sides.Count; i++) {
 
             var one = StageBuilder.Copy(stage);
-            var place = VehicleDefinition.OnRing(radius, phase + Math.Tau * i / sides.Count, 0);
+            var place = VehicleDefinition.OnRing(radius, turns[i] * Math.PI / 180, 0);
 
             one.Id = SideId(i + 1);
             one.Name = $"{stage.Name} {(char)('A' + i)}";
@@ -284,7 +286,7 @@ public static class VehicleCompiler {
 
                 one.Hull = one.Model is { } model ? [new HullPieceData { Model = model }] : one.Hull;
                 one.Model = null;
-                one.Hull.ForEach(p => p.YawDeg += kit.PhaseDeg + 360.0 * i / sides.Count);
+                one.Hull.ForEach(p => p.YawDeg += turns[i]);
 
             }
 

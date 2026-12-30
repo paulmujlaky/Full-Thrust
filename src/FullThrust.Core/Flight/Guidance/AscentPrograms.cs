@@ -32,7 +32,7 @@ public sealed class AscentProgram : GuideProgram {
         if (state.Step >= context.Phase.Steps.Count && state.Step > 0 || context.Vessel.Pending.Exists(p => p.Action.Do != "pad")) {
 
             // Shut down on purpose, it stays that way.
-            state.Throttle = context.Vessel.StageLit[context.Stage] ? state.Throttle : 0;
+            state.Throttle = Array.Exists(context.Vessel.StageLit, lit => lit) ? state.Throttle : 0;
 
             return false;
 

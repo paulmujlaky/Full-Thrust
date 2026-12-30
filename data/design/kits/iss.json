@@ -1,6 +1,8 @@
 {
   // The International Space Station as it was in July 2011. PUB: NASA figures. REP: press and Wikipedia. EST: derived here.
   "id": "iss", "name": "International Space Station", "role": "station",
+  // Rassvet's, under Zarya, where Soyuz docks (PUB); its place is the model's.
+  "ports": { "rassvet": { "height": 24.75, "off": [5.78, 0], "faces": [1, 0, 0] } },
   "stage": {
     // Flies with +Y ahead and +X to the ground; 52 m from Zvezda's stern to the collar Shuttles dock at, and 417 t (REP).
     "id": "iss", "name": "International Space Station", "length": 52, "diameter": 4.4, "dryMass": 417000, "dryCenter": 26,

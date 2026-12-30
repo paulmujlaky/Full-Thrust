@@ -1,0 +1,97 @@
+{
+  // The descent module of Soyuz MS, with the orbital module, the shroud and the escape tower on top. PUB: Roscosmos, CSA and JAXA. REP: press and Wikipedia. EST: derived here.
+  "id": "soyuz-descent-module", "name": "Soyuz descent module", "role": "craft", "capped": true,
+  "endings": [ "land" ],
+  // Rolled this way and that it pulls about four gravities (REP). Drogue at 10.5 km, main parachute at 8.5 km (REP).
+  "flight": {
+    "entry": { "turnRate": 8, "askew": 21, "bank": 58, "mostLoad": 4.6 },
+    "drogues": { "height": 10500 },
+    "mains": { "height": 8500 }
+  },
+  // 114 and 157 s into the flight; the heat shield at 5.5 km (REP).
+  "cues": [
+    { "name": "Jettison escape tower", "when": { "of": "time", "value": 114.2, "above": true }, "then": [ { "do": "jettison", "group": "escape" } ] },
+    { "name": "Jettison fairing", "when": { "of": "time", "value": 157.5, "above": true }, "then": [ { "do": "jettison", "group": "fairing" } ] },
+    { "name": "Jettison parachute covers", "phase": "entry", "when": { "of": "height", "value": 10700 }, "then": [ { "do": "jettison", "group": "covers" } ] },
+    { "name": "Jettison heat shield", "phase": "mains", "when": { "of": "height", "value": 5500 }, "then": [ { "do": "jettison", "group": "heat-shield" } ] }
+  ],
+  "stage": {
+    // 2,950 kg, 2.24 m by 2.17 m (REP), its heat shield and covers with it. Heights are the model's, from the ring under it.
+    "id": "soyuz-descent-module", "name": "Soyuz descent module", "length": 2.065, "diameter": 2.17, "dryMass": 2550, "dryCenter": 0.85, "noseLength": 1.6, "noseFineness": 0.3,
+    "shieldRadius": 2.2,
+    "separationSpeed": 0.8,
+    "hull": [ { "model": "kits/soyuz/descent-module.glb", "y": 0 } ],
+    // The probe's collar at the far end of the orbital module.
+    "dock": { "height": 4.6 },
+    "tanks": [
+      { "propellant": "Thruster gas", "mass": 40, "bottom": 0.4, "top": 0.8, "diameter": 0.6, "bottle": true },
+      { "propellant": "Perchlorate", "mass": 30, "bottom": 0.1, "top": 0.2, "diameter": 0.6, "bottle": true }
+    ],
+    // Eight small thrusters, by the model, and the six motors that fire 0.8 m over the ground (PUB); 100 kN of them EST, for what they take off its speed.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 8,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0, 1.885, 0.818], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0, 1.475, 0.96], "direction": [0, -0.936, 0.352], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.972, 0.652, 0.385], "direction": [-0.828, 0, -0.561], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.568, 1.803, 0.441], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.972, 0.555, 0.385], "direction": [-0.828, 0, -0.561], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.972, 0.652, 0.385], "direction": [0.701, 0, -0.713], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.972, 0.555, 0.385], "direction": [0.701, 0, -0.713], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.568, 1.803, 0.441], "direction": [1, 0, 0], "mirror": false },
+          { "kind": "brake", "propellant": "Perchlorate", "reserve": true, "diameter": 0.112, "position": [0.93, 0.07, 0.096], "direction": [0, -1, 0], "mirror": false },
+          { "kind": "brake", "propellant": "Perchlorate", "reserve": true, "diameter": 0.112, "position": [0.93, 0.07, -0.065], "direction": [0, -1, 0], "mirror": false },
+          { "kind": "brake", "propellant": "Perchlorate", "reserve": true, "diameter": 0.112, "position": [0.93, 0.07, -0.225], "direction": [0, -1, 0], "mirror": false },
+          { "kind": "brake", "propellant": "Perchlorate", "reserve": true, "diameter": 0.112, "position": [-0.93, 0.07, 0.096], "direction": [0, -1, 0], "mirror": false },
+          { "kind": "brake", "propellant": "Perchlorate", "reserve": true, "diameter": 0.112, "position": [-0.93, 0.07, -0.065], "direction": [0, -1, 0], "mirror": false },
+          { "kind": "brake", "propellant": "Perchlorate", "reserve": true, "diameter": 0.112, "position": [-0.93, 0.07, -0.225], "direction": [0, -1, 0], "mirror": false }
+      ]
+    },
+    "camera": { "position": [0.45, 1.75, 1.2], "target": [0.9, 6, 2.4], "up": [0, 0.4, 0.9], "fovDeg": 80 },
+    // Its seats are sprung for the backup parachute, which sets it down faster (REP); figures EST.
+    "limits": { "sideLoad": 90000, "stackSideLoad": 14000, "touchdown": 10, "splashdown": 9, "slide": 14, "stands": true },
+    // An ablator over the blunt end and thinner round the sides. Figures EST.
+    "thermal": {
+      "skin": { "radius": 1.1, "capacity": 22000, "emissivity": 0.85, "limit": 1650 },
+      "nose": { "radius": 1.1, "capacity": 22000, "emissivity": 0.85, "limit": 1650 },
+      "engines": { "radius": 2.2, "capacity": 60000, "emissivity": 0.85, "limit": 3300 }
+    },
+    "parts": [
+      // 1,350 kg, 2.98 m by 2.26 m (REP), which goes with the service module before it comes back.
+      {
+        "id": "orbital-module", "name": "Orbital module", "model": "kits/soyuz/orbital-module.glb", "y": 0, "mass": 1350, "centerOfMass": [0, 3.2, 0], "jettison": "orbital", "push": [0, 1.2, 0], "spinDeg": [2, 0, 3],
+        "body": { "outline": "soyuz-orbital-module.json", "length": 4.6, "diameter": 2.26, "noseLength": 1.2, "noseFineness": 0.2 }
+      },
+      { "id": "periscope", "name": "Periscope", "model": "kits/soyuz/periscope.glb", "y": 0, "mass": 10, "centerOfMass": [0, 1.15, 0.8], "jettison": "orbital", "push": [0, 0, 1], "motions": [ { "group": "arrays", "slide": [0, 0, 0.65], "seconds": 6 } ] },
+      // The two halves with the grid fins that steady it should the tower pull it away, 1.1 t each, and the tower 1.9 t: EST from 4.2 t for all of them together.
+      {
+        "id": "fairing-1", "name": "Shroud half", "model": "kits/soyuz/fairing-1.glb", "y": -2.46, "mass": 1100, "centerOfMass": [0, 3.86, -0.8], "jettison": "fairing", "push": [0, 0, -6], "spinDeg": [-14, 0, 0],
+        "body": { "outline": "soyuz-fairing.json", "length": 8.71, "diameter": 3.0, "noseLength": 3.2, "noseFineness": 0.5 }
+      },
+      { "id": "fairing-2", "name": "Shroud half", "model": "kits/soyuz/fairing-2.glb", "y": -2.46, "mass": 1100, "centerOfMass": [0, 3.86, 0.8], "jettison": "fairing", "push": [0, 0, 6], "spinDeg": [14, 0, 0] },
+      // Its motor when it is not needed: figures EST, nozzles by the model.
+      {
+        "id": "escape", "name": "Escape tower", "model": "kits/soyuz/escape-tower.glb", "y": -2.46, "mass": 1900, "centerOfMass": [0, 11.46, 0], "jettison": "escape", "push": [8, 45, 0], "spinDeg": [0, 0, -8],
+        "motor": {
+          "seconds": 1.6, "count": 4, "ringRadius": 0.59, "phaseDeg": 0, "y": 11.55, "cantDeg": 26,
+          "engine": { "id": "soyuz-jettison", "name": "Escape tower motor", "thrustVacuum": 24000, "ispVacuum": 245, "exitDiameter": 0.24, "oxidizer": "Perchlorate", "fuel": "Binder", "mixtureRatio": 2.3, "chamberPressure": 7.0e6, "exhaust": "solid" }
+        },
+        "body": { "outline": "soyuz-escape.json", "length": 15.55, "diameter": 3.02, "noseLength": 10.4, "noseFineness": 0.7 }
+      },
+      // Heavier on one side, which holds the capsule askew in the air so that it lifts; how much EST, for 21 degrees.
+      { "id": "heat-shield", "name": "Heat shield", "model": "kits/soyuz/heat-shield.glb", "y": 0, "mass": 300, "centerOfMass": [0.53, 0.1, 0], "jettison": "heat-shield", "push": [0.6, -5, 0], "spinDeg": [0, 0, 25] },
+      { "id": "main-cover", "name": "Parachute cover", "model": "kits/soyuz/main-chute-cover.glb", "y": 0, "mass": 10, "centerOfMass": [0.5, 1.6, 0.6], "jettison": "covers", "push": [5, 6, -6], "spinDeg": [60, 0, 40] },
+      { "id": "spare-cover", "name": "Parachute cover", "model": "kits/soyuz/spare-chute-cover.glb", "y": 0, "mass": 10, "centerOfMass": [-0.5, 1.6, 0.6], "jettison": "covers", "push": [-5, 6, -6], "spinDeg": [60, 0, -40] },
+      // A drogue of 24 m2 slows it from 230 to 80 m/s, and one main parachute of 1,000 m2 to 7 m/s (REP); reefing and lines EST.
+      {
+        "id": "drogue", "name": "Drogue parachute", "count": 1, "ringRadius": 0.55, "phaseDeg": 50, "y": 1.9,
+        "parachute": { "group": "drogues", "area": 24, "drag": 0.6, "fill": 6, "mostPressure": 14000, "lines": 14, "riserLength": 14, "mass": 12, "canopy": "kits/parachutes/drogue-canopy.glb", "riser": "kits/parachutes/drogue-riser.glb" }
+      },
+      // Hung from one side at first, and from both once it has filled (REP); only the latter is shown.
+      {
+        "id": "main", "name": "Main parachute", "count": 1, "ringRadius": 0, "phaseDeg": 50, "y": 1.9,
+        "parachute": { "group": "mains", "area": 1000, "drag": 0.85, "reefed": 0.05, "reefSeconds": 8, "fill": 6, "mostPressure": 4500, "lines": 48, "riserLength": 10, "mass": 90, "canopy": "kits/parachutes/main-canopy.glb", "riser": "kits/parachutes/main-riser.glb" }
+      }
+    ]
+  }
+}

@@ -43,7 +43,7 @@ public static class MissionOutline {
 
             var step = mission.Steps[i];
 
-            if (step.Do is "return" or "dispose" or "splashdown" or "runway") {
+            if (step.Do is "return" or "dispose" or "splashdown" or "descend" or "runway") {
 
                 continue;
 

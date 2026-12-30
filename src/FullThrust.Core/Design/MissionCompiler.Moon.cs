@@ -269,6 +269,12 @@ internal sealed partial class MissionCompiler {
         part.Checkpoint = true;
         part.Steps = [new SequenceStepData { Name = $"Separate {Module.Name.ToLowerInvariant()}", Actions = [new SequenceActionData { Do = "separate", Stage = Module.Id }] }];
         follow(part);
+        Fall(follow);
+
+    }
+
+    // The capsule alone, from the air to the ground.
+    private void Fall(Action<PhaseData> follow) {
 
         var entry = Phase(Capsule, "entry", "Entry", "reentry");
         var drogues = Phase(Capsule, "drogues", "Drogue parachutes", "parachute");

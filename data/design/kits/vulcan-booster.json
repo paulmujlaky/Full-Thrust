@@ -1,0 +1,46 @@
+{
+  // Vulcan's first stage. PUB: ULA figures. REP: press and Wikipedia. EST: derived here.
+  "id": "vulcan-booster", "name": "Vulcan booster", "role": "booster",
+  "depth": 4.9, "endings": [ "expend" ],
+  // It climbs steeper than most, as the engines over it take their time (EST).
+  "flight": {
+    "ascent": { "engines": [2], "turnStart": 200, "turnEnd": 70000, "endPitch": 31, "shape": 0.55, "maxG": 4, "windAngle": 3, "windLimit": 3000 }
+  },
+  // Cut off, let go some seconds later, and the upper stage lit about ten after that (REP).
+  "staging": [
+    { "do": "shutdown", "stage": "lower" },
+    { "do": "separate", "stage": "lower", "delay": 6 },
+    { "do": "ignite", "stage": "upper", "delay": 14 }
+  ],
+  "reserve": { "expend": 3000 },
+  "stage": {
+    // 5.4 m across and 454 t of propellant PUB; dry mass EST. The heights are the model's, tank stations EST from propellant volumes.
+    "id": "vulcan-booster", "name": "Vulcan booster", "length": 38.725, "diameter": 5.4, "dryMass": 28600, "dryCenter": 14,
+    "separationSpeed": 1.5, "separationThrottle": 0,
+    "hull": [
+      { "model": "kits/vulcan/engine-section.glb", "y": 0 },
+      { "model": "kits/vulcan/tank.glb", "y": 0 },
+      { "model": "kits/vulcan/interstage.glb", "y": 33.167 }
+    ],
+    "tanks": [
+      { "propellant": "CH4", "mass": 103200, "bottom": 6, "top": 18 },
+      { "propellant": "LOX", "mass": 350800, "bottom": 18.3, "top": 33.5 }
+    ],
+    // Two engines side by side (PUB); places from the model.
+    "engines": [ { "engine": "be-4-vulcan", "group": "main", "count": 2, "ringRadius": 1.157, "phaseDeg": 0, "y": 3.17 } ],
+    "engineModes": [ { "name": "2 engines", "groups": [ "main" ] } ],
+    // None failed on its first flights (REP); odds EST.
+    "trouble": { "main": { "burn": [0.0004, 0.004], "peak": 80, "spread": 60, "relight": [0, 0] } },
+    // Looking down the hull past the boosters.
+    "camera": { "position": [0.9, 32, -3.1], "target": [0.9, 0, -4.6], "up": [0, 0, -1], "fovDeg": 80 },
+    // EST.
+    "hazard": { "pad": [0.0005, 0.01], "tank": [0.0003, 0.005], "leak": [0.0005, 0.008] },
+    "limits": { "sideLoad": 40000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    // Aluminium isogrid under paint. Figures EST.
+    "thermal": {
+      "skin": { "radius": 2.7, "capacity": 13000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 2.7, "capacity": 13000, "emissivity": 0.85, "limit": 700 },
+      "engines": { "radius": 1.0, "capacity": 20000, "emissivity": 0.8, "limit": 1200, "burning": 250 }
+    }
+  }
+}

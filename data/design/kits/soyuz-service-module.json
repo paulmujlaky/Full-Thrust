@@ -1,0 +1,81 @@
+{
+  // The service module of Soyuz MS. PUB: Roscosmos, CSA and JAXA. REP: press and Wikipedia. EST: derived here.
+  "id": "soyuz-service-module", "name": "Soyuz service module", "role": "craft", "neck": 2.17,
+  "endings": [ "stay", "expend" ],
+  "flight": {
+    "burn": { "engines": [1], "turnRate": 2, "lead": 120 },
+    "chase": { "engines": [1], "turnRate": 2, "lead": 300 },
+    "match": { "engines": [1], "turnRate": 2, "lead": 300 },
+    "approach": { "turnRate": 1 },
+    "docking": { "turnRate": 1, "stand": 60 },
+    // 128 m/s over 4 min 41 s, half the world away from the landing (PUB).
+    "waiting": { "lead": 240, "crossRange": 250000, "searchDays": 2, "turnRate": 1 },
+    "deorbit": { "engines": [1], "askew": 21, "bank": 58, "throttle": 1, "perigee": -30000, "endAltitude": 10800, "turnRate": 1 }
+  },
+  // Wings and antennas open once it flies by itself (PUB).
+  "cues": [
+    { "name": "Unfold solar arrays", "when": { "of": "time", "value": 600, "above": true }, "then": [ { "do": "deploy", "group": "arrays" } ] }
+  ],
+  "stage": {
+    // 2,900 kg with 800 kg of propellant (REP); how that is shared between engine and thrusters EST. Heights are the model's, from the ring it stands on.
+    "id": "soyuz-service-module", "name": "Soyuz service module", "length": 2.467, "diameter": 2.72, "dryMass": 2100, "dryCenter": 1.1,
+    "separationSpeed": 0.8,
+    "hull": [ { "model": "kits/soyuz/service-module.glb", "y": 0 } ],
+    "tanks": [
+      { "propellant": "NTO", "mass": 436, "bottom": 0.3, "top": 0.9, "diameter": 1.2 },
+      { "propellant": "UDMH", "mass": 234, "bottom": 0.3, "top": 0.9, "diameter": 1.2 },
+      { "propellant": "Thruster gas", "mass": 130, "bottom": 0.3, "top": 0.9, "diameter": 0.8, "bottle": true }
+    ],
+    "engines": [ { "engine": "ktdu-80", "group": "main", "count": 1, "ringRadius": 0, "y": 0.35 } ],
+    "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
+    "trouble": { "main": { "burn": [0.0003, 0.002], "peak": 60, "spread": 100, "relight": [0.0005, 0.004] } },
+    // 28 thrusters of 130 N (REP); places and ways they point from the model.
+    "rcs": {
+      "pressure": 1200000, "turnRateDeg": 2,
+      "ports": [
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.094, 0.082, 1.143], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.251, 2.553, -0.091], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.251, 2.553, -0.091], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.143, 0.082, 0.094], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.143, 0.082, 0.094], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.331, 2.596, -1.143], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.143, 0.082, -0.094], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.154, 2.69, -0.058], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.094, 0.082, 1.143], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.331, 2.596, 1.143], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.154, 2.69, 0.058], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.094, 0.082, -1.143], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.154, 2.69, 0.058], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.251, 2.553, 0.091], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.331, 2.596, -1.143], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0.331, 2.596, 1.143], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-0.094, 0.082, -1.143], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.251, 2.553, 0.091], "direction": [1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.154, 2.69, -0.058], "direction": [0, 1, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.143, 0.082, -0.094], "direction": [-1, 0, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0, -0.043, 1.042], "direction": [0, -0.974, -0.228], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.042, -0.043, 0], "direction": [0.228, -0.974, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [0, -0.043, -1.042], "direction": [0, -0.974, 0.228], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.042, -0.043, 0], "direction": [-0.228, -0.974, 0], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.176, 2.593, -0.224], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.176, 2.593, -0.224], "direction": [0, 0, -1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [-1.176, 2.593, 0.224], "direction": [0, 0, 1], "mirror": false },
+          { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0101, "position": [1.176, 2.593, 0.224], "direction": [0, 0, 1], "mirror": false }
+      ]
+    },
+    "camera": { "position": [0.35, 1.4, 1.9], "target": [0, 7, 1.2], "up": [0, 0.2, 1], "fovDeg": 80 },
+    "limits": { "sideLoad": 30000, "stackSideLoad": 14000, "touchdown": 1, "stands": false },
+    "thermal": {
+      "skin": { "radius": 1.1, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "nose": { "radius": 1.1, "capacity": 9000, "emissivity": 0.85, "limit": 620 },
+      "engines": { "radius": 1.1, "capacity": 9000, "emissivity": 0.8, "limit": 1000 }
+    },
+    "parts": [
+      // Two wings of four panels, 10.7 m from tip to tip (REP), folded against the hull; how they fold is laid out in ModelGen.
+      { "id": "wing-1", "model": "kits/soyuz/wing-1.glb", "count": 2, "ringRadius": 1.02, "phaseDeg": 0, "y": 1.95, "motions": [ { "group": "arrays", "pivot": [0.11, 0, 0.46], "axis": [0, -1, 0], "angleDeg": 90, "slide": [0, 0, -0.46], "seconds": 6 } ] },
+      { "id": "wing-2", "model": "kits/soyuz/wing-2.glb", "count": 2, "ringRadius": 1.02, "phaseDeg": 0, "y": 1.95, "motions": [ { "group": "arrays", "pivot": [0.11, 0, 0.46], "axis": [0, -1, 0], "angleDeg": 90, "slide": [0, 0, -0.46], "seconds": 6 }, { "group": "arrays", "pivot": [0.158, 0, -0.46], "axis": [0, 1, 0], "angleDeg": 180, "seconds": 6 } ] },
+      { "id": "wing-3", "model": "kits/soyuz/wing-3.glb", "count": 2, "ringRadius": 1.02, "phaseDeg": 0, "y": 1.95, "motions": [ { "group": "arrays", "pivot": [0.11, 0, 0.46], "axis": [0, -1, 0], "angleDeg": 90, "slide": [0, 0, -0.46], "seconds": 6 }, { "group": "arrays", "pivot": [0.158, 0, -0.46], "axis": [0, 1, 0], "angleDeg": 180, "seconds": 6 }, { "group": "arrays", "pivot": [0.212, 0, 0.45], "axis": [0, -1, 0], "angleDeg": 180, "seconds": 6 } ] },
+      { "id": "wing-4", "model": "kits/soyuz/wing-4.glb", "count": 2, "ringRadius": 1.02, "phaseDeg": 0, "y": 1.95, "motions": [ { "group": "arrays", "pivot": [0.11, 0, 0.46], "axis": [0, -1, 0], "angleDeg": 90, "slide": [0, 0, -0.46], "seconds": 6 }, { "group": "arrays", "pivot": [0.158, 0, -0.46], "axis": [0, 1, 0], "angleDeg": 180, "seconds": 6 }, { "group": "arrays", "pivot": [0.212, 0, 0.45], "axis": [0, -1, 0], "angleDeg": 180, "seconds": 6 }, { "group": "arrays", "pivot": [0.267, 0, -0.465], "axis": [0, 1, 0], "angleDeg": 180, "seconds": 6 } ] }
+    ]
+  }
+}

@@ -257,7 +257,7 @@ public sealed partial class FlightHud {
 
             }
 
-            var home = way is Endings.Pad or Endings.Tower;
+            var home = way == Endings.Tower || way == Endings.Pad && !Shed.Library.Site(Shed.Mission.Site).Downrange;
             var from = places[i];
             var to = new float2(home ? places[0].X + 96 : Math.Max(from.X + 170, places[0].X + 290), (float)ground);
 

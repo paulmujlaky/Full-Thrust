@@ -407,7 +407,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
         var start = data.Start ?? 0;
         var crew = Array.FindLastIndex(vehicle.Stages, s => s.Data.Abroad is null);
         var winged = vehicle.Stages[crew].Data.Wing is not null;
-        var away = data.Lunar || winged;
+        var away = data.Homeward || winged;
         var attended = 0.0;
 
         var own = system.Copy();
@@ -550,7 +550,7 @@ public sealed class MissionPlanner(CelestialSystem system, DesignLibrary library
         result.Deliveries.AddRange(simulation.Deliveries);
         result.Duration = simulation.Time - start;
 
-        if ((data.Lunar || data.Phases.Exists(p => p.Program == "glide-landing")) && !result.Stages.Exists(r => r.Stage == vehicle.Stages[crew].Data.Id && r.Fate is VesselFate.Landed or VesselFate.Splashed)) {
+        if ((data.Homeward || data.Phases.Exists(p => p.Program == "glide-landing")) && !result.Stages.Exists(r => r.Stage == vehicle.Stages[crew].Data.Id && r.Fate is VesselFate.Landed or VesselFate.Splashed)) {
 
             result.Stuck = vessel.Phase?.Name ?? vehicle.Data.Phases[phases.GetValueOrDefault(vessel.Id)].Name;
 

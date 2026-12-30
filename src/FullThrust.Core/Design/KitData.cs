@@ -166,11 +166,17 @@ public sealed class KitData {
 
     public double PhaseDeg { get; set; }
 
+    // Degrees round the core that each of so many stands at, where they are not spread evenly.
+    public Dictionary<int, double[]> Spread { get; set; } = [];
+
     // Where a load lies inside it rather than on top.
     public BayData? Bay { get; set; }
 
     // Its arm, for one that has one.
     public ArmData? Arm { get; set; }
+
+    // Of a station: the collars that a mission may name instead of the usual one.
+    public Dictionary<string, DockData> Ports { get; set; } = [];
 
     // The ship it lands on, if not a drone ship like SpaceX's.
     public DeckData? Ship { get; set; }
