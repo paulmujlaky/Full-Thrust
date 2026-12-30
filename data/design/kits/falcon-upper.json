@@ -28,7 +28,7 @@
     "engineModes": [ { "name": "1 engine", "groups": [ "main" ] } ],
     "trouble": { "main": { "burn": [0.0003, 0.0015], "peak": 200, "spread": 180, "relight": [0.0005, 0.003] } },
     "rcs": {
-      "pressure": 600000, "turnRateDeg": 3,
+      "pressure": 600000, "turnRateDeg": 3, "drawn": true,
       "ports": [
           { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [1.9, 0.455, 0], "direction": [1, 0, 0], "mirror": false },
           { "propellant": "N2", "reserve": true, "diameter": 0.035, "position": [1.9, 0.455, 0], "direction": [0, 0, 1], "mirror": false },

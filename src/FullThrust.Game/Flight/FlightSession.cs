@@ -1,6 +1,7 @@
 using Brutal.GlfwApi;
 using Brutal.Numerics;
 using FullThrust.Core.Bodies;
+using FullThrust.Core.Design;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
@@ -25,11 +26,13 @@ public enum GameScreen {
 
 }
 
-// The way to a flight, in order; the plan is a step aside from the last.
+// The way to a flight, in order; a rocket is either chosen or built, and the plan is a step aside from the last.
 public enum HangarPage {
 
     Home,
+    Start,
     Rocket,
+    Build,
     Site,
     Mission,
     Ready,
@@ -146,6 +149,11 @@ public sealed partial class FlightSession {
 
     // The home page has the film behind it.
     public bool Filming => InHangar && Page == HangarPage.Home;
+
+    // The hall that rockets are built in, and the camera's target there.
+    public (Workshop Hall, int Target) Shop { get; set; }
+
+    public bool Building => InHangar && Page == HangarPage.Build && Shop.Hall is { Editor: not null };
 
     // How much of the film's light there is, from 0 to 1, while the camera is on its way into it or out.
     public double FilmShare => _film * _film * (3 - 2 * _film);
@@ -420,7 +428,13 @@ public sealed partial class FlightSession {
 
         if (InHangar) {
 
-            Hangar.Update(realSeconds);
+            // What stands on the pad waits, as the hall loads models of its own.
+            if (!Building) {
+
+                Hangar.Update(realSeconds);
+
+            }
+
             Frame(realSeconds);
 
             if (Filming && !Hidden) {
@@ -505,7 +519,7 @@ public sealed partial class FlightSession {
     // Puts the vehicle that waits on the pad; one on another site first has the picture go dark, as the way there is too long to be seen.
     private void Swap(double realSeconds) {
 
-        var next = InHangar ? Hangar.Waiting : null;
+        var next = InHangar && !Building ? Hangar.Waiting : null;
         var leaves = !Filming && next is not null && (Flight.WayTo(next, _home) > SeenWay || Flight.Rebuilds(next));
 
         if (leaves && !Hidden) {
@@ -634,6 +648,14 @@ public sealed partial class FlightSession {
 
     // Moves the hangar's camera to the part of the vehicle that is being worked on.
     private void Frame(double realSeconds) {
+
+        if (Building) {
+
+            Shop.Hall.Update(realSeconds);
+
+            return;
+
+        }
 
         if (Simulation.Focus is not { } vessel) {
 
@@ -780,6 +802,51 @@ public sealed partial class FlightSession {
     public void OpenHangar() => Load(() => {
 
         Page = HangarPage.Ready;
+        EnterHangar();
+
+    });
+
+    // Into the hall, with a rocket to work on.
+    public void OpenShop(VehicleDesign design) => Load(() => EnterShop(design));
+
+    public void EnterShop(VehicleDesign design) {
+
+        Hangar.Rest();
+        _camera.Focus(Shop.Target);
+        Shop.Hall.Open(design, _camera.Rig);
+        _camera.Hall = Shop.Hall.View;
+        Page = HangarPage.Build;
+
+    }
+
+    // Another rocket on the bench, once the one there has been put away.
+    public void Bring(VehicleDesign design) {
+
+        Hangar.Keep(Shop.Hall.Editor!.Design);
+        Shop.Hall.Bring(design, _camera.Rig);
+
+    }
+
+    // Back out to the pad, and on to a flight or to where rockets are chosen and built.
+    public void LeaveShop(bool flies) => Load(() => {
+
+        var design = Shop.Hall.Editor!.Design;
+
+        Shop.Hall.Close();
+        _camera.Hall = null;
+        Hangar.Keep(design);
+
+        if (flies) {
+
+            Hangar.Choose(Hangar.Catalog.Vehicle(design.Id)!);
+
+        } else {
+
+            Hangar.Refresh();
+
+        }
+
+        Page = !flies ? HangarPage.Start : Hangar.Sites.Count > 1 ? HangarPage.Site : HangarPage.Mission;
         EnterHangar();
 
     });

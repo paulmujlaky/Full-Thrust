@@ -1,0 +1,25 @@
+{
+  // What a rocket can be built from besides tanks and engines. `id` is a side booster's kit, or a kit and what is taken from it.
+  "parts": [
+    { "kind": "booster", "id": "vulcan-side", "name": "GEM 63XL", "from": "Vulcan" },
+    { "kind": "booster", "id": "sls-srb", "name": "Five-segment", "from": "SLS" },
+    { "kind": "booster", "id": "shuttle-booster", "name": "Solid booster", "from": "Space Shuttle" },
+    { "kind": "booster", "id": "falcon-side", "name": "Falcon booster", "from": "Falcon Heavy" },
+    { "kind": "booster", "id": "soyuz-side", "name": "Side block", "from": "Soyuz" },
+
+    { "kind": "gear", "id": "falcon-booster/legs", "name": "Falcon legs", "from": "Falcon 9" },
+    { "kind": "gear", "id": "falcon-booster/fins", "name": "Grid fins", "from": "Falcon 9" },
+    { "kind": "gear", "id": "new-glenn-booster/legs", "name": "New Glenn legs", "from": "New Glenn" },
+    { "kind": "gear", "id": "new-glenn-booster/fins", "name": "New Glenn fins", "from": "New Glenn" },
+    { "kind": "gear", "id": "zhuque-3-booster/legs", "name": "Zhuque legs", "from": "Zhuque-3" },
+    { "kind": "gear", "id": "zhuque-3-booster/fins", "name": "Zhuque fins", "from": "Zhuque-3" },
+    { "kind": "gear", "id": "thrusters", "name": "Gas thrusters", "from": "Any stage" },
+
+    { "kind": "payload", "id": "satellite", "name": "Satellite", "from": "Any weight" },
+    { "kind": "fairing", "id": "falcon-upper/standard", "name": "Falcon fairing", "from": "Falcon 9" },
+    { "kind": "fairing", "id": "falcon-upper/long", "name": "Long fairing", "from": "Falcon Heavy" },
+    { "kind": "fairing", "id": "vulcan-centaur/standard", "name": "Vulcan fairing", "from": "Vulcan" },
+    { "kind": "fairing", "id": "new-glenn-upper/standard", "name": "Wide fairing", "from": "New Glenn" },
+    { "kind": "fairing", "id": "zhuque-3-upper/standard", "name": "Zhuque fairing", "from": "Zhuque-3" }
+  ]
+}

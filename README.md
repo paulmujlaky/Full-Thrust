@@ -52,7 +52,7 @@ The sounds and the music may not be passed on either. `fetch-audio.sh` cuts the 
 yt-dlp and ffmpeg; its first lines say which mods, and `KSP_DIR` where the game is. The music is converted from `soundtrack_files/`, if that is there. Whatever
 is missing stays silent. What plays when, and how loud, is in `data/audio`; the volumes are under Esc, Settings.
 
-The game leads from a rocket to a mission to the launch. Payload, landings and the flight plan can be changed before launching, all with the mouse.
+The game leads from a rocket to a mission to the launch. A rocket can also be built from parts of the others and tanks of any size: drag parts from the shelf onto it and pull a tank's arrows to size it. There the right mouse button turns the view, the wheel or a drag with the middle button moves it up and down, Shift and the wheel zoom, and Home puts it back; X changes how many boosters, legs, fins or thrusters are in hand. Payload, landings and the flight plan can be changed before launching, all with the mouse.
 Every mission is simulated in the background first, to find what
 it needs and to tell whether it works out.
 

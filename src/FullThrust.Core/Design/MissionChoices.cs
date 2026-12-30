@@ -124,7 +124,7 @@ public static class MissionChoices {
 
         var site = library.Site(mission.Site);
         var last = vehicle.Stages[^1].Id == stage;
-        var kit = library.Kit(stage == "side" ? vehicle.Side!.Stage.Kit : vehicle.Stages.Find(s => s.Id == stage)!.Kit);
+        var kit = library.Kit(stage == "side" ? vehicle.Side!.Stage : vehicle.Stages.Find(s => s.Id == stage)!);
 
         // What becomes of a spacecraft is all in the steps.
         if (kit.Role == "craft") {
@@ -192,7 +192,10 @@ public static class MissionChoices {
     }
 
     // Where a vehicle can be launched from on at least one of these missions.
-    public static List<SiteChoice> Sites(VehicleDesign vehicle, IReadOnlyList<MissionDesign> missions, DesignLibrary library) => library.Sites.FindAll(s => s.Fits.Contains(vehicle.Stages[0].Kit) && (s.Sides || vehicle.Side is not { Count: > 0 }) && missions.Any(m => From(s, vehicle, m, library) is not null));
+    public static List<SiteChoice> Sites(VehicleDesign vehicle, IReadOnlyList<MissionDesign> missions, DesignLibrary library) => library.Sites.FindAll(s => s.Takes(vehicle, library) && missions.Any(m => From(s, vehicle, m, library) is not null));
+
+    // Whether orbits that lean so far are flown from a site.
+    public static bool Flies(SiteChoice site, double inclination) => inclination > OverPoles == site.Polar;
 
     // The same mission from another site, or null if that cannot be flown from there.
     public static MissionDesign? From(SiteChoice site, VehicleDesign vehicle, MissionDesign mission, DesignLibrary library) {
@@ -207,7 +210,7 @@ public static class MissionChoices {
 
         moved.Site = site.Id;
 
-        return mission.Inclination > OverPoles == site.Polar && moved.Endings.TrueForAll(e => For(vehicle, moved, e.Stage, library).Contains(e.Do)) ? moved : null;
+        return Flies(site, mission.Inclination) && moved.Endings.TrueForAll(e => For(vehicle, moved, e.Stage, library).Contains(e.Do)) ? moved : null;
 
     }
 

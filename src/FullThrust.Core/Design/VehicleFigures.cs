@@ -59,13 +59,14 @@ public sealed record VehicleFigures(double Height, double Mass, double Lift, dou
 
         }
 
-        var lift = vehicle.Stages.Where(s => s.Base == 0).SelectMany(s => s.Engines).Select(e => vehicle.Engines[e].Engine).Sum(e => e.ThrustAt(EngineDefinition.SeaLevelPressure) * (e.Solid ? e.GrainAt(0) : 1));
+        var lift = vehicle.Stages.Where(s => s.Side || s.Base == 0).SelectMany(s => s.Engines).Select(e => vehicle.Engines[e].Engine).Sum(e => e.ThrustAt(EngineDefinition.SeaLevelPressure) * (e.Solid ? e.GrainAt(0) : 1));
 
         return new VehicleFigures(Top(vehicle), start, lift / (start * EngineDefinition.StandardGravity), speed, stages);
 
     }
 
-    private static double Top(VehicleDefinition vehicle) => vehicle.Crowns.Select(p => vehicle.Parts[p].Position.Y + vehicle.Parts[p].Data.Body!.Length).Append(vehicle.Stages.Max(s => s.Top)).Max();
+    // Metres from its foot to its tip, whatever rides on it.
+    public static double Top(VehicleDefinition vehicle) => vehicle.Crowns.Select(p => vehicle.Parts[p].Position.Y + vehicle.Parts[p].Data.Body!.Length).Append(vehicle.Stages.Max(s => s.Top)).Max();
 
     private static double Load(VehicleDefinition vehicle, StageDefinition stage) => stage.Tanks.Where(t => !vehicle.Tanks[t].Reserve).Sum(t => vehicle.Tanks[t].Capacity);
 

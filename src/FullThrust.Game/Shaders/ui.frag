@@ -6,6 +6,7 @@ layout(location = 2) in vec4 vColor;
 layout(location = 3) flat in float vKind;
 
 layout(set = 0, binding = 0) uniform sampler2D glyphs;
+layout(set = 0, binding = 1) uniform sampler2D pictures;
 
 layout(location = 0) out vec4 outColor;
 
@@ -21,6 +22,16 @@ float RoundedBox(vec2 p, vec2 halfSize, float radius) {
 void main() {
 
     float cover = 1.0;
+
+    if (vKind > 3.5) {
+
+        vec4 texel = texture(pictures, vLocal);
+
+        outColor = vec4(texel.rgb / max(texel.a, 0.004) * vColor.rgb, texel.a * vColor.a);
+
+        return;
+
+    }
 
     if (vKind > 2.5) {
 

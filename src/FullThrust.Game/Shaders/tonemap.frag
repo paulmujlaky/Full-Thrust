@@ -43,10 +43,11 @@ layout(push_constant) uniform Push {
     float sunY;
     float sunRadius;
 
-    // How dark the picture is behind the interface: all of it, its left side and its foot.
+    // How dark the picture is behind the interface: all of it, its left side, its foot, and both its edges.
     float veil;
     float veilSide;
     float veilFoot;
+    float veilEdges;
 
 } pc;
 
@@ -241,7 +242,9 @@ float Veil(vec2 uv) {
     float side = pc.veilSide * (1.0 - smoothstep(0.0, 1.0, smoothstep(0.12, 0.72, uv.x)));
     float foot = min(pc.veilFoot * smoothstep(0.7, 1.05, uv.y), 0.88);
 
-    return 1.0 - (1.0 - pc.veil) * (1.0 - side) * (1.0 - foot);
+    float edges = pc.veilEdges * max(1.0 - smoothstep(0.08, 0.36, uv.x), 0.85 - 0.85 * smoothstep(0.04, 0.32, 1.0 - uv.x));
+
+    return 1.0 - (1.0 - pc.veil) * (1.0 - side) * (1.0 - foot) * (1.0 - edges);
 
 }
 

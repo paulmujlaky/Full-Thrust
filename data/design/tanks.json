@@ -1,0 +1,32 @@
+{
+  // Tanks a rocket can be built from. The plain ones come in any size: each flies like the stages it is built after, with its own weight and odds; all figures EST.
+  "tanks": [
+    // Aluminium-lithium under paint, as most tanks are.
+    {
+      "id": "painted-tank", "name": "Painted tank", "booster": "falcon-booster", "upper": "falcon-upper",
+      "finishes": [ "paint", "black", "metal", "orange" ], "weight": 1, "heat": 620,
+      "hazard": { "pad": [0.0001, 0.001], "tank": [0.0002, 0.002], "leak": [0.0002, 0.002], "back": [0.0004, 0.004] }
+    },
+    // Heavier and stronger, and takes far more heat on the way back.
+    {
+      "id": "steel-tank", "name": "Steel tank", "booster": "falcon-booster", "upper": "falcon-upper",
+      "finishes": [ "steel", "paint", "black" ], "weight": 1.4, "heat": 1100,
+      "hazard": { "pad": [0.0001, 0.001], "tank": [0.0001, 0.001], "leak": [0.0003, 0.003], "back": [0.0003, 0.003] }
+    },
+    // Lightest, and least forgiving: none has flown to orbit with cryogenic propellant for long.
+    {
+      "id": "carbon-tank", "name": "Carbon tank", "booster": "falcon-booster", "upper": "falcon-upper",
+      "finishes": [ "carbon", "paint" ], "weight": 0.75, "heat": 480,
+      "hazard": { "pad": [0.0003, 0.004], "tank": [0.0008, 0.01], "leak": [0.0003, 0.003], "back": [0.0015, 0.02] }
+    },
+
+    { "id": "falcon-tank", "name": "Falcon tank", "from": "Falcon 9", "booster": "falcon-booster", "upper": "falcon-upper" },
+    { "id": "new-glenn-tank", "name": "New Glenn tank", "from": "New Glenn", "booster": "new-glenn-booster", "upper": "new-glenn-upper" },
+    { "id": "vulcan-tank", "name": "Vulcan tank", "from": "Vulcan", "booster": "vulcan-booster", "upper": "vulcan-centaur" },
+    { "id": "zhuque-tank", "name": "Zhuque tank", "from": "Zhuque-3", "booster": "zhuque-3-booster", "upper": "zhuque-3-upper" },
+    { "id": "sls-tank", "name": "SLS core tank", "from": "SLS", "booster": "sls-core", "upper": "sls-icps" },
+    { "id": "saturn-first-tank", "name": "S-IC tank", "from": "Saturn V", "booster": "saturn-s-ic", "upper": "saturn-s-ii" },
+    { "id": "saturn-third-tank", "name": "S-IVB tank", "from": "Saturn V", "booster": "", "upper": "saturn-s-ivb" },
+    { "id": "starship-tank", "name": "Starship tank", "from": "Starship", "booster": "super-heavy", "upper": "starship" }
+  ]
+}

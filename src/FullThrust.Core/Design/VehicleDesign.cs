@@ -29,8 +29,27 @@ public sealed class StageDesign {
     // In the order the kit mounts them, from the middle out.
     public List<EngineChoice> Engines { get; set; } = [];
 
-    // What it carries of the kit's options: legs, fins.
+    // What it carries of the kit's options: legs, fins; or of another kit's, as in new-glenn-booster/legs.
     public List<string> Options { get; set; } = [];
+
+    // What a plain tank is covered with; empty for its usual finish.
+    public string Finish { get; set; } = "";
+
+    // Where its legs, fins or thrusters stand, by that name, if not where the kit has them.
+    public Dictionary<string, PlaceDesign> Places { get; set; } = [];
+
+}
+
+// Where parts stand on a stage, all alike and spread evenly round it.
+public sealed record PlaceDesign {
+
+    // Share of the stage's length that they stand over its foot.
+    public double Height { get; set; }
+
+    // Degrees round the stage that the first of them stands at.
+    public double TurnDeg { get; set; }
+
+    public int Count { get; set; }
 
 }
 
@@ -38,6 +57,11 @@ public sealed class StageDesign {
 public sealed class SideDesign {
 
     public int Count { get; set; } = 2;
+
+    // Share of the lowest stage's length that they are raised, and degrees they are turned on from where they usually stand.
+    public double Height { get; set; }
+
+    public double TurnDeg { get; set; }
 
     public StageDesign Stage { get; set; } = new();
 
@@ -51,7 +75,7 @@ public sealed class CargoDesign {
 
     public double Mass { get; set; }
 
-    // standard or long; empty for none.
+    // standard or long; empty for none. Another kit's has that kit's id before it, as in vulcan-centaur/long.
     public string Fairing { get; set; } = "";
 
     // Metres.
@@ -84,6 +108,9 @@ public sealed class VehicleDesign {
 
     // Another vehicle that this is only a way of flying, so it is not offered beside it.
     public string Variant { get; set; } = "";
+
+    // Built by the player, so any pad takes it that is wide enough.
+    public bool Own { get; set; }
 
     // Kilograms its maker says it takes to low orbit when nothing of it is recovered.
     public double Capacity { get; set; }

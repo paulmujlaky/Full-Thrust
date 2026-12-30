@@ -22,7 +22,7 @@
     "trouble": { "main": { "burn": [0.0006, 0.004], "peak": 400, "spread": 400, "relight": [0.002, 0.015] } },
     // Hydrazine thrusters round the oxygen tank (REP); sizes and places EST.
     "rcs": {
-      "pressure": 1200000, "turnRateDeg": 1.5,
+      "pressure": 1200000, "turnRateDeg": 1.5, "drawn": true,
       "ports": [
           { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [1.6, -4.6, 0], "direction": [1, 0, 0], "mirror": false },
           { "propellant": "Thruster gas", "reserve": true, "diameter": 0.0145, "position": [1.6, -4.6, 0], "direction": [0, 0, -1], "mirror": false },

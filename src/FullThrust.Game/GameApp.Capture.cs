@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
+using FullThrust.Core.Design;
 using FullThrust.Core.Flight;
 using FullThrust.Core.Simulation;
 using FullThrust.Core.Vehicles;
@@ -111,6 +112,12 @@ public sealed partial class GameApp {
 
             _session.Page = page;
             _session.EnterHangar();
+
+            if (page == HangarPage.Build) {
+
+                _session.EnterShop(RocketEditor.Copy(_hangar.Preset, "built", "Built", _hangar.Library));
+
+            }
 
         } else if (Enum.TryParse<GameScreen>(_options.Screen, true, out var screen)) {
 

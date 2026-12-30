@@ -55,7 +55,8 @@ public sealed class EngineFailures {
     // Whether something this likely in one flight happens in this one.
     public bool Strikes(double[] odds) => Of(odds) is > 0 and var share && Next() < share;
 
-    private double Of(double[] odds) => Rate switch {
+    // How likely that is with the failures the player asked for.
+    public double Of(double[] odds) => Rate switch {
 
         FailureRate.Realistic => odds[0],
         FailureRate.Frequent => odds[1],

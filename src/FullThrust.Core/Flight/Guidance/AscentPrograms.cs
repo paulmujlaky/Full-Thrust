@@ -71,7 +71,7 @@ public sealed class AscentProgram : GuideProgram {
 
     }
 
-    public override bool Ready(GuideContext context, in GuideState state) => Spare(context) <= 0;
+    public override bool Ready(GuideContext context, in GuideState state) => Spent(context);
 
     // For a flight that only goes up and comes down: all but upright, leaning just so far that it falls a little short of its landing pad.
     private static double3 Lob(GuideContext context, ref GuideState state) {
@@ -180,6 +180,9 @@ public sealed class AscentProgram : GuideProgram {
         return GuideMath.Toward(belly, wanted, phase.Get("rollRate", 8) * Math.PI / 180 * context.DeltaTime);
 
     }
+
+    // Down to what its stage keeps back, or out of one of the two it burns.
+    public static bool Spent(GuideContext context) => Spare(context) <= 0 || Array.TrueForAll(context.StageDefinition.Engines, e => context.Vessel.Engines[e].Starved);
 
     private static double Spare(GuideContext context) => (context.StageDefinition.Data.Feed is null ? context.Vessel.Propellant(context.Stage) : context.Drawn()) - context.Phase.Get("reserve", 0);
 
@@ -310,7 +313,8 @@ public sealed class InsertionProgram : GuideProgram {
         var wanted = -mu / (2 * Axis(context, context.Body.Radius + context.Phase.Get("altitude", 200_000)));
         var tail = vessel.Thrust / context.Mass * context.Engine.Cycle.TailPush;
 
-        return (wanted - energy) / speed <= tail;
+        // One with others above it hands over to them once it is spent.
+        return (wanted - energy) / speed <= tail || context.Phase.Settings.ContainsKey("reserve") && AscentProgram.Spent(context);
 
     }
 

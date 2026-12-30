@@ -56,7 +56,7 @@
     },
     // Thrusters at the foot of the interstage (REP); throats and places EST.
     "rcs": {
-      "pressure": 700000, "turnRateDeg": 4,
+      "pressure": 700000, "turnRateDeg": 4, "drawn": true,
       "ports": [
           { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [2.3, 40.6, 0], "direction": [1, 0, 0], "mirror": false },
           { "propellant": "N2", "reserve": true, "diameter": 0.09, "position": [2.3, 40.6, 0], "direction": [0, 0, 1], "mirror": false },

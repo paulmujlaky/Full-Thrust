@@ -127,6 +127,9 @@ public sealed class KitData {
     // Of whatever is added to its hull: paint, carbon or steel.
     public string Finish { get; set; } = "paint";
 
+    // One of the plain tanks, whose hull is made as long and as wide as it needs.
+    public bool Plain { get; set; }
+
     // Runways that one with wings comes home to.
     public List<string> Runways { get; set; } = [];
 

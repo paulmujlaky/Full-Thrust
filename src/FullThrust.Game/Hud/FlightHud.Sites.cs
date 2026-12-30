@@ -19,6 +19,9 @@ public sealed partial class FlightHud {
     private const double LeastMap = 21;
     private const double MapMargin = 1.45;
 
+    // Degrees of longitude from the chosen site that others are still shown at.
+    private const double MapReach = 80;
+
     // How close two points of a line may come on the screen before one is left out.
     private const float MapDetail = 2.2f;
 
@@ -45,10 +48,13 @@ public sealed partial class FlightHud {
         var next = now + (Pressed(GlfwKey.Down) ? 1 : 0) - (Pressed(GlfwKey.Up) ? 1 : 0);
         var pointed = -1;
 
+        // Closer together where there are many.
+        var high = Math.Min(SiteHeight, (Bottom - ButtonHeight - 20 - RowsTop) / Math.Max(sites.Count, 1));
+
         for (var i = 0; i < sites.Count; i++) {
 
-            var middle = RowsTop + (i + 0.5) * SiteHeight;
-            var over = Over(Edge - 24, middle - SiteHeight / 2, SiteWidth, SiteHeight);
+            var middle = RowsTop + (i + 0.5) * high;
+            var over = Over(Edge - 24, middle - high / 2, SiteWidth, high);
             var glow = Ease("site", i, over || i == now ? 1 : 0);
 
             _ui.Text(Edge, middle - 4, 20, Named(sites[i].Name), UiColor.White.Fade(0.62 + 0.38 * glow));
@@ -56,7 +62,7 @@ public sealed partial class FlightHud {
             _ui.Circle(Edge - 20, middle, 4 * Ease("site mark", i, i == now ? 1 : 0), UiColor.Accent);
 
             pointed = over ? i : pointed;
-            next = Clicked(Edge - 24, middle - SiteHeight / 2, SiteWidth, SiteHeight) ? i : next;
+            next = Clicked(Edge - 24, middle - high / 2, SiteWidth, high) ? i : next;
 
         }
 
@@ -85,7 +91,12 @@ public sealed partial class FlightHud {
 
         var ground = _system.Root.TerrainData!.Sites;
         var spots = sites.Select(s => ground.Find(g => g.Name == s.Site)!).ToArray();
-        var frame = Framed(spots);
+        var middle = spots[Math.Max(now, 0)].LongitudeDeg;
+
+        // Only those on the same side of the world, or they would all be in a heap.
+        bool Near(int i) => Math.Abs(spots[i].LongitudeDeg - middle) < MapReach;
+
+        var frame = Framed([.. spots.Where((_, i) => Near(i))]);
 
         Chart(frame);
 
@@ -105,7 +116,7 @@ public sealed partial class FlightHud {
 
         int? clicked = null;
 
-        foreach (var place in Enumerable.Range(0, sites.Count).GroupBy(i => sites[i].Place)) {
+        foreach (var place in Enumerable.Range(0, sites.Count).Where(Near).GroupBy(i => sites[i].Place)) {
 
             var members = place.ToArray();
             var at = frame.At(members.Average(i => spots[i].LongitudeDeg), members.Average(i => spots[i].LatitudeDeg));

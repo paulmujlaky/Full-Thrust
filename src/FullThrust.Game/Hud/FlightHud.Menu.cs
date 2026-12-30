@@ -24,6 +24,7 @@ public sealed partial class FlightHud {
 
     private const double ButtonHeight = 64;
     private const double ButtonWidth = 250;
+    private const double SmallHeight = 44;
     private const double FootGap = 60;
 
     // Seconds a page takes to come up and most of a small movement takes, and how far a page rises as it comes.
@@ -75,10 +76,10 @@ public sealed partial class FlightHud {
 
     private double _row;
 
-    // How dark the picture is behind the interface: all of it, its left side and its foot.
-    public float3 Veil { get; private set; }
+    // How dark the picture is behind the interface: all of it, its left side, its foot, and both its edges.
+    public float4 Veil { get; private set; }
 
-    private float3 _veil;
+    private float4 _veil;
 
     // The mouse wheel turns something of the interface rather than the camera.
     public bool TakesScroll { get; private set; }
@@ -122,16 +123,17 @@ public sealed partial class FlightHud {
         // It darkens for the page that comes while this one goes.
         var wanted = screen switch {
 
-            GameScreen.Flight => new float3(0, 0, !_session.HudVisible ? 0 : Glares ? 1.35f : 0.8f),
+            GameScreen.Flight => new float4(0, 0, !_session.HudVisible ? 0 : Glares ? 1.35f : 0.8f, 0),
             GameScreen.Hangar => next switch {
 
-                HangarPage.Home => new float3(0, 0.7f, 0),
-                HangarPage.Ready => new float3(0, 0.9f, 0),
-                _ => new float3(0.94f, 0, 0),
+                HangarPage.Home => new float4(0, 0.7f, 0, 0),
+                HangarPage.Ready => new float4(0, 0.9f, 0, 0),
+                HangarPage.Build => new float4(0, 0, 0, 0.86f),
+                _ => new float4(0.94f, 0, 0, 0),
 
             },
-            GameScreen.Pause or GameScreen.Settings or GameScreen.Lost => new float3(0.3f, 0.88f, 0),
-            GameScreen.Keys or GameScreen.Summary => new float3(0.88f, 0, 0),
+            GameScreen.Pause or GameScreen.Settings or GameScreen.Lost => new float4(0.3f, 0.88f, 0, 0),
+            GameScreen.Keys or GameScreen.Summary => new float4(0.88f, 0, 0, 0),
             GameScreen.Loading => _veil,
             _ => default,
 
@@ -141,7 +143,7 @@ public sealed partial class FlightHud {
         var pace = screen == GameScreen.Hangar && _session.FilmShare > 0 ? 0.5 : 0.1;
 
         _veil += (wanted - _veil) * (float)(1 - Math.Exp(-_step / pace));
-        Veil = new float3(1 - (1 - _veil.X) * (float)(1 - _session.Dip), _veil.Y, _veil.Z);
+        Veil = _veil with { X = 1 - (1 - _veil.X) * (float)(1 - _session.Dip) };
 
     }
 
@@ -267,17 +269,17 @@ public sealed partial class FlightHud {
 
     }
 
-    private bool Primary(string text, bool enabled = true) {
+    private bool Primary(string text, bool enabled = true, bool small = false) {
 
         var (opacity, down) = Foot();
-        var width = Math.Max(ButtonWidth, _ui.Measure(20, text) + 70);
-        var (x, y) = (_ui.Width - Edge - width, Bottom - ButtonHeight);
-        var glow = Ease("primary", 0, enabled && Over(x, y, width, ButtonHeight) ? 1 : 0, 0);
+        var (width, height, size) = small ? (_ui.Measure(16, text) + 48, SmallHeight, 16) : (Math.Max(ButtonWidth, _ui.Measure(20, text) + 70), ButtonHeight, 20);
+        var (x, y) = (_ui.Width - Edge - width, Bottom - height);
+        var glow = Ease("primary", 0, enabled && Over(x, y, width, height) ? 1 : 0, 0);
 
-        _ui.Rect(x, y, width, ButtonHeight, UiColor.White.Fade(enabled ? 0.9 + 0.1 * glow : 0.3), 8);
-        _ui.Text(x + width / 2, y + ButtonHeight / 2 + 7, 20, text, UiColor.Black, UiAlign.Middle);
+        _ui.Rect(x, y, width, height, UiColor.White.Fade(enabled ? 0.9 + 0.1 * glow : 0.3), 8);
+        _ui.Text(x + width / 2, y + height / 2 + size * 0.35, size, text, UiColor.Black, UiAlign.Middle);
 
-        var pressed = enabled && (Clicked(x, y, width, ButtonHeight) || Pressed(GlfwKey.Enter));
+        var pressed = enabled && (Clicked(x, y, width, height) || Pressed(GlfwKey.Enter));
 
         _sound = pressed ? "confirm" : _sound;
 

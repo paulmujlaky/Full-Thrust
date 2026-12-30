@@ -60,13 +60,11 @@ public sealed class Hangar {
 
         }
 
-        foreach (var vehicle in Catalog.Vehicles.Where(v => !Holds(v, Usual(v))).ToList()) {
+        foreach (var vehicle in Catalog.Vehicles.Where(v => v.Own ? !RocketEditor.Knows(v, Library) : !Holds(v, Usual(v))).ToList()) {
 
             Catalog.Forget(vehicle.Id);
 
         }
-
-        Vehicles = [.. Catalog.Vehicles.Where(v => Catalog.IsPreset(v.Id) && v.Variant.Length == 0)];
 
         var asked = Catalog.Vehicle(settings.Vehicle);
 
@@ -74,7 +72,7 @@ public sealed class Hangar {
         var chosen = settings.Scripted && asked is not null ? asked : Vehicles.FirstOrDefault(v => v.Id == asked?.Id || v.Id == asked?.Variant) ?? Vehicles[0];
 
         Vehicle = StageBuilder.Copy(chosen);
-        Mission = StageBuilder.Copy(Catalog.Mission(settings.Mission) is { } known && Catalog.IsPreset(known.Id) ? known : Usual(chosen));
+        Mission = StageBuilder.Copy(Planned(chosen).Find(m => m.Id == settings.Mission) ?? Usual(chosen));
 
         if (!settings.Scripted && Remembered() is { } last && last.Vehicle.Id == Vehicle.Id && last.Mission.Id == Mission.Id) {
 
@@ -93,8 +91,13 @@ public sealed class Hangar {
 
     public DesignCatalog Catalog { get; }
 
-    // What there is to choose from.
-    public IReadOnlyList<VehicleDesign> Vehicles { get; }
+    // What there is to choose from; the player's own come last, once they are finished.
+    public IReadOnlyList<VehicleDesign> Vehicles => [.. Catalog.Vehicles.Where(v => (Catalog.IsPreset(v.Id) || v.Own && v.Capacity > 0) && v.Variant.Length == 0)];
+
+    // What there is to go on building from: the player's own, and those of the others that the bench has all parts of.
+    public IEnumerable<VehicleDesign> Own => Catalog.Vehicles.Where(v => v.Own);
+
+    public IEnumerable<VehicleDesign> Models => Vehicles.Where(v => !v.Own && RocketEditor.Knows(v, Library));
 
     // The player's own copies of the two that were chosen, to change.
     public VehicleDesign Vehicle { get; private set; }
@@ -182,7 +185,54 @@ public sealed class Hangar {
 
     }
 
-    // The vehicle as it came with the game.
+    // Saves one the player has built, as it is now.
+    public void Save(VehicleDesign design) {
+
+        _sketches.Remove(design.Id);
+        Catalog.Save(StageBuilder.Copy(design));
+
+    }
+
+    // The same once it is done, with what it can lift; an empty bench is nothing to keep.
+    public void Keep(VehicleDesign design) {
+
+        if (design.Stages.Count == 0) {
+
+            return;
+
+        }
+
+        design.Capacity = Finished(design) ? new RocketEditor(Library, StageBuilder.Copy(design)).Capacity() : 0;
+        Save(design);
+
+    }
+
+    // Waits until no models are being read.
+    public void Rest() => _dressing?.Batch.Wait();
+
+    public void Delete(VehicleDesign design) {
+
+        _sketches.Remove(design.Id);
+        Catalog.Delete(design.Id);
+        Refresh();
+
+    }
+
+    // The one that is chosen may have been rebuilt meanwhile, or be there no more.
+    public void Refresh() {
+
+        if (Vehicle.Own) {
+
+            Choose(Vehicles.FirstOrDefault(v => v.Id == Vehicle.Id) ?? Vehicles[0]);
+
+        }
+
+    }
+
+    // Whether nothing is missing from it; those that came with the game are whole.
+    public bool Finished(VehicleDesign vehicle) => !vehicle.Own || new RocketEditor(Library, StageBuilder.Copy(vehicle)).Trouble().What.Length == 0;
+
+    // The vehicle as it was chosen, before any change for this flight.
     public VehicleDesign Preset => Catalog.Vehicle(Vehicle.Id)!;
 
     // Something about the vehicle or the mission is different from before.
@@ -227,7 +277,7 @@ public sealed class Hangar {
 
         if (!_sketches.TryGetValue(vehicle.Id, out var sketch)) {
 
-            _sketches[vehicle.Id] = sketch = Build(VehicleCompiler.Compile(vehicle, Usual(vehicle), Library));
+            _sketches[vehicle.Id] = sketch = vehicle.Own ? new RocketEditor(Library, StageBuilder.Copy(vehicle)).Built : Build(VehicleCompiler.Compile(vehicle, Usual(vehicle), Library));
 
         }
 
@@ -267,10 +317,22 @@ public sealed class Hangar {
 
     }
 
+    // Those that came with the game, or for one of the player's own those made for it.
+    private List<MissionDesign> Planned(VehicleDesign vehicle) => !vehicle.Own ? [.. Catalog.Missions.Where(m => Catalog.IsPreset(m.Id))] : Finished(vehicle) ? OwnMissions.For(vehicle, Library) : [];
+
     private void Reckon() {
 
+        if (!Finished(Preset)) {
+
+            (Made, Drawn) = (new CompiledVehicle(new VehicleData(), ["The rocket is not finished."]), null);
+            (_suited, Sites, Missions) = ([], [], []);
+
+            return;
+
+        }
+
         Made = VehicleCompiler.Compile(Vehicle, Mission, Library);
-        _suited = [.. Catalog.Missions.Where(m => Catalog.IsPreset(m.Id) && Concerns(m) && MissionChoices.Suits(Preset, m, Library))];
+        _suited = Planned(Preset).FindAll(m => (Preset.Own || Concerns(m)) && MissionChoices.Suits(Preset, m, Library));
         Sites = MissionChoices.Sites(Preset, _suited, Library);
         Missions = Offered(Library.Site(Mission.Site));
         Drawn = Build(Made);
@@ -389,7 +451,7 @@ public sealed class Hangar {
 
     }
 
-    private MissionDesign Usual(VehicleDesign vehicle) => Catalog.Mission(vehicle.Mission) ?? Catalog.Missions[0];
+    private MissionDesign Usual(VehicleDesign vehicle) => (vehicle.Own ? Planned(vehicle).FirstOrDefault() : Catalog.Mission(vehicle.Mission)) ?? Catalog.Missions[0];
 
     private static string SetupPath => Path.Combine(GameSettings.Folder, "flight.json");
 

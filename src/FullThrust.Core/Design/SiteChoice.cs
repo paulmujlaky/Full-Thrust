@@ -18,6 +18,11 @@ public sealed class SiteChoice {
     // Kits of first stages whose feet its mount is made for.
     public List<string> Fits { get; set; } = [];
 
+    // Metres across the first stage of a rocket the player has built that it takes at most, and across that with boosters at its sides; 0 for none.
+    public double Widest { get; set; }
+
+    public double Broadest { get; set; }
+
     // Where that is, and what sets it apart, for a choice between several.
     public string Place { get; set; } = "";
 
@@ -49,6 +54,21 @@ public sealed class SiteChoice {
 
     // What happens on the pad up to liftoff.
     public List<SequenceStepData> Countdown { get; set; } = [];
+
+    // Whether its mount holds a vehicle.
+    public bool Takes(VehicleDesign vehicle, DesignLibrary library) {
+
+        var (first, side) = (vehicle.Stages[0], vehicle.Side is { Count: > 0 } sides ? sides.Stage : null);
+
+        if (!vehicle.Own) {
+
+            return Fits.Contains(first.Kit) && (Sides || side is null);
+
+        }
+
+        return first.Diameter <= Widest && (side is null || VehicleCompiler.Ring(library.Kit(side), first.Diameter, side.Diameter) * 2 + side.Diameter <= Broadest);
+
+    }
 
 }
 

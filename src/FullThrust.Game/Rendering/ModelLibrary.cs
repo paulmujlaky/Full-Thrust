@@ -144,7 +144,7 @@ public sealed partial class ModelLibrary : IDisposable {
         for (var i = 0; i < definitions.Count; i++) {
 
             batch.Placed.Add((definitions[i].Index, placed[i], definitions[i].File));
-            batch.Sources[definitions[i].File] = definitions[i].Pieces?.Select(p => p.Model!).ToArray() ?? [definitions[i].File];
+            batch.Sources[definitions[i].File] = definitions[i].Pieces?.Select(p => p.Model ?? $"skins/{p.Finish}.glb").ToArray() ?? [definitions[i].File];
 
         }
 

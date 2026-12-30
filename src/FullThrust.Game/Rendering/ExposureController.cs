@@ -169,7 +169,7 @@ public sealed class ExposureController : IRenderPass, IResizeListener {
 
         }
 
-        Meter.Aloft = AirPhysics.SmoothStep(SpaceNears, SpaceBegins, _lighting.CameraAltitude);
+        Meter.Aloft = _lighting.Indoors is not null ? 0 : AirPhysics.SmoothStep(SpaceNears, SpaceBegins, _lighting.CameraAltitude);
 
         var bins = _mapped[index].AsSpan<uint>()[..(2 * ExposureMeter.Bins)];
         var luminance = Meter.Meter(bins[..ExposureMeter.Bins], bins[ExposureMeter.Bins..]);

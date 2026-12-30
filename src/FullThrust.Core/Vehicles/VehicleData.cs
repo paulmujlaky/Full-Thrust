@@ -309,6 +309,9 @@ public sealed class RcsData {
     // How fast the assist lets the thrusters turn it, in degrees per second; slower saves gas.
     public double TurnRateDeg { get; set; } = 3;
 
+    // Whether its thrusters are drawn as parts, as the stage's model shows none.
+    public bool Drawn { get; set; }
+
     public List<PortData> Ports { get; set; } = [];
 
 }
@@ -518,10 +521,13 @@ public sealed class HullPieceData {
 
     public double[] To { get; set; } = [];
 
-    // Without a model: barrel, adapter or nose, with its diameters at foot and head and its length.
+    // Without a model: barrel, adapter, nose, tank or ring, with its diameters at foot and head and its length; or thrusters, a pod with its nozzles.
     public string? Shape { get; set; }
 
-    // Of a shape: paint, carbon or steel.
+    // Of a pod: its nozzles, whose ways are its own, +x away from the hull.
+    public List<PortData> Ports { get; set; } = [];
+
+    // Of a shape: a file in data/models/skins.
     public string Finish { get; set; } = "paint";
 
     public double Foot { get; set; }

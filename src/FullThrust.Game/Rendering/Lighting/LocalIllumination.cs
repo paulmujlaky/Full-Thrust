@@ -178,6 +178,9 @@ public sealed class LocalIllumination : IRenderPass, IResizeListener, ILightingU
     // What lies within this share of the camera's height (4 to 30 m) is the camera's own subject, so it is left out of the probe.
     public float OwnShare { get; set; } = 0.3f;
 
+    // Keeps nothing of what was seen before, while nothing is to be seen: the camera may be on its way to somewhere else.
+    public bool Settling { get; set; }
+
     private static int Half(int size) => Math.Max(1, size / 2);
 
     private static VkSampler CreateSampler(DeviceEx device, VkFilter filter) {
@@ -270,7 +273,7 @@ public sealed class LocalIllumination : IRenderPass, IResizeListener, ILightingU
 
         }
 
-        var restart = _captured ? 0 : 1;
+        var restart = _captured && !Settling ? 0 : 1;
 
         var push = new ProbePush {
 

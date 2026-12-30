@@ -134,6 +134,9 @@ public sealed partial class GameApp : IDisposable {
     // How far right of the middle the hangar's vehicle stands, as a share of half the screen.
     private const double HangarAside = 0.36;
 
+    // Lux in the hall that rockets are built in: from the lamps up front, off the roof and off the floor.
+    private static readonly (float3, float3, float3, float3) HallLight = (new float3(0.45f, 0.8f, 0.5f), new float3(4300, 4130, 3850), new float3(2300, 2230, 2120), new float3(1200, 1150, 1080));
+
     // Radius that covers any one moving part of a launch pad.
     private const float PadPartReach = 40;
 
@@ -167,6 +170,7 @@ public sealed partial class GameApp : IDisposable {
     private MeshPass? _meshPass;
     private ScatterRenderer? _scatter;
     private AmbientOcclusion? _occlusion;
+    private LocalIllumination? _localLight;
     private BackgroundPass? _background;
     private AtmosphereRenderer? _atmosphere;
     private CloudRenderer? _clouds;
@@ -361,6 +365,11 @@ public sealed partial class GameApp : IDisposable {
 
         }
 
+        var shop = new Workshop(_world, _models, _modelLibrary, _vulkan, _flight, _hangar.Library, new PartPictures(Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory)));
+
+        _session.Shop = (shop, _camera.TargetCount);
+        _camera.AddTarget(new CameraTarget { Label = "Workshop", Entity = shop.Focus, DefaultDistance = 60, MinDistance = 6, LocalUp = true });
+
         if (hangar) {
 
             _session.Start(1);
@@ -469,7 +478,7 @@ public sealed partial class GameApp : IDisposable {
     // Reflections, local ambient and lamp beams; the depth pyramid comes before the occlusion pass, whose shadow mask reads it.
     private void AddLightingPasses(ShaderLibrary shaders) {
 
-        var local = new LocalIllumination(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _lighting);
+        var local = _localLight = new LocalIllumination(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames, _lighting);
         var scattering = new LightScattering(_vulkan.Device, shaders, _renderer.Hdr, _renderer.Frames);
 
         LightingPresets.Apply(LightingPresets.Parse(_options.Quality), _renderer.Shadows, local, scattering);
@@ -761,6 +770,13 @@ public sealed partial class GameApp : IDisposable {
         var window = _window.Size;
 
         _ui.SetScale(InterfaceScale(pixels));
+
+        if (_session.Shop.Hall?.Pictures.Take() is { } sheet) {
+
+            _ui.Show(sheet.Pixels, sheet.Width, sheet.Height);
+
+        }
+
         _ui.Canvas.Begin(pixels, _ui.Atlas);
         _hud.CursorScale = window.X > 0 ? pixels.X / (double)window.X : 1;
         _hud.Look();
@@ -834,6 +850,7 @@ public sealed partial class GameApp : IDisposable {
         var aspect = size.Y > 0 ? (float)size.X / size.Y : 1.0f;
 
         _lighting.SunOverride = _session.FilmShare > 0 ? _session.Film.SunAt(_clock.UniversalTime, _session.FilmShare) : null;
+        _lighting.Indoors = _session.Building ? HallLight : null;
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         _renderer.Shadows.GroundStamp = _lighting.OccluderGlow[0].X > 0 ? 0 : _terrain?.GroundStamp ?? 0;
@@ -872,6 +889,14 @@ public sealed partial class GameApp : IDisposable {
         }
 
         _lighting.SiteLights.Clear();
+
+        if (_session.Building) {
+
+            _session.Shop.Hall.Shine(_lighting.SiteLights, _origin);
+            _renderer.Shadows.Movers.Add((_origin.ToLocal(_session.Shop.Hall.ToWorld(double3.Zero)), (float)Math.Max(_session.Shop.Hall.Height, PadPartReach) * 1.5f, 1));
+
+        }
+
         _weather?.AddLightningLights(_lighting.SiteLights);
         _gasMotions.Begin();
         _exhaust?.Update(_clock.FrameTime.DeltaTime, _clock.UniversalTime, _camera.Camera.Position, _camera.Camera.VerticalFov);
@@ -964,7 +989,8 @@ public sealed partial class GameApp : IDisposable {
 
         }
 
-        _exposure!.Settling = _settling || _session.Filming && _session.Hidden;
+        _exposure!.Settling = _settling || _session.Hidden;
+        _localLight!.Settling = _session.Hidden;
         _governor?.Update(realDeltaTime);
         _renderer.Render(size, _camera.Camera.ViewMatrix(_origin), _camera.Camera.ProjectionMatrix(aspect));
         _debugUi.EndFrame();
@@ -1059,7 +1085,7 @@ public sealed partial class GameApp : IDisposable {
             var size = _window.FramebufferSize;
             var across = Math.Tan(camera.VerticalFov / 2) * size.X / Math.Max(size.Y, 1);
 
-            camera.Position -= camera.Rotation * double3.UnitX * (_camera.Rig.Distance * across * HangarAside);
+            camera.Position -= camera.Rotation * double3.UnitX * (_camera.Rig.Distance * across * (_session.Building ? FlightHud.BuildAside : HangarAside));
 
         }
 

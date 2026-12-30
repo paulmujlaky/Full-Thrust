@@ -15,6 +15,7 @@ public sealed class UiPass : IRenderPass {
     private readonly TrueTypeFont _numbers;
 
     private readonly VkSampler _sampler;
+    private readonly VkSampler _smooth;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet _set;
@@ -25,6 +26,7 @@ public sealed class UiPass : IRenderPass {
     private readonly MappedMemory[] _mapped = new MappedMemory[Renderer.FramesInFlight];
 
     private GpuTexture? _texture;
+    private GpuTexture? _pictures;
 
     public UiPass(DeviceEx device, GpuUploader uploader, VkRenderPass renderPass, ShaderLibrary shaders, TrueTypeFont text, TrueTypeFont numbers, double scale) {
 
@@ -56,8 +58,20 @@ public sealed class UiPass : IRenderPass {
 
         }, null);
 
-        _setLayout = Descriptors.CreateLayout(device, [Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit)]);
-        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1 }]);
+        _smooth = device.CreateSampler(new VkSamplerCreateInfo {
+
+            MagFilter = VkFilter.Linear,
+            MinFilter = VkFilter.Linear,
+            MipmapMode = VkSamplerMipmapMode.Linear,
+            AddressModeU = VkSamplerAddressMode.ClampToEdge,
+            AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            MaxLod = 2,
+
+        }, null);
+
+        _setLayout = Descriptors.CreateLayout(device, [Descriptors.Binding(0, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit), Descriptors.Binding(1, VkDescriptorType.CombinedImageSampler, VkShaderStageFlags.FragmentBit)]);
+        _pool = Descriptors.CreatePool(device, 1, [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 }]);
         _set = Descriptors.Allocate(device, _pool, _setLayout);
 
         _layout = device.CreatePipelineLayout([_setLayout], [
@@ -68,6 +82,7 @@ public sealed class UiPass : IRenderPass {
 
         _pipeline = CreatePipeline(renderPass, shaders);
         Atlas = Fill(scale);
+        Show(new byte[4], 1, 1);
 
     }
 
@@ -92,6 +107,19 @@ public sealed class UiPass : IRenderPass {
 
         _device.WaitIdle();
         Atlas = Fill(scale);
+
+    }
+
+    // A sheet of pictures for the canvas to draw from, in place of the one before.
+    public void Show(byte[] pixels, int width, int height) {
+
+        var texture = new GpuTexture(_uploader, "Pictures", pixels, width, height, srgb: true);
+
+        _device.WaitIdle();
+        _uploader.Flush();
+        Descriptors.WriteImage(_device, _set, 1, texture.View, _smooth);
+        _pictures?.Dispose();
+        _pictures = texture;
 
     }
 
@@ -165,7 +193,9 @@ public sealed class UiPass : IRenderPass {
         _device.DestroyDescriptorPool(_pool, null);
         _device.DestroyDescriptorSetLayout(_setLayout, null);
         _device.DestroySampler(_sampler, null);
+        _device.DestroySampler(_smooth, null);
         _texture?.Dispose();
+        _pictures?.Dispose();
 
         for (var i = 0; i < _buffers.Length; i++) {
 

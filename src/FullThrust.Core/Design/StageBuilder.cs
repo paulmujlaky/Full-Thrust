@@ -12,6 +12,23 @@ public sealed class StageBuilder {
     // Metres that deployed feet reach below the nozzles.
     private const double FootRoom = 1;
 
+    // Share of the room over a plain tank that can go where nothing hangs into it.
+    private const double RingGive = 0.75;
+
+    // Name of a stage's thrusters among its places and its parts.
+    public const string Thrusters = "thrusters";
+
+    // Of thrusters where the kit has none: metres across a throat by the stage's width, below and above the first staging, and the gas for them by its dry mass.
+    private const double LowerThroat = 0.022;
+    private const double UpperThroat = 0.0095;
+    private const double GasShare = 0.025;
+
+    // Times the gas of a kit whose thrusters the player has moved, as they waste more of it out of line with its belly.
+    private const double MovedGas = 1.4;
+
+    // Ways the four nozzles of a pod point: out, to both sides and down past the hull.
+    private static readonly double[][] PodWays = [[1, 0, 0], [0, 0, 1], [0, 0, -1], [0.3, -0.95, 0]];
+
     private readonly StageDesign _design;
     private readonly KitData _kit;
     private readonly DesignLibrary _library;
@@ -46,6 +63,7 @@ public sealed class StageBuilder {
         var builder = new StageBuilder(design, kit, library, engines, problems);
 
         builder.Run(hang);
+        builder.DrawThrusters();
 
         return builder._stage;
 
@@ -74,7 +92,7 @@ public sealed class StageBuilder {
 
         var room = _kit.Depth * _wide;
         var standard = Standard(_kit);
-        var same = Math.Abs(_wide - 1) < 1e-9 && Math.Abs(_design.Propellant - standard.Propellant) < 1 && standard.Options.TrueForAll(_design.Options.Contains) && hang <= room
+        var same = !_kit.Plain && _design.Places.Count == 0 && Math.Abs(_wide - 1) < 1e-9 && Math.Abs(_design.Propellant - standard.Propellant) < 1 && standard.Options.TrueForAll(_design.Options.Contains) && hang <= room
             && _design.Engines.Select(e => (e.Engine, e.Count)).SequenceEqual(standard.Engines.Select(e => (e.Engine, e.Count)));
 
         // What hangs at the side of its neighbours fits them at one size only.
@@ -89,12 +107,14 @@ public sealed class StageBuilder {
             var before = _library.Engine(standard.Engines[i].Engine).Data;
             var choice = i < _design.Engines.Count ? _design.Engines[i] : new EngineChoice { Engine = before.Id, Count = 0 };
 
-            _kinds.Add((before, _engines[choice.Engine], choice.Count));
+            _kinds.Add((before, _engines.GetValueOrDefault(choice.Engine) ?? before, choice.Count));
 
         }
 
         Fill();
-        MapHeights(Math.Max(hang - room, 0));
+
+        // The ring over a plain tank is only as long as the nozzle in it needs.
+        MapHeights(Math.Max(hang - room, _kit.Plain ? -room * RingGive : 0));
         PlaceEngines();
         Weigh(standard);
 
@@ -118,6 +138,7 @@ public sealed class StageBuilder {
         if (burning.Count == 0) {
 
             _problems.Add($"{_design.Name} has no engines.");
+            _stage.Tanks.FindAll(t => !t.Reserve && !t.Bottle).ForEach(t => t.Mass *= _design.Propellant / _kit.Propellant);
 
             return;
 
@@ -268,7 +289,6 @@ public sealed class StageBuilder {
     private void PlaceEngines() {
 
         var mounts = new List<EngineMountData>();
-        var trouble = _kit.Stage.Trouble.Values.LastOrDefault();
         var changed = false;
         var reach = 0.0;
 
@@ -325,17 +345,25 @@ public sealed class StageBuilder {
         }
 
         _stage.Engines = mounts;
+        _stage.EngineModes = changed ? EngineLayout.Modes(mounts) : _stage.EngineModes;
+        _stage.Trouble = [];
 
-        if (!changed) {
+        foreach (var mount in mounts) {
 
-            return;
+            if (Odds(mount) is { } odds) {
+
+                _stage.Trouble[mount.Group] = odds;
+
+            }
 
         }
 
-        _stage.EngineModes = EngineLayout.Modes(mounts);
-        _stage.Trouble = trouble is null ? [] : mounts.Select(m => m.Group).Distinct().ToDictionary(g => g, g => _kit.Stage.Trouble.GetValueOrDefault(g) ?? trouble);
-
     }
+
+    // An engine is as likely to fail here as on the rocket it comes off.
+    private TroubleData? Odds(EngineMountData mount) => _kit.Stage.Engines.Exists(m => m.Engine == mount.Engine)
+        ? _kit.Stage.Trouble.GetValueOrDefault(mount.Group) ?? _kit.Stage.Trouble.Values.LastOrDefault()
+        : _library.Engines.Find(e => e.Data.Id == mount.Engine)?.Trouble ?? _kit.Stage.Trouble.Values.LastOrDefault();
 
     private void Weigh(StageDesign standard) {
 
@@ -347,7 +375,7 @@ public sealed class StageBuilder {
         var bare = structure * double.Lerp(_wide * _wide, Volumes(_stage) / Volumes(_kit.Stage), TankShare);
 
         // Legs and fins carry the stage, so they weigh with it.
-        var carried = _kit.Options.Where(o => _design.Options.Contains(o.Id)).Sum(o => o.Mass) * (bare + after) / (structure + before);
+        var carried = _kit.Options.Where(o => _design.Options.Contains(o.Id)).Sum(o => o.Mass * Times(o.Id)) * (bare + after) / (structure + before);
 
         _stage.DryMass = bare + after + carried;
         _stage.DryCenter = _stage.DryCenter is { } center ? Height(center) : null;
@@ -388,6 +416,18 @@ public sealed class StageBuilder {
             var y = piece.Y;
 
             piece.Y = Height(y);
+
+            if (piece.Shape is not null) {
+
+                piece.Length = Height(y + piece.Length) - piece.Y;
+                piece.Foot *= _wide;
+                piece.Head *= _wide;
+                piece.Finish = _design.Finish.Length > 0 ? _design.Finish : piece.Finish;
+
+                continue;
+
+            }
+
             piece.Wide = _wide;
             piece.From = [.. _heights.Select(h => h.From - y)];
             piece.To = [.. _heights.Select(h => h.To - piece.Y)];
@@ -400,22 +440,23 @@ public sealed class StageBuilder {
 
         _stage.Parts.RemoveAll(p => p.Option is { } option && !_design.Options.Contains(option));
 
-        foreach (var set in _stage.Parts.GroupBy(p => p.Option ?? p.Id)) {
+        foreach (var set in _stage.Parts.GroupBy(p => p.Option ?? p.Id).ToList()) {
+
+            var placed = PlaceOf(set.First().Option);
 
             // Whatever belongs together keeps its shape about the place where it is fixed to the hull.
             var anchor = set.Min(p => p.Y);
+            var y = placed is null ? Height(anchor) : placed.Height * _stage.Length;
             var hull = _kit.Stage.Diameter / 2;
             var size = _wide;
 
             if (set.FirstOrDefault(p => p.Foot is not null) is { } leg) {
 
-                size = Math.Max(size, (Height(leg.Y) + FootRoom) / Drop(leg));
+                size = Math.Max(size, ((placed is null ? Height(leg.Y) : y + (leg.Y - anchor) * _wide) + FootRoom) / Drop(leg));
 
             }
 
-            var y = Height(anchor);
-
-            foreach (var part in set) {
+            foreach (var part in placed is null ? [.. set] : Spread(set, placed)) {
 
                 part.RingRadius = hull * _wide + (part.RingRadius - hull) * size;
                 part.Y = y + (part.Y - anchor) * size;
@@ -426,6 +467,35 @@ public sealed class StageBuilder {
         }
 
     }
+
+    // legs or fins, whichever kit they are of.
+    public static string Sort(string option) => option.Split('/')[^1];
+
+    private PlaceDesign? PlaceOf(string? option) => option is null ? null : _design.Places.GetValueOrDefault(Sort(option));
+
+    // As many as the player asks for, from where the first was put; a kit may have written two halves of one ring.
+    private List<PartData> Spread(IEnumerable<PartData> set, PlaceDesign placed) {
+
+        var first = set.First().PhaseDeg;
+        var kept = set.DistinctBy(p => p.Model).ToList();
+
+        _stage.Parts.RemoveAll(p => set.Contains(p) && !kept.Contains(p));
+
+        foreach (var part in kept) {
+
+            (part.PhaseDeg, part.Count) = (part.PhaseDeg - first + placed.TurnDeg, placed.Count);
+
+        }
+
+        return kept;
+
+    }
+
+    // Legs or fins there are, over those the kit has.
+    private double Times(string option) => PlaceOf(option) is { } placed ? placed.Count / (double)Ring(_kit.Stage.Parts.Where(p => p.Option == option)) : 1;
+
+    // How many of a set there are round the stage.
+    public static int Ring(IEnumerable<PartData> set) => set.GroupBy(p => p.Model).Max(g => g.Sum(p => p.Count));
 
     // Metres a leg's foot goes below its hinge.
     private static double Drop(PartData leg) {
@@ -499,6 +569,12 @@ public sealed class StageBuilder {
 
         }
 
+        if (_design.Places.GetValueOrDefault(Thrusters) is { } placed) {
+
+            PlaceThrusters(placed);
+
+        }
+
         if (_stage.Catch is { } caught) {
 
             caught.Height = Height(caught.Height);
@@ -516,6 +592,92 @@ public sealed class StageBuilder {
         foreach (var wall in (ReadOnlySpan<WallData>)[_stage.Thermal.Tiles, _stage.Thermal.Skin, _stage.Thermal.Nose]) {
 
             wall.Radius *= _wide;
+
+        }
+
+    }
+
+    // Pods where the player has them, in place of the kit's; a stage without any gas gets a bottle of it.
+    private void PlaceThrusters(PlaceDesign placed) {
+
+        var rcs = _stage.Rcs ??= new RcsData();
+        var like = rcs.Ports.Find(p => p.Kind == "steer");
+        var height = placed.Height * _stage.Length;
+
+        if (like is null && placed.Count > 0) {
+
+            like = new PortData { Propellant = "N2", Reserve = true, Diameter = (_kit.Role == "upper" ? UpperThroat : LowerThroat) * _design.Diameter };
+
+            var mass = _stage.DryMass * GasShare;
+
+            _stage.Tanks.Add(new TankData { Propellant = like.Propellant, Mass = mass, Bottom = height, Top = height + 1, Diameter = Math.Sqrt(mass / _library.Propellant(like.Propellant).Density * 4 / Math.PI), Bottle = true });
+
+        } else if (placed.Count > 0 && _stage.Tanks.Find(t => t.Bottle && t.Propellant == like!.Propellant) is { } bottle) {
+
+            bottle.Mass *= MovedGas;
+
+        }
+
+        rcs.Drawn = true;
+        rcs.Ports.RemoveAll(p => p.Kind == "steer");
+
+        for (var i = 0; i < placed.Count; i++) {
+
+            var turn = (placed.TurnDeg + 360.0 * i / placed.Count) * Math.PI / 180;
+            var at = VehicleDefinition.OnRing(_design.Diameter / 2 + like!.Diameter, turn, height);
+
+            foreach (var way in PodWays) {
+
+                var out_ = VehicleDefinition.AboutAxis(turn) * VehicleDefinition.Vector(way, "Pod");
+
+                rcs.Ports.Add(new PortData { Propellant = like.Propellant, Reserve = like.Reserve, Diameter = like.Diameter, Position = [at.X, at.Y, at.Z], Direction = [out_.X, out_.Y, out_.Z], Mirror = false });
+
+            }
+
+        }
+
+    }
+
+    // A pod for all the thrusters at one place.
+    private void DrawThrusters() {
+
+        if (_stage.Rcs is not { Drawn: true } rcs) {
+
+            return;
+
+        }
+
+        foreach (var pod in rcs.Ports.Where(p => p.Kind == "steer").GroupBy(p => (p.Position[0], p.Position[1], p.Position[2])).ToList()) {
+
+            var (x, y, z) = pod.Key;
+            var turn = Math.Atan2(-z, x);
+            var back = VehicleDefinition.AboutAxis(-turn);
+
+            // Rounded, so that pods alike share one model.
+            double[] Own(double[] way) {
+
+                var own = back * VehicleDefinition.Vector(way, "Pod");
+
+                return [Math.Round(own.X, 3) + 0.0, Math.Round(own.Y, 3) + 0.0, Math.Round(own.Z, 3) + 0.0];
+
+            }
+
+            _stage.Parts.Add(new PartData {
+
+                Id = Thrusters,
+                RingRadius = Math.Sqrt(x * x + z * z),
+                PhaseDeg = turn * 180 / Math.PI,
+                Y = y,
+
+                Shape = new HullPieceData {
+
+                    Shape = Thrusters,
+                    Finish = _design.Finish.Length > 0 ? _design.Finish : _kit.Finish,
+                    Ports = [.. pod.Select(p => new PortData { Diameter = Math.Round(p.Diameter, 4), Direction = Own(p.Direction) })],
+
+                },
+
+            });
 
         }
 

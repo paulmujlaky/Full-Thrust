@@ -44,6 +44,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
         public float Veil;
         public float VeilSide;
         public float VeilFoot;
+        public float VeilEdges;
 
     }
 
@@ -136,8 +137,8 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
     // Contrast-adaptive sharpening of the resolved image, 0 for none: it restores what accumulating jittered frames softens.
     public float Sharpness { get; set; } = 0.25f;
 
-    // How dark the picture is behind the interface, from 0 to 1: all of it, its left side and its foot.
-    public float3 Veil { get; set; }
+    // How dark the picture is behind the interface, from 0 to 1: all of it, its left side, its foot, and both its edges.
+    public float4 Veil { get; set; }
 
     public void OnResize(VkExtent2D extent) {
 
@@ -187,6 +188,7 @@ public sealed class TonemapPass : IRenderPass, IResizeListener {
             Veil = Veil.X,
             VeilSide = Veil.Y,
             VeilFoot = Veil.Z,
+            VeilEdges = Veil.W,
 
         };
 

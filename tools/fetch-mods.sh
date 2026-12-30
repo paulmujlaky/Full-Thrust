@@ -240,11 +240,11 @@ textures() {
 
 }
 
-textures data/models/polyhaven asphalt_02,asphalt_04,bitumen,blue_metal_plate,box_profile_metal_sheet,concrete_floor_worn_001,concrete_layers_02,concrete_wall_008,corrugated_iron_03,exterior_wall_cladding_03,grey_roof_01,metal_plate,painted_metal_shutter,white_stucco_02
+textures data/models/polyhaven asphalt_02,asphalt_04,bitumen,blue_metal_plate,box_profile_metal_sheet,concrete_floor_worn_001,concrete_layers_02,concrete_wall_008,corrugated_iron_03,exterior_wall_cladding_03,grey_roof_01,metal_plate,painted_metal_shutter,smooth_concrete_floor,white_stucco_02
 textures data/textures/terrain asphalt_04,concrete_floor_worn_001
 
-# Sheeting and glazing, from ambientCG (CC0).
-for set in CorrugatedSteel007A Facade006; do
+# Sheeting, glazing and tank skins, from ambientCG (CC0).
+for set in CorrugatedSteel007A Facade006 Styrofoam004 Metal009 Metal041A Fabric004; do
 
     fetch "ambientcg/$set" "https://ambientcg.com/get?file=${set}_2K-JPG.zip"
 

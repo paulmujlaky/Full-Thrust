@@ -62,7 +62,7 @@ public static class HullBuilder {
 
             } else {
 
-                Add(heap, new CookedModel { Model = HullShapes.Build(piece), Textures = [], Parts = [], Levels = [], MeshParts = [] }, piece, fit: false);
+                Add(heap, HullShapes.Build(piece, modelsRoot), piece, fit: false);
 
             }
 
@@ -159,7 +159,7 @@ public static class HullBuilder {
     }
 
     // Where a height in the model ends up, and how much it is drawn out there.
-    private static (float Height, float Steep) Height(HullPieceData piece, float height) {
+    internal static (float Height, float Steep) Height(HullPieceData piece, float height) {
 
         var (from, to) = (piece.From, piece.To);
 

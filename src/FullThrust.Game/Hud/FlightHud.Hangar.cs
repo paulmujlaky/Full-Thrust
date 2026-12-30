@@ -2,6 +2,7 @@ using System.Globalization;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
 using FullThrust.Core.Design;
+using FullThrust.Core.Vehicles;
 using FullThrust.Game.Flight;
 using FullThrust.Game.Rendering.Ui;
 
@@ -15,6 +16,12 @@ public sealed partial class FlightHud {
     private const double RocketHeight = 420;
     private const double RocketFoot = 290;
     private const double RocketAside = 60;
+
+    // Drawn where the way parts between choosing and building one: some to choose from, and one that comes apart.
+    private const double StartHeight = 470;
+    private const string StartWhole = "falcon-heavy";
+
+    private static readonly string[] StartRow = ["falcon-9", "saturn-v", "space-shuttle", "starship-v3", "soyuz"];
 
     // The companies in a row under the title.
     private const double MakerBase = 158;
@@ -48,9 +55,21 @@ public sealed partial class FlightHud {
 
                 break;
 
+            case HangarPage.Start:
+
+                DrawStart();
+
+                break;
+
             case HangarPage.Rocket:
 
                 DrawRockets();
+
+                break;
+
+            case HangarPage.Build:
+
+                DrawBuild();
 
                 break;
 
@@ -91,7 +110,7 @@ public sealed partial class FlightHud {
 
         if (Link(Edge, y + 80, 24, "Fly", strong: true) || Pressed(GlfwKey.Enter)) {
 
-            Leave(HangarPage.Rocket);
+            Leave(HangarPage.Start);
 
         } else if (Link(Edge, y + 142, 24, "Settings")) {
 
@@ -100,6 +119,110 @@ public sealed partial class FlightHud {
         } else if (Link(Edge, y + 204, 24, "Quit")) {
 
             _session.Quit = true;
+
+        }
+
+    }
+
+    // Two ways to a rocket, each half of the page.
+    private void DrawStart() {
+
+        var foot = _ui.Height - RocketFoot;
+        var half = Middle - Edge;
+
+        double Side(int which) => Ease("way", which, Over(Edge + which * half, TitleBase, half, Bottom - ButtonHeight - TitleBase) ? 1 : 0, 0, 0.12);
+
+        for (var which = 0; which < 2; which++) {
+
+            var glow = Side(which);
+            var x = Edge + (which + 0.5) * half;
+            var color = UiColor.White.Fade(0.55 + 0.45 * glow);
+
+            if (which == 0) {
+
+                DrawRow(x, foot, half - 80, 1.3 + 0.4 * glow, color);
+
+            } else {
+
+                DrawApart(x, foot, 1.3 + 0.4 * glow, 0.7 + 0.3 * glow, color);
+
+            }
+
+            _ui.Text(x, foot + 84, 30, which == 0 ? "Choose A Rocket" : "Build Your Own", color, UiAlign.Middle);
+
+        }
+
+        if (GoBack()) {
+
+            Leave(HangarPage.Home);
+
+        } else if (Clicked(Edge, TitleBase, half, Bottom - ButtonHeight - TitleBase)) {
+
+            Leave(HangarPage.Rocket);
+
+        } else if (Clicked(Middle, TitleBase, half, Bottom - ButtonHeight - TitleBase)) {
+
+            Leave(() => _session.OpenShop(Anew(null)));
+
+        }
+
+    }
+
+    // Some rockets side by side, to one scale.
+    private void DrawRow(double x, double foot, double width, double line, UiColor color) {
+
+        const double Apart = 34;
+
+        var rockets = StartRow.Select(id => Shed.Catalog.Vehicle(id)).OfType<VehicleDesign>().Select(Shed.Sketch).OfType<VehicleDefinition>().ToList();
+
+        if (rockets.Count == 0) {
+
+            return;
+
+        }
+
+        var scale = Math.Min(StartHeight / rockets.Max(Tall), (width - Apart * (rockets.Count - 1)) / rockets.Sum(Wide));
+        var at = x - (rockets.Sum(Wide) * scale + Apart * (rockets.Count - 1)) / 2;
+
+        foreach (var rocket in rockets) {
+
+            DrawOutline(rocket, at + Wide(rocket) * scale / 2, foot, scale, line, color);
+            at += Wide(rocket) * scale + Apart;
+
+        }
+
+    }
+
+    // One rocket taken to pieces, which draw a little further away from each other the more it is open.
+    private void DrawApart(double x, double foot, double line, double open, UiColor color) {
+
+        const double Apart = 46;
+
+        if (Shed.Catalog.Vehicle(StartWhole) is not { } design || Shed.Sketch(design) is not { } vehicle) {
+
+            return;
+
+        }
+
+        var art = _art.For(vehicle);
+        var stages = Own(vehicle).ToList();
+        var steps = stages.Count(s => !s.Side);
+        var scale = (StartHeight - Apart * steps) / Tall(vehicle);
+        var lift = 0.0;
+
+        foreach (var stage in stages) {
+
+            var aside = Beside(vehicle, stage.Index);
+            var y = foot - stage.Base * scale - lift * Apart * open;
+
+            DrawStage(art[stage.Index], x + aside * scale + Math.Sign(aside) * Apart * open, y, scale, line, color, hangs: true, BodyFill);
+            lift += stage.Side ? 0 : 1;
+
+            if (vehicle.CrownOn(stage.Index) is { } crown) {
+
+                DrawCrown(crown, x, foot - lift * Apart * open, scale, line, color, BodyFill);
+
+            }
 
         }
 
@@ -190,9 +313,9 @@ public sealed partial class FlightHud {
 
         if (GoBack()) {
 
-            Leave(HangarPage.Home);
+            Leave(HangarPage.Start);
 
-        } else if (Primary("Continue")) {
+        } else if (Primary("Continue", Shed.Missions.Count > 0)) {
 
             Leave(Shed.Sites.Count > 1 ? HangarPage.Site : HangarPage.Mission);
 
@@ -265,7 +388,7 @@ public sealed partial class FlightHud {
 
         }
 
-        var reach = rocket.Capacity > 0 ? string.Create(CultureInfo.InvariantCulture, $"Up to {rocket.Capacity / 1000:0.#} t to orbit") : "Suborbital";
+        var reach = rocket.Capacity > 0 ? string.Create(CultureInfo.InvariantCulture, $"Up to {rocket.Capacity / 1000:0.#} t to orbit") : rocket.Own ? "Not finished" : "Suborbital";
 
         _ui.Text(x, foot + 80, 16, reach, UiColor.White.Fade(there * 0.62), UiAlign.Middle);
 
@@ -674,7 +797,7 @@ public sealed partial class FlightHud {
 
     }
 
-    private KitData KitOf(string stage) => Shed.Library.Kit(stage == "side" ? Shed.Vehicle.Side!.Stage.Kit : Shed.Vehicle.Stages.Find(s => s.Id == stage)!.Kit);
+    private KitData KitOf(string stage) => Shed.Library.Kit(stage == "side" ? Shed.Vehicle.Side!.Stage : Shed.Vehicle.Stages.Find(s => s.Id == stage)!);
 
     private string EndingOf(string stage) => Shed.Vehicle.Stages[^1].Id == stage ? MissionChoices.Finish(Shed.Mission, stage) : Shed.Mission.Ending(stage).Do;
 

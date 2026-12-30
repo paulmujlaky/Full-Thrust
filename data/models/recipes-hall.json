@@ -1,0 +1,23 @@
+{
+  // The hall that rockets are put together in, what stands about it, and the skins of plain tanks (credits in hall/NOTICE.md). Fetch the sources with tools/fetch-mods.sh and tools/Fetch-PolyHaven.ps1, then regenerate with:
+  // dotnet run --project tools/FullThrust.ModelGen -- build data/models/recipes-hall.json
+  "models": [
+    { "output": "hall/floor.glb", "type": "hall-floor", "length": 132, "diameter": 238, "maxTextureSize": 2048, "materials": { "floor": "polyhaven/smooth_concrete_floor" } },
+    { "output": "hall/wall.glb", "type": "hall-wall", "length": 132, "diameter": 238, "maxTextureSize": 1024, "materials": { "floor": "polyhaven/smooth_concrete_floor", "wall": "polyhaven/exterior_wall_cladding_03", "door": "polyhaven/box_profile_metal_sheet" } },
+    { "output": "hall/door.glb", "type": "hall-wall", "pattern": "door", "length": 132, "diameter": 238, "maxTextureSize": 1024, "materials": { "floor": "polyhaven/smooth_concrete_floor", "wall": "polyhaven/exterior_wall_cladding_03", "door": "polyhaven/box_profile_metal_sheet" } },
+
+    { "output": "hall/tool-chest.glb", "type": "crop", "source": "polyhaven/metal_tool_chest/metal_tool_chest_1k.gltf", "fit": "ground", "decimate": 8000, "maxTextureSize": 512 },
+    { "output": "hall/tool-cart.glb", "type": "crop", "source": "polyhaven/tool_cart/tool_cart_1k.gltf", "fit": "ground", "decimate": 8000, "maxTextureSize": 512 },
+    { "output": "hall/welding-cart.glb", "type": "crop", "source": "polyhaven/portable_welding_cart/portable_welding_cart_1k.gltf", "fit": "ground", "decimate": 9000, "maxTextureSize": 512 },
+    { "output": "hall/hand-truck.glb", "type": "crop", "source": "polyhaven/hand_truck/hand_truck_1k.gltf", "fit": "ground", "decimate": 6000, "maxTextureSize": 512 },
+    { "output": "hall/shelves.glb", "type": "crop", "source": "polyhaven/steel_frame_shelves_01/steel_frame_shelves_01_1k.gltf", "fit": "ground", "maxTextureSize": 512 },
+    { "output": "hall/crate.glb", "type": "crop", "source": "polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf", "fit": "ground", "decimate": 5000, "maxTextureSize": 512 },
+
+    { "output": "skins/paint.glb", "type": "skin", "source": "../../external/ambientcg/Styrofoam004", "maxTextureSize": 1024, "tint": [ 0.80, 0.80, 0.79 ], "contrast": 0.5, "roughness": 0.6, "relief": 0.12 },
+    { "output": "skins/black.glb", "type": "skin", "source": "../../external/ambientcg/Styrofoam004", "maxTextureSize": 1024, "tint": [ 0.018, 0.018, 0.019 ], "contrast": 1, "roughness": 0.65, "relief": 0.12 },
+    { "output": "skins/orange.glb", "type": "skin", "source": "../../external/ambientcg/Styrofoam004", "maxTextureSize": 1024, "tint": [ 0.50, 0.17, 0.045 ], "contrast": 2, "roughness": 1, "relief": 1 },
+    { "output": "skins/metal.glb", "type": "skin", "source": "../../external/ambientcg/Metal009", "maxTextureSize": 1024, "tint": [ 0.60, 0.60, 0.59 ], "contrast": 0.6, "roughness": 1, "relief": 0.5 },
+    { "output": "skins/steel.glb", "type": "skin", "source": "../../external/ambientcg/Metal041A", "maxTextureSize": 1024, "tint": [ 0.60, 0.58, 0.56 ], "contrast": 0.7, "roughness": 1, "relief": 0.6 },
+    { "output": "skins/carbon.glb", "type": "skin", "source": "../../external/ambientcg/Fabric004", "maxTextureSize": 1024, "tint": [ 0.030, 0.031, 0.034 ], "contrast": 0.8, "roughness": 0.8, "relief": 0.5 }
+  ]
+}

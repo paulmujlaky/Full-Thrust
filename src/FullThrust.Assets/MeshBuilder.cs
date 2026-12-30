@@ -275,7 +275,7 @@ public sealed class MeshBuilder {
 
     }
 
-    private static floatQuat FromTo(float3 from, float3 to) {
+    public static floatQuat FromTo(float3 from, float3 to) {
 
         var dot = float3.Dot(from, to);
 

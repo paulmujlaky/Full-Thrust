@@ -64,6 +64,9 @@ public sealed class CameraController {
     // Neither the mouse nor its wheel moves it.
     public bool Locked { get; set; }
 
+    // Moves it in its own way while rockets are built.
+    public HallCamera? Hall { get; set; }
+
     public float MouseSensitivity { get; set; } = 0.0035f;
 
     public float ZoomStep { get; set; } = 0.12f;
@@ -117,6 +120,40 @@ public sealed class CameraController {
 
         }
 
+        if (Hall is { } hall) {
+
+            _input.SetMouseCaptured(hall.Update(_input, Rig, MouseSensitivity, !Still, realSeconds));
+
+        } else {
+
+            Turn(realSeconds);
+
+        }
+
+        var entity = Target;
+
+        if (!world.IsAlive(entity)) {
+
+            return;
+
+        }
+
+        TargetPosition = Middle ?? world.Get<Transform>(entity).Position + new double3(0, Hall?.Height ?? 0, 0);
+
+        var up = double3.UnitY;
+
+        if (_targets[_current].LocalUp || Middle is not null && !Upright) {
+
+            up = TargetPosition - _system.StateAt(_system.DominantBodyAt(TargetPosition, universalTime).Index, universalTime).Position;
+
+        }
+
+        Rig.Apply(Camera, TargetPosition, up);
+
+    }
+
+    private void Turn(double realSeconds) {
+
         var orbiting = !Locked && _input.IsDown(GlfwMouseButton.Right);
 
         _input.SetMouseCaptured(orbiting);
@@ -146,26 +183,6 @@ public sealed class CameraController {
             _zooming = Math.Abs(Rig.Distance - wanted) > wanted * 1e-9 ? 0 : _zooming - step;
 
         }
-
-        var entity = Target;
-
-        if (!world.IsAlive(entity)) {
-
-            return;
-
-        }
-
-        TargetPosition = Middle ?? world.Get<Transform>(entity).Position;
-
-        var up = double3.UnitY;
-
-        if (_targets[_current].LocalUp || Middle is not null && !Upright) {
-
-            up = TargetPosition - _system.StateAt(_system.DominantBodyAt(TargetPosition, universalTime).Index, universalTime).Position;
-
-        }
-
-        Rig.Apply(Camera, TargetPosition, up);
 
     }
 

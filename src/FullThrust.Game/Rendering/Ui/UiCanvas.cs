@@ -91,6 +91,7 @@ public sealed class UiCanvas {
     private const float Stroked = 1;
     private const float Box = 2;
     private const float Letter = 3;
+    private const float Picture = 4;
 
     private readonly UiVertex[] _vertices = new UiVertex[Capacity];
     private readonly float2[] _line = new float2[512];
@@ -323,6 +324,15 @@ public sealed class UiCanvas {
             middle - reach, middle + new float2(reach.X, -reach.Y), middle + reach, middle + new float2(-reach.X, reach.Y),
             -reach, new float2(reach.X, -reach.Y), reach, new float2(-reach.X, reach.Y),
             shape, Shown(color), Box);
+
+    }
+
+    // Part of the sheet of pictures, between two shares of it.
+    public void Image(double x, double y, double width, double height, float2 from, float2 to, UiColor color) {
+
+        var (a, c) = (new float2((float)x, (float)y) * _scale, new float2((float)(x + width), (float)(y + height)) * _scale);
+
+        Quad(a, new float2(c.X, a.Y), c, new float2(a.X, c.Y), from, new float2(to.X, from.Y), to, new float2(from.X, to.Y), default, Shown(color), Picture);
 
     }
 

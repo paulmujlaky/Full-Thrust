@@ -11,6 +11,9 @@ public static class VehicleCompiler {
     // Metres between a side booster and the hull it is strapped to, by the booster's own width.
     private const double SideGap = 0.12;
 
+    // Metres that a kit's own place beside its core may be off that.
+    private const double RingSlack = 0.5;
+
     // Metres a nozzle keeps from the dome under it.
     private const double Gap = 0.8;
 
@@ -43,13 +46,13 @@ public static class VehicleCompiler {
 
         AddStages(data, design, library, problems);
 
-        if (library.Kit(design.Stages[^1].Kit).Bay is { } bay) {
+        if (library.Kit(design.Stages[^1]).Bay is { } bay) {
 
-            BayLoader.Load(data.Stages[^1], library.Kit(design.Stages[^1].Kit), bay, design.Cargo, mission, library, problems);
+            BayLoader.Load(data.Stages[^1], library.Kit(design.Stages[^1]), bay, design.Cargo, mission, library, problems);
 
         } else if (design.Cargo is { } cargo) {
 
-            AddCargo(data.Stages[^1], library.Kit(design.Stages[^1].Kit), cargo, library, problems);
+            AddCargo(data.Stages[^1], library.Kit(design.Stages[^1]), cargo, library, problems);
 
         }
 
@@ -112,6 +115,42 @@ public static class VehicleCompiler {
     // Id of the side booster with an ordinal, from 1.
     public static string SideId(int ordinal) => $"side-{ordinal}";
 
+    // The vehicle as it stands, without a mission to fly: for looking at and weighing while it is being built.
+    public static CompiledVehicle Assemble(VehicleDesign design, DesignLibrary library) {
+
+        var problems = new List<string>();
+        var data = new VehicleData { Id = design.Id, Name = design.Name };
+
+        AddStages(data, design, library, problems);
+
+        if (design.Cargo is { } cargo) {
+
+            AddCargo(data.Stages[^1], library.Kit(design.Stages[^1]), cargo, library, problems);
+
+        }
+
+        data.Propellants = [.. library.Propellants.Where(p => data.Stages.Exists(s => s.Tanks.Exists(t => t.Propellant == p.Name)))];
+
+        return new CompiledVehicle(data, problems);
+
+    }
+
+    // Metres off the core's axis that boosters at its side stand at.
+    public static double Ring(KitData kit, double core, double side) {
+
+        var close = (core + side) / 2 + side * SideGap;
+
+        // Where its own rocket has it, unless this core is of another size.
+        return kit.Ring > 0 && Math.Abs(kit.Ring - close) < RingSlack ? kit.Ring : close;
+
+    }
+
+    // Degrees round the core that each of so many usually stands at.
+    public static double[] Turns(KitData kit, int count) => kit.Spread.TryGetValue(count, out var spread) ? spread : [.. Enumerable.Range(0, count).Select(i => kit.PhaseDeg + 360.0 * i / count)];
+
+    // Metres of a stage without the cone to the next.
+    public static double Trunk(StageData stage) => stage.Length - stage.Hull.Where(p => p.Shape == "adapter").Sum(p => p.Length);
+
     public static EngineData Engine(VehicleDesign design, DesignLibrary library, string id) => design.Engines.Find(e => e.Id == id) is { } own ? EngineSolver.Build(own, library) : library.Engine(id).Data;
 
     private static void AddStages(VehicleData data, VehicleDesign design, DesignLibrary library, List<string> problems) {
@@ -126,11 +165,18 @@ public static class VehicleCompiler {
 
         for (var i = design.Stages.Count - 1; i >= 0; i--) {
 
-            var stage = StageBuilder.Build(design.Stages[i], library.Kit(design.Stages[i].Kit), library, engines, above is null || above.Perch is not null ? 0 : Hang(above, engines) - library.Kit(design.Stages[i].Kit).Stage.Gap, problems);
+            var stage = StageBuilder.Build(design.Stages[i], library.Kit(design.Stages[i]), library, engines, above is null || above.Perch is not null ? 0 : Hang(above, engines) - library.Kit(design.Stages[i]).Stage.Gap, problems);
+
+            // Doors that only Apollo's spacecraft opens would shut in whatever stands here instead.
+            if (design.Own) {
+
+                stage.Parts.RemoveAll(p => p.Jettison == "panels");
+
+            }
 
             if (above is not null) {
 
-                var kit = library.Kit(design.Stages[i].Kit);
+                var kit = library.Kit(design.Stages[i]);
 
                 if (kit.Capped && above.Perch is null) {
 
@@ -140,7 +186,7 @@ public static class VehicleCompiler {
 
                 if (above.Perch is null) {
 
-                    Adapt(stage, kit.Neck, above.Diameter, kit.Finish);
+                    Adapt(stage, kit.Neck, above.Diameter, Finish(design.Stages[i], kit));
 
                 }
 
@@ -184,6 +230,8 @@ public static class VehicleCompiler {
         data.Engines = [.. data.Stages.SelectMany(s => s.Engines.Select(e => e.Engine)).Distinct().Select(id => engines[id])];
 
     }
+
+    private static string Finish(StageDesign stage, KitData kit) => stage.Finish.Length > 0 ? stage.Finish : kit.Finish;
 
     // Engines that light on the pad have to run in thick air, and pumps have only so much to give.
     private static void CheckEngines(VehicleDesign design, StageData first, StageDesign? side, DesignLibrary library, Dictionary<string, EngineData> engines, List<string> problems) {
@@ -247,7 +295,7 @@ public static class VehicleCompiler {
 
     private static IEnumerable<StageData> Sides(SideDesign sides, StageData core, DesignLibrary library, Dictionary<string, EngineData> engines, List<string> problems) {
 
-        var kit = library.Kit(sides.Stage.Kit);
+        var kit = library.Kit(sides.Stage);
         var stage = StageBuilder.Build(sides.Stage, kit, library, engines, 0, problems);
 
         if (!kit.Capped) {
@@ -256,15 +304,15 @@ public static class VehicleCompiler {
 
             stage.Hull = stage.Model is { } model ? [new HullPieceData { Model = model }] : stage.Hull;
             stage.Model = null;
-            stage.Hull.Add(new HullPieceData { Shape = "nose", Finish = kit.Finish, Y = stage.Length, Foot = stage.Diameter, Length = length });
+            stage.Hull.Add(new HullPieceData { Shape = "nose", Finish = Finish(sides.Stage, kit), Y = stage.Length, Foot = stage.Diameter, Length = length });
             stage.Length += length;
             stage.NoseLength = length;
             stage.NoseFineness = 0.7;
 
         }
 
-        var radius = kit.Ring > 0 ? kit.Ring : (core.Diameter + stage.Diameter) / 2 + stage.Diameter * SideGap;
-        var turns = kit.Spread.TryGetValue(sides.Count, out var spread) ? spread : [.. Enumerable.Range(0, sides.Count).Select(i => kit.PhaseDeg + 360.0 * i / sides.Count)];
+        var radius = Ring(kit, core.Diameter, stage.Diameter);
+        var turns = Turns(kit, sides.Count).Select(t => t + sides.TurnDeg).ToList();
         var closest = turns.Select((turn, i) => i > 0 ? turn - turns[i - 1] : turn + 360 - turns[^1]).Append(180).Min();
 
         if (radius * 2 * Math.Sin(closest * Math.PI / 360) < stage.Diameter * 1.02) {
@@ -281,6 +329,7 @@ public static class VehicleCompiler {
             one.Id = SideId(i + 1);
             one.Name = $"{stage.Name} {(char)('A' + i)}";
             one.Axis = [place.X, place.Z];
+            one.Base = sides.Height * Trunk(core);
 
             if (kit.Facing) {
 
@@ -303,7 +352,9 @@ public static class VehicleCompiler {
         var inside = top.NoseLength > 0;
 
         // A kit without any of its own borrows another's.
-        var fairing = kit.Fairings.Concat(library.Kits.SelectMany(k => k.Fairings)).FirstOrDefault(f => f.Id == cargo.Fairing);
+        var fairing = cargo.Fairing.Split('/') is [var other, var named]
+            ? library.Kit(other).Fairings.Find(f => f.Id == named)
+            : kit.Fairings.Concat(library.Kits.SelectMany(k => k.Fairings)).FirstOrDefault(f => f.Id == cargo.Fairing);
         var adapter = kit.Seat ?? library.Kits.First(k => k.Seat is not null).Seat!;
         var wide = cargo.FairingDiameter;
         var scale = fairing is null ? 0 : wide / fairing.Diameter;

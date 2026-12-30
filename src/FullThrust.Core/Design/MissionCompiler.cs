@@ -27,6 +27,9 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
     // Seconds before touchdown that legs come out.
     private const double LegsBefore = 7;
 
+    // How a stage that usually flies on top leaves another one.
+    private static readonly List<SequenceActionData> Parting = [new() { Do = "shutdown", Stage = "lower" }, new() { Do = "separate", Stage = "lower", Delay = 1 }, new() { Do = "ignite", Stage = "upper", Delay = 4 }];
+
     private readonly SiteChoice _site = library.Site(mission.Site);
 
     // Landing pads near the site not taken yet.
@@ -36,7 +39,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
     private StageData Top => Stack[^1];
 
     // What takes it all to its first orbit: the last stage, or the one under it if its kit flies an insertion of its own.
-    private StageData Inserter => Stack is [.., var below, _] && Kit(below).Flight.ContainsKey("insertion") ? below : Top;
+    private StageData Inserter => !design.Own && Stack is [.., var below, _] && Kit(below).Flight.ContainsKey("insertion") ? below : Top;
 
     private List<StageData> Sides => data.Stages.FindAll(IsSide);
 
@@ -44,7 +47,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
 
     private static bool IsSide(StageData stage) => stage.Perch is null && (stage.Axis[0] != 0 || stage.Axis[1] != 0);
 
-    private KitData Kit(StageData stage) => stage.Abroad is not null ? library.Kit(mission.Station) : library.Kit(IsSide(stage) ? design.Side!.Stage.Kit : design.Stages.Find(s => s.Id == stage.Id)!.Kit);
+    private KitData Kit(StageData stage) => stage.Abroad is not null ? library.Kit(mission.Station) : library.Kit(IsSide(stage) ? design.Side!.Stage : design.Stages.Find(s => s.Id == stage.Id)!);
 
     // One stage that goes up and comes back down, without an orbit in between.
     private bool Hop => Stack.Count == 1 && mission.Suborbital;
@@ -101,7 +104,10 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
     // A phase of a kit's leg under a stage's own name, last in the plan.
     private PhaseData Phase(StageData stage, string leg, string name, string program, string? next = null) {
 
-        var phase = Kit(stage).Flight.TryGetValue(leg, out var kept) ? StageBuilder.Copy(kept) : new PhaseData();
+        var legs = Kit(stage).Flight;
+
+        // One that usually goes all the way climbs under another as it would alone.
+        var phase = legs.TryGetValue(leg, out var kept) || leg == "climb" && legs.TryGetValue("insertion", out kept) ? StageBuilder.Copy(kept) : new PhaseData();
 
         phase.Id = $"{stage.Id}-{leg}";
 
@@ -188,7 +194,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
 
     private void Countdown(StageData first, StageData? burning = null) {
 
-        if (!Sides.Append(first).Any(s => _site.Fits.Contains(Kit(s).Id))) {
+        if (design.Own ? !_site.Takes(design, library) : !Sides.Append(first).Any(s => _site.Fits.Contains(Kit(s).Id))) {
 
             problems.Add($"{first.Name} does not fit the launch mount at {_site.Name}.");
 
@@ -287,7 +293,8 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
 
         var actions = Staging(stage, above, home);
 
-        var due = Lob ? new ConditionData { Of = "apogee", Value = mission.Steps[0].Apogee, Above = true } : first ? null : new ConditionData { Of = "propellant", Stage = stage.Id, Value = reserve };
+        // Otherwise the guidance knows: with its share burned, or in orbit already.
+        var due = Lob ? new ConditionData { Of = "apogee", Value = mission.Steps[0].Apogee, Above = true } : null;
 
         phase.Steps.Add(new SequenceStepData { Name = Lob ? $"Separate {above.Name.ToLowerInvariant()}" : "Separate stage", Actions = actions, When = due });
 
@@ -307,7 +314,7 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
     // What a stage does as it parts from the one above, with the phase that takes it home if it goes there.
     private List<SequenceActionData> Staging(StageData stage, StageData above, string? home) {
 
-        var actions = StageBuilder.Copy(Kit(stage).Staging);
+        var actions = StageBuilder.Copy(Kit(stage).Staging is { Count: > 0 } own ? own : Parting);
 
         foreach (var action in actions) {
 
@@ -741,6 +748,13 @@ internal sealed partial class MissionCompiler(VehicleDesign design, MissionDesig
         foreach (var stage in data.Stages) {
 
             foreach (var cue in StageBuilder.Copy(Kit(stage).Cues)) {
+
+                // Times off another rocket's flight mean nothing to this one's engines.
+                if (design.Own && cue.Then.Exists(a => a.Do != "jettison")) {
+
+                    continue;
+
+                }
 
                 cue.Stage = stage.Id;
                 cue.Phase = cue.Phase is { } leg ? $"{stage.Id}-{leg}" : null;

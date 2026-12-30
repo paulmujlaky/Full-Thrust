@@ -56,7 +56,7 @@
     },
     // Thrusters round the interstage; places after the marks on the model, the rest EST.
     "rcs": {
-      "pressure": 1200000, "turnRateDeg": 3,
+      "pressure": 1200000, "turnRateDeg": 3, "drawn": true,
       "ports": [
           { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [3.6, 51.8, 0], "direction": [1, 0, 0], "mirror": false },
           { "propellant": "N2", "reserve": true, "diameter": 0.14, "position": [3.6, 51.8, 0], "direction": [0, 0, 1], "mirror": false },

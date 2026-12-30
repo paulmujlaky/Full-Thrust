@@ -28,7 +28,7 @@
     "trouble": { "main": { "burn": [0.0003, 0.003], "peak": 400, "spread": 400, "relight": [0.001, 0.01] } },
     // Thrusters round its foot (REP); sizes and places EST.
     "rcs": {
-      "pressure": 1200000, "turnRateDeg": 1.5,
+      "pressure": 1200000, "turnRateDeg": 1.5, "drawn": true,
       "ports": [
           { "propellant": "Thruster gas", "reserve": true, "diameter": 0.022, "position": [2.8, 0.5, 0], "direction": [1, 0, 0], "mirror": false },
           { "propellant": "Thruster gas", "reserve": true, "diameter": 0.022, "position": [2.8, 0.5, 0], "direction": [0, 0, 1], "mirror": false },

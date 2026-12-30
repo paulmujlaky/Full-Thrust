@@ -108,6 +108,9 @@ public struct ModelInstance {
     public int? Shroud;
     public double DetailRange;
 
+    // Lets the light through, as walls do that a light far outside them stands for the lamps within.
+    public bool Shadowless;
+
     // Ice and heat on a stage's skin, or how cloth hangs, packed for the mesh shader; zero for none.
     public int3 Skin;
 

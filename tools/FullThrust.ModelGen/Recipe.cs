@@ -12,7 +12,7 @@ public sealed class Recipe {
     // Relative to data/models.
     public string Output { get; set; } = "";
 
-    // crop, plant, scanned-tree, tower, platform, hall, cables.
+    // crop, plant, scanned-tree, tower, cables, hall-floor, hall-wall, skin.
     public string Type { get; set; } = "";
 
     public double Length { get; set; }
@@ -87,8 +87,15 @@ public sealed class Recipe {
     // scanned-tree: the edge of a foliage card's cell in metres, at the full level.
     public double CardSize { get; set; }
 
-    // scanned-tree: foliage colour multiplier.
+    // scanned-tree: foliage colour multiplier; skin: its colour, linear.
     public double[]? Tint { get; set; }
+
+    // skin: how much of the texture's own light and dark shows, and times its roughness and relief.
+    public double Contrast { get; set; } = 1;
+
+    public double Roughness { get; set; } = 1;
+
+    public double Relief { get; set; } = 1;
 
     // scanned-tree: horizontal stretch after scaling to length, for crowns broader than the scan's.
     public double Spread { get; set; }
@@ -96,7 +103,7 @@ public sealed class Recipe {
     // scanned-tree: wood triangles whose edges are all shorter than this, in metres, are twigs and go into the cards; 0 keeps all wood as mesh.
     public double TwigEdge { get; set; }
 
-    // tower: a Poly Haven texture set folder per material slot (frame, deck), relative to data/models.
+    // tower, hall-floor and hall-wall: a texture set folder per material slot (frame, deck; floor, wall, door), relative to data/models.
     public Dictionary<string, string> Materials { get; set; } = [];
 
     // tower: metres of surface one texture tile covers.

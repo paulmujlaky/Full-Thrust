@@ -35,7 +35,7 @@ public static class MissionOutline {
 
         foreach (var stage in vehicle.Stages.SkipLast(1).Where(s => !MissionChoices.IsCraft(s, library))) {
 
-            lines.Add(new OutlineLine(MissionPart.Ending, stage.Name, MissionChoices.Name(mission.Ending(stage.Id).Do, false, library.Kit(stage.Kit)), stage.Id));
+            lines.Add(new OutlineLine(MissionPart.Ending, stage.Name, MissionChoices.Name(mission.Ending(stage.Id).Do, false, library.Kit(stage)), stage.Id));
 
         }
 
@@ -67,7 +67,7 @@ public static class MissionOutline {
 
         var last = vehicle.Stages[^1];
 
-        lines.Add(new OutlineLine(MissionPart.Ending, last.Name, MissionChoices.Name(MissionChoices.Finish(mission, last.Id), true, library.Kit(last.Kit)), last.Id));
+        lines.Add(new OutlineLine(MissionPart.Ending, last.Name, MissionChoices.Name(MissionChoices.Finish(mission, last.Id), true, library.Kit(last)), last.Id));
 
         for (var i = 0; i < mission.Rules.Count; i++) {
 

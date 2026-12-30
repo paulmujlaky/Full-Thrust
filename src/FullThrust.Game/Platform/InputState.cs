@@ -42,6 +42,8 @@ public sealed class InputState : IDisposable {
     // In window coordinates.
     public double2 Cursor => _lastCursor;
 
+    public double WindowHeight => _window.Size.Y;
+
     // The key that went down this frame, for binding an action to it.
     public GlfwKey? Struck { get; private set; }
 
