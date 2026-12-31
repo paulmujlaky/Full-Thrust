@@ -8,6 +8,7 @@ captures
 imgui.ini
 *.user
 captures/
+docs/CAPTURES.md
 
 # Baked terrain tile packs (see tools/FullThrust.TerrainBake)
 data/terrain/
