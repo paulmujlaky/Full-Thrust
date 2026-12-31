@@ -8,10 +8,10 @@ using FullThrust.Game.Rendering.Ui;
 
 namespace FullThrust.Game.Hud;
 
-// Where rockets are built: the shelf of parts at the left, the rocket in the hall, and at the right what is chosen on it.
+// Where rockets are built: the shelf of parts at the left, the rocket in the open, and at the right what is chosen on it.
 public sealed partial class FlightHud {
 
-    // How far the shelf puts the middle of the hall off the screen's, as a share of half of it.
+    // How far the shelf puts the rocket off the middle of the screen, as a share of half of it.
     public const double BuildAside = 0.07;
 
     private const double ShelfWidth = 296;
@@ -20,7 +20,9 @@ public sealed partial class FlightHud {
     private const double PartGap = 12;
     private const double PartHeight = 116;
     private const double PictureShare = (double)PartPictures.Height / PartPictures.Width;
-    private const double OpenHeight = 34;
+    // Of the list of rockets: a row, and a heading with the room over it.
+    private const double OpenHeight = 42;
+    private const double OpenHead = 66;
 
     private const double SideWidth = 230;
     private const double FactHeight = 28;
@@ -130,7 +132,12 @@ public sealed partial class FlightHud {
         }
 
         DrawVerdict(editor);
-        DrawSteps(editor, writes);
+
+        if (!writes) {
+
+            StepBack(editor);
+
+        }
 
         if (!_input.IsDown(GlfwMouseButton.Left)) {
 
@@ -145,11 +152,18 @@ public sealed partial class FlightHud {
 
         }
 
-        if (writes || works ? Link(Edge, Bottom - ButtonHeight / 2 + 6, 18, "Back") : GoBack()) {
+        var back = writes || works ? Link(Edge, Bottom - ButtonHeight / 2 + 6, 18, "Back") : GoBack();
+
+        if (back && _opening) {
+
+            // To the parts.
+            (_opening, _shelfRow, _sound) = (false, 0, "back");
+
+        } else if (back) {
 
             Leave(() => _session.LeaveShop(false));
 
-        } else if (Primary("To the pad", _trouble.What.Length == 0 && !writes, small: true)) {
+        } else if (Primary("Select Launchsite",_trouble.What.Length == 0 && !writes, small: true)) {
 
             Leave(() => _session.LeaveShop(true));
 
@@ -184,23 +198,22 @@ public sealed partial class FlightHud {
 
     private bool InHall => Cursor.X > ShelfEnd;
 
-    // From the eye through the mouse.
-    private (double3 From, double3 Way) Sight() {
+    // From the eye through the mouse, in the rocket's own axes.
+    private (double3 From, double3 Way) Sight(Workshop hall) {
 
         var tall = Math.Tan(_camera.VerticalFov / 2);
         var x = (Cursor.X / _ui.Width * 2 - 1) * tall * _ui.Width / _ui.Height;
         var y = (1 - (Cursor.Y + _ui.Down) / _ui.Height * 2) * tall;
 
-        return (_camera.Position, double3.Normalize(_camera.Rotation * new double3(x, y, -1)));
+        return (hall.ToRocket(_camera.Position), hall.Way(double3.Normalize(_camera.Rotation * new double3(x, y, -1))));
 
     }
 
     // Where the mouse is on an upright plane through the rocket that faces the eye.
     private double3 Reached(Workshop hall) {
 
-        var (from, way) = Sight();
-        var facing = double3.Normalize(_camera.Forward with { Y = 0 });
-        var eye = hall.ToRocket(from);
+        var (eye, way) = Sight(hall);
+        var facing = double3.Normalize(hall.Way(_camera.Forward) with { Y = 0 });
 
         return eye - way * (double3.Dot(eye, facing) / double3.Dot(way, facing));
 
@@ -299,9 +312,9 @@ public sealed partial class FlightHud {
 
         }
 
-        var (from, way) = Sight();
+        var (from, way) = Sight(hall);
 
-        return editor.Spot(part, hall.ToRocket(from), way, _number) is { } spot ? (spot.Slot, spot.Place) : null;
+        return editor.Spot(part, from, way, _number) is { } spot ? (spot.Slot, spot.Place) : null;
 
     }
 
@@ -440,7 +453,7 @@ public sealed partial class FlightHud {
 
         if (InHall && !OverSide && Clicked(ShelfEnd, 0, _ui.Width - ShelfEnd, Bottom - ButtonHeight)) {
 
-            var (from, way) = Sight();
+            var (from, way) = Sight(hall);
 
             editor.Selected = hall.Pick(from, way);
             _pressed = editor.Selected is { } slot ? (slot, Cursor.X, Cursor.Y) : null;
@@ -468,7 +481,7 @@ public sealed partial class FlightHud {
 
         var room = editor.Space(slot);
         var lift = new double3(0, hall.Lift(slot.Stage), 0);
-        var right = double3.Normalize((_camera.Rotation * double3.UnitX) with { Y = 0 });
+        var right = double3.Normalize(hall.Way(_camera.Rotation * double3.UnitX) with { Y = 0 });
 
         if (_pull is { } pull) {
 
@@ -593,9 +606,9 @@ public sealed partial class FlightHud {
 
             _naming = true;
 
-        } else if (Link(Edge + ShelfWidth - _ui.Measure(15, _opening ? "Parts" : "Open"), TitleBase, 15, _opening ? "Parts" : "Open")) {
+        } else if (!_opening && Link(Edge + ShelfWidth - _ui.Measure(15, "Open"), TitleBase, 15, "Open")) {
 
-            (_opening, _shelfRow, _doomed) = (!_opening, 0, "");
+            (_opening, _shelfRow, _doomed) = (true, 0, "");
 
         }
 
@@ -635,69 +648,125 @@ public sealed partial class FlightHud {
         rows.Add(("Start from", null, true));
         rows.AddRange(Shed.Models.Select(v => (v.Name, (VehicleDesign?)v, false)));
 
-        var fit = (int)((Bottom - ButtonHeight - TitleBase - 40) / OpenHeight);
-        var y = TitleBase + 56;
+        const double Top = TitleBase + 30;
 
-        Scroll(rows.Count, fit, TitleBase + 34, OpenHeight);
+        double High(int row) => rows[row].Head ? OpenHead : OpenHeight;
 
-        for (var i = _shelfRow; i < Math.Min(rows.Count, _shelfRow + fit); i++, y += OpenHeight) {
+        // The first row from which all the rest fit.
+        var (last, room) = (rows.Count, Bottom - ButtonHeight - Top);
+
+        while (last > 0 && room >= High(last - 1)) {
+
+            room -= High(--last);
+
+        }
+
+        Scroll(last, (double)(rows.Count - last) / rows.Count, Top, Bottom - ButtonHeight - Top);
+
+        var y = Top;
+
+        for (var i = _shelfRow; i < rows.Count && y + High(i) <= Bottom - ButtonHeight; y += High(i++)) {
 
             var (name, design, head) = rows[i];
 
             if (head) {
 
-                _ui.Text(Edge, y, 14, Named(name), UiColor.White.Fade(0.45));
+                _ui.Text(Edge, y + OpenHead - 14, 14, Named(name), UiColor.White.Fade(0.5));
 
                 continue;
 
             }
 
-            if (design is { Own: true }) {
+            var middle = y + OpenHeight / 2;
+            var asks = design is { Own: true } && _doomed == design.Id;
+            var binned = design is { Own: true } && IconButton(Edge + ShelfWidth - 8, middle, i, asks);
+            var over = Over(Edge - 12, y, ShelfWidth + 24, OpenHeight);
+            var glow = Ease("open", i, over ? 1 : 0, 0);
 
-                var word = _doomed == design.Id ? "Delete for good" : "Delete";
-                var shown = Over(Edge - 12, y - 24, ShelfWidth + 24, OpenHeight) || _doomed == design.Id;
+            _ui.Rect(Edge - 12, y, ShelfWidth + 24, OpenHeight, UiColor.White.Fade(0.08 * glow), 6);
+            _ui.Text(Edge, middle + 6, 16, Named(asks ? "Delete for good?" : name), asks ? UiColor.Accent : UiColor.White.Fade(0.72 + 0.28 * glow));
 
-                // The first click only asks.
-                if (shown && Link(Edge + ShelfWidth - _ui.Measure(14, Named(word)), y, 14, word, i)) {
+            if (design is not { Own: true }) {
 
-                    if (_doomed == design.Id) {
-
-                        Shed.Delete(design);
-
-                    }
-
-                    _doomed = _doomed == design.Id ? "" : design.Id;
-
-                    return;
-
-                }
+                Chevron(Edge + ShelfWidth - 8 + glow * 3, middle, 1, UiColor.White.Fade(0.5 + 0.5 * glow));
 
             }
 
-            if (Link(Edge, y, 16, name, 1000 + i)) {
+            // The first click only asks.
+            if (binned && !asks) {
 
-                _session.Bring(design is { Own: true } ? StageBuilder.Copy(design) : Anew(design));
-                Begin(hall.Editor!);
+                _doomed = design!.Id;
 
                 return;
 
             }
 
+            if (binned) {
+
+                Shed.Delete(design!);
+                _doomed = "";
+
+                return;
+
+            }
+
+            if (!Clicked(Edge - 12, y, ShelfWidth + 24, OpenHeight)) {
+
+                continue;
+
+            }
+
+            // Anywhere else on it takes the question back.
+            if (asks) {
+
+                _doomed = "";
+
+                return;
+
+            }
+
+            _session.Bring(design is { Own: true } ? StageBuilder.Copy(design) : Anew(design));
+            Begin(hall.Editor!);
+
+            return;
+
         }
 
     }
 
-    // Turns what is in the shelf's place with the wheel, and shows how far that is.
-    private void Scroll(int rows, int fit, double top, double height) {
+    // A bin, or a check mark once it asks.
+    private bool IconButton(double x, double y, int which, bool asks) {
+
+        var glow = Ease("bin", which, Over(x - 18, y - OpenHeight / 2, 36, OpenHeight) ? 1 : 0, 0);
+        var color = asks ? UiColor.Accent : UiColor.White.Fade(0.5 + 0.5 * glow);
+
+        float2 At(double across, double down) => new((float)(x + across), (float)(y + down));
+
+        if (asks) {
+
+            _ui.Polyline([At(-6, 0), At(-2, 4.5), At(6, -5)], 2, color);
+
+        } else {
+
+            _ui.Line(x - 6.5, y - 4.5, x + 6.5, y - 4.5, 1.5, color);
+            _ui.Polyline([At(-2.5, -4.5), At(-2.5, -7), At(2.5, -7), At(2.5, -4.5)], 1.5, color);
+            _ui.Polyline([At(-5, -4.5), At(-4.2, 7), At(4.2, 7), At(5, -4.5)], 1.5, color);
+
+        }
+
+        return Clicked(x - 18, y - OpenHeight / 2, 36, OpenHeight);
+
+    }
+
+    // Turns what is in the shelf's place with the wheel, as far as its last first row, and shows how far that is and what share of all is seen.
+    private void Scroll(int last, double seen, double top, double track) {
 
         TakesScroll |= !InHall;
-        _shelfRow = Math.Clamp(_shelfRow - (InHall ? 0 : Math.Sign(_input.Scroll)), 0, Math.Max(rows - fit, 0));
+        _shelfRow = Math.Clamp(_shelfRow - (InHall ? 0 : Math.Sign(_input.Scroll)), 0, Math.Max(last, 0));
 
-        if (rows > fit) {
+        if (last > 0) {
 
-            var track = fit * height - 12;
-
-            _ui.Rect(Edge + ShelfWidth + 10, top + track * Ease("shelf row", 0, _shelfRow) / rows, 2, track * fit / rows, UiColor.White.Fade(0.4), 1);
+            _ui.Rect(Edge + ShelfWidth + 18, top + track * (1 - seen) * Ease("shelf row", 0, _shelfRow) / last, 2, track * seen, UiColor.White.Fade(0.4), 1);
 
         }
 
@@ -735,7 +804,9 @@ public sealed partial class FlightHud {
         var fit = (int)((Bottom - ButtonHeight - ShelfTop) / PartHeight);
         var wide = (ShelfWidth - PartGap) / 2;
 
-        Scroll((parts.Count + 1) / 2, fit, ShelfTop, PartHeight);
+        var lines = (parts.Count + 1) / 2;
+
+        Scroll(lines - fit, (double)fit / lines, ShelfTop, fit * PartHeight - 12);
 
         for (var i = _shelfRow * 2; i < Math.Min(parts.Count, (_shelfRow + fit) * 2); i++) {
 
@@ -787,7 +858,7 @@ public sealed partial class FlightHud {
 
     private bool OverSide => _factsEnd > 0 && Over(SideX - 14, TitleBase - 30, SideWidth + 28, _factsEnd - TitleBase + 30);
 
-    // What is chosen on the rocket: what matters of it, how often it fails, and what can be changed about it.
+    // What is chosen on the rocket: what matters of it, and what can be changed about it.
     private void DrawChosen(RocketEditor editor, Slot slot) {
 
         var opacity = _ui.Opacity;
@@ -858,21 +929,6 @@ public sealed partial class FlightHud {
 
     private static string Metres(double metres) => Say($"{metres:0.0} m");
 
-    // As often as the player asked for.
-    private void Fails(string when, params ReadOnlySpan<double[]?> chances) {
-
-        var sum = 0.0;
-
-        foreach (var chance in chances) {
-
-            sum += chance is null ? 0 : _session.Simulation.Failures.Of(chance);
-
-        }
-
-        Fact("Fails", sum > 0 ? Say($"1 in {1 / sum:#,0} {when}") : "Never");
-
-    }
-
     private void EditEngines(RocketEditor editor, Slot slot) {
 
         var stage = editor.Stage(slot)!;
@@ -880,7 +936,6 @@ public sealed partial class FlightHud {
         var entry = Shed.Library.Engine(choice.Engine);
 
         Fact("Thrust", Say($"{(slot.Stage == 0 && entry.Data.ThrustSeaLevel > 0 ? entry.Data.ThrustSeaLevel : entry.Data.ThrustVacuum) / 1000:#,0} kN"));
-        Fails("burns", entry.Trouble?.Burn);
 
         if (Count(choice.Count, [.. Enumerable.Range(1, editor.MostEngines(stage, choice.Engine))]) is { } count) {
 
@@ -892,12 +947,6 @@ public sealed partial class FlightHud {
 
     // Boosters, legs, fins and thrusters.
     private void EditFree(RocketEditor editor, Slot slot) {
-
-        if (editor.Design.Side is { } side && slot.Kind == PartKind.Booster && Shed.Library.Kit(side.Stage).Stage.Hazard is { } hazard) {
-
-            Fails("flights", hazard.Joint, hazard.Case, hazard.Tank, hazard.Leak);
-
-        }
 
         if (editor.Standing(slot) is { } stands && Count(stands.Count, RocketEditor.Counts(slot)) is { } count) {
 
@@ -948,12 +997,6 @@ public sealed partial class FlightHud {
         var stage = editor.Stage(slot)!;
         var tank = editor.Tank(stage);
         var (from, to) = (SideX, SideX + SideWidth);
-
-        if (Shed.Library.Kit(stage).Stage.Hazard is { } hazard) {
-
-            Fails("flights", hazard.Tank, hazard.Leak);
-
-        }
 
         if (tank is not { Plain: true } || editor.Built is null) {
 
@@ -1088,18 +1131,22 @@ public sealed partial class FlightHud {
 
     }
 
-    private void DrawSteps(RocketEditor editor, bool writes) {
+    // Undoes and redoes with the usual keys.
+    private void StepBack(RocketEditor editor) {
 
-        var control = !writes && (_input.IsDown(GlfwKey.LeftControl) || _input.IsDown(GlfwKey.RightControl));
-        var y = Bottom - ButtonHeight / 2 + 6;
+        if (!_input.IsDown(GlfwKey.LeftControl) && !_input.IsDown(GlfwKey.RightControl)) {
 
-        if (editor.CanUndo && (Link(Edge + 90, y, 16, "Undo") || control && Pressed(GlfwKey.Z))) {
+            return;
+
+        }
+
+        if (editor.CanUndo && Pressed(GlfwKey.Z)) {
 
             editor.Undo();
 
         }
 
-        if (editor.CanRedo && (Link(Edge + 160, y, 16, "Redo") || control && Pressed(GlfwKey.Y))) {
+        if (editor.CanRedo && Pressed(GlfwKey.Y)) {
 
             editor.Redo();
 

@@ -167,7 +167,7 @@ public static class FalconPads {
 
         _root = modelsRoot;
 
-        foreach (var (part, name, turf) in new[] { ("LZ1", "landing-zone-1", "LZ1Grass"), ("LZ2", "landing-zone-2", "LZ2Grass") }) {
+        foreach (var (part, name, turf) in new[] { ("LZ1", "landing-zone-1", "LZ1Grass"), ("LZ2", "landing-zone-2", "LZ2Grass"), ("LZ2", "landing-zone-40", "LZ2Grass") }) {
 
             var scene = new MuScene(Path.Combine(source, part, part + ".mu"));
             var scale = part == "LZ1" ? ZoneScale : 1;
@@ -175,7 +175,54 @@ public static class FalconPads {
             var top = Surface(scene, place, 3, 3);
 
             // The turf round it would not match the ground here, and the second paint scheme lies on the first.
-            Write("site/landing/" + name, new Vector3(0, top, 0), b => b.Add(scene, scene.File.Root, place, n => n.Name == turf || n.Name == "LZ1WhiteContainer"), after: m => Weather(m, new Brutal.Numerics.float3(0.58f, 0.68f, 0.72f)));
+            Write("site/landing/" + name, new Vector3(0, top, 0), b => b.Add(scene, scene.File.Root, place, n => n.Name == turf || n.Name == "LZ1WhiteContainer"), after: m => {
+
+                Weather(m, new Brutal.Numerics.float3(0.58f, 0.68f, 0.72f));
+
+                if (name == "landing-zone-40") {
+
+                    Unmark(m);
+
+                }
+
+            });
+
+        }
+
+    }
+
+    // Lays whole slabs from four rows away over LZ-2's mark, so that the seams fall into the joints.
+    private static void Unmark(ModelData model) {
+
+        const float Slab = 0.03822f;
+        const float Round = 0.267f;
+
+        foreach (var picture in model.Textures) {
+
+            var (wide, high) = (picture.Width, picture.Height);
+            var old = (byte[])picture.Pixels.Clone();
+            var away = (int)MathF.Round(4 * Slab * high);
+
+            for (var y = 0; y < high; y++) {
+
+                for (var x = 0; x < wide; x++) {
+
+                    var at = new Vector2(x / (float)wide - 0.5f, y / (float)high - 0.5f);
+                    var column = (int)MathF.Floor(at.X / Slab);
+                    var row = (int)MathF.Floor(at.Y / Slab);
+
+                    // The cross with its soot, and the swoosh, which reaches the slabs' round edge.
+                    var marked = column is >= -3 and < 3 && row is >= -2 and < 2 || column is >= 3 and < 6 && row == 1 || column is >= 3 and < 7 && row == 2;
+
+                    if (marked && at.Length() < Round) {
+
+                        Array.Copy(old, ((y - away) * wide + x) * 4, picture.Pixels, (y * wide + x) * 4, 4);
+
+                    }
+
+                }
+
+            }
 
         }
 

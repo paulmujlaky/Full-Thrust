@@ -19,6 +19,7 @@ public sealed partial class FlightHud {
     private const double MenuHeight = 62;
 
     private static readonly string[] FailureNames = ["Off", "Realistic", "Frequent"];
+    private static readonly string[] DisplayNames = ["Window", "Full screen"];
 
     private int _selected;
     private bool _binding;
@@ -191,6 +192,25 @@ public sealed partial class FlightHud {
         PageTitle("Settings");
         _row = RowsTop;
 
+        if (_session.Display is { } display) {
+
+            // Each starts out at the size that suits it.
+            if (RowPills("Display", DisplayNames, settings.FullScreen ? 1 : 0) is { } screen) {
+
+                (settings.FullScreen, settings.Width, settings.Height) = (screen == 1, 0, 0);
+
+            }
+
+            var sizes = display.Sizes();
+
+            if (RowChoice("Resolution", [.. sizes.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.X} × {s.Y}"))], sizes.IndexOf(display.Size)) is { } chosen) {
+
+                (settings.Width, settings.Height) = (sizes[chosen].X, sizes[chosen].Y);
+
+            }
+
+        }
+
         if (RowPills("Failures", FailureNames, (int)settings.Failures) is { } failures) {
 
             settings.Failures = (FailureRate)failures;
@@ -220,20 +240,16 @@ public sealed partial class FlightHud {
 
         DrawVolumes(settings, fold);
 
-        if (RowLink("Keys", "")) {
-
-            Leave(GameScreen.Keys);
-
-            return;
-
-        }
-
         _session.ApplySettings();
 
         if (GoBack()) {
 
             settings.Save(_session.Actions);
             Leave(_session.Behind);
+
+        } else if (Link(Edge + 110, Bottom - ButtonHeight / 2 + 6, 18, "Keys")) {
+
+            Leave(GameScreen.Keys);
 
         }
 

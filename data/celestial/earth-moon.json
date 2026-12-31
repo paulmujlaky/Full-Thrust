@@ -261,7 +261,7 @@
           // Beside the pad itself, 340 m east-north-east of SLC-40 (REP).
           "name": "Landing Zone 40", "latitudeDeg": 28.56346, "longitudeDeg": -80.57418, "bearingDeg": 0, "cover": "Grass", "radius": 100, "blend": 260, "minimumHeight": 6,
           "clearings": [ { "points": [[0, 0]], "radius": 84, "blend": 30 } ],
-          "structures": [ { "name": "Landing Zone 40", "model": "site/landing/landing-zone-2.glb", "position": [0, 0.6, 0] } ],
+          "structures": [ { "name": "Landing Zone 40", "model": "site/landing/landing-zone-40.glb", "position": [0, 0.6, 0] } ],
           "landing": { "radius": 43, "height": 0.6, "divert": [2600, 0, 0] }
         }, {
           // SLC-4E (34.63205, -120.61066 PUB) on its hillside: the trench opens to the south and the strongback comes from the hangar in the north-east. Everything on it is SLC-40's.

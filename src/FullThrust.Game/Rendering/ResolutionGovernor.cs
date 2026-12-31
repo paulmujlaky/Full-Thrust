@@ -16,11 +16,14 @@ public sealed class ResolutionGovernor(Renderer renderer, double targetMs) {
     // The GPU's time is smoothed over some frames, and those before a change say nothing about it.
     private const double Settling = 2;
 
-    private readonly float _full = renderer.RenderScale;
+    private float _full = renderer.RenderScale;
 
     private double _sinceChange;
     private double _late;
     private double _early;
+
+    // Starts over from another scale, which the renderer has already.
+    public void Reset() => (_full, _sinceChange, _late, _early) = (renderer.RenderScale, 0, 0, 0);
 
     public void Update(double seconds) {
 

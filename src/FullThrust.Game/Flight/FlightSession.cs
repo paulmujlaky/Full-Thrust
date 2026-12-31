@@ -150,7 +150,9 @@ public sealed partial class FlightSession {
     // The home page has the film behind it.
     public bool Filming => InHangar && Page == HangarPage.Home;
 
-    // The hall that rockets are built in, and the camera's target there.
+    public Display? Display { get; init; }
+
+    // The place that rockets are built at, and the camera's target there.
     public (Workshop Hall, int Target) Shop { get; set; }
 
     public bool Building => InHangar && Page == HangarPage.Build && Shop.Hall is { Editor: not null };
@@ -428,7 +430,7 @@ public sealed partial class FlightSession {
 
         if (InHangar) {
 
-            // What stands on the pad waits, as the hall loads models of its own.
+            // What stands on the pad waits, as the workshop loads models of its own.
             if (!Building) {
 
                 Hangar.Update(realSeconds);
@@ -806,7 +808,7 @@ public sealed partial class FlightSession {
 
     });
 
-    // Into the hall, with a rocket to work on.
+    // Into the workshop, with a rocket to work on.
     public void OpenShop(VehicleDesign design) => Load(() => EnterShop(design));
 
     public void EnterShop(VehicleDesign design) {
@@ -901,6 +903,7 @@ public sealed partial class FlightSession {
 
     public void ApplySettings() {
 
+        Display?.Apply(Settings);
         Simulation.Failures.Rate = Settings.Failures;
         _camera.MouseSensitivity = (float)(0.0035 * Settings.MouseSpeed);
         _camera.Fly.LookSensitivity = 0.0035 * Settings.MouseSpeed;

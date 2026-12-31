@@ -12,7 +12,7 @@ public sealed class Recipe {
     // Relative to data/models.
     public string Output { get; set; } = "";
 
-    // crop, plant, scanned-tree, formation, tower, cables, hall-floor, hall-wall, skin.
+    // crop, plant, scanned-tree, formation, tower, cables, skin.
     public string Type { get; set; } = "";
 
     public double Length { get; set; }
@@ -106,7 +106,7 @@ public sealed class Recipe {
     // scanned-tree: wood triangles whose edges are all shorter than this, in metres, are twigs and go into the cards; 0 keeps all wood as mesh.
     public double TwigEdge { get; set; }
 
-    // tower, formation (rock), hall-floor and hall-wall: a texture set folder per material slot (frame, deck; floor, wall, door), relative to data/models.
+    // tower and formation (rock): a texture set folder per material slot (frame, deck), relative to data/models.
     public Dictionary<string, string> Materials { get; set; } = [];
 
     // tower and formation: metres of surface one texture tile covers.

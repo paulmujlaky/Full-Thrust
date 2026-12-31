@@ -146,7 +146,7 @@ public sealed partial class FlightHud {
 
     }
 
-    // What it hangs under as far as each has opened, and how long it still falls.
+    // What it hangs under as far as each has opened.
     private void DrawCanopies(Vessel vessel) {
 
         const double LoadWide = 32;
@@ -194,17 +194,6 @@ public sealed partial class FlightHud {
         if (vessel.Fate == VesselFate.Landed) {
 
             _ui.Line(Middle - 90, foot + 1, Middle + 90, foot + 1, 1.4, UiColor.White.Fade(0.55));
-            return;
-
-        }
-
-        // The plan throws the next ones out first, until then this would be when it hits.
-        if (vessel.Phase is { } phase && vessel.Vehicle.PhaseIndex(phase.Next) < 0 && vessel.Guide.HasImpact) {
-
-            Span<char> text = stackalloc char[24];
-
-            _ui.Text(Middle + 76, SideGround - 24, 14, "Lands in", UiColor.White.Fade(0.6));
-            _ui.Text(Middle + 76, SideGround - 5, 17, Clock(text, Math.Max(vessel.Guide.ImpactTime - _time, 0)), UiColor.White);
 
         }
 

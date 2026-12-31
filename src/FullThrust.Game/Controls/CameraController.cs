@@ -165,7 +165,9 @@ public sealed class CameraController {
 
         }
 
-        TargetPosition = Middle ?? world.Get<Transform>(entity).Position + new double3(0, Hall?.Height ?? 0, 0);
+        var stands = world.Get<Transform>(entity);
+
+        TargetPosition = Middle ?? stands.Position + stands.Rotation * new double3(0, Hall?.Height ?? 0, 0);
 
         var up = double3.UnitY;
 

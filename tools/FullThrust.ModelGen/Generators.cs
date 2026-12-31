@@ -17,9 +17,7 @@ public static class Generators {
             "litter" => Litter.Build(recipe, modelsRoot),
             "tower" => Structures.Tower(recipe, modelsRoot),
             "cables" => Structures.Cables(recipe),
-            "hall-floor" => Hall.Floor(recipe, modelsRoot),
-            "hall-wall" => Hall.Wall(recipe, modelsRoot),
-            "skin" => Hall.Skin(recipe, modelsRoot),
+            "skin" => Skins.Build(recipe, modelsRoot),
             _ => throw new InvalidDataException($"{recipe.Output}: unknown recipe type '{recipe.Type}'."),
 
         };

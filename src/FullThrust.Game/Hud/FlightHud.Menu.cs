@@ -76,7 +76,7 @@ public sealed partial class FlightHud {
 
     private double _row;
 
-    // How dark the picture is behind the interface: all of it, its left side, its foot, and both its edges.
+    // How dark the picture is behind the interface: all of it, its left side, its head and foot, and both its edges.
     public float4 Veil { get; private set; }
 
     private float4 _veil;

@@ -134,9 +134,6 @@ public sealed partial class GameApp : IDisposable {
     // How far right of the middle the hangar's vehicle stands, as a share of half the screen.
     private const double HangarAside = 0.36;
 
-    // Lux in the hall that rockets are built in: from the lamps up front, off the roof and off the floor.
-    private static readonly (float3, float3, float3, float3) HallLight = (new float3(0.45f, 0.8f, 0.5f), new float3(4300, 4130, 3850), new float3(2300, 2230, 2120), new float3(1200, 1150, 1080));
-
     // Radius that covers any one moving part of a launch pad.
     private const float PadPartReach = 40;
 
@@ -158,10 +155,15 @@ public sealed partial class GameApp : IDisposable {
 
     private readonly GlfwWindow _window;
     private readonly InputState _input;
+    private readonly Display _display;
 
     private readonly VulkanContext _vulkan;
     private readonly Renderer _renderer;
     private readonly ResolutionGovernor? _governor;
+
+    // What the quality and the player's resolution ask of the renderer.
+    private float _renderScale;
+
     private readonly SceneLighting _lighting = new();
     private readonly DebugUi _debugUi;
     private readonly GpuUploader _uploader;
@@ -276,6 +278,8 @@ public sealed partial class GameApp : IDisposable {
         // Scripted runs repeat exactly, whatever the player has set.
         _settings = options.Frames > 0 ? new GameSettings { Scripted = true, Failures = FailureRate.Off } : GameSettings.Load();
         _settings.Apply(_actions);
+        _display = new Display(_window);
+        _display.Apply(_settings);
 
         _vulkan = new VulkanContext(_window, options.Validation);
 
@@ -286,7 +290,8 @@ public sealed partial class GameApp : IDisposable {
         }
 
         VulkanContext.SetRenderScale(options.RenderScale);
-        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.Frames == 0, _lighting, options.RenderScale, options.RenderScale < 1);
+        _renderScale = options.RenderScale * _display.Share;
+        _renderer = new Renderer(_vulkan, _window.FramebufferSize, options.Frames == 0, _lighting, _renderScale, options.RenderScale < 1);
         _governor = options.Frames == 0 && options.RenderScale < 1 ? new ResolutionGovernor(_renderer, GpuTarget) : null;
         _debugUi = new DebugUi(_window, _vulkan, _renderer.Swapchain, options.NumberFont);
         _uploader = new GpuUploader(_vulkan);
@@ -325,7 +330,7 @@ public sealed partial class GameApp : IDisposable {
         AddCameraTargets();
 
         _glide = new CameraGlide(_flight, _bodies);
-        _session = new FlightSession(_flight, _hangar, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings);
+        _session = new FlightSession(_flight, _hangar, _bodies, _scene.Home, _clock, _warp, _camera, _vesselTarget, _actions, _settings) { Display = _display };
 
         if (options.Frames == 0) {
 
@@ -365,7 +370,7 @@ public sealed partial class GameApp : IDisposable {
 
         }
 
-        var shop = new Workshop(_world, _models, _modelLibrary, _vulkan, _flight, _hangar.Library, new PartPictures(Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory)));
+        var shop = new Workshop(_world, _bodies, _clock, _models, _modelLibrary, _vulkan, _flight,_hangar.Library, new PartPictures(Path.Combine(AppContext.BaseDirectory, options.ModelsDirectory)));
 
         _session.Shop = (shop, _camera.TargetCount);
         _camera.AddTarget(new CameraTarget { Label = "Workshop", Entity = shop.Focus, DefaultDistance = 60, MinDistance = 6, LocalUp = true });
@@ -849,8 +854,7 @@ public sealed partial class GameApp : IDisposable {
         var size = _window.FramebufferSize;
         var aspect = size.Y > 0 ? (float)size.X / size.Y : 1.0f;
 
-        _lighting.SunOverride = _session.FilmShare > 0 ? _session.Film.SunAt(_clock.UniversalTime, _session.FilmShare) : null;
-        _lighting.Indoors = _session.Building ? HallLight : null;
+        _lighting.SunOverride = _session.Building ? _session.Shop.Hall.Sun : _session.FilmShare > 0 ? _session.Film.SunAt(_clock.UniversalTime, _session.FilmShare) : null;
         _lighting.Update(_bodies, _clock.UniversalTime, _camera.Camera.Position);
         _weather?.Update(_camera.Camera.Position, _clock.UniversalTime, SpaceMath.ToDouble(_lighting.SunIlluminance));
         _renderer.Shadows.GroundStamp = _lighting.OccluderGlow[0].X > 0 ? 0 : _terrain?.GroundStamp ?? 0;
@@ -892,7 +896,6 @@ public sealed partial class GameApp : IDisposable {
 
         if (_session.Building) {
 
-            _session.Shop.Hall.Shine(_lighting.SiteLights, _origin);
             _renderer.Shadows.Movers.Add((_origin.ToLocal(_session.Shop.Hall.ToWorld(double3.Zero)), (float)Math.Max(_session.Shop.Hall.Height, PadPartReach) * 1.5f, 1));
 
         }
@@ -991,11 +994,29 @@ public sealed partial class GameApp : IDisposable {
 
         _exposure!.Settling = _settling || _session.Hidden;
         _localLight!.Settling = _session.Hidden;
+        FollowDisplay();
         _governor?.Update(realDeltaTime);
         _renderer.Render(size, _camera.Camera.ViewMatrix(_origin), _camera.Camera.ProjectionMatrix(aspect));
         _debugUi.EndFrame();
 
         _input.EndFrame();
+
+    }
+
+    // Another resolution over the whole screen only changes what the scene is drawn at.
+    private void FollowDisplay() {
+
+        var scale = _options.RenderScale * _display.Share;
+
+        if (scale == _renderScale) {
+
+            return;
+
+        }
+
+        _renderScale = scale;
+        _renderer.Rescale(scale);
+        _governor?.Reset();
 
     }
 

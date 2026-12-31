@@ -56,9 +56,6 @@ public sealed class SceneLighting {
     // Towards the sun, in place of where it stands at this time.
     public double3? SunOverride { get; set; }
 
-    // In a lit hall, in place of all the sky's: what a lamp as good as the sun gives from which side, and the light off the ceiling and the floor.
-    public (float3 Direction, float3 Key, float3 Above, float3 Below)? Indoors { get; set; }
-
     // xyz centre relative to the camera, w radius, for the bodies nearest the camera.
     public ReadOnlySpan<float4> Occluders => _occluders;
 
@@ -171,13 +168,6 @@ public sealed class SceneLighting {
         NightSkyUp = night;
         NightSkyDown = night * (float)PlanetAlbedo;
         MoonIsKey = sunHeight < MoonKeySunHeight && moonHeight > MoonKeyMoonHeight && MoonIlluminance.Y > MoonKeyMinimumLux;
-
-        if (Indoors is { } hall) {
-
-            (SunDirection, SunIlluminance, SkyIrradiance, GroundIrradiance) = (float3.Normalize(hall.Direction), hall.Key, hall.Above, hall.Below);
-            (MoonIlluminance, MoonIsKey, NightSkyUp, NightSkyDown, AmbientUp) = (float3.Zero, false, float3.Zero, float3.Zero, float3.UnitY);
-
-        }
 
     }
 

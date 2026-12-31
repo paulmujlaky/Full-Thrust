@@ -17,6 +17,14 @@ public sealed class GameSettings {
 
     public FailureRate Failures { get; set; } = FailureRate.Realistic;
 
+    // Over the whole screen, without a frame.
+    public bool FullScreen { get; set; }
+
+    // In pixels; 0 for the usual window, or for all the screen has.
+    public int Width { get; set; }
+
+    public int Height { get; set; }
+
     // Share of the HUD's designed size.
     public double HudScale { get; set; } = 1;
 

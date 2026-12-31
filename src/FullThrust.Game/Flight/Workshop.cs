@@ -1,9 +1,12 @@
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
+using FullThrust.Core.Bodies;
 using FullThrust.Core.Design;
 using FullThrust.Core.Ecs;
+using FullThrust.Core.Flight;
 using FullThrust.Core.Rendering;
+using FullThrust.Core.Simulation;
 using FullThrust.Core.Space;
 using FullThrust.Core.Vehicles;
 using FullThrust.Game.Controls;
@@ -11,35 +14,27 @@ using FullThrust.Game.Rendering;
 
 namespace FullThrust.Game.Flight;
 
-// The hall that rockets are put together in: its walls and lamps, the rocket on the bench, and the part in the player's hand.
-public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary models, VulkanContext vulkan, FlightController flight, DesignLibrary library, PartPictures pictures) {
+// Where rockets are put together, out on a landing pad at the Cape: the rocket itself, and the part in the player's hand.
+public sealed class Workshop(World world, CelestialSystem system, SimulationClock clock, ModelCatalog catalog, ModelLibrary models, VulkanContext vulkan, FlightController flight, DesignLibrary library, PartPictures pictures) {
 
-    // Too far from every body for any ground, air or sunlight to reach it.
-    private static readonly double3 Place = new(0, 2e10, 0);
+    private const string Site = "Landing Zone 40";
 
     // Metres of air under the lowest nozzle, between stages that are held apart, and under one that has no engine yet.
-    private const double Clear = 1.6;
-    private const double Gap = 2.5;
-    private const double BareGap = 6;
+    private const double Clear = 8;
+    private const double Gap = 4;
+    private const double BareGap = 8;
 
     // Seconds stages take to come most of the way apart.
     private const double PartEase = 0.12;
 
-    // Of the lamps, by height: metres and candela.
-    private static readonly (double Height, float Candela)[] Lamps = [(15, 90_000), (60, 260_000)];
+    // Always the same morning, whatever the clock says: towards the sun, east, up and south.
+    private static readonly double3 Morning = double3.Normalize(new double3(0.84, 0.55, 0.1));
 
-    // Model, where it stands, how far it is turned and times its size.
-    private static readonly (string Model, double X, double Z, double Degrees, double Size)[] Furniture = [
+    private readonly LandingSpot _spot = flight.Simulation.Spots.First(s => s.Name == Site);
 
-        ("tool-chest", 11.5, -7.5, 200, 1), ("tool-chest", 12.4, -7.2, 195, 1), ("tool-cart", 12.6, 5.4, 70, 1), ("welding-cart", -11.6, -6.4, 30, 1), ("hand-truck", -13.2, 4.8, 120, 1),
-        ("tool-cart", -12.2, 8.6, 250, 1), ("tool-chest", -10.4, -10.2, 340, 1), ("welding-cart", 14.6, 9.2, 210, 1),
-        ("crate", 19, -14, 15, 2.2), ("crate", 20.2, -13.4, 80, 2.2), ("crate", 19.6, -13.8, 40, 1.6), ("crate", -20, 13, 100, 2.2), ("crate", -21.3, 13.6, 10, 2.2),
-        ("shelves", -31, -112, 0, 0.16), ("shelves", -33.6, -112, 0, 0.16), ("shelves", 31, -112, 0, 0.16), ("shelves", 33.6, -112, 0, 0.16),
-        ("shelves", 112, 8.5, 270, 0.16), ("shelves", 112, 26, 270, 0.16), ("shelves", -112, 8.5, 90, 0.16), ("shelves", -112, -24, 90, 0.16),
-        ("crate", 62, -48, 25, 2.2), ("crate", 63.5, -46.8, 70, 2.2), ("crate", 60.4, -45.9, 5, 2.2), ("crate", -58, -66, 60, 2.2), ("crate", -59.6, -64.8, 15, 2.2), ("tool-cart", 58, -42, 100, 1),
-        ("crate", -70, 40, 35, 2.2), ("crate", -71.8, 41.2, 80, 2.2), ("tool-chest", -66, 44, 130, 1), ("crate", 54, 62, 10, 2.2), ("crate", 55.8, 63.4, 50, 2.2), ("welding-cart", 50, 58, 300, 1),
-
-    ];
+    // Where the middle of the ground is now, and how it is turned.
+    private double3 _place;
+    private doubleQuat _turn = doubleQuat.Identity;
 
     // `slot` is what a click on it chooses, `core` which stage it moves with, and `round` the radius of a hull, whose box would have corners.
     private readonly record struct Piece(int Model, double3 Position, doubleQuat Rotation, Slot Slot = default, int Core = 0, double Round = 0);
@@ -47,11 +42,9 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
     // The rocket as it was at a version, or a part for the hand, whose models are being read. Its gaps are metres each stage draws away from the one below.
     private sealed record Coming(List<Piece> Pieces, IReadOnlyList<ModelDefinition> Models, Task<ModelLibrary.Batch> Batch, int Version, double Rise, double[] Gaps, PartChoice? Part);
 
-    private readonly List<Entity> _hall = [];
     private readonly List<Entity> _rocket = [];
     private readonly List<Entity> _hand = [];
 
-    private IReadOnlyList<ModelDefinition> _hallModels = [];
     private IReadOnlyList<ModelDefinition> _rocketModels = [];
     private IReadOnlyList<ModelDefinition> _handModels = [];
 
@@ -68,7 +61,7 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
     private double[] _gaps = [];
     private double _apart;
 
-    // The middle of the floor.
+    // The middle of the ground.
     public Entity Focus { get; } = Anchor(world);
 
     public HallCamera View { get; } = new();
@@ -82,14 +75,20 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
 
     public double3? Hand { get; set; }
 
-    // Metres its foot stands over the floor.
+    // Metres its foot stands over the ground.
     public double Rise { get; private set; }
 
     public double Height => Editor?.Built is { } vehicle ? VehicleFigures.Top(vehicle) : 0;
 
-    public double3 ToWorld(double3 point) => Place + new double3(point.X, point.Y + Rise, point.Z);
+    // Towards the sun.
+    public double3 Sun => _turn * Morning;
 
-    public double3 ToRocket(double3 point) => point - Place - new double3(0, Rise, 0);
+    public double3 ToWorld(double3 point) => _place + _turn * new double3(point.X, point.Y + Rise, point.Z);
+
+    public double3 ToRocket(double3 point) => Way(point - _place) - new double3(0, Rise, 0);
+
+    // A direction in the rocket's own axes.
+    public double3 Way(double3 direction) => doubleQuat.Conjugate(_turn) * direction;
 
     // Metres a stage is held up off its place, or what goes on top of the last.
     public double Lift(int stage) => _gaps.Take(stage + 1).Sum() * _apart;
@@ -99,37 +98,25 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
         var entity = world.Create();
 
         world.Add(entity, new Name("Workshop"));
-        world.Add(entity, new Transform(Place, doubleQuat.Identity));
+        world.Add(entity, new Transform(double3.Zero, doubleQuat.Identity));
 
         return entity;
+
+    }
+
+    // Keeps up with the ground as the planet turns.
+    private void Follow() {
+
+        _place = system.BodyFixedToWorld(_spot.Body, _spot.Center, clock.UniversalTime).Position;
+        _turn = doubleQuat.Normalize(system[_spot.Body].RotationAt(clock.UniversalTime) * _spot.Frame);
+        world.Get<Transform>(Focus) = new Transform(_place, _turn);
 
     }
 
     public void Open(VehicleDesign design, OrbitCameraRig rig) {
 
         Editor = new RocketEditor(library, design);
-
-        var floor = catalog.Register("hall/floor.glb");
-        var wall = catalog.Register("hall/wall.glb");
-        var door = catalog.Register("hall/door.glb");
-        var furniture = Furniture.Select(f => catalog.Register($"hall/{f.Model}.glb", scale: new double3(f.Size, f.Size, f.Size))).ToList();
-
-        _hallModels = [.. furniture.Append(floor).Append(wall).Append(door).Distinct()];
-        models.Load(models.Prepare(_hallModels));
-
-        _hall.Add(Stand(new Piece(floor.Index, double3.Zero, doubleQuat.Identity), shadowless: true));
-
-        for (var side = 0; side < 4; side++) {
-
-            _hall.Add(Stand(new Piece(side == 0 ? door.Index : wall.Index, double3.Zero, VehicleDefinition.AboutAxis(side * Math.PI / 2)), shadowless: true));
-
-        }
-
-        for (var i = 0; i < Furniture.Length; i++) {
-
-            _hall.Add(Stand(new Piece(furniture[i].Index, new double3(Furniture[i].X, 0, Furniture[i].Z), VehicleDefinition.AboutAxis(Furniture[i].Degrees * Math.PI / 180))));
-
-        }
+        Follow();
 
         if (!Pictures.Started) {
 
@@ -139,7 +126,7 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
 
         Dress();
         _coming!.Batch.Wait();
-        View.Enter(Height, rig);
+        View.Enter(Height + Clear, rig);
         Update(1);
 
     }
@@ -150,7 +137,7 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
         Let();
         Editor = new RocketEditor(library, design);
         _version = -1;
-        View.Enter(Height, rig);
+        View.Enter(Height + Clear, rig);
 
     }
 
@@ -158,16 +145,15 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
 
         _coming?.Batch.Wait();
 
-        foreach (var entity in _hall.Concat(_rocket).Concat(_hand)) {
+        foreach (var entity in _rocket.Concat(_hand)) {
 
             world.Destroy(entity);
 
         }
 
-        IReadOnlyList<ModelDefinition> before = [.. _hallModels, .. _rocketModels, .. _handModels];
+        IReadOnlyList<ModelDefinition> before = [.. _rocketModels, .. _handModels];
 
-        (_hallModels, _rocketModels, _handModels, _coming, _handled) = ([], [], [], null, null);
-        _hall.Clear();
+        (_rocketModels, _handModels, _coming, _handled) = ([], [], null, null);
         _rocket.Clear();
         _hand.Clear();
         (Editor, Held, Hand) = (null, null, null);
@@ -183,6 +169,8 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
 
     // Once a frame while it is open.
     public void Update(double realSeconds) {
+
+        Follow();
 
         if (_coming is { Batch.IsCompleted: true } ready) {
 
@@ -220,7 +208,7 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
 
     }
 
-    // What a line of sight meets first.
+    // What a line of sight in the rocket's own axes meets first.
     public Slot? Pick(double3 from, double3 way) {
 
         var best = double.PositiveInfinity;
@@ -229,7 +217,7 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
         foreach (var piece in _pieces) {
 
             var back = doubleQuat.Inverse(piece.Rotation);
-            var origin = back * (from - Place - piece.Position - new double3(0, Rise + Lift(piece.Core), 0));
+            var origin = back * (from - piece.Position - new double3(0, Lift(piece.Core), 0));
 
             if (models.TryGetBounds(piece.Model, out var min, out var max) && Meet(origin, back * way, SpaceMath.ToDouble(min), SpaceMath.ToDouble(max), piece.Round) is { } at && at < best) {
 
@@ -281,30 +269,6 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
         Between(b / a, 1, -Math.Sqrt(root) / a, Math.Sqrt(root) / a);
 
         return enters < leaves ? enters : null;
-
-    }
-
-    // The middle of what a slot holds, in the hall.
-    public double3? Middle(Slot slot) {
-
-        var held = _pieces.FindAll(p => p.Slot == slot);
-
-        return held.Count == 0 ? null : Place + new double3(0, Rise + Lift(held[0].Core), 0) + held.Aggregate(double3.Zero, (sum, p) => sum + Middle(p)) / held.Count;
-
-    }
-
-    // Lamps along the walls, which light the rocket from all sides.
-    public void Shine(PointLights lights, FloatingOrigin origin) {
-
-        foreach (var (height, candela) in Lamps) {
-
-            foreach (var (x, z) in (ReadOnlySpan<(int, int)>)[(-1, -1), (1, -1), (-1, 1), (1, 1)]) {
-
-                lights.Add(origin.ToLocal(Place + new double3(x * 30, height, z * 30)), 2, new float3(1, 0.95f, 0.87f) * candela, skipsClouds: true, shadowless: true);
-
-            }
-
-        }
 
     }
 
@@ -447,19 +411,19 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
     // Those that nothing here or on the pad needs any more.
     private void Free(IReadOnlyList<ModelDefinition> before) {
 
-        var used = _hallModels.Concat(_rocketModels).Concat(_handModels).Concat(flight.Models?.All ?? []).ToHashSet();
+        var used = _rocketModels.Concat(_handModels).Concat(flight.Models?.All ?? []).ToHashSet();
 
         models.Unload([.. before.Distinct().Where(m => !used.Contains(m))]);
 
     }
 
-    private Entity Stand(Piece piece, bool shadowless = false) {
+    private Entity Stand(Piece piece) {
 
         var entity = world.Create();
 
         world.Add(entity, new Name("Workshop"));
-        world.Add(entity, new Transform(Place + piece.Position, piece.Rotation));
-        world.Add(entity, new ModelInstance { Model = piece.Model, Shadowless = shadowless });
+        world.Add(entity, new Transform(_place + _turn * piece.Position, _turn * piece.Rotation));
+        world.Add(entity, new ModelInstance { Model = piece.Model });
 
         return entity;
 
@@ -467,7 +431,7 @@ public sealed class Workshop(World world, ModelCatalog catalog, ModelLibrary mod
 
     private void Move(Entity entity, Piece piece, double3 offset, bool seen) {
 
-        world.Get<Transform>(entity).Position = Place + offset + piece.Position;
+        world.Get<Transform>(entity) = new Transform(_place + _turn * (offset + piece.Position), doubleQuat.Normalize(_turn * piece.Rotation));
 
         // Out of sight from further away than nothing.
         world.Get<ModelInstance>(entity).DetailRange = seen ? 0 : 1e-3;

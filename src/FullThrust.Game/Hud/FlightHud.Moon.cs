@@ -147,8 +147,6 @@ public sealed partial class FlightHud {
 
         }
 
-        DrawNext(vessel, VoyageY + 11);
-
     }
 
     // Metres over a body's ground, whichever one it belongs to.
@@ -217,46 +215,6 @@ public sealed partial class FlightHud {
         _ui.Polyline(_leg, 1.4, color);
 
     }
-
-    // What the plan does next and how long that still is.
-    private void DrawNext(Vessel vessel, double y) => DrawNext(vessel, y, Middle, UiAlign.Middle);
-
-    private void DrawNext(Vessel vessel, double y, double x, UiAlign align) {
-
-        // A flyby without a push has only its closest point to look out for.
-        var time = vessel.Phase?.Program == "flyby" ? vessel.Guide.Arrive : vessel.Guide.EventTime;
-
-        if (!vessel.Guide.Engaged || vessel.Fate != VesselFate.Flying || time <= _time || !double.IsFinite(time) || NextName(vessel) is not { } name) {
-
-            return;
-
-        }
-
-        Span<char> text = stackalloc char[24];
-
-        _ui.Text(x, y - 19, 14, name, UiColor.White.Fade(0.75), align);
-        _ui.Text(x, y, 17, Clock(text, time - _time), UiColor.White, align);
-
-    }
-
-    private string? NextName(Vessel vessel) {
-
-        var phase = vessel.Phase!;
-
-        return phase.Program switch {
-
-            "to-moon" or "correction" or "capture" or "lower" or "home" or "home-correction" or "transfer" or "high-orbit" or "free-return" or "to-flyby" or "flyby-correction" or "flyby-out" or "distant" or "depart" or "flyby-home" => vessel.UnderPower ? "Engine cutoff" : phase.Name,
-            "moon-landing" or "reentry" or "rendezvous" or "flyby" => phase.Name,
-            "abort-return" when vessel.Guide.Part == 0 => "Turn around",
-            "abort-return" or "abort-across" => "Engine cutoff",
-            "coast" or "attend" or "surface" => _session.Simulation.NextStepName(vessel) ?? Following(vessel, phase),
-            _ => null,
-
-        };
-
-    }
-
-    private static string? Following(Vessel vessel, PhaseData phase) => vessel.Vehicle.PhaseIndex(phase.Next) is >= 0 and var next ? vessel.Vehicle.Data.Phases[next].Name : null;
 
     // From its side: the ground, the craft over it, and the place it makes for.
     private void DrawGround(Vessel vessel) {
@@ -329,8 +287,6 @@ public sealed partial class FlightHud {
         }
 
         if (held) {
-
-            DrawNext(vessel, 836, Middle + 178, UiAlign.Left);
 
             return;
 

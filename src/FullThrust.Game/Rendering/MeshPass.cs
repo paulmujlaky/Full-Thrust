@@ -177,7 +177,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
             ref readonly var transform = ref row.C1;
             ref readonly var instance = ref row.C2;
 
-            if (Hidden(transform, instance) || instance.Shadowless || !_models.TryGetBounds(instance.Model, out var min, out var max)) {
+            if (Hidden(transform, instance) || !_models.TryGetBounds(instance.Model, out var min, out var max)) {
 
                 continue;
 
@@ -252,7 +252,7 @@ public sealed class MeshPass : IRenderPass, IDepthCaster, IFrameUploader {
 
             ref readonly var transform = ref row.C1;
 
-            if (Hidden(transform, row.C2) || row.C2.Shadowless && depthOnly && cascade >= 0 || casters != DepthCasters.All && !_casters!.Draws(row.Entity, cascade, casters == DepthCasters.Moving)) {
+            if (Hidden(transform, row.C2) || casters != DepthCasters.All && !_casters!.Draws(row.Entity, cascade, casters == DepthCasters.Moving)) {
 
                 continue;
 

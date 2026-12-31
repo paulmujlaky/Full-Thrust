@@ -102,6 +102,7 @@ Converted from [Gravity Issue](https://spacedock.info/mod/3895) 1.0.1 by sixwhit
 ## Landing zones (`landing/`)
 
 Converted from [SpaceX Landing Pads](https://spacedock.info/mod/2941) 3.00 by Fossil Industries, published under the MIT licence.
+`landing-zone-40.glb`, where rockets are put together, has the mark painted over.
 
 ## Props
 

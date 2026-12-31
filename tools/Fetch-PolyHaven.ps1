@@ -7,8 +7,7 @@ param(
         'dead_tree_trunk', 'tree_stump_01', 'tree_stump_02', 'dry_branches_medium_01', 'bark_debris_01',
         'fern_02', 'shrub_02', 'shrub_03', 'shrub_04', 'weed_plant_02',
         'searsia_lucida', 'wild_rooibos_bush', 'fir_sapling', 'fir_sapling_medium',
-        'pine_tree_01', 'pine_sapling_medium', 'fir_tree_01', 'island_tree_01', 'tree_small_02', 'grass_medium_01', 'grass_medium_02',
-        'metal_tool_chest', 'tool_cart', 'portable_welding_cart', 'hand_truck', 'steel_frame_shelves_01', 'wooden_crate_01'
+        'pine_tree_01', 'pine_sapling_medium', 'fir_tree_01', 'island_tree_01', 'tree_small_02', 'grass_medium_01', 'grass_medium_02'
     ),
     [ValidateSet('1k', '2k')]
     [string]$Resolution = '1k',

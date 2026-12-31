@@ -188,7 +188,8 @@ public sealed partial class FlightHud {
         DrawNumbers(vessel);
         DrawEngines(vessel);
         DrawSlot(vessel);
-        DrawClock(vessel);
+        DrawAhead(vessel);
+        DrawPilot(vessel);
         DrawOther();
         DrawPrompts(vessel);
         DrawSteering(vessel);
@@ -794,25 +795,13 @@ public sealed partial class FlightHud {
 
     }
 
-    private void DrawClock(Vessel vessel) {
+    private void DrawPilot(Vessel vessel) {
 
-        Span<char> text = stackalloc char[24];
+        if (vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && (vessel.Situation != VesselSituation.Held || vessel.Flown)) {
 
-        var clock = Clock(text, SinceLiftoff(vessel));
-        var auto = vessel.Guide.Engaged && vessel.Fate == VesselFate.Flying && (vessel.Situation != VesselSituation.Held || vessel.Flown);
-        var end = Middle - (_ui.Measure(16, clock) + (auto ? 18 + _ui.Measure(16, "Auto") : 0)) * 0.5;
-
-        end += _ui.Text(end, 867, 16, clock, UiColor.White.Fade(0.85));
-
-        if (auto) {
-
-            _ui.Circle(end + 9, 861.5, 1.8, UiColor.White.Fade(0.6));
-
-            end += 18 + _ui.Text(end + 18, 867, 16, "Auto", UiColor.Accent);
+            _ui.Text(Middle, 867, 16, "Auto", UiColor.Accent, UiAlign.Middle);
 
         }
-
-        DrawRate(end + 10, 867);
 
     }
 

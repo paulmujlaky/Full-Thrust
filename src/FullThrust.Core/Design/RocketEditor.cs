@@ -715,7 +715,7 @@ public sealed class RocketEditor {
 
         if (Design.Stages.Count == 0) {
 
-            return ("The bench is empty", "Drag a tank into the hall.");
+            return ("The pad is empty", "Drag a tank onto it.");
 
         }
 

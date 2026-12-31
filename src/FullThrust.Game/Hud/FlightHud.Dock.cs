@@ -174,7 +174,6 @@ public sealed partial class FlightHud {
 
         Measured(Middle - 178, 836, "Range", far ? sight.Range / 1000 : sight.Range, far ? "km" : "m", true, UiAlign.Right);
         Measured(Middle + 178, 836, "Closing", sight.Closing, "m/s", true, UiAlign.Left);
-        DrawNext(vessel, 834);
 
     }
 

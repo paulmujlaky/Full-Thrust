@@ -104,7 +104,6 @@ public sealed partial class FlightHud {
         _ui.Circle(here.X, here.Y, 4, UiColor.White);
 
         Reading(Middle - 178, 836, spot.Name, GuideMath.Angle(double3.Normalize(spot.Center), double3.Normalize(place)) * body.Radius / 1000, "km", OrbitRoom, align: UiAlign.Right);
-        DrawNext(vessel, 836, Middle + 178, UiAlign.Left);
 
     }
 
